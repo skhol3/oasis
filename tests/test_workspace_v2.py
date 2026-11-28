@@ -251,7 +251,7 @@ class WorkspaceVersion2Tests(unittest.TestCase):
         self.assert_rejected(shop, f'Unsupported odoo_version 19 in {shop / "oasis-checkout.toml"}; '
                                    f'supported: {supported()}.')
         (shop / 'oasis-checkout.toml').unlink()
-        for line, shown in (('workspace_version = 3\n', '3'), ('workspace_version = 0\n', '0')):
+        for line, shown in (('workspace_version = 4\n', '4'), ('workspace_version = 0\n', '0')):
             with self.subTest(shown=shown):
                 self.workspace.write_text(WORKSPACE.replace('workspace_version = 2\n', line))
                 self.assert_rejected(shop, f'Unsupported workspace_version {shown} in {self.workspace}.')

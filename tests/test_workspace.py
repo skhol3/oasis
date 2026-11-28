@@ -340,8 +340,8 @@ class WorkspaceTests(unittest.TestCase):
 
     def test_unsupported_workspace_version_is_refused(self):
         main = self.layout()
-        # 2 is a supported version (tests/test_workspace_v2.py); 3 is not.
-        for line, shown in (('workspace_version = 3\n', '3'), ('workspace_version = "1"\n', '"1"'),
+        # 2 and 3 are supported versions (tests/test_workspace_v2.py, test_workspace_v3.py); 4 is not.
+        for line, shown in (('workspace_version = 4\n', '4'), ('workspace_version = "1"\n', '"1"'),
                             ('workspace_version = true\n', 'true'), ('', '(missing)')):
             with self.subTest(shown=shown):
                 self.workspace.write_text(WORKSPACE.replace('workspace_version = 1\n', line))

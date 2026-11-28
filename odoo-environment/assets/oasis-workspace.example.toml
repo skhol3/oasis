@@ -17,6 +17,8 @@
 #   [series."19.0"]
 #   community = '/srv/odoo/19.0/source/odoo'
 #   enterprise = '/srv/odoo/19.0/source/enterprise'
+# workspace_version = 3 (docs/workspace-file.md) instead puts every key of each series, its paths included,
+# in its own [series."<x.y>"] section, with no odoo_version and only agent_destructive under [tooling].
 workspace_version = 1
 # Odoo series of every checkout; the tooling version derives from it, and Python is the
 # series' default (3.12 on 19.0) unless a named environment below declares another one that
