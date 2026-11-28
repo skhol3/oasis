@@ -5,7 +5,7 @@ One `PASS|WARN|FAIL <check>[=<value>]` line per check on stdout, then `doctor_fa
 exit 1 when n > 0, else 0 (a WARN does not count). Every FAIL line is followed by
 `  fix: <command or action>`, what fixes it (v0.14.0 S1). After the configuration lines, one
 `PASS <value>_from=<origin>` line per layered value says where it came from (`machine:<file>`,
-`workspace:<file>`, `checkout:<file>` or `derived`; S2). A workspace_version 2 checkout also gets
+`workspace:<file>`, `checkout:<file>` or `derived`; S2). A workspace_version 2 or 3 checkout also gets
 `PASS series=<x.y> from=<origin>`, its series exceptions and the isolation of the workspace's
 series (v0.15.0 S3, S4). Doctor never starts a service and never
 prints file contents: files are tested for existence or parsed for the one fact a check needs (the
@@ -256,9 +256,9 @@ def isolation_fix(check: str, group: list[str], facts: dict, workspace: Path) ->
 
 
 def check_series_isolation(report: Report, values: dict, config):
-    """A version 2 workspace with several series: one FAIL per group of series that share what ISOLATION
-    names, else `PASS series_isolation=<series>`; no line for one series or version 1."""
-    if values.get('WORKSPACE_VERSION') != '2':
+    """A workspace with series sections (version 2 or 3) and several series: one FAIL per group of series that
+    share what ISOLATION names, else `PASS series_isolation=<series>`; no line for one series or version 1."""
+    if not config.sectioned(values):
         return True
     workspace = Path(values['WORKSPACE_ROOT']) / config.WORKSPACE_NAME
     try:
@@ -288,8 +288,9 @@ def check_series_isolation(report: Report, values: dict, config):
 
 
 def show_series(report: Report, values: dict, found: dict, config):
-    """A version 2 checkout: its series and where it came from, its exceptions and the isolation."""
-    if values.get('WORKSPACE_VERSION') != '2':
+    """A checkout of a workspace with series sections (version 2 or 3): its series and where it came from, its
+    exceptions and the isolation."""
+    if not config.sectioned(values):
         return
     report.check('series', f'{values["ODOO_VERSION"]} from={found.get("ODOO_VERSION_FROM", "")}')
     if values['SERIES_EXCEPTIONS']:
@@ -502,7 +503,7 @@ the compose file's top-level name, the env file (exists, and the database accoun
 whether odoo.conf holds a db_password (a WARN naming setup --apply, which moves it to the env file), the
 logs and data directories,
 and the HTTP port, and that Odoo's database account logs in to the PostgreSQL odoo.conf names (a refused
-account names its fix; a service that does not answer is a WARN whose fix is setup-postgres). With workspace_version 2: the checkout's series and where it came from, its
+account names its fix; a service that does not answer is a WARN whose fix is setup-postgres). With workspace_version 2 or 3: the checkout's series and where it came from, its
 series exceptions, and that the workspace's series share no database port, prefixes, compose
 project or env file.
 Prints PASS|WARN|FAIL <check>[=<value>] per check, `  fix: <command or action>` after each FAIL,

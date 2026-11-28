@@ -27,6 +27,7 @@ os.umask(0o022)
 
 ROOT = Path(__file__).resolve().parents[1]
 READER = ROOT / 'tools' / 'config.py'
+CLI = ROOT / 'oasis'
 SECTION_19 = '''[series."19.0"]
 community = 'source/19.0/odoo'
 environment = 'environments/acme-19.0'
@@ -330,7 +331,14 @@ class WorkspaceVersion3Tests(unittest.TestCase):
                  f'{SECTION_KEYS}.'),
                 (ONE + "agent_destructive = 'allow'\n",
                  f'Unknown key series."19.0".agent_destructive in {file}; a workspace_version 3 series section may '
-                 f'set: {SECTION_KEYS}.')):
+                 f'set: {SECTION_KEYS}.'),
+                # A [tooling] key no section accepts either is unknown, not misplaced.
+                (ONE.replace("agent_destructive = 'deny'\n", "agent_destructive = 'deny'\npython = '3.12'\n"),
+                 f'Unknown key tooling.python in {file}; with workspace_version 3 [tooling] holds only '
+                 'agent_destructive.'),
+                (ONE.replace("agent_destructive = 'deny'\n", "agent_destructiv = 'deny'\n"),
+                 f'Unknown key tooling.agent_destructiv in {file}; with workspace_version 3 [tooling] holds only '
+                 'agent_destructive.')):
             with self.subTest(text=text):
                 file.write_text(text)
                 self.assert_rejected(shop, message)
@@ -360,6 +368,103 @@ class WorkspaceVersion3Tests(unittest.TestCase):
                                                 "path = 'environments/acme-next'\npython = '3.12'\n"))
         self.assert_rejected(shop, f'Unknown key environments."next".python in {self.workspace}; a workspace_version 3 '
                                    'named environment sets only path.')
+        # Every named environment sets its path (no silent default, S2).
+        self.workspace.write_text(named.replace("path = 'environments/acme-next'\n", ''))
+        self.assert_rejected(shop, f'Missing key environments."next".path in {self.workspace}; a workspace_version 3 '
+                                   'named environment sets path.')
+        # Without a checkout choice and without a section environment, the default one is needed.
+        self.workspace.write_text(named.replace('[environments.default]', '[environments.other]'))
+        (shop / 'oasis-checkout.toml').unlink()
+        self.assert_rejected(shop, f'Unknown environment "default"; {self.workspace} declares: other, next.')
+
+    def test_invalid_tables_series_and_section_values_are_refused(self):
+        shop = self.checkout('shop')
+        file = self.workspace
+        for text, message in (
+                ('workspace_version = 3\ntooling = 1\n\n' + SECTION_19, 'Invalid tooling configuration.'),
+                ('workspace_version = 3\nseries = 1\n', f'Invalid [series] in {file}.'),
+                ('workspace_version = 3\nseries."19.0" = 1\n', f'Invalid [series."19.0"] in {file}.'),
+                ('workspace_version = 3\nenvironments = 1\n\n' + SECTION_19, f'Invalid [environments] in {file}.'),
+                (ONE + '\n[environments]\nnext = 1\n', f'Invalid environment "next" in {file}.'),
+                (ONE + '\n[series."16.0"]\nlogs = \'logs/16.0\'\n',
+                 f'Unknown series "16.0" in {file}; supported: 19.0, 15.0.'),
+                (ONE + "series_exceptions = 'report_xlsx'\n",
+                 f'Invalid series."19.0".series_exceptions in {file}: use a list of module names.'),
+                (TWO.replace("series_exceptions = ['report_xlsx']", "series_exceptions = ['report-xlsx']"),
+                 f'Invalid series."15.0".series_exceptions in {file}: use a list of module names.')):
+            with self.subTest(text=text):
+                file.write_text(text)
+                self.assert_rejected(shop, message)
+
+    def test_invalid_addons_paths_are_refused_without_a_traceback(self):
+        shop = self.checkout('shop', ('shop_sale', '19.0.1.0.0'))
+        for value in ("[['.']]", "[{ path = '.' }]", "'.'", '[]', "['']"):
+            for text, series in ((ONE, '19.0'), (TWO, '19.0'), (TWO, '15.0')):
+                with self.subTest(value=value, sections=text.count('[series.'), series=series):
+                    old = "addons_paths = ['.']\n" if series == '19.0' else "addons_paths = ['.', 'addons']\n"
+                    section = text.index(f'[series."{series}"]')
+                    file = text[:section] + text[section:].replace(old, f'addons_paths = {value}\n', 1)
+                    self.workspace.write_text(file)
+                    self.assert_rejected(shop, f'Invalid series."{series}".addons_paths in {self.workspace}: use a '
+                                               'list of paths.')
+
+    # -- workspace_document -------------------------------------------------------------------
+
+    def test_workspace_document_without_a_series_reads_only_a_lone_section(self):
+        document, name = self.config.workspace_document(self.workspace)
+        self.assertEqual((document['tooling']['version'], document['tooling']['logs'], name), ('19.0', 'logs/19.0', ''))
+        self.workspace.write_text(TWO)
+        with self.assertRaises(self.config.InvalidConfig) as caught:
+            self.config.workspace_document(self.workspace)
+        self.assertEqual(str(caught.exception), f'{self.workspace} configures several Odoo series: 19.0, 15.0; name '
+                                                'the series of the checkout (odoo_version in its oasis-checkout.toml).')
+        document, _name = self.config.workspace_document(self.workspace, series='15.0')
+        self.assertEqual(document['tooling']['logs'], 'logs/15.0')
+
+
+class DoctorVersion3Tests(unittest.TestCase):
+    """doctor through the entry point shows a version 3 checkout's series and checks the isolation of its sections,
+    as with version 2; fake git, docker and flock first on PATH."""
+
+    setUp_fixture = WorkspaceVersion3Tests.setUp
+    checkout = WorkspaceVersion3Tests.checkout
+
+    def setUp(self):
+        self.setUp_fixture()
+        bindir = self.scratch / 'bin'
+        bindir.mkdir()
+        for name, text in (('git', 'echo "git version 2.47.1"'), ('docker', 'echo "Docker Compose version v2.29.1"'),
+                           ('flock', 'exit 0')):
+            (bindir / name).write_text(f'#!/bin/sh\n{text}\n')
+            (bindir / name).chmod(0o755)
+        os.environ['PATH'] = f'{bindir}:/usr/bin:/bin'
+        for series, port in (('19.0', 5419), ('15.0', 5415)):
+            directory = self.project / 'config' / series
+            directory.mkdir(parents=True)
+            (directory / 'compose.yml').write_text(f"name: acme{port}\nservices:\n  db:\n    ports:\n"
+                                                   f"      - '127.0.0.1:{port}:5432'\n")
+            (directory / 'odoo.conf').write_text(f'[options]\ndb_port = {port}\n')
+            (directory / '.env').write_text('ODOO_DB_USER=me\n')
+        self.workspace.write_text(TWO)
+
+    def doctor(self, root):
+        result = subprocess.run([sys.executable, '-B', str(CLI), '--project', str(root), 'doctor'], text=True,
+                                capture_output=True, env=dict(os.environ), stdin=subprocess.DEVNULL)
+        self.assertEqual(result.stderr, '')
+        return result.returncode, result.stdout
+
+    def test_doctor_shows_the_series_and_checks_the_isolation_of_the_sections(self):
+        cafe = self.checkout('cafe', ('cafe_sale', '15.0.1.0.0'))
+        code, report = self.doctor(cafe)
+        self.assertIn('PASS series=15.0 from=manifests\nPASS series_exceptions=report_xlsx\n'
+                      'PASS series_isolation=19.0,15.0\nPASS agent_destructive=deny\n', report)
+        self.assertEqual(code, 1)  # the environments and sources of this fixture do not exist
+        self.workspace.write_text(TWO.replace("'acme15_dev_'", "'acme_dev_'").replace("'acme15_test_", "'acme_test_"))
+        code, report = self.doctor(cafe)
+        self.assertIn('PASS series=15.0 from=manifests\nPASS series_exceptions=report_xlsx\n'
+                      'FAIL series_isolation=prefixes series=19.0,15.0\n'
+                      f'  fix: set dev_prefix and test_prefix under [series."15.0"] in {self.workspace} to a pair '
+                      'of its own\nPASS agent_destructive=deny\n', report)
 
 
 if __name__ == '__main__':
