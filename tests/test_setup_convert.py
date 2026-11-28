@@ -1,0 +1,297 @@
+"""`oasis setup --answer workspace_version=3` converts a version 1 or 2 workspace file to version 3 (v0.22.0 S4).
+
+The file is rewritten with one [series."x.y"] section per series and every current path written in it (the
+machine file's sources, the default logs, the data_dir Odoo uses today); nothing on disk moves, so tools/config.py
+resolves every checkout to the same paths before and after. The python keys are dropped (S5) and the plan says so.
+
+Every project lives in a fresh system temp directory (HOME, XDG_CONFIG_HOME and XDG_DATA_HOME too), git is kept out
+with a ceiling, and no real project, ~/.config or install target is read.
+"""
+import oasis_test_env  # noqa: F401  first: XDG_CONFIG_HOME is scratch (tests/oasis_test_env.py)
+import json
+import os
+from pathlib import Path
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+CLI = ROOT / 'oasis'
+READER = ROOT / 'tools' / 'config.py'
+ANSWER = ('--answer', 'workspace_version=3')
+DRY_RUN = 'dry run: nothing changed; run with --apply to set up'
+HEADER = ('# Converted by oasis setup to workspace_version 3: one section per series, every path written in it '
+          '(docs/setup.md#converting-to-workspace_version-3).\n')
+VERSION1 = '''# A comment the conversion does not keep.
+workspace_version = 1
+odoo_version = '19.0'
+
+[tooling]
+environment = 'environments/acme'
+config = 'config/odoo.conf'
+env_file = 'config/.env'
+compose = 'config/compose.yml'
+requirements = 'config/requirements'
+addons_paths = ['.']
+db_service = 'db'
+dev_prefix = 'acme_dev_'
+test_prefix = 'acme_test_'
+test_database = 'acme_test_suite'
+lint_rcfile = 'config/pylintrc'
+agent_destructive = 'deny'
+
+[development]
+administrator_login = 'admin'
+
+[series."15.0"]
+dev_prefix = 'other_dev_'
+'''
+VERSION2 = '''workspace_version = 2
+odoo_version = '19.0'
+
+[tooling]
+community = 'sources/{series}/odoo'
+environment = 'environments/acme-{series}'
+config = 'config/{series}/odoo.conf'
+env_file = 'config/{series}/.env'
+compose = 'config/{series}/compose.yml'
+requirements = 'config/{series}/requirements'
+addons_paths = ['.']
+db_service = 'db'
+dev_prefix = 'acme_dev_'
+test_prefix = 'acme_test_'
+data_dir = 'data/{series}'
+
+[series."15.0"]
+enterprise = '/srv/odoo/15.0/enterprise'
+python = '3.10'
+dev_prefix = 'acme15_dev_'
+test_prefix = 'acme15_test_'
+series_exceptions = ['report_xlsx']
+'''
+NAMED = '''workspace_version = 1
+odoo_version = '19.0'
+
+[tooling]
+community = '/srv/odoo/19.0/odoo'
+enterprise = false
+config = 'config/odoo.conf'
+env_file = 'config/.env'
+compose = 'config/compose.yml'
+requirements = 'config/requirements'
+addons_paths = ['.']
+db_service = 'db'
+dev_prefix = 'acme_dev_'
+test_prefix = 'acme_test_'
+logs = 'var/logs'
+
+[environments.default]
+path = 'environments/acme'
+python = '3.12'
+
+[environments.next]
+path = 'environments/acme-next'
+python = '3.13'
+'''
+
+
+def manifest(version):
+    return f"{{'name': 'A module', 'version': {version!r}, 'depends': ['base']}}\n"
+
+
+class ConvertTests(unittest.TestCase):
+    def setUp(self):
+        previous = os.umask(0o022)
+        self.addCleanup(os.umask, previous)
+        self.scratch = Path(tempfile.mkdtemp(prefix='oasis-convert-')).resolve()
+        self.addCleanup(shutil.rmtree, self.scratch, ignore_errors=True)
+        (self.scratch / 'home').mkdir()
+        self.env = {key: value for key, value in os.environ.items() if not key.startswith(('GIT_', 'OASIS_'))}
+        self.env.update({'GIT_CEILING_DIRECTORIES': str(self.scratch), 'PYTHONDONTWRITEBYTECODE': '1',
+                         'HOME': str(self.scratch / 'home'), 'XDG_CONFIG_HOME': str(self.scratch / 'xdg'),
+                         'XDG_DATA_HOME': str(self.scratch / 'share')})
+        self.project = self.scratch / 'acme'
+        self.project.mkdir()
+        self.workspace = self.project / 'oasis-workspace.toml'
+        self.machine = self.scratch / 'xdg' / 'oasis' / 'config.toml'
+
+    # -- fixtures ---------------------------------------------------------------------------
+
+    def write(self, path, text, mode=0o600):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        path.chmod(mode)
+
+    def checkout(self, name, *modules, checkout_file=None):
+        root = self.project / 'codigo' / name
+        root.mkdir(parents=True)
+        for module, version in modules:
+            self.write(root / module / '__manifest__.py', manifest(version), 0o644)
+        if checkout_file is not None:
+            self.write(root / 'oasis-checkout.toml', checkout_file)
+        return root
+
+    def setup_cmd(self, root, *args):
+        return subprocess.run([sys.executable, '-B', str(CLI), '--project', str(root), 'setup', *args],
+                              capture_output=True, text=True, env=self.env, stdin=subprocess.DEVNULL, cwd=self.scratch)
+
+    def values(self, root):
+        result = subprocess.run([sys.executable, '-B', str(READER), str(root)], capture_output=True, text=True,
+                                env=self.env)
+        self.assertEqual((result.returncode, result.stderr), (0, ''), result.stderr)
+        return dict(line.split('=', 1) for line in shlex.split(result.stdout))
+
+    def converted(self, root, roots, changed):
+        """Apply the conversion from root; every checkout of roots resolves to the values it had, but what changed
+        gives ({checkout: {variable: value}}) and the version 3 variables."""
+        before = {checkout: self.values(checkout) for checkout in roots}
+        result = self.setup_cmd(root, *ANSWER, '--apply')
+        self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout + result.stderr)
+        self.assertTrue(result.stdout.endswith(f'verified: {root} loads its configuration from {self.workspace}\n'
+                                               f'next steps:\n  1. oasis --project {root} doctor\n'), result.stdout)
+        for checkout in roots:
+            after = self.values(checkout)
+            expected = {**before[checkout], 'WORKSPACE_VERSION': '3', **changed.get(checkout, {})}
+            expected.setdefault('SERIES_EXCEPTIONS', '')
+            self.assertEqual(after, expected)
+        return result
+
+    # -- version 1 ----------------------------------------------------------------------------
+
+    def test_a_version1_file_with_the_machine_sources_and_no_logs_nor_data_dir_keeps_every_path(self):
+        community, enterprise = self.scratch / 'sources/19.0/odoo', self.scratch / 'sources/19.0/enterprise'
+        self.write(self.machine, f"[series.\"19.0\"]\ncommunity = '{community}'\nenterprise = '{enterprise}'\n")
+        self.write(self.workspace, VERSION1)
+        root = self.checkout('main', ('acme_sale', '19.0.1.0.0'))
+        data = self.scratch / 'share' / 'Odoo'
+        text = (HEADER + "workspace_version = 3\n\n[tooling]\nagent_destructive = 'deny'\n\n[development]\n"
+                "administrator_login = 'admin'\n\n[series.\"19.0\"]\n"
+                f"community = '{community}'\nenterprise = '{enterprise}'\nenvironment = 'environments/acme'\n"
+                "config = 'config/odoo.conf'\nenv_file = 'config/.env'\ncompose = 'config/compose.yml'\n"
+                "requirements = 'config/requirements'\naddons_paths = ['.']\ndb_service = 'db'\n"
+                "dev_prefix = 'acme_dev_'\ntest_prefix = 'acme_test_'\ntest_database = 'acme_test_suite'\n"
+                f"logs = 'logs'\ndata_dir = '{data}'\nlint_rcfile = 'config/pylintrc'\n")
+        conf = self.project / 'config/odoo.conf'
+        plan = [f'checkout: {root} (outside git)', f'workspace: {self.workspace} (existing, workspace_version 1)',
+                f'convert {self.workspace} from workspace_version 1 to workspace_version 3 (the file is rewritten '
+                'whole and its comments are not kept; no file or folder is moved):',
+                *(f'  {line}' if line else '' for line in text.splitlines()),
+                f'series."19.0".community: {community} (from the machine file {self.machine})',
+                f'series."19.0".enterprise: {enterprise} (from the machine file {self.machine})',
+                f'series."19.0".logs: logs (the default without logs: {self.project / "logs"})',
+                f'series."19.0".data_dir: {data} (Odoo\'s default data directory: neither {self.workspace} nor '
+                f'{conf} sets data_dir)',
+                'drop [series."15.0"] (workspace_version 1 does not read it)']
+        original = self.workspace.read_bytes()
+        result = self.setup_cmd(root, *ANSWER)
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, '\n'.join([*plan, DRY_RUN]) + '\n', ''))
+        self.assertEqual(self.workspace.read_bytes(), original)
+        before = self.values(root)
+        self.assertEqual(before['DATA_DIR'], '')
+        result = self.converted(root, [root], {root: {'DATA_DIR': str(data)}})
+        self.assertTrue(result.stdout.startswith('\n'.join(plan) + '\n'), result.stdout)
+        self.assertEqual(self.workspace.read_text(), text)
+        self.assertEqual(self.workspace.stat().st_mode & 0o777, 0o600)
+        # A second run finds a version 3 file: the answer is refused, nothing changes.
+        result = self.setup_cmd(root, *ANSWER)
+        self.assertEqual((result.returncode, result.stdout, result.stderr),
+                         (2, '', f'ERROR: {self.workspace} is already workspace_version 3: setup converts only '
+                                 'versions 1 and 2.\n'))
+        self.assertEqual(self.workspace.read_text(), text)
+
+    def test_named_environments_keep_their_paths_and_lose_their_python_and_odoo_conf_gives_data_dir(self):
+        # The machine file's Enterprise stays off: enterprise = false is kept.
+        self.write(self.machine, "[series.\"19.0\"]\ncommunity = '/m/odoo'\nenterprise = '/m/enterprise'\n")
+        self.write(self.workspace, NAMED)
+        filestore = self.scratch / 'filestore'
+        self.write(self.project / 'config/odoo.conf', f'[options]\ndata_dir = {filestore}\n')
+        root = self.checkout('main', ('acme_sale', '19.0.1.0.0'))
+        other = self.checkout('next', ('acme_sale', '19.0.1.0.0'), checkout_file="[tooling]\nenvironment = 'next'\n")
+        result = self.setup_cmd(root, *ANSWER)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        lines = result.stdout.splitlines()
+        for line in ["  enterprise = false", "  [environments.default]", "  path = 'environments/acme'",
+                     "  [environments.next]", "  path = 'environments/acme-next'",
+                     f"  data_dir = '{filestore}'", "  logs = 'var/logs'",
+                     f'series."19.0".data_dir: {filestore} (data_dir from {self.project / "config/odoo.conf"})',
+                     "drop environments.\"default\".python = '3.12' (workspace_version 3 reads no Python: "
+                     'PYTHON_VERSION becomes the default of the series, 19.0: 3.12)',
+                     "drop environments.\"next\".python = '3.13' (workspace_version 3 reads no Python: "
+                     'PYTHON_VERSION becomes the default of the series, 19.0: 3.12)']:
+            self.assertIn(line, lines)
+        self.assertNotIn('  environment = ', '\n'.join(lines))
+        self.converted(root, [root, other], {root: {'DATA_DIR': str(filestore)},
+                                             other: {'DATA_DIR': str(filestore), 'PYTHON_VERSION': '3.12'}})
+
+    # -- version 2 ----------------------------------------------------------------------------
+
+    def test_a_version2_file_with_two_series_gets_one_section_each_with_series_expanded(self):
+        self.write(self.workspace, VERSION2)
+        root = self.checkout('main', ('acme_sale', '19.0.1.0.0'))
+        old = self.checkout('old', ('acme_sale', '15.0.1.0.0'), ('report_xlsx', '16.0.2.0.2'))
+        result = self.setup_cmd(root, *ANSWER, '--plan', '--json')
+        self.assertEqual((result.returncode, result.stderr), (0, ''))
+        plan = json.loads(result.stdout)
+        self.assertEqual((plan['complete'], plan['ready_to_apply'], plan['open']), (True, True, []))
+        self.assertEqual(plan['changes'], [{
+            'kind': 'convert', 'path': str(self.workspace),
+            'summary': f'convert {self.workspace} from workspace_version 2 to workspace_version 3 (the file is '
+                       'rewritten whole and its comments are not kept; no file or folder is moved)'}])
+        self.assertEqual([(item['id'], item['answer'], item['origin']) for item in plan['questions']],
+                         [('workspace_version', '3', 'from --answer')])
+        sections = '\n'.join(plan['lines'])
+        for series, prefix in (('19.0', 'acme'), ('15.0', 'acme15')):
+            self.assertIn(f'  [series."{series}"]\n  community = \'sources/{series}/odoo\'\n', sections)
+            self.assertIn(f"  dev_prefix = '{prefix}_dev_'\n  test_prefix = '{prefix}_test_'\n"
+                          f"  logs = 'logs/{series}'\n  data_dir = 'data/{series}'\n", sections)
+        self.assertIn("  enterprise = '/srv/odoo/15.0/enterprise'\n", sections)
+        self.assertIn("  series_exceptions = ['report_xlsx']", sections)
+        self.assertIn('series."15.0".logs: logs/15.0 (the default without logs: '
+                      f'{self.project / "logs/15.0"})', plan['lines'])
+        self.assertIn("drop series.\"15.0\".python = '3.10' (workspace_version 3 reads no Python: PYTHON_VERSION "
+                      'becomes the default of the series, 15.0: 3.9)', plan['lines'])
+        self.assertNotIn('odoo_version', sections)
+        self.converted(root, [root, old], {old: {'PYTHON_VERSION': '3.9'}})
+
+    # -- refusals -----------------------------------------------------------------------------
+
+    def test_what_cannot_be_converted_is_refused_and_changes_nothing(self):
+        self.write(self.workspace, VERSION2.replace("environment = 'environments/acme-{series}'\n", '')
+                   + "\n[environments.default]\npath = 'environments/acme-{series}'\npython = '3.12'\n")
+        root = self.checkout('main', ('acme_sale', '19.0.1.0.0'))
+        bare = self.checkout('bare')
+        original = self.workspace.read_bytes()
+        cases = [
+            ((root, *ANSWER), f'Cannot convert {self.workspace} to workspace_version 3: the path '
+                              'environments/acme-{series} of environments."default" uses {series}, which '
+                              'workspace_version 3 does not replace (its named environments are shared by every '
+                              'section); edit the file yourself.'),
+            ((root, '--answer', 'workspace_version=2'), 'Invalid answer 2 for workspace_version: answer 3.'),
+            ((root, *ANSWER, '--name', 'acme'), f'--name: {root} is already configured by {self.workspace}; setup '
+                                                'only fills what is missing.')]
+        for args, message in cases:
+            with self.subTest(args=args[1:]):
+                result = self.setup_cmd(*args)
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (2, '', f'ERROR: {message}\n'))
+                self.assertEqual(self.workspace.read_bytes(), original)
+        # A checkout that uses the default series of version 2: version 3 has none.
+        self.write(self.workspace, VERSION2)
+        original = self.workspace.read_bytes()
+        result = self.setup_cmd(bare, *ANSWER)
+        self.assertEqual((result.returncode, result.stdout), (2, ''))
+        self.assertIn(f'ERROR: Cannot convert {self.workspace} to workspace_version 3: {bare} declares no Odoo series',
+                      result.stderr)
+        self.assertEqual(self.workspace.read_bytes(), original)
+        # Without a workspace file setup does not ask it.
+        self.workspace.unlink()
+        result = self.setup_cmd(bare, *ANSWER, '--series', '19.0')
+        self.assertEqual((result.returncode, result.stdout, result.stderr),
+                         (2, '', 'ERROR: --answer: setup does not ask workspace_version for this checkout; nothing '
+                                 'changed: drop it.\n'))
+
+
+if __name__ == '__main__':
+    unittest.main()

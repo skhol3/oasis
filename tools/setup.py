@@ -50,6 +50,9 @@ saw an agent's plan choose them silently). Every question comes before any chang
 (exit 2), Ctrl-C exits 130, and nothing is changed. A new series section's environment next to an adopted
 [tooling] one is named after the project, never after that environment (v0.20.0 S2, series_environment).
 
+v0.22.0 S4: --answer workspace_version=3 rewrites a workspace_version 1 or 2 file as version 3 (convert_plan), every
+path the series use today written in its own section; nothing on disk moves.
+
 v0.16.0 S3 (docs/setup.md#questions-and-answers): --plan --json prints the plan as one JSON object
 (plan_document); --answer <id>=<value> and --answers <file.json> answer the questions by id (answered);
 a new runtime.in gets the questions of the problems tools/known_problems.py anticipates (anticipated):
@@ -111,9 +114,15 @@ OPEN_PLAN = ('nothing changed: answer the open questions above (docs/setup.md#qu
 QUESTION_FLAGS = {'series': '--series', 'community': '--community', 'environment': '--environment',
                   'python': '--python', 'workspace': '--workspace'}
 QUESTION_ID = re.compile(r'series|community|enterprise|environment|python|workspace|series_exceptions|python_ldap'
-                         r'|development|requirement:[a-z0-9][a-z0-9-]*')
+                         r'|development|workspace_version|requirement:[a-z0-9][a-z0-9-]*')
 QUESTION_IDS = ('series, community, enterprise, environment, python, workspace, series_exceptions, python_ldap, '
-                'development and requirement:<name>')
+                'development, workspace_version and requirement:<name>')
+# The conversion of a workspace_version 1 or 2 file to version 3 (v0.22.0 S4): asked for with --answer
+# workspace_version=3 (convert_plan), the file rewritten whole with every current path written in its section.
+CONVERT_HEADER = ('# Converted by oasis setup to workspace_version 3: one section per series, every path written in it '
+                  '(docs/setup.md#converting-to-workspace_version-3).\n')
+CONVERT_LINE = ('convert {workspace} from workspace_version {version} to workspace_version 3 (the file is rewritten '
+                'whole and its comments are not kept; no file or folder is moved):')
 # The [development] table of a new workspace (v0.16.0 S6, the question development): create-database needs its
 # administrator_login; the administrator keeps Odoo's default password, or ODOO_ADMIN_PASSWORD of the env file
 # (tools/dev_users.py, v0.20.0 S7). An existing workspace without one gets a next step that names these lines.
@@ -256,8 +265,8 @@ Questions and answers (docs/setup.md#questions-and-answers): every question has 
 --answer <id>=<value> (repeatable) or --answers <file.json> (a JSON object {"<id>": "<value>"}) answers
 it by its id: series, community, enterprise (a path or none), environment (create or a path), python,
 workspace (the project folder or the clone), series_exceptions (add or no), python_ldap (yes or no),
-development (add or none) and requirement:<name>. Without a terminal and without an answer, a question
-whose answer setup cannot go without (series, community, enterprise), the environment and its Python, or
+development (add or none), workspace_version (3) and requirement:<name>. Without a terminal and without
+an answer, a question whose answer setup cannot go without (series, community, enterprise), the environment and its Python, or
 one of an anticipated problem is an open question: the plan lists it with its flag and --apply refuses,
 changing nothing; development and workspace take their recommended answers.
 A new workspace file gets the [development] table create-database needs (the question development:
@@ -275,6 +284,12 @@ add (recommended) lists them in a [series."<x.y>"] section (a version 1 file bec
 refuses as the series guard does; open without an answer. A linked worktree whose directory name gives
 a checkout slug over 20 characters gets an oasis-checkout.toml with checkout_slug cut to 20 (_<n> when
 another checkout uses it); a checkout file with its own [tooling] table is never edited.
+
+--answer workspace_version=3 (docs/setup.md#converting-to-workspace_version-3) plans the conversion of a
+workspace_version 1 or 2 file to version 3 instead: the file is rewritten whole (its comments are not kept)
+with one [series."<x.y>"] section per series and every path it uses today written there (the machine file's
+sources, the default logs, the data_dir Odoo uses: its odoo.conf's, else Odoo's default data directory);
+the python keys are dropped and listed. No file or folder is moved; --apply verifies the checkout loads it.
 '''
 
 
@@ -922,6 +937,8 @@ def make_plan(root: Path, options: dict, questions: Questions) -> dict:
     actions, planned = [], set()
     workspace = config.workspace_file(root)
     machine = read_machine()
+    if workspace is not None and 'workspace_version' in questions.answers:
+        return convert_plan(root, workspace, options, questions)
     if workspace is not None and '--workspace' in options and workspace.parent == root:
         return move_plan(root, workspace, Path(options['--workspace']).resolve(), options, questions)
     if workspace is not None:
@@ -1201,6 +1218,173 @@ def move_plan(root: Path, workspace: Path, target: Path, options: dict, question
             'created': set(), 'new': False, 'questions': questions, 'python_origin': 'from the workspace file'}
 
 
+# -- a workspace_version 1 or 2 file converted to version 3 (v0.22.0 S4) --------------------------
+
+def odoo_data_dir() -> Path:
+    """Odoo's default data directory, as its config.py _get_default_datadir gives it on Linux (appdirs user_data_dir
+    of Odoo: $XDG_DATA_HOME/Odoo, else ~/.local/share/Odoo; /var/lib/odoo without a home directory), resolved now:
+    where a series without data_dir, in the workspace file or its odoo.conf, keeps its filestore."""
+    home = os.path.expanduser('~')
+    if not os.path.isdir(home):
+        return Path('/var/lib/odoo')
+    return Path(os.environ.get('XDG_DATA_HOME', os.path.join(home, '.local', 'share'))) / 'Odoo'
+
+
+def converted_section(document: dict, workspace: Path, series: str, lines: list) -> tuple[dict, dict]:
+    """(the version 3 section of series, what it writes that the old file leaves implicit): the keys of its merged
+    [tooling] ({series} replaced with version 2), the machine file's community and enterprise when the file sets
+    none, logs at its default and data_dir where Odoo keeps the data today (the kept odoo.conf's data_dir, else
+    Odoo's default data directory), each named in lines; python is dropped (S5)."""
+    base, label = workspace.parent, f'series.{json.dumps(series)}'
+    tooling = config.series_tooling(document, workspace, series)
+    filled = {}
+    try:
+        machine, defaults = config.machine_series(series)
+    except config.InvalidConfig as exc:
+        raise Refused(str(exc)) from exc
+    for key in ('community', 'enterprise'):
+        if key not in tooling and key in defaults:
+            filled[key] = defaults[key]
+            lines.append(f'{label}.{key}: {defaults[key]} (from the machine file {machine})')
+    if 'community' not in tooling and 'community' not in filled:
+        raise Refused(config.missing_source(series, machine, workspace))
+    if 'logs' not in tooling:
+        filled['logs'] = config.default_logs(document, {'version': series})
+        lines.append(f'{label}.logs: {filled["logs"]} (the default without logs: {(base / filled["logs"]).resolve()})')
+    if 'data_dir' not in tooling:
+        conf = tooling.get('config')
+        conf = (base / conf).resolve() if isinstance(conf, str) and conf and '\x00' not in conf else None
+        data = conf_data_dir(conf) if conf is not None and conf.is_file() else None
+        origin = f'data_dir from {conf}'
+        if data is None:
+            data = odoo_data_dir()
+            origin = f"Odoo's default data directory: neither {workspace} nor {conf} sets data_dir"
+        if not data.is_absolute():
+            raise Refused(f'Cannot convert {workspace} to workspace_version 3: the data directory of Odoo {series} '
+                          f'({data}) is not absolute; set data_dir yourself.')
+        filled['data_dir'] = str(data)
+        lines.append(f'{label}.data_dir: {data} ({origin})')
+    merged = {**filled, **tooling}
+    if 'python' in tooling:
+        lines.append(f'drop {label}.python = {toml_value(tooling["python"])} (workspace_version 3 reads no Python: '
+                     f'PYTHON_VERSION becomes the default of the series, {series}: '
+                     f'{config.versions().capability(series, "python_default")})')
+    section = {key: merged[key] for key in config.SERIES_KEYS_V3 if key in merged and merged[key] != []}
+    return section, filled
+
+
+def resolved_series(document: dict, workspace: Path, series: str, selected, filled: dict):
+    """What a checkout of series with the named environment selected gets from a checked document, filled (what an
+    old file leaves implicit) under it: the keys a version 3 section holds, paths resolved; the refusal as text."""
+    try:
+        derived, _name = config.series_document(copy.deepcopy(document), workspace, selected, series)
+    except config.InvalidConfig as exc:
+        return str(exc)
+    tooling = {**filled, **derived['tooling']}
+    return {key: (str((workspace.parent / tooling[key]).resolve()) if key in config.SERIES_PATHS
+                  and isinstance(tooling[key], str) else tooling[key])
+            for key in (*config.SERIES_KEYS_V3, *config.TOOLING_KEYS_V3) if key in tooling and tooling[key] != []}
+
+
+def convert_plan(root: Path, workspace: Path, options: dict, questions: Questions) -> dict:
+    """The plan that rewrites a workspace_version 1 or 2 file as version 3 (--answer workspace_version=3): one
+    section per series with every current path (converted_section), [tooling] with only agent_destructive, named
+    environments with only their path, every other table kept; nothing on disk moves. The result must read back
+    as written, pass the version 3 checks, give every series and named environment the same keys, and load for
+    root; otherwise it is refused."""
+    lines = questions.lines
+    for option in options:
+        if option not in PLAN_OPTIONS:
+            raise Refused(f'{option}: {root} is already configured by {workspace}; setup only fills what is '
+                          'missing.')
+    answer, source = questions.answers['workspace_version']
+    questions.used.add('workspace_version')
+    if answer != '3':
+        raise Refused(f'Invalid answer {answer} for workspace_version: answer 3.')
+    try:
+        raw, document = workspace.read_bytes(), config.checked_workspace(workspace)
+    except OSError as exc:
+        raise Refused(f'Cannot read {workspace}.') from exc
+    except config.InvalidConfig as exc:
+        raise Refused(str(exc)) from exc
+    version, cannot = document['workspace_version'], f'Cannot convert {workspace} to workspace_version 3'
+    if version not in (1, 2):
+        raise Refused(f'{workspace} is already workspace_version {version}: setup converts only versions 1 and 2.')
+    questions.met({'id': 'workspace_version', 'text': f'Convert {workspace} to workspace_version 3?',
+                   'options': [{'value': '3', 'label': 'one section per series, every path written; nothing moves'}],
+                   'recommended': None, 'flag': '--answer workspace_version=3'}, answer, f'from {source.split()[0]}')
+    questions.infer('workspace', workspace.parent, 'existing')
+    lines.append(f'workspace: {workspace} (existing, workspace_version {version})')
+    series_list, origins, dropped = config.declared_series(document, workspace), [], []
+    defaults = ', '.join(f'{series}: {config.versions().capability(series, "python_default")}'
+                         for series in series_list)
+    scalars, tables = {}, {}
+    for key, value in document.items():
+        if key in ('workspace_version', 'odoo_version', 'series'):
+            continue
+        if key == 'tooling':
+            dropped += [f'drop tooling.{name} (workspace_version 3 does not read it)' for name in value
+                        if name not in (*config.SERIES_KEYS_V3, *config.TOOLING_KEYS_V3)]
+            kept = {name: item for name, item in value.items() if name in config.TOOLING_KEYS_V3}
+            if kept:
+                tables[key] = kept
+        elif key == 'environments' and isinstance(value, dict):
+            tables[key] = {}
+            for name, table in value.items():
+                path = table.get('path') if isinstance(table, dict) else None
+                if version == 2 and isinstance(path, str) and config.SERIES_PLACEHOLDER in path:
+                    raise Refused(f'{cannot}: the path {path} of environments.{json.dumps(name)} uses {{series}}, '
+                                  'which workspace_version 3 does not replace (its named environments are shared by '
+                                  'every section); edit the file yourself.')
+                tables[key][name] = {'path': path} if path is not None else {}
+                dropped += [f'drop environments.{json.dumps(name)}.{item} = {toml_value(table[item])} ('
+                            + ('workspace_version 3 reads no Python: PYTHON_VERSION becomes the default of the series, '
+                               f'{defaults})' if item == 'python' else 'workspace_version 3 does not read it)')
+                            for item in table if item != 'path']
+        elif isinstance(value, dict):
+            tables[key] = value
+        else:
+            scalars[key] = value
+    if version == 1:
+        dropped += [f'drop [series.{json.dumps(name)}] (workspace_version 1 does not read it)'
+                    for name in document.get('series', {})]
+    sections, filled = {}, {}
+    for series in series_list:
+        sections[series], filled[series] = converted_section(document, workspace, series, origins)
+    text = CONVERT_HEADER + 'workspace_version = 3\n' + ''.join(f'{toml_key(key)} = {toml_value(value)}\n'
+                                                               for key, value in scalars.items())
+    for key, table in tables.items():
+        if key == 'environments' and table:
+            text += ''.join('\n' + toml_table(f'environments.{toml_key(name)}', item) for name, item in table.items())
+        else:
+            text += '\n' + toml_table(toml_key(key), table)
+    text += ''.join('\n' + toml_table(f'series.{json.dumps(series)}', section) for series, section in sections.items())
+    expected = {'workspace_version': 3, **scalars, **tables, 'series': sections}
+    try:
+        same = tomllib.loads(text) == expected
+    except tomllib.TOMLDecodeError:
+        same = False
+    if not same:
+        raise Refused(f'{cannot}: the file setup would write does not read back as planned; edit the file yourself.')
+    try:
+        checked = config.checked_document(copy.deepcopy(expected), workspace)
+        config.layered_configuration(root, planned=copy.deepcopy(checked))
+    except config.InvalidConfig as exc:
+        raise Refused(f'{cannot}: {exc}') from exc
+    for series in series_list:
+        for selected in [None, *(document.get('environments') or {})]:
+            old = resolved_series(document, workspace, series, selected, filled[series])
+            if not isinstance(old, str) and old != resolved_series(checked, workspace, series, selected, {}):
+                raise Refused(f'{cannot}: the configuration of Odoo {series}'
+                              + (f' with the environment {selected}' if selected else '')
+                              + ' would change; edit the file yourself.')
+    lines += [CONVERT_LINE.format(workspace=workspace, version=version),
+              *(f'  {line}' if line else '' for line in text.splitlines()), *origins, *dropped]
+    return {'root': root, 'workspace': workspace, 'values': None, 'lines': lines,
+            'actions': [('convert', workspace, raw, text.encode())], 'after': [], 'created': set(), 'new': False,
+            'questions': questions, 'python_origin': 'from the workspace file', 'converted': True}
+
+
 # -- another series in an existing workspace file (v0.15.0 S5) ------------------------------------
 
 def section_target(root: Path, workspace: Path, options: dict) -> tuple[str, str, dict] | None:
@@ -1222,8 +1406,8 @@ def section_target(root: Path, workspace: Path, options: dict) -> tuple[str, str
             return None
     except config.InvalidConfig:
         return None
-    configured = (config.declared_series(document, workspace) if document['workspace_version'] == 2
-                  else [document['odoo_version']])
+    configured = (config.declared_series(document, workspace)
+                  if document['workspace_version'] in config.SECTION_VERSIONS else [document['odoo_version']])
     if series is None or series in configured:
         return None
     return series, origin, document
@@ -1473,8 +1657,8 @@ def extended_workspace(workspace: Path, document: dict, series: str, section: di
     except config.InvalidConfig as exc:
         raise Refused(f'Cannot add {table} to {workspace}: as workspace_version 2 it would be refused ({exc}); edit '
                       'the file yourself.') from exc
-    configured = (config.declared_series(document, workspace) if document['workspace_version'] == 2
-                  else [document['odoo_version']])
+    configured = (config.declared_series(document, workspace)
+                  if document['workspace_version'] in config.SECTION_VERSIONS else [document['odoo_version']])
     def compared(found, other):
         if other != exceptions_of:
             return found
@@ -1521,8 +1705,8 @@ def series_ports(document: dict, workspace: Path) -> dict[int, tuple[str, Path]]
     with the first series and file that uses it: a new series' compose file must not publish one, nor
     its kept files use one."""
     taken = {}
-    configured = (config.declared_series(document, workspace) if document['workspace_version'] == 2
-                  else [document['odoo_version']])
+    configured = (config.declared_series(document, workspace)
+                  if document['workspace_version'] in config.SECTION_VERSIONS else [document['odoo_version']])
     for series in configured:
         tooling = config.series_tooling(document, workspace, series)
         for key, read in (('config', configured_port), ('compose', published_port)):
@@ -2293,6 +2477,9 @@ def apply_plan(plan: dict) -> int:
         changes.rollback()
         raise
     print(f'verified: {root} loads its configuration from {plan["workspace"]}', flush=True)
+    if plan.get('converted'):
+        print(f'next steps:\n  1. {program} --project {root} doctor')
+        return 0
     rerun = f'{program} setup --apply'
     # A series section (series_plan): a failed compile or uv venv undoes every change, the locks and the
     # directories made for the environment included, so the shared workspace file never keeps a section

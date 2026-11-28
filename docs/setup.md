@@ -27,6 +27,7 @@ oasis [--project <checkout>] setup [--series <x.y>] [--community <dir>] [--enter
 - [Anticipated problems](#anticipated-problems): python-ldap, module requirements, old source archives.
 - [What it creates and what it keeps](#what-it-creates-and-what-it-keeps): every file and directory.
 - [Another Odoo series](#another-odoo-series): a checkout of a series the workspace file has no section for.
+- [Converting to workspace_version 3](#converting-to-workspace_version-3): a version 1 or 2 file rewritten, nothing moved.
 - [The database account](#the-database-account): the generated account, one file, read by the service and Odoo.
 - [Next steps](#next-steps): what is left for you.
 - [setup or bootstrap](#setup-or-bootstrap): which one to run when.
@@ -123,6 +124,7 @@ question has an id that `--answer <id>=<value>` (repeatable) or `--answers <file
 | `series_exceptions` | `add` or `no` | [Modules of another series](#modules-of-another-series) |
 | `python_ldap` | `yes` or `no` | [python-ldap and OpenLDAP 2.6](#python-ldap-and-openldap-26) |
 | `development` | `add` or `none` | [What it infers and what it asks](#what-it-infers-and-what-it-asks) (a new workspace) |
+| `workspace_version` | `3` | [Converting to workspace_version 3](#converting-to-workspace_version-3) (a version 1 or 2 file) |
 | `requirement:<name>` | `add`, `override` or `skip` (the options it lists) | [Module requirements](#module-requirements) |
 
 ```json
@@ -193,7 +195,8 @@ An example, formatted:
 | `complete` | `false` when the plan stopped at a question it cannot go on without; `changes` is then empty. |
 | `ready_to_apply` | `complete` and no open question: `--apply` with the same flags and answers would run. |
 | `inferred` | Each value setup found, with its `origin`: `checkout` (`main`, `linked`, `outside git`), `workspace` (its directory; `new` or `existing`), `series`, `community`, `enterprise` (`null`: none), `name` (a new workspace), `db_port` (`a free port`, `from <odoo.conf>`, `from <compose file>`), `environment` (`new`, `existing`, `from --environment`, `answered`) and `python`. A plan that stopped lists what it found before. |
-| `changes` | Every change `--apply` would make, in order: `kind` (`mkdir`, `create`, `extend` (appended), `fill` (account variables filled in), `edit` (lines removed), `compile`, `environment`), `path`, and `summary` (its plan line). Never a value of the account. |
+| `changes` | Every change `--apply` would make, in order: `kind` (`mkdir`, `create`, `extend` (appended), `fill` (account variables filled in), `edit` (lines removed), `convert` (the workspace file rewritten as
+version 3), `compile`, `environment`), `path`, and `summary` (its plan line). Never a value of the account. |
 | `questions` | Every question the plan met: `id`, `text`, `options` (`value`, `label`), `recommended` (or `null`), `flag` (what answers it), and `answer` with its `origin` (`from --answer`, `from --answers`, `from --python` or `from --answer python` for both environment questions when `--python` or `--answer python=<x.y>` answers them, `answered` on a terminal, `recommended (no terminal)` for `workspace` and `development`), both `null` while it is open. |
 | `open` | The ids of the open questions. |
 | `lines` | The human plan, line by line (without the open questions, which are in `questions`). |
@@ -698,6 +701,43 @@ whose code parses has no line. The check is best-effort, since setup never runs 
 the grammar of a Python knows `match`, `except*` and type parameters, not every change.
 [`oasis doctor`](checking-environment.md#the-environments-python-and-the-code) compiles the code with the
 environment's own Python (`code_python`).
+
+## Converting to workspace_version 3
+
+`oasis setup --answer workspace_version=3` (v0.22.0) plans the conversion of a `workspace_version` 1 or 2 file
+to [version 3](workspace-file.md#one-section-per-series-workspace_version-3), one section per series, and
+`--apply` with the same answer writes it. It is the only change of that plan, and it moves nothing: the
+environments, the PostgreSQL volumes and compose projects, the logs and the filestore stay where they are,
+and every checkout resolves to the same paths as before.
+
+- The file is rewritten whole, its mode kept and its comments not kept: `workspace_version = 3`, `[tooling]`
+  with only `agent_destructive` (when set), `[development]`, named `[environments]` (only their `path`) and
+  every other table as it was, then one `[series."<x.y>"]` per series the file configures (version 1: its
+  `odoo_version`; version 2: its default series and each section) with the keys that series reads today:
+  `[tooling]` with the section over it and `{series}` replaced (version 3 does not replace it).
+- Every path is written with its current value: `community` and `enterprise` from the
+  [machine file](workspace-file.md#machine-file) when the file sets none (`enterprise = false` is kept), `logs`
+  at its default without one (`logs`; `logs/<x.y>` with version 2), and `data_dir`, without one, where Odoo
+  keeps the data today: the `data_dir` of the series' `odoo.conf` (read as Odoo reads it), else Odoo's default
+  data directory resolved now (`$XDG_DATA_HOME/Odoo`, else `~/.local/share/Odoo`; `/var/lib/odoo` without a
+  home directory), written absolute. The plan names where each came from.
+- Dropped, and listed: the `python` of a section or of a named environment (version 3 reads no Python: the
+  checkouts that used it get the series' default `PYTHON_VERSION`), any other key version 3 does not read,
+  and the `[series]` tables of a version 1 file, which it never read.
+- The plan shows `convert <file> from workspace_version <v> to workspace_version 3 (the file is rewritten whole
+  and its comments are not kept; no file or folder is moved):` with the whole new file, then where the
+  implicit values came from and what is dropped. It is checked before anything is written: the new file must
+  read back as written, pass the version 3 checks, give every series (with each named environment) the same
+  values, and load for the checkout; otherwise it is refused (exit 2), for example `Cannot convert <file> to
+  workspace_version 3: the path environments/acme-{series} of environments."default" uses {series}, which
+  workspace_version 3 does not replace (its named environments are shared by every section); edit the file
+  yourself.` A version 2 checkout that relied on the default series (no `odoo_version` in its
+  `oasis-checkout.toml`, no module manifest of a configured series) is refused the same way: set its
+  `odoo_version` first.
+- `--apply` verifies that the checkout loads the new file (a failure gives the file back its bytes) and names
+  `doctor` as the next step. Other options are refused, `Invalid answer <v> for workspace_version: answer 3.`
+  and `<file> is already workspace_version 3: setup converts only versions 1 and 2.` too. `setup` and
+  `setup --apply` stay Tier A.
 
 ## The database account
 
