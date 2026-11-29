@@ -15,7 +15,7 @@ USAGE = 'Usage: lint-module <module>'
 HELP = USAGE + '''
 
 Lint one whole module from the configured project addon roots.
-Requires tooling.lint_rcfile and the configured isolated Python environment
+Requires lint_rcfile in the series section and the configured isolated Python environment
 with pylint and pylint-odoo supporting the declared Odoo version; pylint
 targets the environment's own Python, whatever its version (--py-version).
 The rcfile and plugins must be trusted and their paths authorized.
@@ -88,7 +88,7 @@ def main():
         rcvalue = tooling.get('lint_rcfile')
         if not isinstance(rcvalue, str) or not rcvalue.strip() or any(
                 ord(char) < 32 or ord(char) == 127 for char in rcvalue):
-            return fail('Declare a nonempty tooling.lint_rcfile without control characters.')
+            return fail('Declare a nonempty lint_rcfile in the series section without control characters.')
         rcfile = (base / rcvalue).resolve()
         if not rcfile.is_file():
             return fail('Lint rcfile not found: ' + str(rcfile))

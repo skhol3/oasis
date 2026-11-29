@@ -185,7 +185,7 @@ An example, formatted:
 | `checkout` | The checkout setup plans for. |
 | `complete` | `false` when the plan stopped at a question it cannot go on without; `changes` is then empty. |
 | `ready_to_apply` | `complete` and no open question: `--apply` with the same flags and answers would run. |
-| `inferred` | Each value setup found, with its `origin`: `checkout` (`main`, `linked`, `outside git`), `workspace` (its directory; `new` or `existing`), `series`, `community`, `enterprise` (`null`: none), `name` (a new workspace), `db_port` (`a free port`, `from <odoo.conf>`, `from <compose file>`; when docker could not be checked, the question `db_port`: `from --answer db_port`, `answered`, `open`) and `environment` (a new workspace or series section: `from --environment`, `from --answer environment`, `answered`, `open`; an existing configuration: `existing` or `missing`); `python` is no longer listed (v0.22.0). A plan that stopped lists what it found before. |
+| `inferred` | Each value setup found, with its `origin`: `checkout` (`main`, `linked`, `outside git`), `workspace` (its directory; `new` or `existing`), `series`, `community`, `enterprise` (`null`: none), `name` (a new workspace), `db_port` (`a free port`, `from <odoo.conf>`, `from <compose file>`; when docker could not be checked, the question `db_port`: `from --answer db_port`, `answered`, `open`) and `environment` (a new workspace or series section: `from --environment`, `from --answer environment`, `from --answers environment`, `answered`, `open`; an existing configuration: `existing` or `missing`); `python` is no longer listed (v0.22.0). A plan that stopped lists what it found before. |
 | `changes` | Every change `--apply` would make, in order: `kind` (`mkdir`, `create`, `extend` (appended), `fill` (account variables filled in), `edit` (lines removed), `convert` (the workspace file rewritten as version 3); since v0.22.0 never `compile` nor `environment`), `path`, and `summary` (its plan line). Never a value of the account. |
 | `questions` | Every question the plan met: `id`, `text`, `options` (`value`, `label`), `recommended` (or `null`), `flag` (what answers it), and `answer` with its `origin` (`from --answer`, `from --answers`, `from --environment` or `from --answer environment` for the environment, `answered` on a terminal, `recommended (no terminal)` for `workspace` and `development`), both `null` while it is open. |
 | `open` | The ids of the open questions. |
@@ -446,7 +446,7 @@ what is missing.`):
   says `kept the environment <dir>`.
 - A path where nothing exists yet is written as given, and the plan says `not created: the environment <dir>
   (setup never creates one): create it with your own tool (uv or pip), then run oasis --project <checkout>
-  doctor`; after `--apply` the first [next step](#next-steps) says the same.
+  doctor`; after `--apply` the first [next step](#next-steps) says to create it with your own tool (uv or pip), after which doctor says what it is missing.
 - Without a terminal (`--plan --json` included) it is an [open question](#questions-and-answers) until
   answered: `open question environment: The Python environment of Odoo 19.0: an existing one (a directory with
   pyvenv.cfg) or where you will create it; a path relative to <workspace directory>, or absolute. Answer with

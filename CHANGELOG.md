@@ -44,6 +44,9 @@ names) may still change in a minor release; every such change is listed here und
 - The Odoo runtime refusal now ends `Point community under [series."<x.y>"] at an Odoo <x.y> source, then
   check it with oasis doctor.`, and `setup-postgres` names the env file `series."<x.y>".env_file` (in its
   missing-file error and in the compose output it hides the path from) instead of `[tooling].env_file`.
+- The help of test-module, verify-module, update-module and gc, and lint-module's rcfile refusal (`Declare a
+  nonempty lint_rcfile in the series section without control characters.`), name the keys of the series section
+  instead of `[tooling]` / `tooling.` keys.
 - Contract change: every command but `setup` refuses a `workspace_version` 1 or 2 file (exit 2) with `<file> is
   workspace_version <v>; oasis reads only workspace_version 3: run oasis --project <checkout> setup --plan to see
   its conversion, then setup --apply.`; `doctor` reports it as `FAIL configuration` with `fix: oasis --project
@@ -62,10 +65,11 @@ names) may still change in a minor release; every such change is listed here und
 - Contract change: the environment is the user's. The question `environment` takes a path, relative to the
   workspace or absolute: an existing environment (a `pyvenv.cfg`, never run) or where the user will create one
   (`not created: the environment <dir> (setup never creates one): create it with your own tool (uv or pip), then
-  run oasis --project <checkout> doctor`, also the first next step); an answer that starts with `~` or holds
+  run oasis --project <checkout> doctor`; after `--apply` the first next step says to create it with the user's own tool, then doctor says
+  what it is missing); an answer that starts with `~` or holds
   `{series}` is refused. Named environments hold only `path`. `setup --apply` on an existing file no longer creates
   a missing environment. `--plan --json`: `inferred.python` is gone and `inferred.environment.origin` is `from
-  --environment`, `from --answer environment`, `answered` or `open` (`existing` or `missing` for an existing
+  --environment`, `from --answer environment`, `from --answers environment`, `answered` or `open` (`existing` or `missing` for an existing
   configuration).
 - Contract change: any Python passes. `doctor`'s `python` check passes any version (`FAIL python=missing` and
   `FAIL python=unavailable` say to create or repair the environment with your own tool), `doctor --environment`

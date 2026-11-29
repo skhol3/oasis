@@ -199,7 +199,7 @@ An overlay or allowlist that names an `odoo19_*` tool needs the `oasis_*` name; 
 overlay. Only the `OASIS_*` variables are read: a legacy `ODOO19_*` one (`ODOO19_PROJECT_ROOT`,
 `ODOO19_ENTRYPOINT`, `ODOO19_TOOLS_DIR`, `ODOO19_COMPOSE_LOCK_TIMEOUT`) is ignored, and neither the entry point nor
 a project wrapper sets one. A workspace without `[tooling].logs` keeps its logs in `logs` next to
-`oasis-workspace.toml`, as `oasis setup` writes the key (`logs/<x.y>` with `workspace_version = 2`), no longer in
+`oasis-workspace.toml`, as `oasis setup` writes the key (`logs/<x.y>` with `workspace_version = 2`, until v0.22.0), no longer in
 each checkout's `dev/logs/odoo19/`: runs already there stay where they are and are no longer read by
 `oasis_test_summary` (the runs before 0.8.0 under `<logs>/odoo19/` still are, until v0.21.0). The legacy
 `.odoo19-agent.toml` is still refused naming `oasis migrate` (until v0.21.0, which removed the refusal and `oasis
@@ -349,7 +349,7 @@ and keeps no locks. Any Python passes `doctor`, `start` and `lint-module` (Odoo 
   the first next step names it); `~` and `{series}` are refused. setup writes no `runtime.in`, `dev.in`,
   `overrides.txt`, lock or `lock.sha256` and no `.oasis-created` mark (existing ones are left alone), no
   `requirements` key, and runs no uv. `--plan --json`: `inferred.python` is gone, `inferred.environment.origin`
-  is `from --environment`, `from --answer environment`, `answered` or `open` (`existing` or `missing` for an
+  is `from --environment`, `from --answer environment`, `from --answers environment`, `answered` or `open` (`existing` or `missing` for an
   existing configuration), `changes` never hold `compile` nor `environment`, and the new kind `convert` is the
   conversion. A script that passed `--answer environment=create --python <x.y>` passes `--environment <path>`.
 - doctor: the `code_python` check and its lines are gone, `python` passes any version (`FAIL python=<found>
@@ -369,7 +369,10 @@ Contract change in v0.22.0 (S7): `oasis start --help` (or `-h`) alone prints oas
 odoo-bin's (with other options, such as `--version`, they still reach odoo-bin); `restart` without `--dev` keeps the running server's `--dev`
 features; setup skips a port that any container docker knows publishes, running or stopped, and asks `db_port`
 (`--answer db_port=<port>`) when docker cannot tell (it never starts docker); `doctor` names `recreate-postgres-volume`
-only when a running container of the checkout's compose project publishes the port `odoo.conf` connects to.
+only when a running container of the checkout's compose project publishes the port `odoo.conf` connects to. Messages
+name the version 3 keys: the Odoo runtime refusal says `Point community under [series."<x.y>"] at an Odoo <x.y>
+source`, setup-postgres hides the env file as `series."<x.y>".env_file`, and the help of test-module,
+verify-module, update-module, gc and lint-module names the keys of the series section.
 
 ## Documentation
 

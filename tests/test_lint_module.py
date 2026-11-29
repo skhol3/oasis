@@ -148,7 +148,7 @@ raise SystemExit(int(os.environ.get('LINT_EXIT', '0')))
                             'lint_rcfile = "bad\\nname"\n'):
             self.profile.write_text(original.replace("lint_rcfile = 'lint rules/.pylintrc'\n", declaration))
             with self.subTest(declaration=declaration):
-                self.rejected(('coffee',), 'Declare a nonempty tooling.lint_rcfile without control characters.')
+                self.rejected(('coffee',), 'Declare a nonempty lint_rcfile in the series section without control characters.')
         self.profile.write_text(original.replace("lint rules/.pylintrc", 'absent'))
         self.rejected(('coffee',), 'Lint rcfile not found: ' + str(self.root / 'absent'))
 
@@ -212,7 +212,7 @@ data_dir = 'data'
                 if not self.profile.exists():
                     self.profile.write_text('')
                 self.use_workspace(declaration)
-                self.rejected(('coffee',), 'Declare a nonempty tooling.lint_rcfile without control characters.')
+                self.rejected(('coffee',), 'Declare a nonempty lint_rcfile in the series section without control characters.')
         self.profile.write_text('')
         # Relative to the workspace directory, not to the checkout.
         self.use_workspace("lint_rcfile = 'lint rules/.pylintrc'\n")
