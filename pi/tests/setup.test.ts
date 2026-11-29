@@ -250,7 +250,7 @@ test("formatSetupReport: a plan ready to apply, nothing to set up, a refusal and
 });
 
 test("formatSetupReport: the path questions of a workspace_version 3 plan are open questions with the layout", () => {
-  // `oasis setup --answer workspace_version=3 --plan --json` (v0.22.0 S2): each path is a question by its key.
+  // `oasis setup --plan --json` (v0.22.0 S2, T8): each path of the version 3 section is a question by its key.
   const paths: [string, string, string][] = [
     ["config", "The odoo.conf of Odoo 19.0", ".oasis/config/19.0/odoo.conf"],
     ["env_file", "The env file of Odoo 19.0 (its database account)", ".oasis/config/19.0/.env"],

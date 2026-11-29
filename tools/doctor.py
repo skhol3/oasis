@@ -471,8 +471,7 @@ account names its fix; a service that does not answer is a WARN whose fix is set
 series exceptions, and that the workspace's series share no database port, prefixes, compose
 project or env file.
 Prints PASS|WARN|FAIL <check>[=<value>] per check, `  fix: <command or action>` after each FAIL,
-and doctor_failures=<n>; exit 1 when n > 0. A module of another series names first, when setup would
-propose it, `setup --answer series_exceptions=add --apply`.
+and doctor_failures=<n>; exit 1 when n > 0.
 Never starts services or prints file contents or values; it connects only to check that account.
 
 --environment runs the environment checks instead (v0.16.0 S5): --quick (the default) checks that the

@@ -64,7 +64,7 @@ class GeneratedAccountTests(unittest.TestCase):
     def test_setup_generates_the_account_in_one_0600_file_and_never_prints_it(self):
         result = self.setup_cmd('--apply', '--community', str(self.source), '--no-enterprise', *test_setup.CREATE)
         self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
-        config = self.checkout / '.oasis/config'
+        config = self.checkout / '.oasis/config/19.0'
         env_file, conf = config / '.env', config / 'odoo.conf'
         user, password = account_lines(env_file)
         self.assertEqual(user, 'ODOO_DB_USER=oasis_shop')
@@ -85,9 +85,9 @@ class GeneratedAccountTests(unittest.TestCase):
         shutil.copytree(self.checkout, other, symlinks=True,
                         ignore=shutil.ignore_patterns('.oasis', 'oasis-workspace.toml'))
         self.checkout = other
-        again = self.setup_cmd('--apply', *test_setup.CREATE)
+        again = self.setup_cmd('--apply', '--community', str(self.source), '--no-enterprise', *test_setup.CREATE)
         self.assertEqual((again.returncode, again.stderr), (0, ''), again.stdout)
-        self.assertNotEqual(account_lines(other / '.oasis/config/.env')[1], password)
+        self.assertNotEqual(account_lines(other / '.oasis/config/19.0/.env')[1], password)
 
     def test_a_kept_odoo_conf_with_an_account_gives_the_new_env_file_its_values(self):
         project = self.existing_workspace()

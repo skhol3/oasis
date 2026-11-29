@@ -5,7 +5,8 @@ setup asks the path of the environment, recommended at its place in the layout: 
 used as --environment uses it (an existing path must be a Python environment, else the error is shown and the
 question asked again). It asks no Python and creates nothing. End of input or Ctrl-C at a question changes
 nothing. Without a terminal the question is open with the same recommended answer until answered
-(tests/test_setup_environment.py).
+(tests/test_setup_environment.py). The path questions of the version 3 section (v0.22.0 T8) are answered with the
+recommended layout (tests/test_setup_version3.py asks them on a terminal).
 
 The terminal is a pseudo-terminal (pty) that is the controlling terminal of the setup process, with
 echo off so what is read from it is exactly what setup writes to standard error; every directory is
@@ -122,10 +123,11 @@ class NewWorkspacePromptTests(unittest.TestCase):
     existing_environment = test_setup.SetupTests.existing_environment
 
     def terminal(self, *arguments, steps=()):
-        return on_terminal(['--project', str(self.checkout), 'setup', *arguments], self.env, self.scratch, steps)
+        return on_terminal(['--project', str(self.checkout), 'setup', *arguments, *test_setup.PATHS], self.env,
+                           self.scratch, steps)
 
     def prompt(self):
-        return environment_prompt('19.0', self.checkout, '.oasis/venv')
+        return environment_prompt('19.0', self.checkout, '.oasis/venv/19.0')
 
     def development(self):
         return development_prompt(self.checkout / 'oasis-workspace.toml')
@@ -146,8 +148,8 @@ class NewWorkspacePromptTests(unittest.TestCase):
             (self.prompt(), f'{environment}\n'.encode()), (self.development(), b'\n')))
         self.assertEqual((status, written), (0, self.prompt() + self.development()), stdout)
         self.assertIn(f'kept the environment {environment}\nverified: {self.checkout} loads', stdout)
-        self.assertEqual(workspace.read_text(), test_setup.WORKSPACE.format(base='.oasis/').replace(
-            "environment = '.oasis/venv'", f"environment = '{environment}'"))
+        self.assertEqual(workspace.read_text(), test_setup.WORKSPACE.format(base='.oasis/', source=self.source).replace(
+            "environment = '.oasis/venv/19.0'", f"environment = '{environment}'"))
         self.assertFalse((self.scratch / 'python-ran').exists())
         self.assertFalse(self.log.exists())
 
@@ -167,12 +169,14 @@ class NewWorkspacePromptTests(unittest.TestCase):
     def test_the_development_question_takes_none_and_asks_again_after_another_answer(self):
         # v0.16.0 S6: Enter adds [development] (the tests above); none leaves it out, anything else is asked again.
         prompt = self.development()
-        status, stdout, written = self.terminal('--apply', *test_setup.CREATE, '--community', str(self.source),
-                                                '--no-enterprise', steps=((prompt, b'maybe\n'), (prompt, b'none\n')))
+        status, stdout, written = self.terminal('--apply', '--environment', '.oasis/venv/19.0', '--community',
+                                                str(self.source), '--no-enterprise',
+                                                steps=((prompt, b'maybe\n'), (prompt, b'none\n')))
         self.assertEqual(status, 0, written + stdout)
         self.assertEqual(written, prompt + 'Answer add or none, or Enter for add.\n' + prompt)
         self.assertEqual((self.checkout / 'oasis-workspace.toml').read_text(),
-                         test_setup.WORKSPACE.format(base='.oasis/').replace(test_setup.DEVELOPMENT, ''))
+                         test_setup.WORKSPACE.format(base='.oasis/', source=self.source).replace(
+                             test_setup.DEVELOPMENT, ''))
         self.assertIn("add these lines to", stdout)
 
     def test_end_of_input_or_ctrl_c_at_a_question_changes_nothing(self):
@@ -215,7 +219,6 @@ class SeriesPromptTests(unittest.TestCase):
     git = test_setup_series.SeriesSetupTests.git
     odoo_source = test_setup_series.SeriesSetupTests.odoo_source
     make_module = test_setup_series.SeriesSetupTests.make_module
-    write_machine = test_setup_series.SeriesSetupTests.write_machine
     series_files = test_setup_series.SeriesSetupTests.series_files
     setup_cmd = test_setup_series.SeriesSetupTests.setup_cmd
     reader = test_setup_series.SeriesSetupTests.reader
@@ -232,13 +235,12 @@ class SeriesPromptTests(unittest.TestCase):
         return on_terminal(['--project', str(self.checkout), 'setup', *arguments], self.env, self.scratch, steps)
 
     def prompt(self):
-        return environment_prompt('15.0', self.project, 'environments/cc-15.0')
+        return environment_prompt('15.0', self.project, 'venv/15.0')
 
     def sources(self):
-        return ('--community', str(self.source15), '--no-enterprise', *self.SOURCE)
+        return ('--community', str(self.source15), '--no-enterprise', *self.SOURCE, *test_setup_series.PATHS)
 
     def test_on_a_terminal_the_plan_asks_and_enter_gives_the_plan_of_the_recommended_answer(self):
-        self.workspace.write_text(test_setup_series.V1)
         before = self.tree()
         status, stdout, written = self.terminal(*self.sources(), steps=((self.prompt(), b'\n'),))
         self.assertEqual((status, stdout), (0, self.new_plan(self.port_of(stdout)) + DRY_RUN), written)
@@ -247,7 +249,6 @@ class SeriesPromptTests(unittest.TestCase):
         self.assertFalse(self.log.exists())
 
     def test_end_of_input_or_ctrl_c_at_a_question_changes_nothing(self):
-        self.workspace.write_text(test_setup_series.V1)
         before = self.tree()
         for name, steps, status, tail in (
                 ('end of input, environment', ((self.prompt(), b'\x04'),), 2, NO_ANSWER),

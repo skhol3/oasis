@@ -264,6 +264,28 @@ class DependencyCheckTests(unittest.TestCase):
         self.assertTrue(stderr.startswith(self.expected(
             ('lxml', 'requirements.txt'), ('pywin-oasis', 'coffee manifest'), ('tea-oasis', 'tea manifest'))), stderr)
 
+    def test_a_version3_section_reads_its_requirements_directory_only_when_set(self):
+        # v0.22.0 T8 (L18): requirements is optional in a workspace_version 3 section; set, its runtime.in and dev.in
+        # are read; without it only Odoo's requirements.txt and the manifests are.
+        self.real_environment()
+        section = ('workspace_version = 3\n\n[series."19.0"]\ncommunity = \'../../source/odoo\'\n'
+                   "environment = '../../environments/example'\nconfig = 'dev/odoo.conf'\nenv_file = 'dev/.env'\n"
+                   "compose = 'dev/compose.yml'\naddons_paths = ['.']\ndb_service = 'db'\ndev_prefix = 'cc_dev_'\n"
+                   "test_prefix = 'cc_test_'\nlogs = 'logs'\ndata_dir = 'data'\n")
+        runtime = self.root / 'dev/requirements/runtime.in'
+        runtime.parent.mkdir()
+        runtime.write_text('runtime-oasis\n')
+        workspace = self.root / 'oasis-workspace.toml'
+        for text, names in ((section, (('lxml', 'requirements.txt'),)),
+                            (section + "requirements = 'dev/requirements'\n",
+                             (('lxml', 'requirements.txt'), ('runtime-oasis', str(runtime))))):
+            with self.subTest(requirements='requirements =' in text):
+                workspace.write_text(text)
+                code, stdout, stderr, _log = self.cli('oasis', 'doctor', '--environment', '--quick')
+                self.assertEqual(code, 1, stdout + stderr)
+                self.assertTrue(stdout.endswith('environment_failures=1\n'), stdout)
+                self.assertTrue(stderr.startswith(self.expected(*names)), stderr)
+
     def test_an_answer_the_check_does_not_read_is_unchecked(self):
         # The environment's Python failed (a traceback, an old Python): one counted FAIL, never a PASS.
         self.prepare()

@@ -1,11 +1,11 @@
-"""`oasis setup --answer workspace_version=3` writes workspace_version 3 (v0.22.0 S2, S3; T3).
+"""`oasis setup` writes workspace_version 3 (v0.22.0 S2, S3; T3, T8: the only format it writes).
 
 A new workspace, or a new series of a version 3 file, gets one [series."x.y"] section with every path asked as an
-open question whose recommended answer is the layout: config/<x.y>/{odoo.conf,.env,compose.yml,requirements},
-logs/<x.y> and data/<x.y> (under .oasis/ when the workspace is the clone), the addons paths of the checkout, the
-Odoo source found near the checkout. The machine file is neither read nor written, the environment is a path
-recommended at venv/<x.y> (v0.22.0 S5: never created), and an existing env file keeps its values. Without the
-answer the v1 flow is unchanged (tests/test_setup.py).
+open question whose recommended answer is the layout: config/<x.y>/{odoo.conf,.env,compose.yml}, logs/<x.y> and
+data/<x.y> (under .oasis/ when the workspace is the clone), the addons paths of the checkout, the Odoo source found
+near the checkout. The machine file is neither read nor written, the environment is a path recommended at
+venv/<x.y> (v0.22.0 S5: never created), no requirements key is written (T8, L18), and an existing env file keeps its
+values. --answer workspace_version=3, which asked for it before T8, is still taken and changes nothing.
 
 Every directory is scratch, through the fixtures of tests/test_setup.py (fake uv, scratch XDG_CONFIG_HOME and HOME,
 git without configuration); the terminal ones run on a pseudo-terminal (tests/test_setup_prompt.py).
@@ -30,14 +30,14 @@ SOURCES = ('--no-enterprise',)
 def environment(base, series='19.0'):
     """The recommended answer of the environment question of a version 3 section (v0.22.0 S5), as an agent relays it."""
     return ('--environment', f'{base}venv/{series}')
-PATHS = ('config', 'env_file', 'compose', 'requirements', 'addons_paths', 'logs', 'data_dir')
+PATHS = ('config', 'env_file', 'compose', 'addons_paths', 'logs', 'data_dir')
 HEADER = ('# Written by oasis setup: one section per series, every path written in it (workspace_version 3).\n'
           '# Paths are relative to this file, addons_paths to each checkout (docs/setup.md#writing-workspace_version-3).\n')
 SECTION_COMMENT = ('# Added by oasis setup: the Odoo {series} checkouts, every path written in their section '
                    '(docs/setup.md#writing-workspace_version-3).\n')
 TEXTS = {'config': 'The odoo.conf of Odoo {series}', 'env_file': 'The env file of Odoo {series} (its database account)',
          'compose': 'The compose file of Odoo {series} (its PostgreSQL service)',
-         'requirements': 'The requirements directory of Odoo {series}', 'logs': 'The logs directory of Odoo {series}',
+         'logs': 'The logs directory of Odoo {series}',
          'data_dir': "The data directory of Odoo {series} (Odoo's filestore and sessions)"}
 DRY_RUN = 'dry run: nothing changed; run with --apply to set up\n'
 
@@ -45,8 +45,7 @@ DRY_RUN = 'dry run: nothing changed; run with --apply to set up\n'
 def layout(base, series='19.0'):
     """The recommended answers of the path questions, base the .oasis/ prefix of a workspace in the clone."""
     return {'config': f'{base}config/{series}/odoo.conf', 'env_file': f'{base}config/{series}/.env',
-            'compose': f'{base}config/{series}/compose.yml', 'requirements': f'{base}config/{series}/requirements',
-            'addons_paths': '.', 'logs': f'{base}logs/{series}', 'data_dir': f'{base}data/{series}'}
+            'compose': f'{base}config/{series}/compose.yml', 'addons_paths': '.', 'logs': f'{base}logs/{series}', 'data_dir': f'{base}data/{series}'}
 
 
 def answers(values):
@@ -67,7 +66,7 @@ def section(source, paths, environment, series='19.0', prefix='shop'):
     addons = ', '.join(f"'{path}'" for path in paths['addons_paths'].split(','))
     return (f'[series."{series}"]\ncommunity = \'{source}\'\nenvironment = \'{environment}\'\n'
             f"config = '{paths['config']}'\nenv_file = '{paths['env_file']}'\ncompose = '{paths['compose']}'\n"
-            f"requirements = '{paths['requirements']}'\naddons_paths = [{addons}]\ndb_service = 'db'\n"
+            f"addons_paths = [{addons}]\ndb_service = 'db'\n"
             f"dev_prefix = '{prefix}_dev_'\ntest_prefix = '{prefix}_test_'\nlogs = '{paths['logs']}'\n"
             f"data_dir = '{paths['data_dir']}'\n")
 
@@ -189,7 +188,7 @@ class Version3SetupTests(unittest.TestCase):
                                                        'PYTHON_VERSION', 'ODOO_SOURCE')},
                          {'WORKSPACE_VERSION': '3', 'ODOO_CONFIG': f'{oasis}/config/19.0/odoo.conf',
                           'ENV_FILE': f'{oasis}/config/19.0/.env', 'COMPOSE_FILE': f'{oasis}/config/19.0/compose.yml',
-                          'REQUIREMENTS_DIR': f'{oasis}/config/19.0/requirements', 'LOGS_DIR': f'{oasis}/logs/19.0',
+                          'REQUIREMENTS_DIR': '', 'LOGS_DIR': f'{oasis}/logs/19.0',
                           'DATA_DIR': f'{oasis}/data/19.0', 'PROJECT_ENVIRONMENT': f'{oasis}/venv/19.0',
                           'PYTHON_VERSION': '3.12', 'ODOO_SOURCE': str(self.source)})
         self.assertRegex((oasis / 'config/19.0/.env').read_text(), test_setup.ENV_FILE)
@@ -297,16 +296,35 @@ class Version3SetupTests(unittest.TestCase):
                             'commas.', before)
         self.assert_refused(self.setup_cmd('--answer', 'workspace_version=2', '--community', str(self.source),
                                            *SOURCES), 'Invalid answer 2 for workspace_version: answer 3.', before)
+        # requirements is no longer asked (v0.22.0 T8, L18): its answer is an unknown question.
+        self.assert_refused(self.setup_cmd(*base, '--answer', 'requirements=config/19.0/requirements'),
+                            '--answer: unknown question requirements (setup asks series, community, enterprise, '
+                            'environment, workspace, series_exceptions, development, workspace_version, config, '
+                            'env_file, compose, addons_paths, logs and data_dir).', before)
 
-    def test_without_workspace_version_3_a_path_answer_is_not_asked(self):
-        # PRESERVE: the v1 flow asks no path; an answer to one is refused as unused.
-        before = self.tree()
-        result = self.setup_cmd('--community', str(self.source), *SOURCES, *test_setup.CREATE,
-                                '--answer', 'config=etc/odoo.conf')
-        self.assertEqual((result.returncode, result.stdout), (2, ''))
-        self.assertEqual(result.stderr, 'ERROR: --answer: setup does not ask config for this checkout; nothing '
-                                        'changed: drop it.\n')
-        self.assertEqual(self.tree(), before)
+    # -- the default (v0.22.0 T8) ---------------------------------------------------------------
+
+    def test_a_new_workspace_is_version3_without_the_answer(self):
+        paths = layout('.oasis/')
+        arguments = ('--community', str(self.source), *SOURCES, *environment('.oasis/'), *answers(paths))
+        plan = json.loads(self.setup_cmd(*arguments, '--plan', '--json').stdout)
+        self.assertEqual((plan['complete'], plan['ready_to_apply'], plan['open']), (True, True, []))
+        self.assertNotIn('workspace_version', [question['id'] for question in plan['questions']])
+        # The answer that asked for version 3 before T8 is taken and changes nothing.
+        ports = lambda text: re.sub(r'\b\d{4}\b', 'P', text)  # noqa: E731
+        plain, answered = self.setup_cmd(*arguments), self.setup_cmd(*V3, *arguments)
+        self.assertEqual((plain.returncode, plain.stderr, answered.returncode, answered.stderr), (0, '', 0, ''))
+        self.assertEqual(ports(plain.stdout), ports(answered.stdout))
+        result = self.setup_cmd(*arguments, '--apply')
+        port = self.port_of(result.stdout)
+        workspace = self.checkout / 'oasis-workspace.toml'
+        self.assertEqual((result.returncode, result.stderr), (0, ''))
+        self.assertTrue(result.stdout.startswith(self.plan_lines(port, self.checkout, paths, '.oasis/venv/19.0')),
+                        result.stdout)
+        self.assertEqual(workspace.read_text(), workspace_text(self.source, paths, '.oasis/venv/19.0'))
+        self.assertNotIn('requirements', workspace.read_text())
+        self.assertFalse(self.machine.exists())
+        self.assertEqual(self.reader(self.checkout)['WORKSPACE_VERSION'], '3')
 
     # -- a terminal -------------------------------------------------------------------------------
 
@@ -316,9 +334,10 @@ class Version3SetupTests(unittest.TestCase):
         steps = [(f'{question_text(key, "19.0", self.checkout)} [Enter: {recommended[key]}]: ', b'\n')
                  for key in PATHS]
         # A wrong answer is asked again.
-        steps[4:5] = [(steps[4][0], b'.,\n'),
-                      ('Invalid answer ., for addons_paths: answer paths relative to each checkout, separated by '
-                       f'commas.\n{steps[4][0]}', b'\n')]
+        at = PATHS.index('addons_paths')
+        steps[at:at + 1] = [(steps[at][0], b'.,\n'),
+                            ('Invalid answer ., for addons_paths: answer paths relative to each checkout, separated by '
+                             f'commas.\n{steps[at][0]}', b'\n')]
         steps += [(environment_prompt('19.0', self.checkout, '.oasis/venv/19.0'), b'\n'), ('[Enter: add]: ', b'\n')]
         status, stdout, written = on_terminal(['--project', str(self.checkout), 'setup', *V3, '--community',
                                                str(self.source), '--no-enterprise'], self.env, self.scratch, steps)
@@ -362,13 +381,17 @@ class Version3SeriesTests(unittest.TestCase):
                                *args], capture_output=True, text=True, env=self.env, stdin=subprocess.DEVNULL,
                               cwd=self.scratch)
 
-    def test_without_the_answer_a_new_series_of_a_version3_file_is_refused(self):
-        before = self.tree()
-        self.assert_refused(self.setup15('--community', str(self.source15), *SOURCES),
-                            f'{self.checkout15} is an Odoo 15.0 checkout (from the module manifests) and {self.workspace} '
-                            'is a workspace_version 3 file with no [series."15.0"] section: pass --answer '
-                            'workspace_version=3 to add one, every path asked (docs/setup.md#writing-workspace_version-3).',
-                            before)
+    def test_without_the_answer_a_new_series_of_a_version3_file_gets_its_section(self):
+        # v0.22.0 T8: the answer is no longer needed; with it the plan is the same.
+        arguments = ('--community', str(self.source15), *SOURCES, *environment('', '15.0'), *answers(layout('', '15.0')))
+        plain, answered = self.setup15(*arguments), self.setup15(*V3, *arguments)
+        self.assertEqual((plain.returncode, plain.stderr), (0, ''), plain.stdout)
+        ports = lambda text: re.sub(r'\b\d{4}\b', 'P', text)  # noqa: E731
+        self.assertEqual(ports(plain.stdout), ports(answered.stdout))
+        result = self.setup15(*arguments, '--apply')
+        self.assertEqual((result.returncode, result.stderr), (0, ''))
+        self.assertEqual(self.workspace.read_text(), self.original + '\n' + SECTION_COMMENT.format(series='15.0')
+                         + section(self.source15, layout('', '15.0'), 'venv/15.0', '15.0', 'shop15'))
 
     def test_the_answer_appends_a_section_with_every_path_asked(self):
         before19 = self.reader(self.checkout)

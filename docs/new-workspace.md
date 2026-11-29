@@ -16,11 +16,12 @@ key is [Workspace file](workspace-file.md).
 - [Paths](#paths) and [Environments](#environments): the rules for the values.
 - [Adding a worktree](#adding-a-worktree): a second checkout with its own databases.
 
-With `--answer workspace_version=3` (v0.22.0, opt-in), `setup` writes the new workspace file as
-[workspace_version 3](workspace-file.md#one-section-per-series-workspace_version-3) instead: no machine file, and
-every path of the series asked, recommended as `config/<x.y>/`, `logs/<x.y>` and `data/<x.y>` next to
-`oasis-workspace.toml` ([Writing workspace_version 3](setup.md#writing-workspace_version-3)). The steps below
-describe the default, version 1.
+Since v0.22.0 `setup` writes the new workspace file as
+[workspace_version 3](workspace-file.md#one-section-per-series-workspace_version-3), the only format it writes: no
+machine file, the Odoo source and every path of the series asked, recommended as `config/<x.y>/`, `logs/<x.y>` and
+`data/<x.y>` next to `oasis-workspace.toml` ([Writing workspace_version 3](setup.md#writing-workspace_version-3)),
+and a version 1 or 2 file gets its [conversion](setup.md#converting-to-workspace_version-3). The steps and examples
+below still show the version 1 file and the machine file of earlier releases.
 
 ## Before you start
 

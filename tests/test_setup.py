@@ -1,9 +1,10 @@
 """`oasis setup [--apply]` on synthetic checkouts (v0.14.0 S1, S6, S7, S9, S10; L12).
 
-Every directory lives in a fresh system temp directory: git runs with an empty configuration and a
-ceiling at the scratch directory, the machine file is looked for under a scratch XDG_CONFIG_HOME
-(HOME is scratch too), and uv is a fake that records any call (setup makes none since v0.22.0 S5), so
-nothing reads or writes a real project, the real ~/.config or a package index.
+Since v0.22.0 T8 setup writes only workspace_version 3 (tests/test_setup_version3.py): a new workspace gets one
+section with every path answered, and an existing configuration is a version 3 file. Every directory lives in a fresh
+system temp directory: git runs with an empty configuration and a ceiling at the scratch directory, XDG_CONFIG_HOME
+and HOME are scratch (setup reads no machine file there), and uv is a fake that records any call (setup makes none
+since v0.22.0 S5), so nothing reads or writes a real project, the real ~/.config or a package index.
 """
 import oasis_test_env  # noqa: F401  first: XDG_CONFIG_HOME is scratch (tests/oasis_test_env.py)
 import hashlib
@@ -63,26 +64,38 @@ DEVELOPMENT = ("\n# The administrator of the databases create-database creates; 
                "ODOO_ADMIN_PASSWORD of the env file (docs/dev-database.md).\n[development]\nadministrator_login = 'admin'\n")
 ADD_DEVELOPMENT = ("add these lines to {workspace} (docs/dev-database.md):\n       [development]\n"
                    "       administrator_login = 'admin'")
-WORKSPACE = '''# Written by oasis setup. Paths are relative to this file, addons_paths to each checkout;
-# the Odoo source comes from the machine file (docs/workspace-file.md#machine-file).
-workspace_version = 1
-odoo_version = '19.0'
-
-[tooling]
-environment = '{base}venv'
-config = '{base}config/odoo.conf'
-env_file = '{base}config/.env'
-compose = '{base}config/compose.yml'
-requirements = '{base}config/requirements'
+# A new workspace file (v0.22.0 T8: workspace_version 3) with the recommended layout answered: {base} is the .oasis/
+# prefix of a workspace in the clone, {source} the Odoo source.
+WORKSPACE = ('''# Written by oasis setup: one section per series, every path written in it (workspace_version 3).
+# Paths are relative to this file, addons_paths to each checkout (docs/setup.md#writing-workspace_version-3).
+workspace_version = 3
+''' + DEVELOPMENT + '''
+[series."19.0"]
+community = '{source}'
+environment = '{base}venv/19.0'
+config = '{base}config/19.0/odoo.conf'
+env_file = '{base}config/19.0/.env'
+compose = '{base}config/19.0/compose.yml'
 addons_paths = ['.']
 db_service = 'db'
 dev_prefix = 'shop_dev_'
 test_prefix = 'shop_test_'
-logs = '{base}logs'
-data_dir = '{base}data'
-''' + DEVELOPMENT
-MACHINE_HEADER = ('# Written by oasis setup: the Odoo source of each series on this machine '
-                  '(docs/workspace-file.md#machine-file).\n')
+logs = '{base}logs/19.0'
+data_dir = '{base}data/19.0'
+''')
+
+
+def layout(base='.oasis/', series='19.0'):
+    """The recommended answers of a new section's path questions (v0.22.0 S2), as an agent relays them."""
+    return {'config': f'{base}config/{series}/odoo.conf', 'env_file': f'{base}config/{series}/.env',
+            'compose': f'{base}config/{series}/compose.yml', 'addons_paths': '.', 'logs': f'{base}logs/{series}',
+            'data_dir': f'{base}data/{series}'}
+
+
+def answers(values):
+    return tuple(argument for key, value in values.items() for argument in ('--answer', f'{key}={value}'))
+
+
 # v0.16.0 S2: the account is generated (tests/test_credentials.py); the password is random.
 ENV_FILE = re.compile(r'# Written by oasis setup: the PostgreSQL account of the compose service and of Odoo '
                       r'\(docs/setup\.md#the-database-account\)\.\n# No oasis command needs it read, copied or '
@@ -102,14 +115,12 @@ def kept_account(env):
     return f'kept ODOO_DB_USER and ODOO_DB_PASSWORD of {env} as they are'
 
 
-# The section setup adds for the modules of another series (v0.16.0 S4).
-SECTION = ('# Added by oasis setup: what differs for the Odoo 19.0 checkouts (docs/setup.md#another-odoo-series).\n'
-           '[series."19.0"]\nseries_exceptions = [{modules}]\n')
 OPEN_PLAN = ('nothing changed: answer the open questions above (docs/setup.md#questions-and-answers), then run '
              'with --apply to set up\n')
-# The recommended answer of the environment question of a new workspace in the clone (v0.22.0 S5), as an agent
-# relays it.
-CREATE = ('--answer', 'environment=.oasis/venv')
+# The recommended answers of a new workspace in the clone (v0.22.0 S5, T8): its path questions (PATHS) and the
+# environment too (CREATE), as an agent relays them.
+PATHS = answers(layout())
+CREATE = ('--answer', 'environment=.oasis/venv/19.0', *PATHS)
 
 
 def missing_environment(environment, checkout):
@@ -122,8 +133,8 @@ def environment_step(environment):
     """The first next step of setup --apply when the environment does not exist (v0.22.0 S5)."""
     return (f'create the environment {environment} with your own tool (uv or pip); doctor then says what it is '
             'missing')
-NOT_TTY_SERIES = ('ERROR: Cannot infer the Odoo series of {root}: no module manifest declares one and the '
-                  'machine file has no single series; pass --series <x.y> (supported: 19.0, 15.0).\n')
+NOT_TTY_SERIES = ('ERROR: Cannot infer the Odoo series of {root}: no module manifest declares one; pass --series '
+                  '<x.y> (supported: 19.0, 15.0).\n')
 
 
 @unittest.skipUnless(shutil.which('git'), 'git is required')
@@ -192,20 +203,17 @@ class SetupTests(unittest.TestCase):
     def compose_name(self, directory=None):
         return 'oasis-shop-' + hashlib.sha256(str(directory or self.checkout).encode()).hexdigest()[:6]
 
-    def plan(self, port, base='.oasis/', directory=None, machine='create', environment=None, enterprise='none'):
-        """The plan of a new workspace in directory (default: the checkout) for the fixture."""
+    def plan(self, port, base='.oasis/', directory=None, environment=None, enterprise='none'):
+        """The plan of a new workspace in directory (default: the checkout) for the fixture, the layout answered."""
         directory = directory or self.checkout
         prefix = directory / base
-        config = prefix / 'config'
-        environment = environment or (prefix / 'venv')
+        config = prefix / 'config/19.0'
+        environment = environment or (prefix / 'venv/19.0')
         lines = [f'checkout: {self.checkout} (main)', 'series: 19.0 (from the module manifests)',
                  f'community: {self.source} (from --community)', f'enterprise: {enterprise} (from --no-enterprise)',
-                 f'workspace: {directory} (new)']
-        if machine == 'create':
-            lines += [f'create {self.machine} (mode 0600):', '  ' + MACHINE_HEADER.rstrip('\n'),
-                      '  [series."19.0"]', f"  community = '{self.source}'"]
-        lines += [f'create {directory / "oasis-workspace.toml"} (mode 0600):']
-        lines += [f'  {line}' if line else '' for line in WORKSPACE.format(base=base).splitlines()]
+                 f'workspace: {directory} (new)', f'create {directory / "oasis-workspace.toml"} (mode 0600):']
+        lines += [f'  {line}' if line else ''
+                  for line in WORKSPACE.format(base=base, source=self.source).splitlines()]
         if directory == self.checkout:
             lines.append(f'exclude /oasis-workspace.toml and /.oasis/ in {self.checkout / ".git/info/exclude"} '
                          '(this clone only; .gitignore unchanged)')
@@ -214,7 +222,7 @@ class SetupTests(unittest.TestCase):
             f'create {config / "compose.yml"}: PostgreSQL 17 (postgres:17) as service db on 127.0.0.1:{port}, '
             f'compose project {self.compose_name(directory)}',
             generated_account(config / '.env'),
-            f'create {prefix / "logs"}/', f'create {prefix / "data"}/',
+            f'create {prefix / "logs/19.0"}/', f'create {prefix / "data/19.0"}/',
             missing_environment(environment, self.checkout)]
         return '\n'.join(lines) + '\n'
 
@@ -249,8 +257,8 @@ class SetupTests(unittest.TestCase):
     def test_usage_errors_change_nothing(self):
         before = self.tree()
         usage = (f'Usage: {CLI} setup [--series <x.y>] [--community <dir>] [--enterprise <dir> | --no-enterprise] '
-                 '[--workspace <dir>] [--name <name>] [--exception <module>]... [--config-dir <dir>] '
-                 '[--environment <path>] [--answer <id>=<value>]... [--answers <file.json>] '
+                 '[--workspace <dir>] [--name <name>] [--exception <module>]... [--environment <path>] '
+                 '[--answer <id>=<value>]... [--answers <file.json>] '
                  '[--apply | --plan [--json]]\n')
         for args in (('--apply', '--plan'), ('--plan', '--apply'), ('--enterprise', '/x', '--no-enterprise'),
                      ('--app',), ('--community',), ('--apply', '--apply'), ('extra',), ('--',), ('--a',),
@@ -270,9 +278,9 @@ class SetupTests(unittest.TestCase):
     def test_apply_creates_the_missing_pieces_and_a_second_run_keeps_them(self):
         result = self.setup_cmd('--apply', '--community', str(self.source), '--no-enterprise', *CREATE)
         port = self.port_of(result.stdout)
-        config = self.checkout / '.oasis/config'
+        config = self.checkout / '.oasis/config/19.0'
         requirements = config / 'requirements'
-        environment = self.checkout / '.oasis/venv'
+        environment = self.checkout / '.oasis/venv/19.0'
         workspace = self.checkout / 'oasis-workspace.toml'
         steps = (f'verified: {self.checkout} loads its configuration from {workspace}\n'
                  'next steps:\n'
@@ -281,10 +289,9 @@ class SetupTests(unittest.TestCase):
                  f'  3. oasis --project {self.checkout} doctor\n'
                  f'  4. oasis --project {self.checkout} create-database --plan\n')
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, self.plan(port) + steps, ''))
-        # S10: the source goes to the machine file (0600), not to the workspace file.
-        self.assertEqual(self.machine.read_text(), MACHINE_HEADER + f"[series.\"19.0\"]\ncommunity = '{self.source}'\n")
-        self.assertEqual(self.machine.stat().st_mode & 0o777, 0o600)
-        self.assertEqual(workspace.read_text(), WORKSPACE.format(base='.oasis/'))
+        # v0.22.0 T8: the source is a path of the section (L3); no machine file is written.
+        self.assertFalse(self.machine.exists())
+        self.assertEqual(workspace.read_text(), WORKSPACE.format(base='.oasis/', source=self.source))
         self.assertEqual(workspace.stat().st_mode & 0o777, 0o600)
         # v0.16.0 S2: the generated account, 0600.
         self.assertRegex((config / '.env').read_text(), ENV_FILE)
@@ -300,9 +307,9 @@ class SetupTests(unittest.TestCase):
                      f"      - '127.0.0.1:{port}:5432'\n", '      POSTGRES_USER: ${ODOO_DB_USER}\n',
                      '      ODOO_DB_PASSWORD: ${ODOO_DB_PASSWORD}\n', '      POSTGRES_DB: postgres\n'):
             self.assertIn(line, compose)
-        # Nothing reads requirement inputs since v0.22.0 T6: the requirements key is written, nothing under it.
+        # Nothing reads requirement inputs since v0.22.0 T6, and no requirements key is written since T8.
         self.assertFalse(os.path.lexists(requirements))
-        self.assertTrue((self.checkout / '.oasis/logs').is_dir() and (self.checkout / '.oasis/data').is_dir())
+        self.assertTrue((self.checkout / '.oasis/logs/19.0').is_dir() and (self.checkout / '.oasis/data/19.0').is_dir())
         # v0.22.0 S5: no lock compiled, no environment created, uv never run.
         self.assertFalse(self.log.exists())
         self.assertFalse(environment.exists())
@@ -311,7 +318,7 @@ class SetupTests(unittest.TestCase):
         self.assertFalse((self.checkout / '.gitignore').exists())
         exclude = (self.checkout / '.git/info/exclude').read_text()
         self.assertTrue(exclude.endswith('/oasis-workspace.toml\n/.oasis/\n'), exclude)
-        # The checkout now loads, with the source from the machine file.
+        # The checkout now loads, with the source of its section.
         values = subprocess.run([sys.executable, '-B', str(READER), str(self.checkout)], capture_output=True,
                                 text=True, env=self.env)
         self.assertEqual((values.returncode, values.stderr), (0, ''))
@@ -323,10 +330,9 @@ class SetupTests(unittest.TestCase):
         self.assertEqual((again.returncode, again.stderr), (0, ''))
         self.assertEqual(again.stdout, '\n'.join([
             f'checkout: {self.checkout} (main)', f'workspace: {workspace} (existing)',
-            f'kept {self.machine}: [series."19.0"] gives the Odoo source',
             f'kept {config / "odoo.conf"}', f'kept {config / "compose.yml"}', f'kept {config / ".env"}',
             kept_account(config / '.env'),
-            f'kept {self.checkout / ".oasis/logs"}/', f'kept {self.checkout / ".oasis/data"}/',
+            f'kept {self.checkout / ".oasis/logs/19.0"}/', f'kept {self.checkout / ".oasis/data/19.0"}/',
             missing_environment(environment, self.checkout),
             f'nothing to set up: run oasis --project {self.checkout} doctor']) + '\n')
         self.assertEqual(self.tree(), before)
@@ -336,7 +342,7 @@ class SetupTests(unittest.TestCase):
         directory = self.scratch / 'work'
         before = self.tree()
         result = self.setup_cmd('--workspace', str(directory), '--community', str(self.source), '--no-enterprise',
-                                '--environment', 'venv')
+                                '--environment', 'venv/19.0', *answers(layout('')))
         port = self.port_of(result.stdout)
         self.assertEqual((result.returncode, result.stdout, result.stderr),
                          (0, self.plan(port, base='', directory=directory) + DRY_RUN, ''))
@@ -350,7 +356,7 @@ class SetupTests(unittest.TestCase):
 
     # -- inference and questions ----------------------------------------------------------------
 
-    def test_series_comes_from_the_manifests_else_the_machine_file_else_a_flag(self):
+    def test_series_comes_from_the_manifests_else_a_flag(self):
         before = self.tree()
         (self.checkout / 'shop_sale' / '__manifest__.py').write_text("{'name': 'Shop', 'version': '1.0'}\n")
         before = self.tree()
@@ -365,15 +371,13 @@ class SetupTests(unittest.TestCase):
         flagged = self.setup_cmd('--series', '19.0', '--community', str(self.source), '--no-enterprise')
         self.assertEqual((flagged.returncode, flagged.stderr), (0, ''))
         self.assertIn('series: 19.0 (from --series)\n', flagged.stdout)
+        # v0.22.0 T8: the machine file's single series gives none; the question stays open.
         self.write_machine(f"[series.\"19.0\"]\ncommunity = '{self.source}'\n")
         before = self.tree()
-        machine = self.setup_cmd()
-        self.assertEqual((machine.returncode, machine.stderr), (0, ''))
-        self.assertIn('series: 19.0 (from the machine file)\n'
-                      f'community: {self.source} (from the machine file)\n'
-                      'enterprise: none (from the machine file)\n', machine.stdout)
-        self.assertIn(f'kept {self.machine}: [series."19.0"] gives the Odoo source\n', machine.stdout)
-        self.assertEqual(self.tree(), before)
+        machine = self.setup_cmd('--community', str(self.source), '--no-enterprise')
+        self.assertEqual((machine.returncode, machine.stdout, machine.stderr), (
+            0, f'checkout: {self.checkout} (main)\nopen question series: '
+               f'{NOT_TTY_SERIES.format(root=self.checkout)[len("ERROR: "):]}{OPEN_PLAN}', ''))
         self.assert_refused(self.setup_cmd('--series', '18.0'),
                             'Unsupported series 18.0; supported: 19.0, 15.0.', before)
 
@@ -392,16 +396,23 @@ class SetupTests(unittest.TestCase):
     def test_without_a_terminal_a_missing_answer_names_its_flag_and_a_found_path_is_only_suggested(self):
         before = self.tree()
         # v0.16.0 S3: --apply refuses; the plan lists the open question (tests/test_setup_plan.py).
-        self.assert_refused(self.setup_cmd('--apply', '--no-enterprise'),
-                            f'No Odoo Community source for 19.0 in the machine file {self.machine}: '
-                            'pass --community <dir>.', before)
+        self.assert_refused(self.setup_cmd('--apply', '--no-enterprise', *CREATE),
+                            'Odoo Community source for 19.0 (absolute path). Answer with --community <dir> (no '
+                            'recommended answer).', before)
         found = self.odoo_source(self.scratch / 'work' / 'odoo')
         before = self.tree()
-        self.assert_refused(self.setup_cmd('--apply', '--no-enterprise'),
-                            f'No Odoo Community source for 19.0 in the machine file {self.machine}: '
-                            f'pass --community <dir>; found {found}, a suggestion only: pass it to use it.', before)
-        self.assert_refused(self.setup_cmd('--apply', '--community', str(self.source)),
-                            'Enterprise or not for 19.0: pass --enterprise <dir> or --no-enterprise.', before)
+        nothing = 'ERROR: nothing changed: answer the open questions, then run oasis setup --apply again.\n'
+        for arguments, question in (
+                (('--no-enterprise',), f'community: Odoo Community source for 19.0 (absolute path). Answer with '
+                                       f'--community <dir> (recommended: {found}).'),
+                (('--community', str(self.source)), 'enterprise: Odoo Enterprise source for 19.0 (absolute path, or '
+                                                    'none). Answer with --enterprise <dir> | --no-enterprise (no '
+                                                    'recommended answer).')):
+            with self.subTest(arguments=arguments):
+                result = self.setup_cmd('--apply', *arguments, *CREATE)
+                self.assertEqual((result.returncode, result.stdout, result.stderr),
+                                 (2, '', f'ERROR: open question {question}\n{nothing}'))
+                self.assertEqual(self.tree(), before)
         self.assert_refused(self.setup_cmd('--community', str(self.scratch / 'work'), '--no-enterprise'),
                             f'--community {self.scratch / "work"} is not an Odoo 19.0 source '
                             '(no odoo/release.py that declares it).', before)
@@ -412,18 +423,17 @@ class SetupTests(unittest.TestCase):
         enterprise.mkdir()
         before = self.tree()
         master, slave = pty.openpty()
-        process = subprocess.Popen([sys.executable, '-B', str(CLI), '--project', str(self.checkout), 'setup'],
+        process = subprocess.Popen([sys.executable, '-B', str(CLI), '--project', str(self.checkout), 'setup', *PATHS],
                                    stdin=slave, stdout=subprocess.PIPE, stderr=slave, env=self.env, text=True)
         os.close(slave)
         self.addCleanup(os.close, master)
         prompts = ''
         for expected, answer in ((f'Odoo Community source for 19.0 (absolute path) [Enter: {found}]: ', ''),
-                                 ('Odoo Enterprise source for 19.0 (absolute path, empty for none): ',
-                                  str(enterprise)),
+                                 ('Odoo Enterprise source for 19.0 (absolute path, or none): ', str(enterprise)),
                                  # v0.22.0 S5: the environment, a path (Enter: the recommended one).
                                  ('The Python environment of Odoo 19.0: an existing one (a directory with pyvenv.cfg) '
                                   f'or where you will create it; a path relative to {self.checkout}, or absolute '
-                                  '[Enter: .oasis/venv]: ', ''),
+                                  '[Enter: .oasis/venv/19.0]: ', ''),
                                  # v0.16.0 S6: the [development] table of create-database.
                                  ('create-database needs a [development] table in '
                                   f'{self.checkout / "oasis-workspace.toml"}: add one with administrator_login = '
@@ -444,26 +454,6 @@ class SetupTests(unittest.TestCase):
 
     # -- adopting what exists -------------------------------------------------------------------
 
-    def test_an_existing_machine_file_is_extended_but_an_existing_entry_is_never_edited(self):
-        self.write_machine('# my machine\n')
-        result = self.setup_cmd('--apply', '--community', str(self.source), '--no-enterprise', *CREATE)
-        self.assertEqual((result.returncode, result.stderr), (0, ''))
-        self.assertIn(f'add [series."19.0"] to {self.machine}:\n  [series."19.0"]\n', result.stdout)
-        self.assertEqual(self.machine.read_text(), f"# my machine\n\n[series.\"19.0\"]\ncommunity = '{self.source}'\n")
-        self.assertEqual(self.machine.stat().st_mode & 0o777, 0o600)
-        # An existing entry: a flag that disagrees with it is refused, the file left alone.
-        (self.checkout / 'oasis-workspace.toml').unlink()
-        other = self.odoo_source(self.scratch / 'other')
-        before = self.tree()
-        self.assert_refused(self.setup_cmd('--community', str(other), '--no-enterprise'),
-                            f'The machine file {self.machine} already sets community for 19.0; setup never edits '
-                            'an existing entry: drop --community, or change the machine file yourself.', before)
-        self.machine.write_text('[series."19.0"]\nenvironments = \'/srv/envs\'\n')
-        before = self.tree()
-        self.assert_refused(self.setup_cmd('--community', str(self.source), '--no-enterprise'),
-                            f'The machine file {self.machine} has [series."19.0"] without community; setup never '
-                            'edits an existing entry: add community there yourself.', before)
-
     def test_an_existing_workspace_is_adopted_and_only_its_gaps_are_planned(self):
         project = self.scratch / 'work'
         (project / 'config').mkdir()
@@ -473,20 +463,21 @@ class SetupTests(unittest.TestCase):
         env_file = project / 'config' / 'runtime-env'
         env_file.write_text(f'ODOO_DB_PASSWORD={MARKER}\n')
         (project / 'oasis-workspace.toml').write_text(
-            f"workspace_version = 1\nodoo_version = '19.0'\n\n[tooling]\ncommunity = '{self.source}'\n"
+            f"workspace_version = 3\n\n[series.\"19.0\"]\ncommunity = '{self.source}'\n"
             "environment = 'envs/shop'\nconfig = 'config/odoo.conf'\nenv_file = 'config/runtime-env'\n"
-            "compose = 'config/compose.yml'\nrequirements = 'config/requirements'\naddons_paths = ['.']\n"
-            "db_service = 'pg'\ndev_prefix = 'shop_dev_'\ntest_prefix = 'shop_test_'\nlogs = 'logs'\n")
+            "compose = 'config/compose.yml'\naddons_paths = ['.']\ndb_service = 'pg'\ndev_prefix = 'shop_dev_'\n"
+            "test_prefix = 'shop_test_'\nlogs = 'logs'\ndata_dir = 'data'\n")
         before = self.tree()
         result = self.setup_cmd()
         self.assertEqual((result.returncode, result.stderr), (0, ''))
         self.assertEqual(result.stdout, '\n'.join([
             f'checkout: {self.checkout} (main)', f'workspace: {project / "oasis-workspace.toml"} (existing)',
             f'kept {conf}', f'kept {project / "config/compose.yml"}', f'kept {env_file}',
-            f'create {project / "logs"}/', missing_environment(project / 'envs/shop', self.checkout)]) + '\n' + DRY_RUN)
+            f'create {project / "logs"}/', f'create {project / "data"}/',
+            missing_environment(project / 'envs/shop', self.checkout)]) + '\n' + DRY_RUN)
         self.assertEqual(self.tree(), before)
         for flag in (('--community', str(self.source)), ('--name', 'other'), ('--series', '19.0'),
-                     ('--exception', 'shop_sale'), ('--config-dir', str(project / 'config'))):
+                     ('--exception', 'shop_sale')):
             with self.subTest(flag=flag[0]):
                 self.assert_refused(self.setup_cmd(*flag), f'{flag[0]}: {self.checkout} is already configured by '
                                     f'{project / "oasis-workspace.toml"}; setup only fills what is missing.', before)
@@ -500,18 +491,6 @@ class SetupTests(unittest.TestCase):
         self.assertNotIn('fill in', applied.stdout)
         self.assertIn(f'  2. oasis --project {self.checkout} setup-postgres\n', applied.stdout)
         self.assertNotIn(str(env_file), applied.stdout.split('next steps:')[1])
-
-    def test_a_workspace_without_a_source_gets_the_machine_entry(self):
-        project = self.scratch / 'work'
-        (project / 'oasis-workspace.toml').write_text(
-            "workspace_version = 1\nodoo_version = '19.0'\n\n[tooling]\nenvironment = 'envs/shop'\n"
-            "config = 'config/odoo.conf'\nenv_file = 'config/.env'\ncompose = 'config/compose.yml'\n"
-            "requirements = 'config/requirements'\naddons_paths = ['.']\ndb_service = 'db'\n"
-            "dev_prefix = 'shop_dev_'\ntest_prefix = 'shop_test_'\n")
-        result = self.setup_cmd('--community', str(self.source), '--no-enterprise')
-        self.assertEqual((result.returncode, result.stderr), (0, ''))
-        self.assertIn(f'create {self.machine} (mode 0600):\n', result.stdout)
-        self.assertIn(f'create {project / "config/odoo.conf"} (mode 0600): path-free; db_port ', result.stdout)
 
     def test_a_linked_worktree_without_a_workspace_is_sent_to_its_main_checkout(self):
         self.git(self.checkout, 'worktree', 'add', '-q', '-b', 'feat', '../shop-feat')
@@ -539,13 +518,13 @@ class SetupTests(unittest.TestCase):
                             'with a letter.', before)
 
     def test_series_section_options_are_refused_without_a_workspace_file(self):
-        # v0.15.0 S5: --exception and --config-dir only apply when setup adds a series section.
+        # v0.15.0 S5: --exception only applies when setup adds a series section (--config-dir, which adopted a
+        # series folder of a version 1 or 2 file, is gone with v0.22.0 T8: a usage error).
         before = self.tree()
-        for flag in (('--exception', 'shop_sale'), ('--config-dir', str(self.scratch))):
-            with self.subTest(flag=flag[0]):
-                self.assert_refused(self.setup_cmd(*flag, '--community', str(self.source), '--no-enterprise'),
-                                    f'{flag[0]}: {self.checkout} has no workspace file; it only applies when setup '
-                                    'adds a [series."<x.y>"] section to one.', before)
+        self.assert_refused(self.setup_cmd('--exception', 'shop_sale', '--community', str(self.source),
+                                           '--no-enterprise'),
+                            f'--exception: {self.checkout} has no workspace file; it only applies when setup adds a '
+                            '[series."<x.y>"] section to one.', before)
 
 
     # -- an existing environment (v0.15.0 S7; used as it is since v0.22.0 S5) ---------------------
@@ -561,16 +540,15 @@ class SetupTests(unittest.TestCase):
 
     # -- review follow-ups (review-f6708244dde86835) and the series guard (S11) ----------------
 
-    def existing_workspace(self, community=True):
-        """A workspace file in work/ (above the checkout) with config/ paths and envs/shop."""
+    def existing_workspace(self):
+        """A workspace_version 3 file in work/ (above the checkout) with config/ paths and envs/shop."""
         project = self.scratch / 'work'
         (project / 'config').mkdir(exist_ok=True)
-        source = f"community = '{self.source}'\n" if community else ''
         (project / 'oasis-workspace.toml').write_text(
-            f"workspace_version = 1\nodoo_version = '19.0'\n\n[tooling]\n{source}"
+            f"workspace_version = 3\n\n[series.\"19.0\"]\ncommunity = '{self.source}'\n"
             "environment = 'envs/shop'\nconfig = 'config/odoo.conf'\nenv_file = 'config/.env'\n"
-            "compose = 'config/compose.yml'\nrequirements = 'config/requirements'\naddons_paths = ['.']\n"
-            "db_service = 'db'\ndev_prefix = 'shop_dev_'\ntest_prefix = 'shop_test_'\n")
+            "compose = 'config/compose.yml'\naddons_paths = ['.']\ndb_service = 'db'\ndev_prefix = 'shop_dev_'\n"
+            "test_prefix = 'shop_test_'\nlogs = 'logs'\ndata_dir = 'data'\n")
         return project
 
     def test_a_new_odoo_conf_takes_the_port_the_kept_compose_file_publishes(self):
@@ -624,29 +602,7 @@ class SetupTests(unittest.TestCase):
         conf.write_text('[options]\ndb_port = 6001\n')
         self.assertNotIn('mismatch', self.setup_cmd().stdout)
 
-    def test_source_flags_that_agree_with_the_machine_entry_are_accepted(self):
-        self.write_machine(f"[series.\"19.0\"]\ncommunity = '{self.source}'\n")
-        before = self.tree()
-        for args in (('--no-enterprise',), ('--community', str(self.source)),
-                     ('--community', str(self.source), '--no-enterprise')):
-            with self.subTest(args=args):
-                result = self.setup_cmd(*args)
-                self.assertEqual((result.returncode, result.stderr), (0, ''))
-                self.assertIn('enterprise: none (from the machine file)\n', result.stdout)
-                self.assertEqual(self.tree(), before)
-        enterprise = self.scratch / 'sources' / 'enterprise'
-        enterprise.mkdir()
-        self.machine.write_text(f"[series.\"19.0\"]\ncommunity = '{self.source}'\nenterprise = '{enterprise}'\n")
-        before = self.tree()
-        self.assert_refused(self.setup_cmd('--no-enterprise'),
-                            f'The machine file {self.machine} already sets enterprise for 19.0; setup never edits '
-                            'an existing entry: drop --no-enterprise, or change the machine file yourself.', before)
-        accepted = self.setup_cmd('--enterprise', str(enterprise))
-        self.assertEqual((accepted.returncode, accepted.stderr), (0, ''))
-        self.assertIn(f'enterprise: {enterprise} (from the machine file)\n', accepted.stdout)
-
     def test_a_failed_verification_undoes_every_change(self):
-        self.write_machine('# my machine\n')
         exclude = self.checkout / '.git/info/exclude'
         exclude.write_text('# mine\n')
         # The plan of a new workspace does not read oasis-checkout.toml; the verification does.
@@ -656,11 +612,9 @@ class SetupTests(unittest.TestCase):
         self.assertEqual((result.returncode, result.stderr), (1, (
             'ERROR: Verification failed (oasis-checkout.toml may only set odoo_version, [tooling].checkout_slug and '
             '[tooling].environment: tooling.unknown); every change was undone.\n')))
-        self.assertIn(f'add [series."19.0"] to {self.machine}:\n', result.stdout)
         self.assertIn(f'create {self.checkout / "oasis-workspace.toml"} (mode 0600):\n', result.stdout)
         self.assertNotIn('verified:', result.stdout)
         self.assertEqual(self.tree(), before)
-        self.assertEqual(self.machine.read_text(), '# my machine\n')
         self.assertEqual(exclude.read_text(), '# mine\n')
         self.assertFalse((self.checkout / '.oasis').exists())
         self.assertFalse(self.log.exists())
@@ -698,10 +652,11 @@ class SetupTests(unittest.TestCase):
         flags = ('--community', str(self.source), '--no-enterprise')
         result = self.setup_cmd('--apply', *flags, *CREATE, '--answer', 'development=none')
         self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
-        self.assertEqual(workspace.read_text(), WORKSPACE.format(base='.oasis/').replace(DEVELOPMENT, ''))
+        self.assertEqual(workspace.read_text(),
+                         WORKSPACE.format(base='.oasis/', source=self.source).replace(DEVELOPMENT, ''))
         self.assertTrue(result.stdout.endswith(
             'next steps:\n'
-            f'  1. {environment_step(self.checkout / ".oasis/venv")}\n'
+            f'  1. {environment_step(self.checkout / ".oasis/venv/19.0")}\n'
             f'  2. oasis --project {self.checkout} setup-postgres\n'
             f'  3. oasis --project {self.checkout} doctor\n'
             f'  4. {ADD_DEVELOPMENT.format(workspace=workspace)}\n'
@@ -720,10 +675,10 @@ class SetupTests(unittest.TestCase):
                             'Invalid answer maybe for development: answer add or none.', before)
 
     def test_modules_of_another_series_than_the_configured_one_get_the_series_exceptions_question(self):
-        # S11, v0.16.0 S4: an existing configuration (the checkout's modules are 19.0, one is 15.0).
+        # S11, v0.16.0 S4: an existing configuration (the checkout's modules are 19.0, one is 15.0). Its version 3
+        # section is never edited (v0.22.0 T8): the configuration refuses, naming the series_exceptions to extend.
         project = self.existing_workspace()
         workspace = project / 'oasis-workspace.toml'
-        original = workspace.read_text()
         self.module('old_sale', "{'name': 'Old', 'version': '15.0.1.0.0'}\n")
         before = self.tree()
         message = (f'The module old_sale declares Odoo 15.0 (version 15.0.1.0.0 in '
@@ -731,26 +686,13 @@ class SetupTests(unittest.TestCase):
                    f'by {workspace}: run oasis in a checkout of an Odoo 19.0 branch, or set the '
                    'version of old_sale to 19.0.x.y.z if it is an Odoo 19.0 module; for Odoo 15.0 here, run oasis '
                    f'setup to add a [series."15.0"] section to {workspace}.')
-        question = (f'The modules old_sale (Odoo 15.0) of {self.checkout} declare another Odoo series than 19.0: list '
-                    f'them in series_exceptions under [series."19.0"] in {workspace}? Answer with --answer '
-                    'series_exceptions=<add|no> (recommended: add).')
-        result = self.setup_cmd()
-        self.assertEqual((result.returncode, result.stderr), (0, ''))
-        self.assertIn(f'add [series."19.0"] to {workspace}:\n', result.stdout)
-        self.assertTrue(result.stdout.endswith(f'open question series_exceptions: {question}\n{OPEN_PLAN}'),
-                        result.stdout)
-        self.assertEqual(self.tree(), before)
-        result = self.setup_cmd('--apply')
-        self.assertEqual((result.returncode, result.stdout, result.stderr), (2, '', (
-            f'ERROR: open question series_exceptions: {question}\nERROR: nothing changed: answer the open '
-            'questions, then run oasis setup --apply again.\n')))
-        self.assert_refused(self.setup_cmd('--answer', 'series_exceptions=no'), message, before)
-        result = self.setup_cmd('--apply', '--answer', 'series_exceptions=add')
-        self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
-        self.assertEqual(workspace.read_text(), original.replace('workspace_version = 1', 'workspace_version = 2')
-                         + '\n' + SECTION.format(modules="'old_sale'"))
-        self.assertIn(f'verified: {self.checkout} loads its configuration from {workspace}\n', result.stdout)
-        # A new configuration whose --series disagrees with a module: the same question, before anything is written.
+        listed = (f'The modules of {self.checkout} declare several Odoo series: 15.0 (old_sale), 19.0 (shop_sale); set '
+                  f'odoo_version in {self.checkout / "oasis-checkout.toml"} to the series of this checkout, or list the '
+                  f'modules of the other series in series_exceptions under its [series."<version>"] in {workspace}.')
+        for arguments in ((), ('--apply',)):
+            with self.subTest(arguments=arguments):
+                self.assert_refused(self.setup_cmd(*arguments), listed, before)
+        # A new configuration whose --series disagrees with a module: the question, before anything is written.
         workspace.unlink()
         new = self.checkout / 'oasis-workspace.toml'
         before = self.tree()
@@ -759,9 +701,8 @@ class SetupTests(unittest.TestCase):
                             message.replace(str(workspace), str(new)), before)
         result = self.setup_cmd('--apply', *flags, *CREATE, '--answer', 'series_exceptions=add')
         self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
-        self.assertEqual(new.read_text(), WORKSPACE.format(base='.oasis/').replace('workspace_version = 1',
-                                                                                    'workspace_version = 2')
-                         + '\n' + SECTION.format(modules="'old_sale'"))
+        self.assertEqual(new.read_text(), WORKSPACE.format(base='.oasis/', source=self.source)
+                         + "series_exceptions = ['old_sale']\n")
         # Setup detects the series itself: a version that is not series-style does not count.
         new.unlink()
         (self.checkout / 'old_sale/__manifest__.py').write_text("{'name': 'Old', 'version': '1.2.3.4.5'}\n")

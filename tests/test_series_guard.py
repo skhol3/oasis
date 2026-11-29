@@ -81,22 +81,15 @@ class SeriesGuardTests(unittest.TestCase):
         return subprocess.run([sys.executable, '-B', str(CLI), '--project', str(self.root), *args],
                               capture_output=True, text=True, env=self.env, stdin=subprocess.DEVNULL)
 
-    def proposal(self, module):
-        """The oasis action the fix names first when setup proposes the exception (v0.16.0 S6): this checkout's
-        modules are Odoo 19.0 ones but this one, and the workspace file has no [series."19.0"] section."""
-        return (f'oasis --project {self.root} setup --answer series_exceptions=add --apply lists {module} in '
-                f'series_exceptions under [series."19.0"] in {self.root / "oasis-workspace.toml"} (setup proposes the '
-                'exception), or ')
-
-    def refusal(self, module, found, version, addons='addons', proposed=True):
-        # A supported series (15.0) is told to add its section (v0.15.0 S3); another one is not supported. Setup's
-        # own refusal, after series_exceptions=no, does not propose it again (proposed=False).
+    def refusal(self, module, found, version, addons='addons'):
+        # A supported series (15.0) is told to add its section (v0.15.0 S3); another one is not supported. Since
+        # v0.22.0 T8 the fix never names setup --answer series_exceptions=add (setup converts a version 1 file first).
         workspace = self.root / 'oasis-workspace.toml'
         tail = (f'for Odoo {found} here, run oasis setup to add a [series."{found}"] section to {workspace}'
                 if found == '15.0' else f'oasis does not support Odoo {found} (supported: 19.0, 15.0)')
         return (f'The module {module} declares Odoo {found} (version {version} in '
                 f'{self.root / addons / module / "__manifest__.py"}), but {self.root} is configured for Odoo 19.0 by '
-                f'{workspace}: {self.proposal(module) if proposed else ""}run oasis in a checkout of an Odoo 19.0 '
+                f'{workspace}: run oasis in a checkout of an Odoo 19.0 '
                 f'branch, or set the version of {module} to 19.0.x.y.z if it is an Odoo 19.0 module; {tail}.')
 
     def test_a_module_of_another_series_is_refused_by_every_reader(self):
@@ -149,19 +142,19 @@ class SeriesGuardTests(unittest.TestCase):
         doctor = self.oasis('doctor')
         self.assertEqual((doctor.returncode, doctor.stderr), (1, ''))
         self.assertIn('PASS configuration=workspace\n', doctor.stdout)
-        self.assertIn('FAIL module_series=15.0 module=old_sale expected=19.0\n  fix: '
-                      f'{self.proposal("old_sale")}run oasis in a checkout', doctor.stdout)
-        # Setup asks to list it in series_exceptions (v0.16.0 S4); answered no, it refuses as the guard does, without
-        # proposing the answer just declined.
-        setup = self.oasis('setup', '--answer', 'series_exceptions=no')
-        self.assertEqual((setup.returncode, setup.stdout, setup.stderr),
-                         (2, '', f'ERROR: {self.refusal("old_sale", "15.0", "15.0.1.0.0", proposed=False)}\n'))
-        # The action the fix names is the one setup plans: it lists the module in series_exceptions.
-        (self.scratch / 'source/odoo/requirements.txt').write_text('')
-        planned = self.oasis('setup', '--answer', 'series_exceptions=add')
-        self.assertEqual((planned.returncode, planned.stderr), (0, ''), planned.stdout)
-        self.assertIn(f'add [series."19.0"] to {self.root / "oasis-workspace.toml"}:\n', planned.stdout)
-        self.assertIn("  series_exceptions = ['old_sale']\n", planned.stdout)
+        self.assertIn('FAIL module_series=15.0 module=old_sale expected=19.0\n  fix: run oasis in a checkout',
+                      doctor.stdout)
+        # v0.22.0 T8: setup's plan for a version 1 file is its conversion (tests/test_setup_convert.py), which asks
+        # no series_exceptions; the fix names no setup answer. The checkout's modules of two series give version 3 no
+        # series for it: the conversion is refused, naming what to set first.
+        self.assertNotIn('series_exceptions=add', doctor.stdout)
+        workspace, checkout_file = self.root / 'oasis-workspace.toml', self.root / 'oasis-checkout.toml'
+        planned = self.oasis('setup')
+        self.assertEqual((planned.returncode, planned.stdout, planned.stderr), (2, '', (
+            f'ERROR: Cannot convert {workspace} to workspace_version 3: The modules of {self.root} declare several '
+            f'Odoo series: 15.0 (old_sale), 19.0 (shop_sale); set odoo_version in {checkout_file} to the series of '
+            'this checkout, or list the modules of the other series in series_exceptions under its '
+            f'[series."<version>"] in {workspace}.\n')))
 
     def guard_config(self):
         spec = importlib.util.spec_from_file_location('oasis_series_guard_config', READER)
@@ -194,7 +187,7 @@ class SeriesGuardTests(unittest.TestCase):
             with self.assertRaises(config.InvalidConfig) as refused:
                 config.load(self.root)
             self.assertEqual(str(refused.exception), self.refusal('old_sale', '15.0', '15.0.1.0.0'))
-            # Only that manifest is parsed (again by the check whether setup proposes the exception, v0.16.0 S6).
+            # Only that manifest is parsed.
             self.assertEqual(set(parsed), {old.read_text()})
             old.unlink()
             # A pattern that cannot tell (the key twice, here once in a comment; a value that is not one
@@ -241,14 +234,7 @@ class SeriesGuardTests(unittest.TestCase):
                          ('old_sale', '15.0', '15.0.1.0.0'))
         fix = ('run oasis in a checkout of an Odoo 19.0 branch, or set the version of old_sale to 19.0.x.y.z '
                'if it is an Odoo 19.0 module; for Odoo 15.0 here, run oasis setup to add a [series."15.0"] section to ')
-        self.assertEqual(config.series_fix(mismatch, '19.0', values),
-                         self.proposal('old_sale') + fix + str(self.root / 'oasis-workspace.toml'))
-        # Where setup would not propose it, it is not named: with only Odoo 15.0 modules setup adds a [series."15.0"]
-        # section instead (the alternative the fix ends with).
-        self.module('addons', 'shop_sale', '1.0')
-        values = config.load(self.root, series_guard=False)
-        self.assertTrue(config.series_fix(mismatch, '19.0', values).startswith('run oasis in a checkout'),
-                        config.series_fix(mismatch, '19.0', values))
+        self.assertEqual(config.series_fix(mismatch, '19.0', values), fix + str(self.root / 'oasis-workspace.toml'))
         # Without the assignments (no workspace path known) the file is named by its name.
         self.assertEqual(config.series_fix(mismatch, '19.0'), fix + 'oasis-workspace.toml')
 

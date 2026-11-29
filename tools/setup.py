@@ -1,18 +1,17 @@
 #!/usr/bin/env python3
 """Set up a checkout for oasis (`oasis setup`, v0.14.0 S1, S6, S7, S9, S10).
 
-Tier A in the agent policy (tools/policy.py): --apply writes the project's and the machine's
-configuration, creating only what is missing, so an agent runs it alone. Without --apply it prints
-the plan and changes nothing. It infers what it can (the checkout, the Odoo series from the module
-manifests, the source from the machine file), asks on a terminal what it cannot (every answer also
+Tier A in the agent policy (tools/policy.py): --apply writes the project's configuration, creating only
+what is missing, so an agent runs it alone. Without --apply it prints the plan and changes nothing. It
+infers what it can (the checkout, the Odoo series from the module manifests), asks on a terminal what it
+cannot (every answer also
 has a flag and an id for --answer/--answers; without a terminal a missing answer is an open question
 of the plan and --apply refuses naming its flag, v0.16.0 S3), adopts what exists
 and never overwrites: an existing workspace file, odoo.conf, compose file, environment file and
 requirement inputs are kept, and only the missing pieces are created.
 Without a workspace file, the workspace is the checkout itself: oasis-workspace.toml at its root
-and config/, data/, logs/ and the environment under .oasis/, both excluded in .git/info/exclude
-(never the tracked .gitignore); --workspace <dir> chooses another directory at or above the
-checkout. The Odoo source goes to the machine file, never to a new workspace file. A new
+and the recommended paths under .oasis/, both excluded in .git/info/exclude (never the tracked
+.gitignore); --workspace <dir> chooses another directory at or above the checkout. A new
 environment file (mode 0600) holds the database account (v0.16.0 S2): ODOO_DB_USER oasis_<name> and a
 random ODOO_DB_PASSWORD (secrets.token_urlsafe), or the db_user and db_password a kept odoo.conf sets; the compose service and Odoo both read it (tools/db_account.py), odoo.conf stays
 password-free, and the password is never printed. An existing environment file gets the same account
@@ -22,27 +21,29 @@ and db_password the environment file holds (or now gets) loses those lines only,
 the account moves to the single file; when the file holds other values or lacks them, the plan warns and
 both files are kept.
 
-In a checkout of a series its workspace file has no section for (v0.15.0 S5), setup appends a
-[series."<x.y>"] section to that file (a version 1 file becomes version 2, that line only) and plans
-the files of that series, adopting a folder that already holds them (series_plan).
+In a checkout of a series its workspace_version 3 file has no section for (v0.15.0 S5), setup appends a
+[series."<x.y>"] section to that file, every path asked (version3_series_plan), and plans the files of that
+series; the files that exist at the answered paths are kept.
 
 v0.22.0 S5: setup only asks which environment a series uses (the question environment, --environment <path>,
 environment_question): a path relative to the workspace directory or absolute, recommended at its place in the
 layout; an existing path must be a Python environment (a directory with pyvenv.cfg, never run), a path where none
 exists yet is written as given and the plan says to create it with the user's own tool. setup never creates,
 syncs or changes an environment, never chooses a Python and compiles no lock. An answer that starts with ~ or holds
-{series} is refused: setup writes the path as given and nothing expands either. It writes the requirements key and
-no file under it: runtime.in, dev.in and overrides.txt, which nothing reads since v0.22.0 T6, are no longer
-created, and the ones that exist are left alone.
+{series} is refused: setup writes the path as given and nothing expands either. It writes no requirements key
+(v0.22.0 T8, L18) and no file for it: runtime.in, dev.in and overrides.txt are no longer created (T6), and the ones
+that exist are left alone.
 
 Without a terminal the environment is an open question with a recommended answer until answered (v0.20.0 S1: the
 field run saw an agent's plan choose it silently). Every question comes before any change: end of input refuses
 (exit 2), Ctrl-C exits 130, and nothing is changed.
 
-v0.22.0 S4: --answer workspace_version=3 rewrites a workspace_version 1 or 2 file as version 3 (convert_plan), every
-path the series use today written in its own section; nothing on disk moves. Without a workspace file, or in a
-checkout of a series a version 3 file has no section for, the same answer writes a version 3 section (S2,
-version3_section): every path an open question recommended at its place in the layout, no machine file.
+v0.22.0 T8: workspace_version 3 is the only format setup writes. A workspace_version 1 or 2 file gets its
+conversion to version 3 (S4, convert_plan), the only plan setup offers for one: every path the series use today
+written in its own section; nothing on disk moves. Without a workspace file, or in a checkout of a series a
+version 3 file has no section for, setup writes a version 3 section (S2, version3_section): every path an open
+question recommended at its place in the layout; the machine file is neither read nor written.
+--answer workspace_version=3, which asked for version 3 before T8, is taken and changes nothing.
 
 v0.16.0 S3 (docs/setup.md#questions-and-answers): --plan --json prints the plan as one JSON object
 (plan_document); --answer <id>=<value> and --answers <file.json> answer the questions by id (answered).
@@ -64,18 +65,13 @@ import subprocess
 import sys
 import tomllib
 
-VALUE_OPTIONS = ('--series', '--community', '--enterprise', '--workspace', '--name', '--config-dir', '--environment',
-                 '--answers')
+VALUE_OPTIONS = ('--series', '--community', '--enterprise', '--workspace', '--name', '--environment', '--answers')
 REPEATED_OPTIONS = ('--exception', '--answer')
 FLAG_OPTIONS = ('--apply', '--plan', '--no-enterprise', '--json')
 # Options of the plan itself, accepted with an existing configuration too (the answers become flags first).
 PLAN_OPTIONS = ('--apply', '--plan', '--json')
 # Options that only answer the questions of a new configuration (an existing one is only filled in).
 SOURCE_OPTIONS = ('--community', '--enterprise', '--no-enterprise')
-# Options that only apply when setup adds a series section to an existing workspace file, and every
-# option accepted then.
-SECTION_OPTIONS = ('--exception', '--config-dir')
-SERIES_PLAN_OPTIONS = (*PLAN_OPTIONS, '--environment', *SOURCE_OPTIONS, *SECTION_OPTIONS)
 # The environment of a series (v0.22.0 S5): setup never creates one; the plan and the next steps say who does.
 ENVIRONMENT_MISSING = ('not created: the environment {environment} (setup never creates one): create it with your own '
                        'tool (uv or pip), then run {program} --project {root} doctor')
@@ -83,11 +79,6 @@ ENVIRONMENT_STEP = ('create the environment {environment} with your own tool (uv
                     'missing')
 ENVIRONMENT_CREATE = ('Invalid answer create for environment: setup never creates an environment (v0.22.0); answer the '
                       'path of an existing environment, or of the one you will create with your own tool.')
-# The workspace_version line a version 1 file must have, once, to be converted (only the 1 changes).
-VERSION_LINE = re.compile(r'(?m)^(workspace_version[ \t]*=[ \t]*)(1)([ \t]*(?:#[^\r\n]*)?\r?)$')
-SECTION_COMMENT = ('# Added by oasis setup: what differs for the Odoo {series} checkouts '
-                   '(docs/setup.md#another-odoo-series).\n')
-COMPOSE_NAMES = ('compose.yml', 'compose.yaml', 'docker-compose.yml', 'docker-compose.yaml')
 # The checkout file setup writes for a linked worktree whose directory name gives a slug over 20 characters.
 CHECKOUT_SLUG = ('# Written by oasis setup: the database namespace of this worktree; its directory name {name} gives '
                  '{raw}, over 20 characters.\n[tooling]\ncheckout_slug = {slug}\n')
@@ -106,18 +97,18 @@ OPEN_PLAN = ('nothing changed: answer the open questions above (docs/setup.md#qu
 QUESTION_FLAGS = {'series': '--series', 'community': '--community', 'environment': '--environment',
                   'workspace': '--workspace'}
 QUESTION_ID = re.compile(r'series|community|enterprise|environment|workspace|series_exceptions'
-                         r'|development|workspace_version|config|env_file|compose|requirements|addons_paths|logs|data_dir')
+                         r'|development|workspace_version|config|env_file|compose|addons_paths|logs|data_dir')
 QUESTION_IDS = ('series, community, enterprise, environment, workspace, series_exceptions, development, '
-                'workspace_version, config, env_file, compose, requirements, addons_paths, logs and data_dir')
-# workspace_version 3 from setup (v0.22.0 S2, --answer workspace_version=3): a new workspace, or a new series of a
-# version 3 file, gets one section with every path asked (version3_section), each recommended at its place in the
-# layout, relative to the workspace directory (under .oasis/ when that is the clone; VERSION3_PATHS), asked in
-# VERSION3_KEYS order; addons_paths, relative to each checkout, is recommended as the checkout's (addon_roots).
-VERSION3_KEYS = ('config', 'env_file', 'compose', 'requirements', 'addons_paths', 'logs', 'data_dir')
+                'workspace_version, config, env_file, compose, addons_paths, logs and data_dir')
+# workspace_version 3, the only format setup writes (v0.22.0 S2, T8): a new workspace, or a new series of a version 3
+# file, gets one section with every path asked (version3_section), each recommended at its place in the layout,
+# relative to the workspace directory (under .oasis/ when that is the clone; VERSION3_PATHS), asked in VERSION3_KEYS
+# order; addons_paths, relative to each checkout, is recommended as the checkout's (addon_roots). requirements, which
+# only doctor's dependency check reads, is neither asked nor written (T8, L18); a section may still set it.
+VERSION3_KEYS = ('config', 'env_file', 'compose', 'addons_paths', 'logs', 'data_dir')
 VERSION3_PATHS = {'config': ('The odoo.conf of Odoo {series}', 'config/{series}/odoo.conf'),
                   'env_file': ('The env file of Odoo {series} (its database account)', 'config/{series}/.env'),
                   'compose': ('The compose file of Odoo {series} (its PostgreSQL service)', 'config/{series}/compose.yml'),
-                  'requirements': ('The requirements directory of Odoo {series}', 'config/{series}/requirements'),
                   'logs': ('The logs directory of Odoo {series}', 'logs/{series}'),
                   'data_dir': ("The data directory of Odoo {series} (Odoo's filestore and sessions)", 'data/{series}')}
 VERSION3_HEADER = ('# Written by oasis setup: one section per series, every path written in it (workspace_version 3).\n'
@@ -125,16 +116,16 @@ VERSION3_HEADER = ('# Written by oasis setup: one section per series, every path
                    '(docs/setup.md#writing-workspace_version-3).\n')
 VERSION3_COMMENT = ('# Added by oasis setup: the Odoo {series} checkouts, every path written in their section '
                     '(docs/setup.md#writing-workspace_version-3).\n')
-VERSION3_SERIES = ('{root} is an Odoo {series} checkout ({origin}) and {workspace} is a workspace_version 3 file with no '
-                   '[series."{series}"] section: pass --answer workspace_version=3 to add one, every path asked '
-                   '(docs/setup.md#writing-workspace_version-3).')
 VERSION3_SERIES_OPTIONS = (*PLAN_OPTIONS, '--environment', *SOURCE_OPTIONS, '--exception')
-# The conversion of a workspace_version 1 or 2 file to version 3 (v0.22.0 S4): asked for with --answer
-# workspace_version=3 (convert_plan), the file rewritten whole with every current path written in its section.
+# The conversion of a workspace_version 1 or 2 file to version 3 (v0.22.0 S4): the only plan setup offers for one
+# (T8, convert_plan), the file rewritten whole with every current path written in its section. From a checkout of a
+# series the file has no section for, the next plan adds it (CONVERT_NEW_SERIES).
 CONVERT_HEADER = ('# Converted by oasis setup to workspace_version 3: one section per series, every path written in it '
                   '(docs/setup.md#converting-to-workspace_version-3).\n')
 CONVERT_LINE = ('convert {workspace} from workspace_version {version} to workspace_version 3 (the file is rewritten '
                 'whole and its comments are not kept; no file or folder is moved):')
+CONVERT_NEW_SERIES = ('{root} is an Odoo {series} checkout ({origin}) and {workspace} has no [series."{series}"] '
+                      'section: once converted, run {program} --project {root} setup --plan to add it')
 CONVERT_SEVERAL = ('other checkouts of {workspace}: after the conversion a checkout with no series of its own (no '
                    'odoo_version in its oasis-checkout.toml, no module manifest of a configured series) is refused; '
                    'set odoo_version in its oasis-checkout.toml')
@@ -148,10 +139,6 @@ DEVELOPMENT_COMMENT = ("# The administrator of the databases create-database cre
 # S4.11), unless <project> holds one of these: then it is not a project folder of its own.
 CODE_FOLDERS = ('code', 'codigo')
 PROJECT_MARKERS = ('.git', 'oasis-checkout.toml', '__manifest__.py', 'odoo-bin')
-WORKSPACE_HEADER = ('# Written by oasis setup. Paths are relative to this file, addons_paths to each checkout;\n'
-                    '# the Odoo source comes from the machine file (docs/workspace-file.md#machine-file).\n')
-MACHINE_HEADER = ('# Written by oasis setup: the Odoo source of each series on this machine '
-                  '(docs/workspace-file.md#machine-file).\n')
 ENV_FILE = ('# Written by oasis setup: the PostgreSQL account of the compose service and of Odoo '
             '(docs/setup.md#the-database-account).\n# No oasis command needs it read, copied or typed. Never commit '
             'this file.\n{user}\n{password}\n')
@@ -193,19 +180,27 @@ volumes:
 HELP = '''
 Sets up the checkout (--project, else the git top level of the current directory) for oasis.
 Without --apply it prints the plan and changes nothing; --plan asks for that plan explicitly and
-can never apply. With --apply it creates only what is missing and keeps everything that exists:
-  - the machine file's [series."<x.y>"] entry with the Odoo source (--community, --enterprise or
-    --no-enterprise; asked on a terminal), when the machine file has none; an existing entry is
-    used and never edited;
-  - oasis-workspace.toml (no source keys; database prefixes from the checkout's name or --name),
-    by default at the checkout's root with config/, data/, logs/ and the environment under .oasis/,
-    both excluded from git in .git/info/exclude; --workspace <dir> puts them in <dir>, which must
-    be at or above the checkout; for a clone at <project>/code/<repo> or <project>/codigo/<repo>
-    (<project> holding no .git, oasis-checkout.toml, __manifest__.py or odoo-bin)
-    the question workspace recommends <project> (applied without a terminal) and offers the clone;
-    an existing workspace file is adopted, and one setup created in the clone moves with
-    --workspace <dir> above it (the file, its relative paths rewritten, .oasis/ and the clone's
-    exclude entries; verified once moved, every change undone on failure);
+can never apply. With --apply it creates only what is missing and keeps everything that exists.
+Since v0.22.0 it writes only workspace_version 3 (docs/setup.md#writing-workspace_version-3) and
+neither reads nor writes the machine file:
+  - oasis-workspace.toml with one [series."<x.y>"] section that holds every path of the series, each
+    a question whose id is its key (--answer <id>=<path>, relative to the workspace directory or
+    absolute): config, env_file, compose, logs and data_dir, recommended at config/<x.y>/odoo.conf,
+    config/<x.y>/.env, config/<x.y>/compose.yml, logs/<x.y> and data/<x.y> (under .oasis/ when the
+    workspace is the clone), and addons_paths (separated by commas, relative to each checkout; the
+    checkout's addon roots). The Odoo source is the questions community (--community <dir>;
+    recommended: a source found near the checkout) and enterprise (--enterprise <dir> or
+    --no-enterprise; no recommended answer). Without a terminal each stays open until answered; on
+    one Enter takes the recommended answer. No requirements key is asked or written (a section may
+    set one: doctor reads its runtime.in and dev.in).
+  - By default the workspace is the checkout's root, oasis-workspace.toml and .oasis/ excluded from
+    git in .git/info/exclude; --workspace <dir> puts it in <dir>, which must be at or above the
+    checkout; for a clone at <project>/code/<repo> or <project>/codigo/<repo> (<project> holding no
+    .git, oasis-checkout.toml, __manifest__.py or odoo-bin) the question workspace recommends
+    <project> (applied without a terminal) and offers the clone. An existing workspace file is
+    adopted, and one setup created in the clone moves with --workspace <dir> above it (the file, its
+    relative paths rewritten, .oasis/ and the clone's exclude entries; verified once moved, every
+    change undone on failure);
   - a path-free, password-free odoo.conf, a compose file with the PostgreSQL service, the environment
     file with the generated account (ODOO_DB_USER oasis_<name> and a random ODOO_DB_PASSWORD, or the
     db_user and db_password a kept odoo.conf sets; mode 0600, never printed), which the service and
@@ -215,71 +210,57 @@ can never apply. With --apply it creates only what is missing and keeps everythi
   - the move of a kept odoo.conf's db_user and db_password to the environment file: removed from odoo.conf
     (those lines only) when the environment file holds the same values; otherwise a WARN line, and both
     files are kept.
-It never creates, syncs or changes the Python environment and compiles no lock. It writes the
-requirements key and creates nothing under it (no runtime.in, dev.in or overrides.txt; existing ones are
-left alone).
-The series comes from the module manifests (<series>.x.y.z), else from the machine file's single series,
-else --series. It ends with the next steps; the database service step is setup-postgres, which names
-no env file (an agent harness may refuse a command that names one).
+It never creates, syncs or changes the Python environment and compiles no lock.
+The series comes from the module manifests (<series>.x.y.z), else --series. It ends with the next steps;
+the database service step is setup-postgres, which names no env file (an agent harness may refuse a
+command that names one).
 
-In a checkout of a series the existing workspace file has no section for (its oasis-checkout.toml
-odoo_version, else its module manifests, the modules of --exception <module> left out), it appends a
-[series."<x.y>"] section to that file (a workspace_version 1 file becomes 2, that line only) and
-creates that series' missing files: by default in <config folder>/<x.y>/, or in a folder that already
-holds its odoo.conf or compose file (<config folder>/odoo-<major>/, ...; --config-dir <dir> names one),
-which is adopted: the data_dir its kept odoo.conf sets becomes the section's data_dir, and an existing
-logs/<folder name> next to the folder's parent (logs/odoo-15 for config/odoo-15) its logs; otherwise
-they go to <data_dir>/<x.y> and <logs>/<x.y>. --exception (repeatable) writes series_exceptions. A
-kept odoo.conf or compose file on a port another series of the workspace uses is refused; a failed verification then
-undoes every change, the workspace file's included.
+On a workspace_version 1 or 2 file the plan is its conversion to version 3, the only plan setup offers
+for one (docs/setup.md#converting-to-workspace_version-3): the file is rewritten whole (its comments are
+not kept) with one [series."<x.y>"] section per series and every path it uses today written there (the
+machine file's sources, the default logs, the data_dir Odoo uses: its odoo.conf's, else Odoo's default
+data directory); the python keys are dropped and listed. No file or folder is moved; --apply verifies the
+checkout loads it (from a checkout of a series the file has no section for, that the new file reads, and
+the next step is the plan of that section). --answer workspace_version=3, which asked for version 3
+before v0.22.0, is taken and changes nothing.
+
+In a checkout of a series a version 3 file has no section for (its oasis-checkout.toml odoo_version,
+else its module manifests, the modules of --exception <module> left out), it appends that section, every
+path asked as for a new workspace and every other section unchanged, and creates that series' missing
+files; the files that exist at the answered paths are kept. --exception (repeatable) writes
+series_exceptions. A kept odoo.conf or compose file on a port another series of the workspace uses is
+refused; a failed verification then undoes every change, the workspace file's included.
 
 The Python environment of a new workspace or a new series section is the question environment,
 --environment <path> (or --answer environment=<path>): a path relative to the workspace directory or
-absolute, recommended at its place in the layout (<layout>venv, <environments>/<name> with the machine
-file's environments, <environment>-<x.y> for a new series section, <layout>venv/<x.y> for workspace_version 3).
-An existing path must be a Python environment (a directory with pyvenv.cfg; never run, whatever its Python);
-another one is refused, and so is an answer that starts with ~ or holds {series} (the path is written as given
-and nothing expands either). A path where nothing exists yet is written as given: the plan and the next steps say
-to create the environment with your own tool (uv or pip), then run doctor. Without a terminal and without an
-answer it is an open question; on one Enter takes the recommended path. End of input or Ctrl-C at a question
+absolute, recommended at venv/<x.y> (.oasis/venv/<x.y> in the clone). An existing path must be a Python
+environment (a directory with pyvenv.cfg; never run, whatever its Python); another one is refused, and so
+is an answer that starts with ~ or holds {series} (the path is written as given and nothing expands
+either). A path where nothing exists yet is written as given: the plan and the next steps say to create
+the environment with your own tool (uv or pip), then run doctor. Without a terminal and without an answer
+it is an open question; on one Enter takes the recommended path. End of input or Ctrl-C at a question
 changes nothing (exit 2 or 130).
 
 Questions and answers (docs/setup.md#questions-and-answers): every question has a flag, and
 --answer <id>=<value> (repeatable) or --answers <file.json> (a JSON object {"<id>": "<value>"}) answers
 it by its id: series, community, enterprise (a path or none), environment (a path), workspace (the
 project folder or the clone), series_exceptions (add or no), development (add or none), workspace_version
-(3) and the paths of a version 3 section (config, env_file, compose, requirements, addons_paths, logs,
-data_dir). Without a terminal and without an answer, a question whose answer setup cannot go without
-(series, community, enterprise) or the environment is an open question: the plan lists it with its flag
-and --apply refuses, changing nothing; development and workspace take their recommended answers.
-A new workspace file gets the [development] table create-database needs (the question development:
-add, recommended, writes administrator_login = 'admin', whose password is Odoo's default or the env file's
-ODOO_ADMIN_PASSWORD; none leaves it out); a workspace file without one gets a next step that names its exact lines.
---plan --json prints the plan as one JSON object (inferred values and their origin, changes, questions; never a password).
+(3) and the paths of a section (config, env_file, compose, addons_paths, logs, data_dir). Without a
+terminal and without an answer, a question whose answer setup cannot go without (series, community) ends
+the plan; the others (enterprise, the environment, the paths) are open questions: the plan lists each
+with its flag and --apply refuses, changing nothing; development and workspace take their recommended
+answers. A new workspace file gets the [development] table create-database needs (the question
+development: add, recommended, writes administrator_login = 'admin', whose password is Odoo's default or
+the env file's ODOO_ADMIN_PASSWORD; none leaves it out); a workspace file without one gets a next step
+that names its exact lines. --plan --json prints the plan as one JSON object (inferred values and their
+origin, changes, questions; never a password).
 
-In any checkout, modules whose manifest declares another series are the question series_exceptions:
-add (recommended) lists them in a [series."<x.y>"] section (a version 1 file becomes version 2), no
-refuses as the series guard does; open without an answer. A linked worktree whose directory name gives
-a checkout slug over 20 characters gets an oasis-checkout.toml with checkout_slug cut to 20 (_<n> when
+In a new workspace or a new series section, modules whose manifest declares another series are the
+question series_exceptions: add (recommended) lists them in the section, no refuses as the series guard
+does; open without an answer. An existing section is never edited: a configured checkout with such a
+module is refused as the configuration refuses it. A linked worktree whose directory name gives a
+checkout slug over 20 characters gets an oasis-checkout.toml with checkout_slug cut to 20 (_<n> when
 another checkout uses it); a checkout file with its own [tooling] table is never edited.
-
---answer workspace_version=3 (docs/setup.md#converting-to-workspace_version-3) plans the conversion of a
-workspace_version 1 or 2 file to version 3 instead: the file is rewritten whole (its comments are not kept)
-with one [series."<x.y>"] section per series and every path it uses today written there (the machine file's
-sources, the default logs, the data_dir Odoo uses: its odoo.conf's, else Odoo's default data directory);
-the python keys are dropped and listed. No file or folder is moved; --apply verifies the checkout loads it.
-
-Without a workspace file, --answer workspace_version=3 (docs/setup.md#writing-workspace_version-3) writes the new
-one as version 3: one [series."<x.y>"] section with every path written in it, each asked as a question with its
-key as id (config, env_file, compose, requirements, addons_paths, logs, data_dir: --answer <id>=<path>, relative to
-the workspace directory or absolute; addons_paths separated by commas, relative to each checkout), recommended at
-its place in the layout: config/<x.y>/odoo.conf, config/<x.y>/.env, config/<x.y>/compose.yml,
-config/<x.y>/requirements, logs/<x.y> and data/<x.y> (under .oasis/ when the workspace is the clone), the
-checkout's addons paths. Without a terminal each stays open until answered; on one Enter takes the recommended
-answer. community recommends the source found near the checkout, enterprise has no recommended answer (none or a
-path). In a checkout of a series a version 3 file has no section for, the same answer appends that section
-(refused without it). The machine file is neither read nor written; the environment is recommended at
-<layout>venv/<x.y>; a kept env file keeps its values.
 '''
 
 
@@ -372,7 +353,7 @@ def toml_table(name: str, table: dict) -> str:
 def usage() -> str:
     return (f'Usage: {config.usage_name()} setup [--series <x.y>] [--community <dir>] '
             '[--enterprise <dir> | --no-enterprise] [--workspace <dir>] [--name <name>] '
-            '[--exception <module>]... [--config-dir <dir>] [--environment <path>] '
+            '[--exception <module>]... [--environment <path>] '
             '[--answer <id>=<value>]... [--answers <file.json>] [--apply | --plan [--json]]')
 
 
@@ -586,25 +567,7 @@ def checkout_kind(root: Path) -> tuple[str, Path | None]:
     return kind, main
 
 
-def read_machine() -> tuple[Path, bytes | None, dict]:
-    """The machine file's path, its bytes (None when absent) and its document, checked like oasis
-    reads it (trust and every key)."""
-    path = config.machine_file()
-    if path is None:
-        raise Refused('Cannot place the machine file: there is no home directory; set XDG_CONFIG_HOME.')
-    if not os.path.lexists(path):
-        return path, None, {}
-    try:
-        config.machine_series(config.versions().supported()[0])
-        raw = path.read_bytes()
-        return path, raw, tomllib.loads(raw.decode('utf-8'))
-    except config.InvalidConfig as exc:
-        raise Refused(str(exc)) from exc
-    except (OSError, UnicodeError, tomllib.TOMLDecodeError) as exc:
-        raise Refused(f'Cannot read {path}.') from exc
-
-
-def choose_series(root, options, machine_document, questions) -> tuple[str, str]:
+def choose_series(root, options, questions) -> tuple[str, str]:
     supported = config.versions().supported()
 
     def checked(series, refusal=None):
@@ -620,12 +583,9 @@ def choose_series(root, options, machine_document, questions) -> tuple[str, str]
     if declared:
         return checked(declared[0], f'The module manifests of {root} declare Odoo {declared[0]}, which oasis '
                                     f'does not support (supported: {", ".join(supported)}).'), 'from the module manifests'
-    tables = machine_document.get('series', {})
-    if len(tables) == 1:
-        return next(iter(tables)), 'from the machine file'
     answer = questions.ask(f'Odoo series (supported: {", ".join(supported)}): ',
-                           f'Cannot infer the Odoo series of {root}: no module manifest declares one and the '
-                           f'machine file has no single series; pass --series <x.y> (supported: {", ".join(supported)}).',
+                           f'Cannot infer the Odoo series of {root}: no module manifest declares one; pass --series '
+                           f'<x.y> (supported: {", ".join(supported)}).',
                            {'id': 'series', 'text': 'Odoo series of the checkout',
                             'options': [{'value': item, 'label': f'Odoo {item}'} for item in supported],
                             'recommended': None, 'flag': '--series <x.y>'})
@@ -721,79 +681,6 @@ def community_source(value: str, label: str, series: str) -> Path:
     if not config.release_is(path / 'odoo' / 'release.py', series):
         raise Refused(f'{label} {path} is not an Odoo {series} source (no odoo/release.py that declares it).')
     return path
-
-
-def choose_sources(root, series, options, machine, questions):
-    """(community, enterprise or None, its origins, the plan lines and actions of the machine entry)."""
-    path, raw, document = machine
-    table = f'[series.{json.dumps(series)}]'
-    if series in document.get('series', {}):
-        _path, values = config.machine_series(series)
-        if 'community' not in values:
-            raise Refused(f'The machine file {path} has {table} without community; setup never edits an '
-                          'existing entry: add community there yourself.')
-        for key, flag in (('community', '--community'), ('enterprise', '--enterprise'), ('enterprise', '--no-enterprise')):
-            # Only a flag that disagrees with the entry is refused: --no-enterprise against an entry with
-            # Enterprise, a path against an entry without that key or with another path.
-            if flag not in options:
-                continue
-            if (key in values if flag == '--no-enterprise'
-                    else key not in values or str(Path(options[flag]).resolve()) != values[key]):
-                state = f'already sets {key} for {series}' if key in values else f'has {table} without {key}'
-                raise Refused(f'The machine file {path} {state}; setup never edits an existing entry: drop {flag}, '
-                              'or change the machine file yourself.')
-        if not config.release_is(Path(values['community']) / 'odoo' / 'release.py', series):
-            raise Refused(f'The machine file {path} sets community {values["community"]} for {series}, which is '
-                          f'not an Odoo {series} source.')
-        origin = 'from the machine file'
-        return (Path(values['community']), Path(values['enterprise']) if 'enterprise' in values else None,
-                (origin, origin), [f'kept {path}: {table} gives the Odoo source'], [], values.get('environments'))
-    if '--community' in options:
-        community, community_origin = community_source(options['--community'], '--community', series), 'from --community'
-    else:
-        found = suggested_source(root, series)
-        answer = questions.ask(
-            f'Odoo Community source for {series} (absolute path)' + (f' [Enter: {found}]' if found else '') + ': ',
-            f'No Odoo Community source for {series} in the machine file {path}: pass --community <dir>'
-            + (f'; found {found}, a suggestion only: pass it to use it' if found else '') + '.',
-            {'id': 'community', 'text': f'Odoo Community source for {series} (absolute path)',
-             'options': [{'value': str(found), 'label': 'found near the checkout'}] if found else [],
-             'recommended': str(found) if found else None, 'flag': '--community <dir>'})
-        community, community_origin = community_source(answer or str(found or ''), 'The answer', series), 'answered'
-    if '--enterprise' in options:
-        enterprise, enterprise_origin = directory_answer(options['--enterprise'], '--enterprise'), 'from --enterprise'
-    elif '--no-enterprise' in options:
-        enterprise, enterprise_origin = None, 'from --no-enterprise'
-    else:
-        answer = questions.ask(f'Odoo Enterprise source for {series} (absolute path, empty for none): ',
-                               f'Enterprise or not for {series}: pass --enterprise <dir> or --no-enterprise.',
-                               {'id': 'enterprise', 'text': f'Odoo Enterprise source for {series} (absolute path, or none)',
-                                'options': [{'value': 'none', 'label': 'no Odoo Enterprise source'}],
-                                'recommended': None, 'flag': '--enterprise <dir> | --no-enterprise'})
-        enterprise = directory_answer(answer, 'The answer') if answer else None
-        enterprise_origin = 'answered'
-    entry = f'{table}\ncommunity = {toml_string(str(community))}\n'
-    if enterprise is not None:
-        entry += f'enterprise = {toml_string(str(enterprise))}\n'
-    if raw is None:
-        if path.parent.exists() and untrusted(path.parent):
-            raise Refused(f'Refusing to write {path}: {untrusted(path.parent)}.')
-        text = MACHINE_HEADER + entry
-        lines = [f'create {path} (mode 0600):'] + [f'  {line}' for line in text.splitlines()]
-        actions = [*directories(path.parent, set()), ('create', path, text.encode(), 0o600)]
-        new = text.encode()
-    else:
-        separator = b'' if not raw.strip() else b'\n' if raw.endswith(b'\n') else b'\n\n'
-        new = raw + separator + entry.encode()
-        lines = [f'add {table} to {path}:'] + [f'  {line}' for line in entry.splitlines()]
-        actions = [('extend', path, raw, new)]
-    expected = {'community': str(community), **({'enterprise': str(enterprise)} if enterprise else {})}
-    try:
-        if tomllib.loads(new.decode('utf-8')).get('series', {}).get(series) != expected:
-            raise ValueError
-    except (ValueError, UnicodeError):
-        raise Refused(f'Cannot add {table} to {path}: edit it yourself.') from None
-    return community, enterprise, (community_origin, enterprise_origin), lines, actions, None
 
 
 # -- workspace_version 3 from setup (v0.22.0 S2) ---------------------------------------------------
@@ -1006,29 +893,26 @@ def make_plan(root: Path, options: dict, questions: Questions) -> dict:
     questions.infer('checkout', root, 'outside git' if kind == 'none' else kind)
     actions, planned = [], set()
     workspace = config.workspace_file(root)
-    # An existing workspace_version 3 file (v0.22.0 S2): a checkout of a series it has no section for gets one
-    # (version3_series_plan); the conversion and the move below are for versions 1 and 2, in their previous order.
-    existing_version3 = workspace is not None and file_version(workspace) == config.SECTIONS_ONLY_VERSION
-    if existing_version3:
-        target = section_target(root, workspace, options)
-        if target is not None:
-            return version3_series_plan(root, options, questions, workspace, target)
-    # workspace_version 3 reads no machine file (v0.22.0 L3): neither an existing one nor a new one asked for with
-    # --answer workspace_version=3. The existing-configuration branch reads machine only for an origin or a refusal
-    # config gives versions 1 and 2 alone (config.layered_configuration).
-    asks_version3 = workspace is None and 'workspace_version' in questions.answers
-    machine = None if existing_version3 or asks_version3 else read_machine()
-    if workspace is not None and 'workspace_version' in questions.answers:
+    version = file_version(workspace) if workspace is not None else None
+    # v0.22.0 T8: setup writes only workspace_version 3. A version 1 or 2 file gets its conversion, the only plan
+    # setup offers for it (convert_plan); a version 3 file in the clone moves with --workspace (move_plan), and a
+    # checkout of a series it has no section for gets one (version3_series_plan). An invalid file is refused by the
+    # existing configuration below, as before.
+    if version in config.CONVERTED_VERSIONS:
         return convert_plan(root, workspace, options, questions)
     if workspace is not None and '--workspace' in options and workspace.parent == root:
         return move_plan(root, workspace, Path(options['--workspace']).resolve(), options, questions)
-    if workspace is not None:
-        target = None if existing_version3 else section_target(root, workspace, options)
+    if version == config.SECTIONS_ONLY_VERSION:
+        target = section_target(root, workspace, options)
         if target is not None:
-            return series_plan(root, kind, options, questions, workspace, machine, target, lines)
+            return version3_series_plan(root, options, questions, workspace, target)
+        if 'workspace_version' in questions.answers:
+            return convert_plan(root, workspace, options, questions)
+    if workspace is not None:
         checkout, slug_line, slug_action = slug_change(root, kind, main)
         try:
-            document, base, workspace, name, origins, refusal = config.layered_configuration(root, checkout=checkout)
+            document, base, workspace, name, _origins, _refusal = config.layered_configuration(root,
+                                                                                               checkout=checkout)
         except config.InvalidConfig as exc:
             raise Refused(str(exc)) from exc
         lines.append(f'workspace: {workspace} (existing)')
@@ -1038,43 +922,20 @@ def make_plan(root: Path, options: dict, questions: Questions) -> dict:
         questions.infer('workspace', workspace.parent, 'existing')
         questions.infer('series', document['tooling']['version'], 'from the workspace file')
         try:
-            values, missing_source = config.assignments(document, root, base, workspace, name,
-                                                        missing_source=refusal), False
+            values = config.assignments(document, root, base, workspace, name)
         except config.InvalidConfig as exc:
-            if str(exc) != refusal:
-                raise Refused(str(exc)) from exc
-            values, missing_source = None, True
+            raise Refused(str(exc)) from exc
         for option in options:
-            if option not in PLAN_OPTIONS and not (missing_source and option in SOURCE_OPTIONS):
+            if option not in PLAN_OPTIONS:
                 raise Refused(f'{option}: {root} is already configured by {workspace}; setup only fills what is '
                               'missing.')
-        if missing_source:
-            series = document['tooling']['version']
-            community, enterprise, origin, machine_lines, machine_actions, _envs = choose_sources(
-                root, series, options, machine, questions)
-            lines += [f'community: {community} ({origin[0]})', f'enterprise: {enterprise or "none"} ({origin[1]})',
-                      *machine_lines]
-            infer_sources(questions, community, enterprise, origin)
-            actions += machine_actions
-            document['tooling']['community'] = str(community)
-            if enterprise is not None and 'enterprise' not in document['tooling']:
-                document['tooling']['enterprise'] = str(enterprise)
-            try:
-                values = config.assignments(document, root, base, workspace, name)
-            except config.InvalidConfig as exc:
-                raise Refused(str(exc)) from exc
-        elif machine is not None and origins['ODOO_SOURCE_FROM'] == 'machine':
-            lines.append(f'kept {machine[0]}: [series.{json.dumps(document["tooling"]["version"])}] gives the '
-                         'Odoo source')
-        found = other_series(values)
-        if found:
-            values = with_exceptions(root, workspace, values, found, questions, lines, actions, checkout)
+        # Modules of another series: refused by the series guard below, which names the series_exceptions of the
+        # section to extend (setup never edits a section of a version 3 file, and each series has one).
         directory, new = workspace.parent, False
     else:
-        for option in SECTION_OPTIONS:
-            if option in options:
-                raise Refused(f'{option}: {root} has no workspace file; it only applies when setup adds a '
-                              '[series."<x.y>"] section to one.')
+        if '--exception' in options:
+            raise Refused(f'--exception: {root} has no workspace file; it only applies when setup adds a '
+                          '[series."<x.y>"] section to one.')
         if kind == 'linked':
             raise Refused(f'{root} is a linked worktree of {main}: run {config.program_name()} setup in the main '
                           'checkout.')
@@ -1093,9 +954,10 @@ def make_plan(root: Path, options: dict, questions: Questions) -> dict:
         if reason:
             raise Refused(f'Refusing to write {workspace}: {reason}.')
         questions.infer('workspace', directory, 'new')
-        writes_version3 = version3_answer(questions, f'Write {workspace} as workspace_version 3, every path asked?',
-                                          'one section per series, every path written in it')
-        series, series_origin = choose_series(root, options, {} if writes_version3 else machine[2], questions)
+        # Version 3 is the only format setup writes (T8); the answer that asked for it before is taken, a no-op.
+        version3_answer(questions, f'Write {workspace} as workspace_version 3, every path asked?',
+                        'one section per series, every path written in it')
+        series, series_origin = choose_series(root, options, questions)
         questions.infer('series', series, series_origin)
         roots = addon_roots(root)
         # The series guard of the configuration about to be written, before any other question (S11): the
@@ -1104,15 +966,9 @@ def make_plan(root: Path, options: dict, questions: Questions) -> dict:
                  'ADDON_ROOTS': '\n'.join(str((root / item).resolve()) for item in roots)}
         found = other_series(early)
         exceptions = (exceptions_question(questions, root, found, series, workspace,
-                                          config.series_refusal(found[0], early, propose=False)) if found else [])
+                                          config.series_refusal(found[0], early)) if found else [])
         layout = f'{LAYOUT}/' if directory == root else ''
-        if writes_version3:
-            community, enterprise, origin, paths = version3_section(root, series, options, questions, directory,
-                                                                    layout)
-            machine_lines, machine_actions, environments = [], [], None
-        else:
-            community, enterprise, origin, machine_lines, machine_actions, environments = choose_sources(
-                root, series, options, machine, questions)
+        community, enterprise, origin, paths = version3_section(root, series, options, questions, directory, layout)
         infer_sources(questions, community, enterprise, origin)
         if '--name' in options:
             name = options['--name']
@@ -1126,50 +982,17 @@ def make_plan(root: Path, options: dict, questions: Questions) -> dict:
                               f'<name> ({NAME_RULE}).')
             questions.infer('name', name, 'from the checkout name')
         lines += [f'series: {series} ({series_origin})', f'community: {community} ({origin[0]})',
-                  f'enterprise: {enterprise or "none"} ({origin[1]})', f'workspace: {directory} (new{note})',
-                  *machine_lines]
-        actions += machine_actions
-        development = False
+                  f'enterprise: {enterprise or "none"} ({origin[1]})', f'workspace: {directory} (new{note})']
         # The one environment question (v0.22.0 S5), recommended at its place in the layout.
-        environment, environment_origin = environment_question(
-            options, questions, series, directory, f'{layout}venv/{series}' if writes_version3
-            else f'{environments}/{name}' if environments else f'{layout}venv')
-
-        def configured():
-            """(the workspace file's text, the values it gives)."""
-            if writes_version3:
-                # One section with every path (v0.22.0 S2).
-                section = version3_table(community, enterprise, environment, paths, name, exceptions)
-                text = (VERSION3_HEADER + 'workspace_version = 3\n'
-                        + ('\n' + DEVELOPMENT_COMMENT + toml_table('development', DEVELOPMENT) if development else '')
-                        + '\n' + toml_table(f'series.{json.dumps(series)}', section))
-                return text, written_version3(root, workspace, series, text)
-            # python_version is derived (the series' default), never a [tooling] key.
-            python = config.versions().capability(series, 'python_default')
-            tooling = {'environment': environment,
-                       'config': f'{layout}config/odoo.conf', 'env_file': f'{layout}config/.env',
-                       'compose': f'{layout}config/compose.yml', 'requirements': f'{layout}config/requirements',
-                       'addons_paths': roots, 'db_service': 'db', 'dev_prefix': f'{name}_dev_',
-                       'test_prefix': f'{name}_test_', 'logs': f'{layout}logs', 'data_dir': f'{layout}data'}
-            # Modules of another series (series_exceptions) need a [series."<x.y>"] section: version 2.
-            version = 2 if exceptions else 1
-            text = (WORKSPACE_HEADER + f'workspace_version = {version}\nodoo_version = {toml_string(series)}\n\n'
-                    + toml_table('tooling', tooling)
-                    + ('\n' + DEVELOPMENT_COMMENT + toml_table('development', DEVELOPMENT)
-                       if development else '')
-                    + ('\n' + SECTION_COMMENT.format(series=series) + toml_table(
-                        f'series.{json.dumps(series)}', {'series_exceptions': exceptions}) if exceptions else ''))
-            sources = {'community': str(community), **({'enterprise': str(enterprise)} if enterprise else {})}
-            document = {'workspace_version': version, 'odoo_version': series,
-                        'tooling': {**tooling, **sources, 'version': series,
-                                    'python_version': python,
-                                    **({'series_exceptions': exceptions} if exceptions else {})}}
-            try:
-                return text, config.assignments(document, root, directory, workspace, '')
-            except config.InvalidConfig as exc:
-                raise Refused(str(exc)) from exc
+        environment, environment_origin = environment_question(options, questions, series, directory,
+                                                               f'{layout}venv/{series}')
         development = development_choice(questions, workspace)
-        text, values = configured()
+        # One section with every path (v0.22.0 S2).
+        section = version3_table(community, enterprise, environment, paths, name, exceptions)
+        text = (VERSION3_HEADER + 'workspace_version = 3\n'
+                + ('\n' + DEVELOPMENT_COMMENT + toml_table('development', DEVELOPMENT) if development else '')
+                + '\n' + toml_table(f'series.{json.dumps(series)}', section))
+        values = written_version3(root, workspace, series, text)
         lines.append(f'create {workspace} (mode 0600):')
         lines += [f'  {line}' if line else '' for line in text.splitlines()]
         actions.append(('create', workspace, text.encode(), 0o600))
@@ -1360,11 +1183,13 @@ def resolved_series(document: dict, workspace: Path, series: str, selected, fill
 
 
 def convert_plan(root: Path, workspace: Path, options: dict, questions: Questions) -> dict:
-    """The plan that rewrites a workspace_version 1 or 2 file as version 3 (--answer workspace_version=3): one
-    section per series with every current path (converted_section), [tooling] with only agent_destructive, named
-    environments with only their path, every other table kept; nothing on disk moves. The result must read back
-    as written, pass the version 3 checks, give every series and named environment the same keys, and load for
-    root; otherwise it is refused."""
+    """The plan that rewrites a workspace_version 1 or 2 file as version 3, the only plan setup offers for one (T8;
+    --answer workspace_version=3 is taken, a no-op): one section per series with every current path
+    (converted_section), [tooling] with only agent_destructive, named environments with only their path, every other
+    table kept; nothing on disk moves. The result must read back as written, pass the version 3 checks, give every
+    series and named environment the same keys, and load for root; otherwise it is refused. A root of a series the
+    file has no section for (section_target) is not loaded: the plan says the next setup run adds its section, and
+    --apply verifies the new file reads (new_series)."""
     lines = questions.lines
     for option in options:
         if option not in PLAN_OPTIONS:
@@ -1379,7 +1204,7 @@ def convert_plan(root: Path, workspace: Path, options: dict, questions: Question
     except config.InvalidConfig as exc:
         raise Refused(str(exc)) from exc
     version, cannot = document['workspace_version'], f'Cannot convert {workspace} to workspace_version 3'
-    if version not in (1, 2):
+    if version not in config.CONVERTED_VERSIONS:
         raise Refused(f'{workspace} is already workspace_version {version}: setup converts only versions 1 and 2.')
     questions.infer('workspace', workspace.parent, 'existing')
     lines.append(f'workspace: {workspace} (existing, workspace_version {version})')
@@ -1435,9 +1260,11 @@ def convert_plan(root: Path, workspace: Path, options: dict, questions: Question
         same = False
     if not same:
         raise Refused(f'{cannot}: the file setup would write does not read back as planned; edit the file yourself.')
+    target = section_target(root, workspace, options)
     try:
         checked = config.checked_document(copy.deepcopy(expected), workspace)
-        config.layered_configuration(root, planned=copy.deepcopy(checked))
+        if target is None:
+            config.layered_configuration(root, planned=copy.deepcopy(checked))
     except config.InvalidConfig as exc:
         raise Refused(f'{cannot}: {exc}') from exc
     for series in series_list:
@@ -1452,9 +1279,13 @@ def convert_plan(root: Path, workspace: Path, options: dict, questions: Question
     if len(sections) > 1:
         # Version 3 has no default series: setup checks its own checkout, not the others that relied on it.
         lines.append(CONVERT_SEVERAL.format(workspace=workspace))
+    if target is not None:
+        series, origin, _document = target
+        lines.append(CONVERT_NEW_SERIES.format(root=root, series=series, origin=origin, workspace=workspace,
+                                               program=config.program_name()))
     return {'root': root, 'workspace': workspace, 'values': None, 'lines': lines,
             'actions': [('convert', workspace, raw, text.encode())], 'created': set(), 'new': False,
-            'questions': questions, 'converted': True}
+            'questions': questions, 'converted': True, 'new_series': target[0] if target is not None else None}
 
 
 # -- another series in an existing workspace file (v0.15.0 S5) ------------------------------------
@@ -1485,142 +1316,9 @@ def section_target(root: Path, workspace: Path, options: dict) -> tuple[str, str
     return series, origin, document
 
 
-def as_version2(document: dict) -> dict:
-    """A copy of a checked document read as workspace_version 2 (a version 1 file's [series] tables,
-    which it does not read, left out): what its series would get once converted."""
-    view = copy.deepcopy(document)
-    if view['workspace_version'] == 1:
-        view.pop('series', None)
-    view['workspace_version'] = 2
-    return view
-
-
-def series_folder(document: dict, workspace: Path, series: str, options: dict) -> tuple[Path, Path | None, str]:
-    """(the default folder of the series' files, relative as written or absolute; the folder to adopt,
-    resolved, or None; where it came from). The default is <folder of [tooling].config>/<x.y>; a
-    folder next to it named for the series (<x.y>, odoo-<major>, odoo<major>, odoo-<x.y>, odoo<x.y>,
-    <major>) that holds an odoo.conf or a compose file is adopted, or the --config-dir folder."""
-    view, base = as_version2(document), workspace.parent
-    current = config.series_tooling(view, workspace, document['odoo_version']).get('config')
-    placed = config.series_tooling(view, workspace, series).get('config')
-    if not isinstance(current, str) or not current or not isinstance(placed, str) or not placed:
-        raise Refused('Invalid tooling path: config.')
-    parent = Path(current).parent if placed == current else Path(placed).parent.parent
-    if str(parent) == '.':
-        parent = Path('config')
-    if '--config-dir' in options:
-        return parent / series, Path(options['--config-dir']).resolve(), 'from --config-dir'
-    major = series.split('.')[0]
-    found = []
-    for name in (series, f'odoo-{major}', f'odoo{major}', f'odoo-{series}', f'odoo{series}', major):
-        folder = (base / parent / name).resolve()
-        holds = folder.is_dir() and any((folder / item).is_file() for item in ('odoo.conf', *COMPOSE_NAMES))
-        if holds and folder not in found:
-            found.append(folder)
-    if len(found) > 1:
-        raise Refused(f'Several folders hold Odoo {series} files: {", ".join(map(str, found))}; pass --config-dir '
-                      '<dir>.')
-    return parent / series, (found[0] if found else None), 'found'
-
-
 def relative(path: Path, base: Path) -> str:
     """A path for the workspace file: relative to its directory when below it, else absolute."""
     return path.relative_to(base).as_posix() if path.is_relative_to(base) else str(path)
-
-
-def series_section(document, workspace, series, exceptions, sources, environments, options):
-    """(the [series."<series>"] values but the environment, in config.SERIES_KEYS order; the adoption plan lines;
-    the adopted folder or None; the recommended environment; the environment the series gets without one in its
-    section, as written, or None): only what [tooling] would otherwise share with the default series. The per-series
-    files go to the series folder (series_folder), logs and data_dir to <logs>/<x.y> and <data_dir>/<x.y>, the
-    prefixes to <name><major>_dev_ and _test_ (<name> from the default series' dev_prefix, its own major left out).
-    The environment is asked (v0.22.0 S5, series_plan), recommended next to the default series' one
-    (<environment>-<x.y>, or <environments>/<name><major> with the machine file's environments), or the one the
-    series gets already when its path varies with the series ({series}). A source that [tooling] sets is overridden
-    with this series' (sources: community and enterprise or None). An adopted folder gives data_dir from its kept
-    odoo.conf's data_dir (conf_data_dir) and logs from an existing logs/<folder name> next to the folder's parent,
-    when that logs folder is inside the workspace directory."""
-    view, base, default = as_version2(document), workspace.parent, document['odoo_version']
-    old = config.series_tooling(view, workspace, default)
-    new = config.series_tooling(view, workspace, series)
-
-    def varies(key):
-        return key in new and new.get(key) != old.get(key)
-    section, lines = {}, []
-    community, enterprise = sources
-    if 'community' in old and not varies('community'):
-        section['community'] = str(community)
-    if 'enterprise' in old and not varies('enterprise'):
-        value = str(enterprise) if enterprise is not None else False
-        if value != old['enterprise']:
-            section['enterprise'] = value
-    name = section_name(old.get('dev_prefix'), default, series)
-    # The environment as written: [tooling]'s, else the default named environment's path.
-    environment = view.get('tooling', {}).get('environment')
-    if environment is None and isinstance(view.get('environments'), dict):
-        named = view['environments'].get('default')
-        environment = named.get('path') if isinstance(named, dict) else None
-    shared = config.placed(environment, series) if isinstance(environment, str) and environment else None
-    if shared is not None and shared != config.placed(environment, default):
-        recommended = shared
-    elif environments:
-        recommended = f'{environments}/{name}'
-    elif shared is not None:
-        recommended = (Path(shared).parent / f'{Path(shared).name}-{series}').as_posix()
-    else:
-        recommended = f'venv-{series}'
-    folder, adopted, origin = series_folder(document, workspace, series, options)
-    files = {'config': 'odoo.conf', 'compose': 'compose.yml', 'env_file': '.env', 'requirements': 'requirements'}
-    if adopted is not None:
-        compose = next((item for item in COMPOSE_NAMES if (adopted / item).is_file()), 'compose.yml')
-        files['compose'] = compose
-        held = [(key, item) for key, item in files.items()
-                if ((adopted / item).is_dir() if key == 'requirements' else (adopted / item).is_file())]
-        listed = [item + ('/' if key == 'requirements' else '') for key, item in held]
-        lines.append(f'adopt {adopted} ({origin}): ' + (', '.join(listed) or 'no files yet'))
-        for key, item in files.items():
-            if key in dict(held) or not varies(key):
-                section[key] = relative(adopted / item, base)
-    else:
-        for key, item in files.items():
-            if not varies(key):
-                written = old.get(key)
-                if isinstance(written, str) and written and key != 'requirements':
-                    item = Path(written).name
-                section[key] = (folder / item).as_posix()
-    # A key that only repeats what the series already gets from [tooling] is left out.
-    for key in list(section):
-        if key in files and varies(key) and (base / section[key]).resolve() == (base / new[key]).resolve():
-            del section[key]
-    section['dev_prefix'], section['test_prefix'] = f'{name}_dev_', f'{name}_test_'
-    database, test = old.get('test_database'), old.get('test_prefix')
-    if (isinstance(database, str) and isinstance(test, str) and database.startswith(test)
-            and not varies('test_database')):
-        section['test_database'] = f'{name}_test_' + database[len(test):]
-    for key, directory in (('logs', 'logs'), ('data_dir', 'data')):
-        if not varies(key):
-            written = old.get(key)
-            section[key] = (f'{written.rstrip("/")}/{series}' if isinstance(written, str) and written
-                            else f'{directory}/{series}')
-    if adopted is not None:
-        # An adopted folder keeps its data and logs where they are (L18): the data_dir its kept odoo.conf
-        # sets, and a logs/<folder name> folder next to the folder's parent (config/odoo-15 gives
-        # logs/odoo-15) when that folder is inside the workspace directory: a --config-dir folder elsewhere
-        # (/home/user/legacy15) never makes setup look at /home/logs/legacy15.
-        data = conf_data_dir(adopted / files['config']) if (adopted / files['config']).is_file() else None
-        if data is not None:
-            section['data_dir'] = relative(data, base)
-            lines.append(f'data_dir: {data} (data_dir from {adopted / files["config"]})')
-        logs = adopted.parent.parent / 'logs' / adopted.name
-        if logs.is_relative_to(base.resolve()) and logs.is_dir():
-            section['logs'] = relative(logs, base)
-            lines.append(f'logs: {logs} (named for {adopted})')
-        for key in ('logs', 'data_dir'):
-            if key in section and varies(key) and (base / section[key]).resolve() == (base / new[key]).resolve():
-                del section[key]
-    if exceptions:
-        section['series_exceptions'] = exceptions
-    return {key: section[key] for key in config.SERIES_KEYS if key in section}, lines, adopted, recommended, shared
 
 
 def effective(document: dict, workspace: Path, series: str) -> list:
@@ -1642,34 +1340,22 @@ def effective(document: dict, workspace: Path, series: str) -> list:
     return found
 
 
-def extended_workspace(workspace: Path, document: dict, series: str, section: dict, exceptions_of: str | None = None):
-    """(the new bytes, the original ones, the plan lines, the checked new document) of the workspace
-    file with the section appended and, for version 1, its workspace_version line changed to 2 (version 3 stays 3,
-    its section below VERSION3_COMMENT). The
-    result must parse to the same document with only those changes, pass the workspace checks, and
-    give every series it configured the same configuration (but the series_exceptions of exceptions_of, the series
-    whose section setup adds for them); otherwise it is refused."""
+def extended_workspace(workspace: Path, document: dict, series: str, section: dict):
+    """(the new bytes, the original ones, the plan lines, the checked new document) of a version 3 workspace file
+    with the section appended below VERSION3_COMMENT. The
+    result must parse to the same document with only that change, pass the workspace checks, and
+    give every series it configured the same configuration; otherwise it is refused."""
     table = f'[series.{json.dumps(series)}]'
     try:
         raw = workspace.read_bytes()
         text = raw.decode('utf-8')
     except (OSError, UnicodeError) as exc:
         raise Refused(f'Cannot read {workspace}.') from exc
-    lines = []
-    if document['workspace_version'] == 1:
-        found = list(VERSION_LINE.finditer(text))
-        if len(found) != 1:
-            raise Refused(f'Cannot convert {workspace} to workspace_version 2: no single line workspace_version = 1; '
-                          f'set workspace_version = 2 yourself, then run {config.program_name()} setup again.')
-        text = text[:found[0].start(2)] + '2' + text[found[0].end(2):]
-        lines.append(f'change workspace_version = 1 to workspace_version = 2 in {workspace} (that line only)')
-    version = 2 if document['workspace_version'] == 1 else document['workspace_version']
-    comment = VERSION3_COMMENT if version == config.SECTIONS_ONLY_VERSION else SECTION_COMMENT
-    addition = comment.format(series=series) + toml_table(f'series.{json.dumps(series)}', section)
+    version = document['workspace_version']
+    addition = VERSION3_COMMENT.format(series=series) + toml_table(f'series.{json.dumps(series)}', section)
     separator = '' if not text.strip() else '\n' if text.endswith('\n') else '\n\n'
-    lines += [f'add {table} to {workspace}:', *(f'  {line}' if line else '' for line in addition.splitlines())]
+    lines = [f'add {table} to {workspace}:', *(f'  {line}' if line else '' for line in addition.splitlines())]
     expected = copy.deepcopy(document)
-    expected['workspace_version'] = version
     try:
         parsed = tomllib.loads(text + separator + addition)
         expected.setdefault('series', {})[series] = section
@@ -1683,19 +1369,10 @@ def extended_workspace(workspace: Path, document: dict, series: str, section: di
     except config.InvalidConfig as exc:
         raise Refused(f'Cannot add {table} to {workspace}: as workspace_version {version} it would be refused ({exc}); '
                       'edit the file yourself.') from exc
-    configured = (config.declared_series(document, workspace)
-                  if document['workspace_version'] in config.SECTION_VERSIONS else [document['odoo_version']])
-    def compared(found, other):
-        if other != exceptions_of:
-            return found
-        return [({key: value for key, value in item[0].items() if key != 'series_exceptions'}, item[1])
-                if isinstance(item, tuple) else item for item in found]
-    for other in configured:
-        if compared(effective(document, workspace, other), other) != compared(effective(checked, workspace, other),
-                                                                              other):
+    for other in config.declared_series(document, workspace):
+        if effective(document, workspace, other) != effective(checked, workspace, other):
             raise Refused(f'Cannot add {table} to {workspace}: the change would alter the configuration of Odoo '
-                          f'{other} ({{series}} or a [series] table that version 1 does not read); edit the file '
-                          'yourself.')
+                          f'{other}; edit the file yourself.')
     return (text + separator + addition).encode(), raw, lines, checked
 
 
@@ -1780,43 +1457,6 @@ def section_plan(root: Path, workspace: Path, document: dict, base: Path, values
     return plan
 
 
-def series_plan(root, kind, options, questions, workspace, machine, target, lines) -> dict:
-    """make_plan for a checkout of a series the workspace file has no section for (section_target)."""
-    series, origin, document = target
-    lines.append(f'workspace: {workspace} (existing)')
-    questions.infer('workspace', workspace.parent, 'existing')
-    questions.infer('series', series, origin)
-    exceptions = section_options(root, workspace, options, SERIES_PLAN_OPTIONS)
-    # The series guard of the section about to be written, before any question.
-    exceptions += section_exceptions(questions, root, series, workspace, document['tooling'].get('addons_paths'),
-                                     exceptions)
-    community, enterprise, source_origin, machine_lines, machine_actions, environments = choose_sources(
-        root, series, options, machine, questions)
-    section_sources(questions, workspace, target, (community, enterprise), source_origin, machine_lines)
-    section, adoption, _adopted, recommended, shared = series_section(document, workspace, series, exceptions,
-                                                                    (community, enterprise), environments, options)
-    environment, environment_origin = environment_question(options, questions, series, workspace.parent, recommended)
-    # An environment the series gets anyway (the default series', or its {series} path) is left out of the section.
-    if shared is None or (os.path.normpath(workspace.parent / environment)
-                          != os.path.normpath(workspace.parent / shared)):
-        section = {key: ({**section, 'environment': environment})[key] for key in config.SERIES_KEYS
-                   if key in section or key == 'environment'}
-    new, raw, workspace_lines, checked = extended_workspace(workspace, document, series, section)
-    try:
-        planned, base, _workspace, name, _origins, _refusal = config.layered_configuration(root, planned=checked)
-        # A new machine entry is not written yet: its source, as the existing flow does.
-        if 'community' not in planned['tooling']:
-            planned['tooling']['community'] = str(community)
-        if enterprise is not None and 'enterprise' not in planned['tooling']:
-            planned['tooling']['enterprise'] = str(enterprise)
-        values = config.assignments(planned, root, base, workspace, name)
-    except config.InvalidConfig as exc:
-        raise Refused(str(exc)) from exc
-    lines += [*workspace_lines, *adoption]
-    return section_plan(root, workspace, document, base, values, [*machine_actions, ('extend', workspace, raw, new)],
-                        questions, environment_origin)
-
-
 def section_exceptions(questions: Questions, root: Path, series: str, workspace: Path, addons, exceptions) -> list[str]:
     """The modules of the addons paths addons (valid ones only) of a new series section that declare another series,
     the exceptions given left out: the question series_exceptions (add, or no refuses); [] without any."""
@@ -1837,12 +1477,10 @@ def section_exceptions(questions: Questions, root: Path, series: str, workspace:
 
 def version3_series_plan(root: Path, options: dict, questions: Questions, workspace: Path, target) -> dict:
     """make_plan for a checkout of a series a workspace_version 3 file has no section for (section_target, v0.22.0
-    S2): only with --answer workspace_version=3, a section with every path asked (version3_section, recommended at
+    S2, T8): a section with every path asked (version3_section, recommended at
     the series' place in the layout) appended to the file (extended_workspace: every other series unchanged), its
-    prefixes named as series_section names them; the machine file is neither read nor written."""
+    prefixes <name><major> (section_name); the machine file is neither read nor written."""
     series, origin, document = target
-    if 'workspace_version' not in questions.answers:
-        raise Refused(VERSION3_SERIES.format(root=root, series=series, origin=origin, workspace=workspace))
     version3_answer(questions, f'Add a [series.{json.dumps(series)}] section to {workspace}, every path asked?',
                     'a section with every path written in it')
     base = workspace.parent
@@ -1897,36 +1535,6 @@ def exceptions_question(questions: Questions, root: Path, found: list, series: s
     if questions.choose(question) == 'no':
         raise Refused(refusal)
     return modules
-
-
-def with_exceptions(root, workspace, values, found, questions, lines, actions, checkout=None) -> dict:
-    """An existing configuration whose modules declare another series (found): the question series_exceptions;
-    the workspace file gets a [series."<x.y>"] section that lists them (a version 1 file becomes version 2), and
-    the values it gives. A section of that series already in the file is never edited: refused."""
-    series = values['ODOO_VERSION']
-    try:
-        document = config.checked_workspace(workspace)
-    except config.InvalidConfig as exc:
-        raise Refused(str(exc)) from exc
-    modules = exceptions_question(questions, root, found, series, workspace,
-                                  config.series_refusal(found[0], values, propose=False))
-    if series in config.series_sections(document, workspace):
-        raise Refused(f'{workspace} has a [series.{json.dumps(series)}] section, which setup never edits: add '
-                      f'{", ".join(modules)} to its series_exceptions yourself, then run {config.program_name()} setup '
-                      'again.')
-    new, raw, extended, checked = extended_workspace(workspace, document, series, {'series_exceptions': modules},
-                                                     exceptions_of=series)
-    lines += extended
-    actions.append(('extend', workspace, raw, new))
-    try:
-        planned, base, _workspace, name, _origins, _refusal = config.layered_configuration(root, planned=checked,
-                                                                                            checkout=checkout)
-        planned['tooling'].setdefault('community', values['ODOO_SOURCE'])
-        if values.get('ENTERPRISE_SOURCE'):
-            planned['tooling'].setdefault('enterprise', values['ENTERPRISE_SOURCE'])
-        return config.assignments(planned, root, base, workspace, name)
-    except config.InvalidConfig as exc:
-        raise Refused(str(exc)) from exc
 
 
 def worktree_slugs(root: Path, main: Path) -> set[str]:
@@ -2002,7 +1610,7 @@ def guarded(values: dict):
     """Refuse a configuration whose modules declare another Odoo series (config.series_mismatch, S11)."""
     mismatch = config.series_mismatch(values)
     if mismatch is not None:
-        raise Refused(config.series_refusal(mismatch, values, propose=False))
+        raise Refused(config.series_refusal(mismatch, values))
 
 
 def published_port(compose: Path) -> int | None:
@@ -2398,9 +2006,13 @@ def apply_plan(plan: dict) -> int:
     try:
         for action in plan['actions']:
             changes.apply(action)
-        loaded = config.load(root)
-        # A moved workspace (move_plan) gives its values once moved.
-        plan['values'] = plan['values'] or loaded
+        if plan.get('new_series'):
+            # A conversion from a checkout of a series the file has no section for: the new file reads.
+            config.checked_workspace(plan['workspace'])
+        else:
+            loaded = config.load(root)
+            # A moved workspace (move_plan) gives its values once moved.
+            plan['values'] = plan['values'] or loaded
     except OSError as exc:
         return undone(f'Could not set up: {exc.strerror or exc}', changes.rollback())
     except config.InvalidConfig as exc:
@@ -2408,6 +2020,11 @@ def apply_plan(plan: dict) -> int:
     except BaseException:
         changes.rollback()
         raise
+    if plan.get('new_series'):
+        print(f'verified: {plan["workspace"]} reads as workspace_version 3; it has no '
+              f'[series.{json.dumps(plan["new_series"])}] section for {root} yet', flush=True)
+        print(f'next steps:\n  1. {program} --project {root} setup --plan')
+        return 0
     print(f'verified: {root} loads its configuration from {plan["workspace"]}', flush=True)
     if plan.get('converted'):
         print(f'next steps:\n  1. {program} --project {root} doctor')
@@ -2451,10 +2068,10 @@ def main(arguments: list[str]) -> int:
     except Refused as exc:
         print(f'ERROR: {exc}', file=sys.stderr)
         return 2
-    for option in ('--workspace', '--config-dir'):
-        if option in options and (not os.path.isabs(options[option]) or not os.path.isdir(options[option])):
-            print(f'ERROR: {option} requires an absolute existing directory.', file=sys.stderr)
-            return 2
+    if '--workspace' in options and (not os.path.isabs(options['--workspace'])
+                                     or not os.path.isdir(options['--workspace'])):
+        print('ERROR: --workspace requires an absolute existing directory.', file=sys.stderr)
+        return 2
     root = config.selected_root()
     if root is None:
         print(f'ERROR: {config.PROJECT_ROOT_REQUIRED}', file=sys.stderr)

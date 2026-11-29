@@ -1,8 +1,9 @@
 """`oasis setup --plan --json` and answers without a terminal (v0.16.0 S3; the anticipated problems and their
 questions python_ldap and requirement:<name> are gone since v0.22.0 S5).
 
-The fixture is tests/test_setup.py's: scratch directories, git with an empty configuration, a scratch machine
-file and a fake uv.
+The fixture is tests/test_setup.py's: scratch directories, git with an empty configuration, a scratch HOME and
+XDG_CONFIG_HOME and a fake uv. The path questions of the new section (v0.22.0 T8, tests/test_setup_version3.py) are
+answered with the recommended layout (PATHS) unless a test says otherwise.
 """
 import oasis_test_env  # noqa: F401  first: XDG_CONFIG_HOME is scratch (tests/oasis_test_env.py)
 import json
@@ -12,7 +13,9 @@ import tempfile
 import unittest
 
 import test_setup
-from test_setup import CREATE, DRY_RUN
+from test_setup import CREATE, DRY_RUN, PATHS
+
+PATH_IDS = ['config', 'env_file', 'compose', 'addons_paths', 'logs', 'data_dir']
 
 OPEN_PLAN = ('nothing changed: answer the open questions above (docs/setup.md#questions-and-answers), then run '
              'with --apply to set up\n')
@@ -58,10 +61,10 @@ class PlanJsonTests(unittest.TestCase):
 
     def test_the_json_plan_lists_the_inferred_values_the_changes_and_the_questions(self):
         before = self.tree()
-        plan = self.json_plan('--community', str(self.source), '--no-enterprise')
+        plan = self.json_plan('--community', str(self.source), '--no-enterprise', *PATHS)
         self.assertEqual(self.tree(), before)
         self.assertFalse(self.log.exists())
-        environment = self.checkout / '.oasis/venv'
+        environment = self.checkout / '.oasis/venv/19.0'
         port = plan['inferred']['db_port']['value']
         self.assertEqual({key: plan[key] for key in ('format', 'version', 'checkout', 'complete', 'open',
                                                      'ready_to_apply')},
@@ -78,7 +81,7 @@ class PlanJsonTests(unittest.TestCase):
             'db_port': {'value': port, 'origin': 'a free port'}})
         # The lines are the human plan, byte for byte.
         self.assertEqual(plan['lines'], self.plan(port).splitlines())
-        config = self.checkout / '.oasis/config'
+        config = self.checkout / '.oasis/config/19.0'
         changes = {(change['kind'], change['path']): change['summary'] for change in plan['changes']}
         # v0.22.0 S3: the summary says the account is generated unless the user creates the file first.
         self.assertEqual(changes[('create', str(config / '.env'))],
@@ -92,19 +95,22 @@ class PlanJsonTests(unittest.TestCase):
         self.assertEqual([change for change in plan['changes'] if change['kind'] in ('compile', 'environment')], [])
         self.assertNotIn('ODOO_DB_PASSWORD=', json.dumps(plan))
         # Without a terminal, the environment is an open question with its recommended answer (the plan shows what
-        # it would write); development takes its recommended answer.
-        self.assertEqual(plan['questions'], [
+        # it would write); development takes its recommended answer. The path questions come first, answered.
+        self.assertEqual([(question['id'], question['origin']) for question in plan['questions'][:-2]],
+                         [(key, 'from --answer') for key in PATH_IDS])
+        self.assertEqual(plan['questions'][-2:], [
             {'id': 'environment', 'text': 'The Python environment of Odoo 19.0: an existing one (a directory with '
                                           'pyvenv.cfg) or where you will create it; a path relative to '
                                           f'{self.checkout}, or absolute',
-             'options': [{'value': '.oasis/venv', 'label': 'the recommended layout'}], 'recommended': '.oasis/venv',
-             'flag': '--environment <path>', 'answer': None, 'origin': None},
+             'options': [{'value': '.oasis/venv/19.0', 'label': 'the recommended layout'}],
+             'recommended': '.oasis/venv/19.0', 'flag': '--environment <path>', 'answer': None, 'origin': None},
             development_question(self.checkout / 'oasis-workspace.toml', 'add', 'recommended (no terminal)')])
         # Answered as an agent relays it: ready to apply, each answer with where it came from.
         plan = self.json_plan('--community', str(self.source), '--no-enterprise', *CREATE)
         self.assertEqual((plan['open'], plan['ready_to_apply']), ([], True))
-        self.assertEqual([(question['id'], question['answer'], question['origin']) for question in plan['questions']],
-                         [('environment', '.oasis/venv', 'from --answer environment'),
+        self.assertEqual([(question['id'], question['answer'], question['origin'])
+                          for question in plan['questions'][-2:]],
+                         [('environment', '.oasis/venv/19.0', 'from --answer environment'),
                           ('development', 'add', 'recommended (no terminal)')])
         self.assertEqual(plan['inferred']['environment'], {'value': str(environment),
                                                            'origin': 'from --answer environment'})
@@ -118,23 +124,23 @@ class PlanJsonTests(unittest.TestCase):
 
     def test_without_an_answer_the_plan_lists_the_open_question_and_apply_names_its_flag(self):
         before = self.tree()
-        refusal = f'No Odoo Community source for 19.0 in the machine file {self.machine}: pass --community <dir>.'
-        text = self.setup_cmd('--no-enterprise')
+        refusal = 'Odoo Community source for 19.0 (absolute path). Answer with --community <dir> (no recommended answer).'
+        text = self.setup_cmd('--no-enterprise', *PATHS)
         self.assertEqual((text.returncode, text.stdout, text.stderr),
                          (0, f'checkout: {self.checkout} (main)\nopen question community: {refusal}\n' + OPEN_PLAN, ''))
-        plan = self.json_plan('--no-enterprise')
+        plan = self.json_plan('--no-enterprise', *PATHS)
         self.assertEqual((plan['complete'], plan['ready_to_apply'], plan['open'], plan['changes']),
                          (False, False, ['community'], []))
         self.assertEqual(plan['inferred']['series'], {'value': '19.0', 'origin': 'from the module manifests'})
-        self.assertEqual(plan['questions'], [
-            {'id': 'community', 'text': 'Odoo Community source for 19.0 (absolute path)', 'options': [],
-             'recommended': None, 'flag': '--community <dir>', 'answer': None, 'origin': None}])
+        self.assertEqual(plan['questions'][0], {
+            'id': 'community', 'text': 'Odoo Community source for 19.0 (absolute path)', 'options': [],
+            'recommended': None, 'flag': '--community <dir>', 'answer': None, 'origin': None})
         self.assertEqual(self.tree(), before)
-        self.assert_refused(self.setup_cmd('--apply', '--no-enterprise'), refusal, before)
+        self.assert_refused(self.setup_cmd('--apply', '--no-enterprise', *PATHS), refusal, before)
         # A source found near the checkout is the recommended option, never chosen alone.
         found = self.odoo_source(self.scratch / 'work' / 'odoo')
         before = self.tree()
-        plan = self.json_plan('--no-enterprise')
+        plan = self.json_plan('--no-enterprise', *PATHS)
         self.assertEqual(plan['questions'][0]['options'], [{'value': str(found), 'label': 'found near the checkout'}])
         self.assertEqual(plan['questions'][0]['recommended'], str(found))
         self.assertEqual(self.tree(), before)
@@ -142,7 +148,8 @@ class PlanJsonTests(unittest.TestCase):
     def test_an_answers_file_or_answer_flags_answer_as_the_flags_do(self):
         port = self.port_of(self.setup_cmd('--community', str(self.source), '--no-enterprise').stdout)
         before = self.tree()
-        path = self.answers({'community': str(self.source), 'enterprise': 'none', 'environment': '.oasis/venv'})
+        path = self.answers({'community': str(self.source), 'enterprise': 'none', 'environment': '.oasis/venv/19.0',
+                             **test_setup.layout()})
         for arguments in (('--answers', str(path)),
                           ('--answer', f'community={self.source}', '--answer', 'enterprise=none', *CREATE)):
             with self.subTest(arguments=arguments):
@@ -156,7 +163,7 @@ class PlanJsonTests(unittest.TestCase):
         self.assert_refused(self.setup_cmd('--answers', str(unknown)),
                             f'--answers {unknown}: unknown question colour (setup asks series, community, enterprise, '
                             'environment, workspace, series_exceptions, development, workspace_version, config, '
-                            'env_file, compose, requirements, addons_paths, logs and data_dir).',
+                            'env_file, compose, addons_paths, logs and data_dir).',
                             before)
         for content in ('[1]', '{"community": 1}', 'not json'):
             with self.subTest(content=content):
@@ -168,36 +175,43 @@ class PlanJsonTests(unittest.TestCase):
                             '--answer community: use --answer <question id>=<value>.', before)
 
     def test_an_answer_to_a_question_setup_does_not_ask_is_refused(self):
-        self.setup_cmd('--community', str(self.source), '--no-enterprise')
         before = self.tree()
-        for answer in ('series_exceptions=add', 'config=config/odoo.conf'):
-            with self.subTest(answer=answer):
-                question = answer.partition('=')[0]
-                for mode in ((), ('--apply',), ('--json',)):
-                    self.assert_refused(
-                        self.setup_cmd('--community', str(self.source), '--no-enterprise', *CREATE, '--answer', answer,
-                                       *mode),
-                        f'--answer: setup does not ask {question} for this checkout; nothing changed: drop it.',
-                        before)
+        for mode in ((), ('--apply',), ('--json',)):
+            with self.subTest(mode=mode):
+                self.assert_refused(
+                    self.setup_cmd('--community', str(self.source), '--no-enterprise', *CREATE, '--answer',
+                                   'series_exceptions=add', *mode),
+                    '--answer: setup does not ask series_exceptions for this checkout; nothing changed: drop it.',
+                    before)
+        # An existing configuration asks no path (v0.22.0 T8: only a new section does).
+        applied = self.setup_cmd('--apply', '--community', str(self.source), '--no-enterprise', *CREATE)
+        self.assertEqual((applied.returncode, applied.stderr), (0, ''), applied.stdout)
+        before = self.tree()
+        for mode in ((), ('--apply',), ('--json',)):
+            with self.subTest(mode=mode, configured=True):
+                self.assert_refused(self.setup_cmd('--answer', 'config=config/odoo.conf', *mode),
+                                    '--answer: setup does not ask config for this checkout; nothing changed: drop it.',
+                                    before)
 
     def test_the_json_plan_of_an_existing_workspace_says_what_it_keeps_and_where_it_came_from(self):
         applied = self.setup_cmd('--apply', '--community', str(self.source), '--no-enterprise', *CREATE)
         self.assertEqual(applied.returncode, 0, applied.stderr)
         before = self.tree()
         plan = self.json_plan()
-        config = self.checkout / '.oasis/config'
+        config = self.checkout / '.oasis/config/19.0'
         self.assertEqual(plan['inferred'], {
             'checkout': {'value': str(self.checkout), 'origin': 'main'},
             'workspace': {'value': str(self.checkout), 'origin': 'existing'},
             'series': {'value': '19.0', 'origin': 'from the workspace file'},
             'db_port': {'value': self.port_of(applied.stdout), 'origin': f'from {config / "odoo.conf"}'},
-            'environment': {'value': str(self.checkout / '.oasis/venv'), 'origin': 'missing'}})
+            'environment': {'value': str(self.checkout / '.oasis/venv/19.0'), 'origin': 'missing'}})
         self.assertEqual({key: plan[key] for key in ('complete', 'ready_to_apply', 'open', 'questions', 'changes')},
                          {'complete': True, 'ready_to_apply': True, 'open': [], 'questions': [], 'changes': []})
         text = self.setup_cmd()
         self.assertEqual((text.returncode, text.stderr), (0, ''))
         self.assertEqual(plan['lines'], text.stdout.splitlines()[:len(plan['lines'])])
-        self.assertEqual(plan['lines'][-1], test_setup.missing_environment(self.checkout / '.oasis/venv', self.checkout))
+        self.assertEqual(plan['lines'][-1], test_setup.missing_environment(self.checkout / '.oasis/venv/19.0',
+                                                                           self.checkout))
         self.assertEqual(self.tree(), before)
 
     def test_an_environment_answer_is_the_environment_flag(self):

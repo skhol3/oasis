@@ -65,8 +65,8 @@ ONE = HEAD + SECTION_19
 TWO = HEAD + SECTION_19 + '\n' + SECTION_15
 SECTION_KEYS = ('community, enterprise, environment, config, env_file, compose, requirements, addons_paths, '
                 'db_service, dev_prefix, test_prefix, test_database, logs, data_dir, lint_rcfile, series_exceptions')
-REQUIRED = ('community, environment (unless [environments] gives it), config, env_file, compose, requirements, '
-            'addons_paths, db_service, dev_prefix, test_prefix, logs, data_dir')
+REQUIRED = ('community, environment (unless [environments] gives it), config, env_file, compose, addons_paths, '
+            'db_service, dev_prefix, test_prefix, logs, data_dir')
 
 
 def manifest(version):
@@ -198,6 +198,13 @@ class WorkspaceVersion3Tests(unittest.TestCase):
         document, base, workspace = self.config.configuration(shop)
         self.assertEqual((document['tooling']['lint_rcfile'], base, workspace),
                          ('config/19.0/pylintrc', self.project, self.workspace))
+
+    def test_the_requirements_key_is_optional(self):
+        # v0.22.0 T8 (L18): setup no longer writes it; doctor's dependency check reads runtime.in and dev.in in it only
+        # when it is set (tests/test_doctor_environment.py).
+        self.workspace.write_text(ONE.replace("requirements = 'config/19.0/requirements'\n", ''))
+        shop = self.checkout('shop')
+        self.assert_output(shop, self.expected(shop, REQUIREMENTS_DIR=''), self.origins('workspace'))
 
     def test_paths_are_used_as_written_without_series_placeholders(self):
         # Each section is written for its own series, so {series} is not replaced (as in version 1).

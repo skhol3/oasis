@@ -86,8 +86,8 @@ class StatusJsonTests(unittest.TestCase):
 
     def user_environment(self):
         """What the user makes after setup --apply (v0.22.0 S5: setup never creates it): the environment
-        (.oasis/venv) with its pyvenv.cfg and Python."""
-        environment = self.checkout / '.oasis/venv'
+        (.oasis/venv/19.0) with its pyvenv.cfg and Python."""
+        environment = self.checkout / '.oasis/venv/19.0'
         (environment / 'bin').mkdir(parents=True)
         (environment / 'pyvenv.cfg').write_text('home = /usr/bin\n')
         (environment / 'bin/python').write_text('#!/bin/sh\necho 3.12\n')
@@ -104,7 +104,7 @@ class StatusJsonTests(unittest.TestCase):
         self.assertEqual(status['missing'], ['database_service', 'databases', 'server'])
         self.assertEqual(status['checks']['workspace'],
                          {'ready': True, 'detail': str(self.checkout / 'oasis-workspace.toml')})
-        self.assertEqual(status['checks']['environment'], {'ready': True, 'detail': str(self.checkout / '.oasis/venv')})
+        self.assertEqual(status['checks']['environment'], {'ready': True, 'detail': str(self.checkout / '.oasis/venv/19.0')})
         self.assertNotIn('locks', status['checks'])
         self.assertEqual(status['checks']['database_service'], {'ready': False, 'detail': 'stopped'})
         self.assertEqual(status['checks']['databases'],
@@ -222,7 +222,7 @@ class StatusJsonTests(unittest.TestCase):
         applied = self.setup_cmd('--apply', '--community', str(self.source), '--no-enterprise', *test_setup.CREATE)
         self.assertEqual(applied.returncode, 0, applied.stderr)
         program = shlex.join(['oasis', '--project', str(self.checkout)])
-        environment = self.checkout / '.oasis/venv'
+        environment = self.checkout / '.oasis/venv/19.0'
         self.env['FAKE_PS'] = RUNNING
         status = self.status_json()
         self.assertEqual(status['checks']['environment'], {'ready': False, 'detail': str(environment)})
@@ -234,7 +234,7 @@ class StatusJsonTests(unittest.TestCase):
         expected = self.status_json()
         self.assertEqual(expected['checks']['environment'], {'ready': True, 'detail': str(environment)})
         self.assertEqual(expected['next'], f'{program} create-database --plan --json')
-        requirements = self.checkout / '.oasis/config/requirements'
+        requirements = self.checkout / '.oasis/config/19.0/requirements'
         requirements.mkdir(parents=True, exist_ok=True)
         (requirements / 'dev.txt').write_text('# edited by hand\n')
         (requirements / 'lock.sha256').write_text('0' * 64 + '  dev.txt\n')

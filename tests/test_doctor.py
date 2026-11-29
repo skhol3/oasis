@@ -643,18 +643,15 @@ class DoctorTests(unittest.TestCase):
                 (self.root / 'tea/__manifest__.py').write_text(f"{{'name': 'Tea', 'version': '{version}'}}\n")
                 self.assert_report(self.expected())
 
-    def test_a_module_of_another_series_in_a_checkout_of_the_series_first_names_the_setup_exception(self):
-        # v0.16.0 S6: when setup would propose the exception (the checkout stays an Odoo 19.0 one and the workspace
-        # file has no [series."19.0"] section, which setup never edits), the fix names that oasis action first.
+    def test_a_module_of_another_series_in_a_checkout_of_the_series_names_no_setup_answer(self):
+        # v0.22.0 T8: setup adds no section to an existing file (it converts a version 1 or 2 file first, and never
+        # edits a version 3 section), so the fix no longer names setup --answer series_exceptions=add (v0.16.0 S6).
         (self.root / 'coffee/__manifest__.py').write_text("{'name': 'Coffee', 'version': '19.0.1.0.0'}\n")
         (self.root / 'tea').mkdir()
         (self.root / 'tea/__manifest__.py').write_text("{'name': 'Tea', 'version': '15.0.1.0.0'}\n")
-        setup = shlex.join(['oasis', '--project', str(self.root), 'setup', '--answer', 'series_exceptions=add',
-                            '--apply'])
         self.assert_report(self.expected(after={'odoo_release': (
             'FAIL module_series=15.0 module=tea expected=19.0\n'
-            f'  fix: {setup} lists tea in series_exceptions under [series."19.0"] in {self.workspace} (setup proposes '
-            'the exception), or run oasis in a checkout of an Odoo 19.0 branch, or set the version of tea to '
+            '  fix: run oasis in a checkout of an Odoo 19.0 branch, or set the version of tea to '
             '19.0.x.y.z if it is an Odoo 19.0 module; for Odoo 15.0 here, run oasis setup to add a [series."15.0"] '
             f'section to {self.workspace}')}))
 

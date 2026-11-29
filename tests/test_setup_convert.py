@@ -1,4 +1,5 @@
-"""`oasis setup --answer workspace_version=3` converts a version 1 or 2 workspace file to version 3 (v0.22.0 S4).
+"""`oasis setup` converts a version 1 or 2 workspace file to version 3 (v0.22.0 S4; T8: the only plan it offers for
+one, without --answer workspace_version=3, which it still takes).
 
 The file is rewritten with one [series."x.y"] section per series and every current path written in it (the
 machine file's sources, the default logs, the data_dir Odoo uses today); nothing on disk moves, so tools/config.py
@@ -25,6 +26,9 @@ ANSWER = ('--answer', 'workspace_version=3')
 DRY_RUN = 'dry run: nothing changed; run with --apply to set up'
 CONVERT = ('convert {workspace} from workspace_version {version} to workspace_version 3 (the file is rewritten whole and '
            'its comments are not kept; no file or folder is moved):')
+# The plan line of a conversion from a checkout of a series the file has no section for (v0.22.0 T8).
+NEW_SERIES = ('{root} is an Odoo {series} checkout ({origin}) and {workspace} has no [series."{series}"] section: once '
+              'converted, run oasis --project {root} setup --plan to add it')
 SEVERAL = ('other checkouts of {workspace}: after the conversion a checkout with no series of its own (no odoo_version '
            'in its oasis-checkout.toml, no module manifest of a configured series) is refused; set odoo_version in '
            'its oasis-checkout.toml')
@@ -320,19 +324,56 @@ class ConvertTests(unittest.TestCase):
         self.assert_refused(root, f'{cannot}: the file setup would write does not read back as planned; edit the '
                                   'file yourself.\n')
 
-    def test_the_answer_reaches_the_conversion_before_a_new_series_section(self):
-        # A checkout of a series the file has no section for, and one with no series of its own: the answer is the
-        # conversion's (its plan or its own refusal), never the plan of a new section, which a plain run gives.
+    # -- the only plan of an old file (v0.22.0 T8) ---------------------------------------------
+
+    def test_a_plain_setup_plans_the_conversion_of_a_version1_or_2_file(self):
+        self.write(self.machine, "[series.\"19.0\"]\ncommunity = '/m/odoo'\n")
+        root = self.checkout('main', ('acme_sale', '19.0.1.0.0'))
+        for text, version in ((VERSION1, 1), (VERSION2, 2)):
+            with self.subTest(version=version):
+                self.write(self.workspace, text)
+                original = self.workspace.read_bytes()
+                plain, answered = self.setup_cmd(root), self.setup_cmd(root, *ANSWER)
+                self.assertEqual((plain.returncode, plain.stderr), (0, ''), plain.stdout)
+                self.assertIn(CONVERT.format(workspace=self.workspace, version=version) + '\n', plain.stdout)
+                self.assertTrue(plain.stdout.endswith(DRY_RUN + '\n'), plain.stdout)
+                self.assertEqual(plain.stdout, answered.stdout)
+                plan = json.loads(self.setup_cmd(root, '--plan', '--json').stdout)
+                self.assertEqual((plan['ready_to_apply'], plan['questions'], [item['kind'] for item in plan['changes']]),
+                                 (True, [], ['convert']))
+                self.assertEqual(self.workspace.read_bytes(), original)
+        before = self.values(root)
+        result = self.setup_cmd(root, '--apply')
+        self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
+        self.assertTrue(result.stdout.endswith(f'next steps:\n  1. oasis --project {root} doctor\n'), result.stdout)
+        self.assertEqual(self.values(root), {**before, 'WORKSPACE_VERSION': '3'})
+
+    def test_a_checkout_of_a_series_the_file_has_no_section_for_converts_it_then_adds_the_section(self):
+        # The conversion comes first, from any checkout; the section of a new series is then setup's next plan.
         self.write(self.machine, "[series.\"19.0\"]\ncommunity = '/m/odoo'\n")
         self.write(self.workspace, VERSION1)
+        main = self.checkout('main', ('acme_sale', '19.0.1.0.0'))
         old = self.checkout('old', ('acme_sale', '15.0.1.0.0'))
         bare = self.checkout('bare')
-        self.assert_refused(old, f'ERROR: Cannot convert {self.workspace} to workspace_version 3: {old} is an Odoo '
-                                 f'15.0 checkout (the series of its module manifests), but {self.workspace} has no '
-                                 '[series."15.0"] section: run oasis setup to add it.\n')
-        plain = self.setup_cmd(old)
-        self.assertEqual((plain.returncode, plain.stderr), (0, ''), plain.stdout)
-        self.assertIn('\nopen question community: No Odoo Community source for 15.0 in the machine file ', plain.stdout)
+        line = NEW_SERIES.format(root=old, series='15.0', origin='from the module manifests', workspace=self.workspace)
+        before = self.values(main)
+        plan = self.setup_cmd(old)
+        self.assertEqual((plan.returncode, plan.stderr), (0, ''), plan.stdout)
+        self.assertIn(CONVERT.format(workspace=self.workspace, version=1) + '\n', plan.stdout)
+        self.assertTrue(plan.stdout.endswith(f'{line}\n{DRY_RUN}\n'), plan.stdout)
+        result = self.setup_cmd(old, '--apply')
+        self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
+        self.assertTrue(result.stdout.endswith(
+            f'verified: {self.workspace} reads as workspace_version 3; it has no [series."15.0"] section for {old} '
+            f'yet\nnext steps:\n  1. oasis --project {old} setup --plan\n'), result.stdout)
+        self.assertEqual(self.values(main), {**before, 'WORKSPACE_VERSION': '3', 'SERIES_EXCEPTIONS': '',
+                                             'DATA_DIR': str(self.scratch / 'share/Odoo')})
+        # The next plan is the new section's, every path asked.
+        section = self.setup_cmd(old, '--no-enterprise')
+        self.assertEqual((section.returncode, section.stderr), (0, ''), section.stdout)
+        self.assertIn(f'\nworkspace: {self.workspace} (existing, workspace_version 3)\n', section.stdout)
+        self.assertIn('\nopen question config: The odoo.conf of Odoo 15.0: ', section.stdout)
+        self.write(self.workspace, VERSION1)
         result = self.setup_cmd(bare, *ANSWER)
         self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
         self.assertIn(CONVERT.format(workspace=self.workspace, version=1) + '\n', result.stdout)

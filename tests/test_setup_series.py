@@ -1,13 +1,13 @@
-"""`oasis setup` in a checkout of a series its workspace file has no section for (v0.15.0 S5).
+"""`oasis setup` in a checkout of a series its workspace_version 3 file has no section for (v0.15.0 S5; v0.22.0 T8).
 
-The plan adds a `[series."x.y"]` section to the existing workspace file (a version 1 file becomes
-version 2, that line only), the machine file entry of that series when it is missing, and only the
-files that are missing; a folder that already holds the series' files (config/odoo-15/, or
---config-dir) is adopted. `--exception <module>` writes series_exceptions.
+The plan appends a `[series."x.y"]` section with every path answered (tests/test_setup_version3.py) to the existing
+file, every other section unchanged, and creates only the files that are missing: a path answered to an existing
+file keeps it. `--exception <module>` writes series_exceptions. A version 1 or 2 file is converted first
+(tests/test_setup_convert.py): setup no longer adds a section to one, nor adopts a series folder (--config-dir).
 
-Every directory lives in a fresh system temp directory: git runs with an empty configuration and a
-ceiling at the scratch directory, the machine file is a scratch XDG_CONFIG_HOME's and uv is a fake
-(tests/test_setup.py), so nothing reads or writes a real project, the real ~/.config or an index.
+Every directory lives in a fresh system temp directory: git runs with an empty configuration and a ceiling at the
+scratch directory, XDG_CONFIG_HOME and HOME are scratch and uv is a fake (tests/test_setup.py), so nothing reads or
+writes a real project, the real ~/.config or an index.
 """
 import oasis_test_env  # noqa: F401  first: XDG_CONFIG_HOME is scratch (tests/oasis_test_env.py)
 import hashlib
@@ -23,23 +23,24 @@ import sys
 import tempfile
 import unittest
 
-from test_setup import ADD_DEVELOPMENT, GIT, UV, environment_step, generated_account, missing_environment
+from test_setup import ADD_DEVELOPMENT, GIT, UV, answers, environment_step, generated_account, layout, \
+    missing_environment
 
 ROOT = Path(__file__).resolve().parents[1]
 CLI = ROOT / 'oasis'
 READER = ROOT / 'tools' / 'config.py'
 MARKER = 'setup-must-not-print-this'
 DRY_RUN = 'dry run: nothing changed; run with --apply to set up\n'
-V1 = '''# Mine: corpus-cafe.
-workspace_version = 1
-odoo_version = '19.0'
+# corpus-cafe: a version 3 file with its 19.0 section ({source} the 19.0 source).
+V3 = '''# Mine: corpus-cafe.
+workspace_version = 3
 
-[tooling]
+[series."19.0"]
+community = '{source}'
 environment = 'environments/cc'
 config = 'config/odoo.conf'
 env_file = 'config/.env'
 compose = 'config/compose.yml'
-requirements = 'config/requirements'
 addons_paths = ['.']
 db_service = 'db'
 dev_prefix = 'cc_dev_'
@@ -47,46 +48,22 @@ test_prefix = 'cc_test_'
 logs = 'logs'
 data_dir = 'data'
 '''
-# The documented corpus-cafe layout (docs/workspace-file.md#example) before its 15.0 section.
-V2 = '''workspace_version = 2
-odoo_version = '19.0'
-
-[tooling]
-environment = 'environments/corpus-cafe-{series}'
-config = 'config/odoo.conf'
-env_file = 'config/.env'
-compose = 'config/compose.yml'
-requirements = 'config/requirements/{series}'
-addons_paths = ['.']
-db_service = 'db'
-dev_prefix = 'cc_dev_'
-test_prefix = 'cc_test_'
-logs = 'logs/{series}'
-data_dir = 'data/{series}'
-'''
-SECTION_COMMENT = ('# Added by oasis setup: what differs for the Odoo 15.0 checkouts '
-                   '(docs/setup.md#another-odoo-series).')
+SECTION_COMMENT = ('# Added by oasis setup: the Odoo 15.0 checkouts, every path written in their section '
+                   '(docs/setup.md#writing-workspace_version-3).')
+# The section of the 15.0 checkout, the layout answered ({source} the 15.0 source).
 SECTION = SECTION_COMMENT + '''
 [series."15.0"]
-environment = 'environments/cc-15.0'
+community = '{source}'
+environment = 'venv/15.0'
 config = 'config/15.0/odoo.conf'
 env_file = 'config/15.0/.env'
 compose = 'config/15.0/compose.yml'
-requirements = 'config/15.0/requirements'
+addons_paths = ['.']
+db_service = 'db'
 dev_prefix = 'cc15_dev_'
 test_prefix = 'cc15_test_'
 logs = 'logs/15.0'
 data_dir = 'data/15.0'
-series_exceptions = ['report_xlsx']
-'''
-ADOPTED = SECTION_COMMENT + '''
-[series."15.0"]
-config = 'config/odoo-15/odoo.conf'
-env_file = 'config/odoo-15/.env'
-compose = 'config/odoo-15/compose.yml'
-requirements = 'config/odoo-15/requirements'
-dev_prefix = 'cc15_dev_'
-test_prefix = 'cc15_test_'
 series_exceptions = ['report_xlsx']
 '''
 
@@ -101,10 +78,11 @@ def table():
 PYTHON_15 = table().capability('15.0', 'python_default')
 POSTGRES_15 = table().capability('15.0', 'postgres_default')
 
-# The recommended answer of the environment question of a new 15.0 section of V1 (v0.22.0 S5), as an agent relays
-# it; V2_ENVIRONMENT is V2's, which the series gets from [tooling] already (no environment in its section).
-CREATE = ('--environment', 'environments/cc-15.0')
-V2_ENVIRONMENT = ('--environment', 'environments/corpus-cafe-15.0')
+# The recommended answers of the new 15.0 section (v0.22.0 S2, S5), as an agent relays them: its paths (PATHS) and
+# the environment too (CREATE).
+PATHS = answers(layout('', '15.0'))
+CREATE = ('--environment', 'venv/15.0', *PATHS)
+
 
 def first_free_port():
     for port in range(5432, 5532):
@@ -136,12 +114,12 @@ class SeriesSetupTests(unittest.TestCase):
                          'GIT_CONFIG_NOSYSTEM': '1', 'PYTHONDONTWRITEBYTECODE': '1',
                          'XDG_CONFIG_HOME': str(self.scratch / 'xdg'), 'HOME': str(self.scratch / 'home'),
                          'FAKE_LOG': str(self.log), 'PATH': f'{bindir}:{os.environ["PATH"]}'})
-        self.machine = self.scratch / 'xdg' / 'oasis' / 'config.toml'
         self.source19 = self.odoo_source(self.scratch / 'sources' / '19.0', (19, 0))
         self.source15 = self.odoo_source(self.scratch / 'sources' / '15.0', (15, 0))
-        self.write_machine(f"[series.\"19.0\"]\ncommunity = '{self.source19}'\n")
         self.project = self.scratch / 'corpus-cafe'
         self.workspace = self.project / 'oasis-workspace.toml'
+        self.original = V3.format(source=self.source19)
+        self.section = SECTION.format(source=self.source15)
         # The 19.0 series' files, on the first free port: the 15.0 series must get another one.
         self.port19 = first_free_port()
         self.series_files(self.project / 'config', self.port19, 'oasis-cc-19')
@@ -152,6 +130,8 @@ class SeriesSetupTests(unittest.TestCase):
         self.git(self.checkout, 'init', '-q')
         self.git(self.checkout, 'add', '.')
         self.git(self.checkout, 'commit', '-q', '-m', 'init')
+        self.workspace.write_text(self.original)
+        self.workspace.chmod(0o600)
 
     # -- fixture --------------------------------------------------------------------------------
 
@@ -170,12 +150,7 @@ class SeriesSetupTests(unittest.TestCase):
         (root / name / '__manifest__.py').write_text(f"{{'name': '{name}', 'version': '{version}'}}\n")
         return root
 
-    def write_machine(self, text):
-        self.machine.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
-        self.machine.write_text(text)
-        self.machine.chmod(0o600)
-
-    def series_files(self, directory, port, name, requirements=False):
+    def series_files(self, directory, port, name):
         directory.mkdir(parents=True, exist_ok=True)
         (directory / 'odoo.conf').write_text(f'[options]\ndb_port = {port}\ndbfilter = ^cc15_\n'
                                              f'admin_passwd = {MARKER}\n')
@@ -183,19 +158,14 @@ class SeriesSetupTests(unittest.TestCase):
             f"name: {name}\nservices:\n  db:\n    image: postgres:14-alpine\n    ports:\n"
             f"      - '127.0.0.1:{port}:5432'\n")
         (directory / '.env').write_text(f'ODOO_DB_PASSWORD={MARKER}\n')
-        if requirements:
-            locks = directory / 'requirements'
-            locks.mkdir()
-            names = ('runtime.in', 'runtime.txt', 'dev.in', 'dev.txt')
-            for item in names:
-                (locks / item).write_text(f'# {item}\n')
-            (locks / 'lock.sha256').write_text(''.join(
-                f'{hashlib.sha256((locks / item).read_bytes()).hexdigest()}  {item}\n' for item in names))
 
     def setup_cmd(self, *args, root=None):
         return subprocess.run([sys.executable, '-B', str(CLI), '--project', str(root or self.checkout), 'setup',
                                *args], capture_output=True, text=True, env=self.env, stdin=subprocess.DEVNULL,
                               cwd=self.scratch)
+
+    def sources(self, *args):
+        return self.setup_cmd('--community', str(self.source15), '--no-enterprise', '--exception', 'report_xlsx', *args)
 
     def reader(self, root):
         return subprocess.run([sys.executable, '-B', str(READER), str(root)], capture_output=True, text=True,
@@ -227,30 +197,28 @@ class SeriesSetupTests(unittest.TestCase):
     def indented(self, text):
         return [f'  {line}' if line else '' for line in text.splitlines()]
 
-    def new_plan(self, port):
-        """The plan for the 15.0 checkout of the V1 workspace, with nothing of 15.0 on disk."""
+    def new_plan(self, port, section=None, environment=None):
+        """The plan for the 15.0 checkout, the layout answered and nothing of 15.0 on disk."""
         project, series = self.project, self.project / 'config/15.0'
+        environment = environment or project / 'venv/15.0'
         return '\n'.join([
-            f'checkout: {self.checkout} (main)', f'workspace: {self.workspace} (existing)',
+            f'checkout: {self.checkout} (main)', f'workspace: {self.workspace} (existing, workspace_version 3)',
             f'series: 15.0 (from the module manifests; {self.workspace} has no [series."15.0"] section)',
             f'community: {self.source15} (from --community)', 'enterprise: none (from --no-enterprise)',
-            f'add [series."15.0"] to {self.machine}:', '  [series."15.0"]', f"  community = '{self.source15}'",
-            f'change workspace_version = 1 to workspace_version = 2 in {self.workspace} (that line only)',
-            f'add [series."15.0"] to {self.workspace}:', *self.indented(SECTION),
+            f'add [series."15.0"] to {self.workspace}:', *self.indented(section or self.section),
             f'create {series / "odoo.conf"} (mode 0600): path-free; db_port {port}; db_user and db_password empty',
             f'create {series / "compose.yml"}: PostgreSQL {POSTGRES_15} (postgres:{POSTGRES_15}) as service db on '
             f'127.0.0.1:{port}, compose project {self.compose_name("cc15")}',
             generated_account(series / '.env', 'oasis_cc15'),
             f'create {project / "logs/15.0"}/', f'create {project / "data/15.0"}/',
-            missing_environment(project / 'environments/cc-15.0', self.checkout)]) + '\n'
+            missing_environment(environment, self.checkout)
+            if not (Path(environment) / 'pyvenv.cfg').is_file() else f'kept the environment {environment}']) + '\n'
 
-    # -- a version 1 workspace ------------------------------------------------------------------
+    # -- the plan and its apply -----------------------------------------------------------------
 
-    def test_the_plan_adds_the_section_and_the_machine_entry_and_changes_nothing(self):
-        self.workspace.write_text(V1)
+    def test_the_plan_adds_the_section_and_changes_nothing(self):
         before = self.tree()
-        result = self.setup_cmd('--community', str(self.source15), '--no-enterprise', '--exception', 'report_xlsx',
-                                *CREATE)
+        result = self.sources(*CREATE)
         port = self.port_of(result.stdout)
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, self.new_plan(port) + DRY_RUN, ''))
         # A free port, and not the one the 19.0 series' files use (nothing listens there in this test).
@@ -261,15 +229,14 @@ class SeriesSetupTests(unittest.TestCase):
 
     def test_the_json_plan_of_a_new_section_says_where_each_value_came_from(self):
         # v0.16.0 S3: the same plan as one JSON object, the series section's values with their origin.
-        self.workspace.write_text(V1)
         before = self.tree()
         arguments = ('--plan', '--json', '--community', str(self.source15), '--no-enterprise', '--exception',
-                     'report_xlsx')
+                     'report_xlsx', *PATHS)
         result = self.setup_cmd(*arguments)
         self.assertEqual((result.returncode, result.stderr, result.stdout.count('\n')), (0, '', 1), result.stdout)
         plan = json.loads(result.stdout)
         port = plan['inferred']['db_port']['value']
-        environment = self.project / 'environments/cc-15.0'
+        environment = self.project / 'venv/15.0'
         self.assertEqual(plan['inferred'], {
             'checkout': {'value': str(self.checkout), 'origin': 'main'},
             'workspace': {'value': str(self.project), 'origin': 'existing'},
@@ -282,34 +249,25 @@ class SeriesSetupTests(unittest.TestCase):
         self.assertEqual((plan['complete'], plan['ready_to_apply'], plan['open']), (True, False, ['environment']))
         self.assertEqual(plan['lines'], self.new_plan(port).splitlines())
         self.assertEqual([(question['id'], question['recommended'], question['answer'], question['origin'])
-                          for question in plan['questions']],
-                         [('environment', 'environments/cc-15.0', None, None)])
-        answered = json.loads(self.setup_cmd(*arguments, '--answer', 'environment=environments/cc-15.0').stdout)
+                          for question in plan['questions'] if question['id'] == 'environment'],
+                         [('environment', 'venv/15.0', None, None)])
+        answered = json.loads(self.setup_cmd(*arguments, '--answer', 'environment=venv/15.0').stdout)
         self.assertEqual((answered['ready_to_apply'], answered['open']), (True, []))
-        self.assertEqual([(question['id'], question['answer'], question['origin'])
-                          for question in answered['questions']],
-                         [('environment', 'environments/cc-15.0', 'from --answer environment')])
         self.assertEqual(answered['inferred']['environment'],
                          {'value': str(environment), 'origin': 'from --answer environment'})
-        self.assertEqual(plan['changes'][:2], [
-            {'kind': 'extend', 'path': str(self.machine), 'summary': f'add [series."15.0"] to {self.machine}'},
-            {'kind': 'extend', 'path': str(self.workspace),
-             'summary': f'change workspace_version = 1 to workspace_version = 2 in {self.workspace} (that line only)'}])
+        self.assertEqual(plan['changes'][0], {'kind': 'extend', 'path': str(self.workspace),
+                                              'summary': f'add [series."15.0"] to {self.workspace}'})
         self.assertEqual(self.tree(), before)
         self.assertFalse(self.log.exists())
 
     def test_apply_writes_the_section_keeps_the_other_series_and_a_second_run_keeps_everything(self):
-        self.workspace.write_text(V1)
-        self.workspace.chmod(0o600)
         before19 = self.reader(self.checkout19)
         self.assertEqual((before19.returncode, before19.stderr), (0, ''))
-        result = self.setup_cmd('--apply', '--community', str(self.source15), '--no-enterprise',
-                                '--exception', 'report_xlsx', *CREATE)
+        result = self.sources('--apply', *CREATE)
         self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
         port = self.port_of(result.stdout)
         series = self.project / 'config/15.0'
-        requirements = series / 'requirements'
-        environment = self.project / 'environments/cc-15.0'
+        environment = self.project / 'venv/15.0'
         self.assertTrue(result.stdout.startswith(self.new_plan(port)), result.stdout)
         self.assertEqual(result.stdout[len(self.new_plan(port)):], '\n'.join([
             f'verified: {self.checkout} loads its configuration from {self.workspace}',
@@ -319,12 +277,10 @@ class SeriesSetupTests(unittest.TestCase):
             f'  3. oasis --project {self.checkout} doctor',
             f'  4. {ADD_DEVELOPMENT.format(workspace=self.workspace)}',
             f'  5. oasis --project {self.checkout} create-database --plan']) + '\n')
-        # Only the version line changed; the section is appended; the mode is kept.
-        self.assertEqual(self.workspace.read_text(),
-                         V1.replace('workspace_version = 1', 'workspace_version = 2') + '\n' + SECTION)
+        # The section is appended, every other byte and the mode kept; no machine file.
+        self.assertEqual(self.workspace.read_text(), self.original + '\n' + self.section)
         self.assertEqual(self.workspace.stat().st_mode & 0o777, 0o600)
-        self.assertEqual(self.machine.read_text(), f"[series.\"19.0\"]\ncommunity = '{self.source19}'\n\n"
-                                                   f"[series.\"15.0\"]\ncommunity = '{self.source15}'\n")
+        self.assertFalse((self.scratch / 'xdg/oasis/config.toml').exists())
         compose = (series / 'compose.yml').read_text()
         self.assertIn(f'    image: postgres:{POSTGRES_15}\n', compose)
         self.assertIn(f"      - '127.0.0.1:{port}:5432'\n", compose)
@@ -336,300 +292,86 @@ class SeriesSetupTests(unittest.TestCase):
         self.assertEqual(account[0], 'ODOO_DB_USER=oasis_cc15')
         self.assertRegex(account[1], r'\AODOO_DB_PASSWORD=[A-Za-z0-9_-]{32}\Z')
         self.assertNotIn(account[1].split('=', 1)[1], result.stdout)
-        # v0.22.0 S5: no requirement input written (T6), no environment created, uv never run.
-        self.assertFalse(self.log.exists() or environment.exists() or os.path.lexists(requirements))
+        # v0.22.0 S5: no environment created, uv never run; no requirements key (T8).
+        self.assertFalse(self.log.exists() or environment.exists())
         self.assertNotIn(MARKER, result.stdout)
-        # The 15.0 checkout loads with its section; the 19.0 checkout is unchanged but the version 2 tail.
+        # The 15.0 checkout loads with its section; the 19.0 checkout is unchanged.
         values = self.reader(self.checkout)
         self.assertEqual((values.returncode, values.stderr), (0, ''))
         for line in ('ODOO_VERSION=15.0', f'ODOO_SOURCE={self.source15}', 'DEV_PREFIX=cc15_dev_',
-                     f'PYTHON_VERSION={PYTHON_15}', 'SERIES_EXCEPTIONS=report_xlsx',
+                     f'PYTHON_VERSION={PYTHON_15}', 'SERIES_EXCEPTIONS=report_xlsx', "REQUIREMENTS_DIR=''",
                      f'LOGS_DIR={self.project / "logs/15.0"}', f'PROJECT_ENVIRONMENT={environment}'):
             self.assertIn(line + '\n', values.stdout)
         after19 = self.reader(self.checkout19)
-        self.assertEqual((after19.returncode, after19.stderr), (0, ''))
-        self.assertEqual(after19.stdout, before19.stdout + "WORKSPACE_VERSION=2\nSERIES_EXCEPTIONS=''\n")
-        # A second run adopts the section and every file it wrote.
+        self.assertEqual((after19.returncode, after19.stdout, after19.stderr), (0, before19.stdout, ''))
+        # A second run finds the section and every file it wrote.
         before = self.tree()
         again = self.setup_cmd('--apply')
         self.assertEqual((again.returncode, again.stderr), (0, ''))
-        self.assertIn(f'kept {self.machine}: [series."15.0"] gives the Odoo source\n', again.stdout)
         self.assertTrue(again.stdout.endswith(missing_environment(environment, self.checkout) + '\n'
                                               f'nothing to set up: run oasis --project {self.checkout} doctor\n'),
                         again.stdout)
         self.assertEqual(self.tree(), before)
         self.assertFalse(self.log.exists())
 
-    # -- adopting the files of an earlier setup -------------------------------------------------
+    def test_the_answer_that_asked_for_it_before_changes_nothing(self):
+        # v0.22.0 T8: --answer workspace_version=3 is still taken, a no-op.
+        plain, answered = self.sources(*CREATE), self.sources('--answer', 'workspace_version=3', *CREATE)
+        self.assertEqual((plain.returncode, plain.stderr, answered.returncode, answered.stderr), (0, '', 0, ''))
+        self.assertEqual(plain.stdout, answered.stdout)
 
-    def test_a_folder_that_holds_the_series_files_is_adopted_and_nothing_is_created_there(self):
-        self.workspace.write_text(V2)
-        self.write_machine(f"[series.\"19.0\"]\ncommunity = '{self.source19}'\n"
-                           f"[series.\"15.0\"]\ncommunity = '{self.source15}'\n")
+    def test_existing_files_at_the_answered_paths_are_kept(self):
+        # The files of an earlier setup stay where they are: the section names them and setup keeps them.
         folder = self.project / 'config/odoo-15'
-        self.series_files(folder, 5415, 'corpus-cafe-15', requirements=True)
+        self.series_files(folder, 5415, 'corpus-cafe-15')
         held = {path: data for path, data in self.tree().items() if path.startswith('corpus-cafe/config/odoo-15')}
-        project = self.project
-        plan = '\n'.join([
-            f'checkout: {self.checkout} (main)', f'workspace: {self.workspace} (existing)',
-            f'series: 15.0 (from the module manifests; {self.workspace} has no [series."15.0"] section)',
-            f'community: {self.source15} (from the machine file)', 'enterprise: none (from the machine file)',
-            f'kept {self.machine}: [series."15.0"] gives the Odoo source',
-            f'add [series."15.0"] to {self.workspace}:', *self.indented(ADOPTED),
-            f'adopt {folder} (found): odoo.conf, compose.yml, .env, requirements/',
-            f'kept {folder / "odoo.conf"}', f'kept {folder / "compose.yml"}', f'kept {folder / ".env"}',
-            f'create {project / "logs/15.0"}/', f'create {project / "data/15.0"}/',
-            missing_environment(project / 'environments/corpus-cafe-15.0', self.checkout)]) + '\n'
-        before = self.tree()
-        result = self.setup_cmd('--exception', 'report_xlsx', *V2_ENVIRONMENT)
-        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, plan + DRY_RUN, ''))
-        self.assertEqual(self.tree(), before)
-        applied = self.setup_cmd('--apply', '--exception', 'report_xlsx', *V2_ENVIRONMENT)
-        self.assertEqual((applied.returncode, applied.stderr), (0, ''), applied.stdout)
-        self.assertTrue(applied.stdout.startswith(plan), applied.stdout)
-        self.assertNotIn(MARKER, applied.stdout)
-        self.assertNotIn('fill in', applied.stdout)
-        # A version 2 file only gets the section; the adopted folder is left as it was.
-        self.assertEqual(self.workspace.read_text(), V2 + '\n' + ADOPTED)
+        paths = {**layout('', '15.0'), 'config': 'config/odoo-15/odoo.conf', 'env_file': 'config/odoo-15/.env',
+                 'compose': 'config/odoo-15/compose.yml'}
+        result = self.sources('--apply', '--environment', 'venv/15.0', *answers(paths))
+        self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
+        for path in ('odoo.conf', 'compose.yml', '.env'):
+            self.assertIn(f'kept {folder / path}\n', result.stdout)
+        self.assertNotIn(MARKER, result.stdout)
         self.assertEqual({path: data for path, data in self.tree().items()
                           if path.startswith('corpus-cafe/config/odoo-15')}, held)
         values = self.reader(self.checkout)
-        self.assertEqual((values.returncode, values.stderr), (0, ''))
         self.assertIn(f'ODOO_CONFIG={folder / "odoo.conf"}\n', values.stdout)
         self.assertIn(f'COMPOSE_FILE={folder / "compose.yml"}\n', values.stdout)
 
     def test_the_documented_corpus_cafe_example_plans_the_documented_section(self):
         docs = (ROOT / 'docs/setup.md').read_text()
         start = docs.index('# corpus-cafe/oasis-workspace.toml before, example only.\n')
-        self.workspace.write_text(docs[start:docs.index('```', start)])
+        self.workspace.write_text(docs[start:docs.index('```', start)].replace('<19.0 source>', str(self.source19)))
         start = docs.index('add [series."15.0"] to <corpus-cafe>/oasis-workspace.toml:\n')
         documented = docs[start:docs.index('\n...\n', start)].replace('<corpus-cafe>', str(self.project)).replace(
             '<15.0 source>', str(self.source15))
-        folder = self.project / 'config/odoo-15'
-        self.series_files(folder, 5415, 'corpus-cafe-15')
-        result = self.setup_cmd('--community', str(self.source15), '--no-enterprise', '--exception', 'report_xlsx')
-        self.assertEqual((result.returncode, result.stderr), (0, ''))
+        command = docs.index('~/.agents/skills/oasis/oasis setup --community <15.0 source> --no-enterprise')
+        line = docs[command:docs.index('\n', command)].split(' setup ', 1)[1]
+        result = self.setup_cmd(*line.replace('<15.0 source>', str(self.source15)).split())
+        self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
         self.assertIn(documented + '\n', result.stdout)
-        self.assertIn(missing_environment(self.project / 'environments/corpus-cafe-15.0', self.checkout),
-                      result.stdout)
-
-    # -- the adopted odoo.conf's data_dir and the folder's logs (L18) ---------------------------
-
-    def adopted_conf(self, data_dir, workspace=V1):
-        """config/odoo-15 with its files, its odoo.conf setting data_dir (a password line kept in it)."""
-        self.workspace.write_text(workspace)
-        self.write_machine(f"[series.\"19.0\"]\ncommunity = '{self.source19}'\n"
-                           f"[series.\"15.0\"]\ncommunity = '{self.source15}'\n")
-        folder = self.project / 'config/odoo-15'
-        self.series_files(folder, 5415, 'corpus-cafe-15')
-        with (folder / 'odoo.conf').open('a') as stream:
-            stream.write(f'data_dir = {data_dir}\ndb_password = {MARKER}\n')
-        return folder
-
-    def test_the_adopted_odoo_conf_data_dir_and_the_folder_logs_are_the_section_ones(self):
-        folder = self.adopted_conf(self.project / 'data/odoo-15')
-        (self.project / 'logs/odoo-15').mkdir(parents=True)
-        before = self.tree()
-        result = self.setup_cmd('--exception', 'report_xlsx', *CREATE)
-        self.assertEqual((result.returncode, result.stderr), (0, ''))
-        self.assertIn("  dev_prefix = 'cc15_dev_'\n  test_prefix = 'cc15_test_'\n  logs = 'logs/odoo-15'\n"
-                      "  data_dir = 'data/odoo-15'\n  series_exceptions = ['report_xlsx']\n"
-                      f'adopt {folder} (found): odoo.conf, compose.yml, .env\n'
-                      f'data_dir: {self.project / "data/odoo-15"} (data_dir from {folder / "odoo.conf"})\n'
-                      f'logs: {self.project / "logs/odoo-15"} (named for {folder})\n', result.stdout)
-        self.assertIn(f'kept {self.project / "logs/odoo-15"}/\ncreate {self.project / "data/odoo-15"}/\n',
-                      result.stdout)
-        self.assertNotIn('logs/15.0', result.stdout)
-        self.assertNotIn('data/15.0', result.stdout)
-        self.assertNotIn(MARKER, result.stdout)
-        self.assertTrue(result.stdout.endswith(DRY_RUN))
-        self.assertEqual(self.tree(), before)
-        applied = self.setup_cmd('--apply', '--exception', 'report_xlsx', *CREATE)
-        self.assertEqual((applied.returncode, applied.stderr), (0, ''), applied.stdout)
-        self.assertNotIn(MARKER, applied.stdout)
-        self.assertIn("logs = 'logs/odoo-15'\ndata_dir = 'data/odoo-15'\n", self.workspace.read_text())
-        values = self.reader(self.checkout)
-        self.assertEqual((values.returncode, values.stderr), (0, ''))
-        self.assertIn(f'LOGS_DIR={self.project / "logs/odoo-15"}\n', values.stdout)
-        self.assertIn(f'DATA_DIR={self.project / "data/odoo-15"}\n', values.stdout)
-        self.assertFalse((self.project / 'data/15.0').exists())
-        self.assertFalse((self.project / 'logs/15.0').exists())
-
-    def test_a_relative_or_home_data_dir_is_read_as_odoo_reads_it_and_logs_keep_the_default(self):
-        # Odoo makes a relative data_dir absolute from its working directory (setup_cmd runs in the scratch
-        # directory) and expands ~; a directory outside the workspace is written absolute.
-        for value, expected, written in (
-                ('corpus-cafe/data/odoo-15', self.project / 'data/odoo-15', 'data/odoo-15'),
-                ('~/filestore15', self.scratch / 'home/filestore15', str(self.scratch / 'home/filestore15'))):
-            with self.subTest(value=value):
-                folder = self.adopted_conf(value)
-                result = self.setup_cmd('--exception', 'report_xlsx')
-                self.assertEqual((result.returncode, result.stderr), (0, ''))
-                self.assertIn(f"  logs = 'logs/15.0'\n  data_dir = '{written}'\n", result.stdout)
-                self.assertIn(f'adopt {folder} (found): odoo.conf, compose.yml, .env\n'
-                              f'data_dir: {expected} (data_dir from {folder / "odoo.conf"})\nkept ', result.stdout)
-                self.assertNotIn('logs: ', result.stdout)
-                self.assertIn(f'create {self.project / "logs/15.0"}/\ncreate {expected}/\n', result.stdout)
-                self.assertNotIn(MARKER, result.stdout)
-
-    def test_a_data_dir_with_series_in_tooling_is_overridden_unless_it_is_the_same(self):
-        folder = self.adopted_conf(self.project / 'data/odoo-15', workspace=V2)
-        result = self.setup_cmd('--exception', 'report_xlsx')
-        self.assertEqual((result.returncode, result.stderr), (0, ''))
-        self.assertIn("  test_prefix = 'cc15_test_'\n  data_dir = 'data/odoo-15'\n  series_exceptions", result.stdout)
-        self.assertIn(f'data_dir: {self.project / "data/odoo-15"} (data_dir from {folder / "odoo.conf"})\n',
-                      result.stdout)
-        # The data_dir [tooling] already gives the series is not repeated.
-        folder = self.adopted_conf(self.project / 'data/15.0', workspace=V2)
-        result = self.setup_cmd('--exception', 'report_xlsx')
-        self.assertEqual((result.returncode, result.stderr), (0, ''))
-        self.assertIn("  test_prefix = 'cc15_test_'\n  series_exceptions", result.stdout)
-        self.assertIn(f'data_dir: {self.project / "data/15.0"} (data_dir from {folder / "odoo.conf"})\n',
-                      result.stdout)
-
-    def test_an_adopted_odoo_conf_without_data_dir_keeps_the_default_data_dir(self):
-        self.workspace.write_text(V1)
-        folder = self.project / 'config/odoo-15'
-        self.series_files(folder, 5415, 'corpus-cafe-15')
-        (self.project / 'data/odoo-15').mkdir(parents=True)
-        for conf in ('[options]\ndb_port = 5415\n', '[options]\ndb_port = 5415\ndata_dir =\n'):
-            with self.subTest(conf=conf):
-                (folder / 'odoo.conf').write_text(conf + f'admin_passwd = {MARKER}\n')
-                result = self.setup_cmd('--community', str(self.source15), '--no-enterprise',
-                                        '--exception', 'report_xlsx')
-                self.assertEqual((result.returncode, result.stderr), (0, ''))
-                self.assertIn("  logs = 'logs/15.0'\n  data_dir = 'data/15.0'\n", result.stdout)
-                self.assertNotIn('data_dir: ', result.stdout)
-                self.assertNotIn(MARKER, result.stdout)
-
-    def test_an_unreadable_adopted_odoo_conf_keeps_the_default_data_dir(self):
-        # Invalid UTF-8, or a file Odoo's parser refuses: data_dir cannot be read, so the default stays.
-        self.workspace.write_text(V1)
-        self.write_machine(f"[series.\"19.0\"]\ncommunity = '{self.source19}'\n"
-                           f"[series.\"15.0\"]\ncommunity = '{self.source15}'\n")
-        folder = self.project / 'config/odoo-15'
-        self.series_files(folder, 5415, 'corpus-cafe-15')
-        (self.project / 'data/odoo-15').mkdir(parents=True)
-        for name, conf in (
-                ('invalid utf-8', b'[options]\ndb_port = 5415\ndata_dir = /srv/\xff\n'),
-                ('no section', b'data_dir = /srv/filestore15\n[options]\ndb_port = 5415\n'),
-                ('duplicate', b'[options]\ndata_dir = /srv/a\ndata_dir = /srv/b\n')):
-            with self.subTest(conf=name):
-                (folder / 'odoo.conf').write_bytes(conf + f'admin_passwd = {MARKER}\n'.encode())
-                before = self.tree()
-                result = self.setup_cmd('--exception', 'report_xlsx')
-                self.assertEqual((result.returncode, result.stderr), (0, ''))
-                self.assertIn("  logs = 'logs/15.0'\n  data_dir = 'data/15.0'\n", result.stdout)
-                self.assertNotIn('data_dir: ', result.stdout)
-                self.assertIn(f'create {self.project / "data/15.0"}/\n', result.stdout)
-                self.assertNotIn(MARKER, result.stdout)
-                self.assertEqual(self.tree(), before)
-
-    def test_a_data_dir_of_several_lines_or_with_nul_is_refused_naming_only_the_file(self):
-        for name, value in (('several lines', '/srv/filestore15\n  /srv/other'), ('nul', '/srv/file\x00store15')):
-            with self.subTest(data_dir=name):
-                folder = self.adopted_conf(value)
-                before = self.tree()
-                for apply in ((), ('--apply',)):
-                    self.assert_refused(self.setup_cmd(*apply, '--exception', 'report_xlsx'),
-                                        f'Invalid data_dir in {folder / "odoo.conf"}: it must be one directory path.',
-                                        before)
-
-    def test_folder_logs_that_tooling_already_gives_the_series_are_left_out_of_the_section(self):
-        # [tooling] logs = 'logs/{series}' gives the series logs/15.0, the logs/<folder name> of config/15.0.
-        self.workspace.write_text(V2)
-        self.write_machine(f"[series.\"19.0\"]\ncommunity = '{self.source19}'\n"
-                           f"[series.\"15.0\"]\ncommunity = '{self.source15}'\n")
-        folder = self.project / 'config/15.0'
-        self.series_files(folder, 5415, 'corpus-cafe-15')
-        (self.project / 'logs/15.0').mkdir(parents=True)
-        result = self.setup_cmd('--exception', 'report_xlsx')
-        self.assertEqual((result.returncode, result.stderr), (0, ''))
-        section = result.stdout.split(f'add [series."15.0"] to {self.workspace}:\n')[1].split('\nadopt ')[0]
-        self.assertIn("  test_prefix = 'cc15_test_'\n  series_exceptions = ['report_xlsx']", section)
-        self.assertNotIn('logs', section)
-        self.assertIn(f'adopt {folder} (found): odoo.conf, compose.yml, .env\n'
-                      f'logs: {self.project / "logs/15.0"} (named for {folder})\n', result.stdout)
-        self.assertIn(f'kept {self.project / "logs/15.0"}/\n', result.stdout)
-
-    def test_a_config_dir_outside_the_workspace_keeps_the_default_logs(self):
-        # <scratch>/outside/legacy15 is outside the workspace <scratch>/corpus-cafe: <scratch>/logs/legacy15,
-        # next to its parent, is not the workspace's and is not the section's logs.
-        self.workspace.write_text(V1)
-        folder = self.scratch / 'outside/legacy15'
-        folder.mkdir(parents=True)
-        (folder / 'odoo.conf').write_text(f'[options]\ndb_port = 5415\nadmin_passwd = {MARKER}\n')
-        (self.scratch / 'logs/legacy15').mkdir(parents=True)
-        before = self.tree()
-        result = self.setup_cmd('--config-dir', str(folder), '--community', str(self.source15), '--no-enterprise',
-                                '--exception', 'report_xlsx')
-        self.assertEqual((result.returncode, result.stderr), (0, ''))
-        self.assertIn("  logs = 'logs/15.0'\n  data_dir = 'data/15.0'\n", result.stdout)
-        self.assertNotIn('logs: ', result.stdout)
-        self.assertNotIn(str(self.scratch / 'logs'), result.stdout)
-        self.assertIn(f'create {self.project / "logs/15.0"}/\n', result.stdout)
-        self.assertEqual(self.tree(), before)
-
-    def test_config_dir_names_the_folder_to_adopt_and_missing_pieces_are_created_there(self):
-        self.workspace.write_text(V1)
-        folder = self.scratch / 'legacy15'
-        folder.mkdir()
-        (folder / 'odoo.conf').write_text(f'[options]\ndb_port = 5415\nadmin_passwd = {MARKER}\n')
-        result = self.setup_cmd('--config-dir', str(folder), '--community', str(self.source15), '--no-enterprise',
-                                '--exception', 'report_xlsx')
-        self.assertEqual((result.returncode, result.stderr), (0, ''))
-        self.assertIn(f"  config = '{folder / 'odoo.conf'}'\n  env_file = '{folder / '.env'}'\n"
-                      f"  compose = '{folder / 'compose.yml'}'\n  requirements = '{folder / 'requirements'}'\n",
-                      result.stdout)
-        self.assertIn(f'adopt {folder} (from --config-dir): odoo.conf\nkept {folder / "odoo.conf"}\n'
-                      f'create {folder / "compose.yml"}: PostgreSQL {POSTGRES_15} (postgres:{POSTGRES_15}) as service '
-                      'db on 127.0.0.1:5415, ', result.stdout)
-        self.assertIn(f'create {folder / ".env"} (mode 0600)', result.stdout)
-        before = self.tree()
-        self.assert_refused(self.setup_cmd('--config-dir', 'legacy15'),
-                            '--config-dir requires an absolute existing directory.', before)
-
-    def test_the_machine_file_environments_of_the_series_place_its_environment(self):
-        self.workspace.write_text(V1)
-        self.write_machine(f"[series.\"19.0\"]\ncommunity = '{self.source19}'\n"
-                           f"[series.\"15.0\"]\ncommunity = '{self.source15}'\nenvironments = '/srv/envs15'\n")
-        result = self.setup_cmd('--exception', 'report_xlsx')
-        self.assertEqual((result.returncode, result.stderr), (0, ''))
-        self.assertIn("  [series.\"15.0\"]\n  environment = '/srv/envs15/cc15'\n  config = 'config/15.0/odoo.conf'\n",
-                      result.stdout)
-        self.assertIn(missing_environment('/srv/envs15/cc15', self.checkout), result.stdout)
-
-    def test_several_folders_that_hold_series_files_need_config_dir(self):
-        self.workspace.write_text(V1)
-        for name in ('odoo-15', '15.0'):
-            (self.project / 'config' / name).mkdir()
-            (self.project / 'config' / name / 'odoo.conf').write_text('[options]\n')
-        before = self.tree()
-        self.assert_refused(self.setup_cmd('--community', str(self.source15), '--no-enterprise',
-                                           '--exception', 'report_xlsx'),
-                            f'Several folders hold Odoo 15.0 files: {self.project / "config/15.0"}, '
-                            f'{self.project / "config/odoo-15"}; pass --config-dir <dir>.', before)
 
     # -- the checkout's series and its exceptions -----------------------------------------------
 
-    def test_a_module_of_another_series_gets_the_series_exceptions_question_first(self):
-        self.workspace.write_text(V1)
+    def test_a_module_of_another_series_gets_the_series_exceptions_question(self):
         before = self.tree()
         manifest = self.checkout / 'report_xlsx/__manifest__.py'
         question = (f'The modules report_xlsx (Odoo 16.0) of {self.checkout} declare another Odoo series than 15.0: '
                     f'list them in series_exceptions under [series."15.0"] in {self.workspace}? Answer with --answer '
                     'series_exceptions=<add|no> (recommended: add).')
-        result = self.setup_cmd()
+        flags = ('--community', str(self.source15), '--no-enterprise', *CREATE)
+        result = self.setup_cmd(*flags)
         self.assertEqual((result.returncode, result.stderr), (0, ''))
-        self.assertIn(f'open question series_exceptions: {question}\nopen question community: ', result.stdout)
+        self.assertTrue(result.stdout.endswith(f'open question series_exceptions: {question}\nnothing changed: answer '
+                                               'the open questions above (docs/setup.md#questions-and-answers), then '
+                                               'run with --apply to set up\n'), result.stdout)
         self.assertEqual(self.tree(), before)
-        self.assert_refused(self.setup_cmd('--answer', 'series_exceptions=no'), (
+        self.assert_refused(self.setup_cmd(*flags, '--answer', 'series_exceptions=no'), (
             f'The module report_xlsx declares Odoo 16.0 (version 16.0.2.0.2 in {manifest}), but {self.checkout} is '
             'an Odoo 15.0 checkout: pass --exception report_xlsx to list it in series_exceptions under '
             '[series."15.0"], or set its version to 15.0.x.y.z if it is an Odoo 15.0 module.'), before)
         # Answered: the section lists it, as --exception does.
-        result = self.setup_cmd('--answer', 'series_exceptions=add', '--community', str(self.source15),
-                                '--no-enterprise')
+        result = self.setup_cmd(*flags, '--answer', 'series_exceptions=add')
         self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
         self.assertIn("  series_exceptions = ['report_xlsx']\n", result.stdout)
         self.assertEqual(self.tree(), before)
@@ -637,32 +379,30 @@ class SeriesSetupTests(unittest.TestCase):
                             'Invalid --exception report xlsx: use a module name.', before)
 
     def test_the_checkout_file_series_wins_and_existing_exceptions_count(self):
-        # A version 2 file whose 19.0 section already lists report_xlsx: the manifests say 15.0 without a flag.
-        self.workspace.write_text(V2 + "\n[series.\"19.0\"]\nseries_exceptions = ['report_xlsx']\n")
-        result = self.setup_cmd('--community', str(self.source15), '--no-enterprise', '--answer',
+        # The 19.0 section already lists report_xlsx: the manifests say 15.0 without a flag.
+        self.workspace.write_text(self.original + "series_exceptions = ['report_xlsx']\n")
+        result = self.setup_cmd('--community', str(self.source15), '--no-enterprise', *CREATE, '--answer',
                                 'series_exceptions=no')
         self.assertEqual(result.returncode, 2)
         self.assertIn('pass --exception report_xlsx', result.stderr)
         (self.checkout / 'report_xlsx/__manifest__.py').write_text("{'name': 'x', 'version': '1.0'}\n")
         (self.checkout / 'cafe_sale/__manifest__.py').write_text("{'name': 'x', 'version': '1.0'}\n")
         (self.checkout / 'oasis-checkout.toml').write_text("odoo_version = '15.0'\n")
-        result = self.setup_cmd('--community', str(self.source15), '--no-enterprise')
+        result = self.setup_cmd('--community', str(self.source15), '--no-enterprise', *CREATE)
         self.assertEqual((result.returncode, result.stderr), (0, ''))
         self.assertIn(f'series: 15.0 (from {self.checkout / "oasis-checkout.toml"}; {self.workspace} has no '
                       '[series."15.0"] section)\n', result.stdout)
         self.assertNotIn('series_exceptions', result.stdout.split('add [series."15.0"] to ' + str(self.workspace))[1])
 
     def test_options_that_do_not_apply_are_refused(self):
-        self.workspace.write_text(V1)
         before = self.tree()
         for flag in (('--name', 'other'), ('--series', '15.0'), ('--workspace', str(self.project))):
             with self.subTest(flag=flag[0]):
                 self.assert_refused(self.setup_cmd(*flag, '--exception', 'report_xlsx'),
                                     f'{flag[0]}: {self.checkout} is already configured by {self.workspace}; setup '
                                     'only fills what is missing.', before)
-        # In a checkout of the workspace's own series there is no section to add.
-        for flag in (('--exception', 'report_xlsx'), ('--config-dir', str(self.project)),
-                     ('--environment', str(self.project))):
+        # In a checkout of a series the file configures there is no section to add.
+        for flag in (('--exception', 'report_xlsx'), ('--environment', str(self.project))):
             with self.subTest(flag=flag[0]):
                 self.assert_refused(self.setup_cmd(*flag, root=self.checkout19),
                                     f'{flag[0]}: {self.checkout19} is already configured by {self.workspace}; setup '
@@ -671,11 +411,12 @@ class SeriesSetupTests(unittest.TestCase):
     # -- ports another series uses --------------------------------------------------------------
 
     def test_a_kept_port_that_another_series_uses_is_refused(self):
-        # The adopted folder's odoo.conf, compose file or both use the 19.0 series' port: setup never
-        # plans a compose file publishing it, nor a section whose series would share it.
-        self.workspace.write_text(V1)
+        # The answered odoo.conf, compose file or both use the 19.0 series' port: setup never plans a compose file
+        # publishing it, nor a section whose series would share it.
         folder = self.project / 'config/odoo-15'
         conf, compose, used = folder / 'odoo.conf', folder / 'compose.yml', self.project / 'config/odoo.conf'
+        paths = answers({**layout('', '15.0'), 'config': 'config/odoo-15/odoo.conf',
+                         'compose': 'config/odoo-15/compose.yml'})
         fixes = {
             'conf': (conf, 'connects to', f'set db_port in {conf} to a port no other series uses'),
             'compose': (compose, 'publishes', f'publish a port no other series uses to 5432 in {compose}'),
@@ -691,203 +432,55 @@ class SeriesSetupTests(unittest.TestCase):
                     conf.unlink()
                 before = self.tree()
                 self.assert_refused(
-                    self.setup_cmd(*(('--apply',) if kept == 'both' else ()), '--community', str(self.source15),
-                                   '--no-enterprise', '--exception', 'report_xlsx'),
+                    self.sources(*(('--apply',) if kept == 'both' else ()), '--environment', 'venv/15.0', *paths),
                     f'Port {self.port19} of Odoo 15.0 ({path} {verb} it) is already used by Odoo 19.0 ({used}); two '
                     f'series of a workspace cannot share a PostgreSQL port: {fix}, then run oasis setup again.',
                     before)
-        # An odoo.conf without db_port connects to 5432: taken when the 19.0 series uses it.
-        shutil.rmtree(folder)
-        self.series_files(self.project / 'config', 5432, 'oasis-cc-19')
-        folder.mkdir()
-        conf.write_text('[options]\ndb_host = 127.0.0.1\n')
-        before = self.tree()
-        self.assert_refused(
-            self.setup_cmd('--community', str(self.source15), '--no-enterprise', '--exception', 'report_xlsx'),
-            f'Port 5432 of Odoo 15.0 ({conf} connects to it) is already used by Odoo 19.0 ({used}); two series of a '
-            f'workspace cannot share a PostgreSQL port: set db_port in {conf} to a port no other series uses, then '
-            'run oasis setup again.', before)
-
-    # -- named environments ---------------------------------------------------------------------
-
-    def named(self, text, path, python=None):
-        return (text.replace(re.search(r"environment = '[^']*'\n", text).group(0), '')
-                + f"\n[environments.default]\npath = '{path}'\n" + (f"python = '{python}'\n" if python else ''))
-
-    def apply_named(self, text, environment):
-        """Apply the 15.0 setup to a workspace with named environments, the environment question answered with its
-        recommended answer environment; the section written, and the 15.0 and 19.0 checkouts' values before and
-        after."""
-        self.workspace.write_text(text)
-        before19 = self.reader(self.checkout19)
-        self.assertEqual((before19.returncode, before19.stderr), (0, ''))
-        plan = json.loads(self.setup_cmd('--plan', '--json', '--community', str(self.source15), '--no-enterprise',
-                                         '--exception', 'report_xlsx').stdout)
-        self.assertEqual([(question['id'], question['recommended']) for question in plan['questions']],
-                         [('environment', environment)])
-        result = self.setup_cmd('--apply', '--community', str(self.source15), '--no-enterprise',
-                                '--exception', 'report_xlsx', '--environment', environment)
-        self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
-        section = self.workspace.read_text()[len(text):]
-        values, after19 = self.reader(self.checkout), self.reader(self.checkout19)
-        self.assertEqual((values.returncode, values.stderr, after19.returncode, after19.stderr), (0, '', 0, ''))
-        tail = '' if 'workspace_version = 2' in text else "WORKSPACE_VERSION=2\nSERIES_EXCEPTIONS=''\n"
-        self.assertEqual(after19.stdout, before19.stdout + tail)
-        return result.stdout, section, values.stdout
-
-    def test_named_environments_whose_path_uses_series_give_the_series_its_own_environment(self):
-        stdout, section, values = self.apply_named(self.named(V2, 'environments/cc-{series}', '3.12'),
-                                                   'environments/cc-15.0')
-        environment = self.project / 'environments/cc-15.0'
-        self.assertNotIn('environment', section.split('[series."15.0"]')[1])
-        self.assertIn(missing_environment(environment, self.checkout), stdout)
-        # The named environment's python, written by an older setup, is still read (v0.22.0 S5: never written now).
-        for line in (f'PROJECT_ENVIRONMENT={environment}', 'ENVIRONMENT_NAME=default', 'PYTHON_VERSION=3.12',
-                     'DEV_PREFIX=cc15_dev_'):
-            self.assertIn(line + '\n', values)
-
-    def test_named_environments_of_a_version_1_file_give_the_series_an_environment_next_to_the_default(self):
-        stdout, section, values = self.apply_named(self.named(V1, 'environments/cc'), 'environments/cc-15.0')
-        environment = self.project / 'environments/cc-15.0'
-        self.assertIn("[series.\"15.0\"]\nenvironment = 'environments/cc-15.0'\n", section)
-        self.assertIn(missing_environment(environment, self.checkout), stdout)
-        for line in (f'PROJECT_ENVIRONMENT={environment}', "ENVIRONMENT_NAME=''", f'PYTHON_VERSION={PYTHON_15}'):
-            self.assertIn(line + '\n', values)
-
-    def test_the_machine_file_environments_place_the_series_environment_over_a_named_one(self):
-        self.workspace.write_text(self.named(V1, 'environments/cc'))
-        self.write_machine(f"[series.\"19.0\"]\ncommunity = '{self.source19}'\n"
-                           f"[series.\"15.0\"]\ncommunity = '{self.source15}'\nenvironments = '/srv/envs15'\n")
-        result = self.setup_cmd('--exception', 'report_xlsx', '--environment', '/srv/envs15/cc15')
-        self.assertEqual((result.returncode, result.stderr), (0, ''))
-        self.assertIn("  [series.\"15.0\"]\n  environment = '/srv/envs15/cc15'\n", result.stdout)
-        self.assertIn(missing_environment('/srv/envs15/cc15', self.checkout), result.stdout)
-
-    # -- a new series' environment is recommended next to the default one -----------------------
-
-    def test_a_new_series_environment_is_recommended_next_to_the_default_one_and_any_answer_is_written(self):
-        # The recommended answer is only a proposal (v0.22.0 S5): whatever the default series' environment is, the
-        # user answers which one the new series uses.
-        outside = self.existing_environment(self.scratch / 'elsewhere/billing', 'home = /usr/bin\nversion = 3.12.3\n')
-        flags = ('--community', str(self.source15), '--no-enterprise', '--exception', 'report_xlsx')
-        self.workspace.write_text(V1.replace("environment = 'environments/cc'", f"environment = '{outside}'"))
-        plan = json.loads(self.setup_cmd('--plan', '--json', *flags).stdout)
-        self.assertEqual(plan['questions'][0]['recommended'], f'{outside}-15.0')
-        before = self.tree()
-        result = self.setup_cmd(*flags, '--environment', 'environments/cc15')
-        self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
-        self.assertIn("  [series.\"15.0\"]\n  environment = 'environments/cc15'\n", result.stdout)
-        self.assertEqual(self.tree(), before)
-        self.assertFalse(self.log.exists())
 
     # -- a failure after the workspace edit -----------------------------------------------------
 
-    def assert_undone(self, result, stderr, before):
-        self.assertEqual((result.returncode, result.stderr), (2, stderr), result.stdout)
-        self.assertIn(f'add [series."15.0"] to {self.workspace}:\n', result.stdout)
-        self.assertNotIn('next steps', result.stdout)
-        # The workspace and machine files' bytes and modes, and nothing created is left.
-        self.assertEqual(self.tree(), before)
-
     def test_a_failed_verification_after_the_workspace_edit_undoes_every_change(self):
-        # The 19.0 logs directory holds the 15.0 environment's path: creating the 15.0 logs creates it, which
+        # The 15.0 logs answered inside the 15.0 environment's path: creating them creates that directory, which
         # the plan cannot see and the verification refuses.
-        self.workspace.write_text(V1.replace("logs = 'logs'", "logs = 'environments/cc-15.0/logs'"))
         self.workspace.chmod(0o640)
-        environment = self.project / 'environments/cc-15.0'
+        environment = self.project / 'venv/15.0'
         before = self.tree()
-        result = self.setup_cmd('--apply', '--community', str(self.source15), '--no-enterprise',
-                                '--exception', 'report_xlsx', *CREATE)
+        result = self.sources('--apply', '--environment', 'venv/15.0',
+                              *answers({**layout('', '15.0'), 'logs': 'venv/15.0/logs'}))
         self.assertEqual((result.returncode, result.stderr), (1, (
             f'ERROR: Verification failed (Unsafe tooling environment target: {environment} exists and is not a '
             'Python environment (no pyvenv.cfg).); every change was undone.\n')), result.stdout)
-        self.assertIn(f'add [series."15.0"] to {self.machine}:\n', result.stdout)
+        self.assertIn(f'add [series."15.0"] to {self.workspace}:\n', result.stdout)
         self.assertNotIn('verified:', result.stdout)
         self.assertEqual(self.tree(), before)
         self.assertEqual(self.workspace.stat().st_mode & 0o777, 0o640)
         self.assertFalse(self.log.exists())
 
-    # -- an existing environment and the project's requirement files (S7) ------------------------
+    # -- an existing environment ----------------------------------------------------------------
 
     def existing_environment(self, path, cfg):
-        """An environment that setup may adopt: its pyvenv.cfg, and a bin/python that leaves a mark when run."""
+        """An environment that setup may use: its pyvenv.cfg, and a bin/python that leaves a mark when run."""
         (path / 'bin').mkdir(parents=True)
         (path / 'pyvenv.cfg').write_text(cfg)
         (path / 'bin/python').write_text(f'#!/bin/sh\ntouch {self.scratch / "python-ran"}\n')
         (path / 'bin/python').chmod(0o755)
-        (path / 'lib/site-packages').mkdir(parents=True)
-        (path / 'lib/site-packages/cryptography.py').write_text('# installed\n')
         return path
 
-    def billing_o15(self):
-        """The corpus-cafe case (L14): config/odoo-15 with the project's requirement files, and billing-o15."""
-        self.workspace.write_text(V1)
-        self.write_machine(f"[series.\"19.0\"]\ncommunity = '{self.source19}'\n"
-                           f"[series.\"15.0\"]\ncommunity = '{self.source15}'\n")
-        folder = self.project / 'config/odoo-15'
-        self.series_files(folder, 5415, 'corpus-cafe-15')
-        (folder / 'requirements-extra.txt').write_text('xmlsig==0.1.2\n')
-        (folder / 'requirements-overrides.txt').write_text('cryptography==3.4.8\npyopenssl==21.0.0\n'
-                                                           'python-ldap==3.4.4\n')
+    def test_an_existing_environment_outside_the_workspace_is_used_as_it_is(self):
         environment = self.existing_environment(self.scratch / 'environments/billing-o15',
                                                 'home = /usr/bin\nimplementation = CPython\nversion = 3.8.20\n')
-        return folder, environment
-
-    def test_an_existing_environment_is_used_as_it_is_and_the_project_requirement_files_are_left_alone(self):
-        folder, environment = self.billing_o15()
-        requirements = folder / 'requirements'
-        held = {path: data for path, data in self.tree().items()
-                if path.startswith(('corpus-cafe/config/odoo-15', 'environments'))}
-        section = SECTION_COMMENT + f'''
-[series."15.0"]
-environment = '{environment}'
-config = 'config/odoo-15/odoo.conf'
-env_file = 'config/odoo-15/.env'
-compose = 'config/odoo-15/compose.yml'
-requirements = 'config/odoo-15/requirements'
-dev_prefix = 'cc15_dev_'
-test_prefix = 'cc15_test_'
-logs = 'logs/15.0'
-data_dir = 'data/15.0'
-series_exceptions = ['report_xlsx']
-'''
-        plan = '\n'.join([
-            f'checkout: {self.checkout} (main)', f'workspace: {self.workspace} (existing)',
-            f'series: 15.0 (from the module manifests; {self.workspace} has no [series."15.0"] section)',
-            f'community: {self.source15} (from the machine file)', 'enterprise: none (from the machine file)',
-            f'kept {self.machine}: [series."15.0"] gives the Odoo source',
-            f'change workspace_version = 1 to workspace_version = 2 in {self.workspace} (that line only)',
-            f'add [series."15.0"] to {self.workspace}:', *self.indented(section),
-            f'adopt {folder} (found): odoo.conf, compose.yml, .env',
-            f'kept {folder / "odoo.conf"}', f'kept {folder / "compose.yml"}', f'kept {folder / ".env"}',
-            f'create {self.project / "logs/15.0"}/', f'create {self.project / "data/15.0"}/',
-            f'kept the environment {environment}']) + '\n'
+        section = self.section.replace("environment = 'venv/15.0'", f"environment = '{environment}'")
         before = self.tree()
-        result = self.setup_cmd('--environment', str(environment), '--exception', 'report_xlsx')
-        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, plan + DRY_RUN, ''))
+        result = self.sources('--environment', str(environment), *PATHS)
+        port = self.port_of(result.stdout)
+        self.assertEqual((result.returncode, result.stdout, result.stderr),
+                         (0, self.new_plan(port, section, environment) + DRY_RUN, ''))
         self.assertEqual(self.tree(), before)
-        self.assertFalse(self.log.exists())
-        applied = self.setup_cmd('--apply', '--environment', str(environment), '--exception', 'report_xlsx')
+        applied = self.sources('--apply', '--environment', str(environment), *PATHS)
         self.assertEqual((applied.returncode, applied.stderr), (0, ''), applied.stdout)
-        self.assertEqual(applied.stdout, plan + '\n'.join([
-            f'verified: {self.checkout} loads its configuration from {self.workspace}',
-            'next steps:',
-            f'  1. oasis --project {self.checkout} setup-postgres',
-            f'  2. oasis --project {self.checkout} doctor',
-            f'  3. {ADD_DEVELOPMENT.format(workspace=self.workspace)}',
-            f'  4. oasis --project {self.checkout} create-database --plan']) + '\n')
-        self.assertEqual(self.workspace.read_text(),
-                         V1.replace('workspace_version = 1', 'workspace_version = 2') + '\n' + section)
-        # No compile, no uv venv, no uv pip sync (v0.22.0 S5), no requirement input written (T6).
-        self.assertFalse(self.log.exists() or os.path.lexists(requirements))
-        # The project's files and the environment are as they were; its Python never ran.
-        self.assertEqual({path: data for path, data in self.tree().items()
-                          if path.startswith(('corpus-cafe/config/odoo-15', 'environments'))}, held)
-        self.assertFalse((self.scratch / 'python-ran').exists())
-        values = self.reader(self.checkout)
-        self.assertEqual((values.returncode, values.stderr), (0, ''))
-        for line in (f'PROJECT_ENVIRONMENT={environment}', f'REQUIREMENTS_DIR={requirements}'):
-            self.assertIn(line + '\n', values.stdout)
+        self.assertEqual(self.workspace.read_text(), self.original + '\n' + section)
+        self.assertFalse(self.log.exists() or (self.scratch / 'python-ran').exists())
+        self.assertIn(f'PROJECT_ENVIRONMENT={environment}\n', self.reader(self.checkout).stdout)
         # A second run keeps everything; --environment is then an option that does not apply.
         before = self.tree()
         again = self.setup_cmd('--apply')
@@ -899,41 +492,23 @@ series_exceptions = ['report_xlsx']
                             f'--environment: {self.checkout} is already configured by {self.workspace}; setup only '
                             'fills what is missing.', before)
 
-    def test_the_documented_billing_o15_example_plans_the_documented_lines(self):
-        _folder, environment = self.billing_o15()
-        docs = (ROOT / 'docs/setup.md').read_text()
-        start = docs.index('# corpus-cafe/oasis-workspace.toml before, example only.\n')
-        self.workspace.write_text(docs[start:docs.index('```', start)])
-        command = docs.index('--environment <environments>/billing-o15 --apply\n')
-        start = docs.index('add [series."15.0"] to <corpus-cafe>/oasis-workspace.toml:\n', command)
-        documented = docs[start:docs.index('```', start)].replace('<corpus-cafe>', str(self.project)).replace(
-            '<15.0 source>', str(self.source15)).replace('<environments>', str(environment.parent))
-        result = self.setup_cmd('--exception', 'report_xlsx', '--environment', str(environment))
-        self.assertEqual((result.returncode, result.stderr), (0, ''))
-        self.assertTrue(result.stdout.endswith(documented + DRY_RUN), result.stdout)
-
     def test_an_environment_under_the_workspace_is_written_relative(self):
-        self.workspace.write_text(V1)
         environment = self.existing_environment(self.project / 'environments/cc15-own',
-                                                f'home = /usr/bin\nuv = 0.13.10\nversion_info = {PYTHON_15}.12\n')
+                                                f'home = /usr/bin\nversion_info = {PYTHON_15}.12\n')
         before = self.tree()
-        result = self.setup_cmd('--environment', str(environment), '--community', str(self.source15),
-                                '--no-enterprise', '--exception', 'report_xlsx')
+        result = self.sources('--environment', str(environment), *PATHS)
         self.assertEqual((result.returncode, result.stderr), (0, ''))
-        self.assertIn("  [series.\"15.0\"]\n  environment = 'environments/cc15-own'\n  config = 'config/15.0/odoo.conf'\n",
-                      result.stdout)
-        self.assertNotIn('requirements/', result.stdout)
+        self.assertIn(f"  community = '{self.source15}'\n  environment = 'environments/cc15-own'\n"
+                      "  config = 'config/15.0/odoo.conf'\n", result.stdout)
         self.assertTrue(result.stdout.endswith(f'kept the environment {environment}\n' + DRY_RUN), result.stdout)
         self.assertEqual(self.tree(), before)
         self.assertFalse(self.log.exists())
 
     def test_an_existing_path_that_is_not_an_environment_is_refused_and_any_python_is_used(self):
-        self.workspace.write_text(V1)
         plain = self.scratch / 'plain'
         plain.mkdir()
         before = self.tree()
-        self.assert_refused(self.setup_cmd('--environment', str(plain), '--community', str(self.source15),
-                                           '--no-enterprise', '--exception', 'report_xlsx'),
+        self.assert_refused(self.sources('--environment', str(plain), *PATHS),
                             f'The environment {plain} is not a Python environment (no pyvenv.cfg): answer an existing '
                             'environment, or a path where none exists yet.', before)
         # setup reads no Python from the environment (v0.22.0 S5): any one is the user's choice, never run.
@@ -941,8 +516,7 @@ series_exceptions = ['report_xlsx']
                           ('new', 'version_info = 3.13.1\n')):
             with self.subTest(name=name):
                 environment = self.existing_environment(self.scratch / name, cfg)
-                result = self.setup_cmd('--environment', str(environment), '--community', str(self.source15),
-                                        '--no-enterprise', '--exception', 'report_xlsx')
+                result = self.sources('--environment', str(environment), *PATHS)
                 self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
                 self.assertIn(f"  environment = '{environment}'\n", result.stdout)
         self.assertFalse((self.scratch / 'python-ran').exists())
@@ -950,22 +524,13 @@ series_exceptions = ['report_xlsx']
     # -- files setup cannot extend safely -------------------------------------------------------
 
     def test_a_workspace_file_that_cannot_be_extended_safely_is_refused(self):
-        program = 'oasis'
-        for text, message in (
-                (V1.replace('workspace_version = 1', 'workspace_version = 0x1'),
-                 f'Cannot convert {self.workspace} to workspace_version 2: no single line workspace_version = 1; set '
-                 f'workspace_version = 2 yourself, then run {program} setup again.'),
-                (V1.replace("logs = 'logs'", "logs = 'logs/{series}'"),
-                 f'Cannot add [series."15.0"] to {self.workspace}: the change would alter the configuration of Odoo '
-                 '19.0 ({series} or a [series] table that version 1 does not read); edit the file yourself.'),
-                (V2.replace('[tooling]', "series = { \"19.0\" = { db_service = 'db' } }\n\n[tooling]"),
-                 f'Cannot add [series."15.0"] to {self.workspace}: the result is not the same file with that section '
-                 'added; edit the file yourself.')):
-            with self.subTest(text=text[:40]):
-                self.workspace.write_text(text)
-                before = self.tree()
-                self.assert_refused(self.setup_cmd('--community', str(self.source15), '--no-enterprise',
-                                                   '--exception', 'report_xlsx'), message, before)
+        # An inline series table: the section cannot be appended to it.
+        section = self.original.split('[series."19.0"]\n', 1)[1].strip().replace('\n', ', ')
+        self.workspace.write_text(f'workspace_version = 3\nseries = {{ "19.0" = {{ {section} }} }}\n')
+        before = self.tree()
+        self.assert_refused(self.sources(*CREATE),
+                            f'Cannot add [series."15.0"] to {self.workspace}: the result is not the same file with '
+                            'that section added; edit the file yourself.', before)
 
 
 if __name__ == '__main__':
