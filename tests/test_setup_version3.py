@@ -231,6 +231,54 @@ class Version3SetupTests(unittest.TestCase):
         self.assertEqual((result.returncode, result.stderr), (0, ''))
         self.assertEqual(self.machine.read_text(), 'broken = [\n')
 
+    # -- a re-run -------------------------------------------------------------------------------
+
+    def assert_nothing_to_change(self, root):
+        """A plain setup of root (plan, --apply, --plan --json, a terminal) keeps everything: no traceback, no
+        question, no change; the broken machine file is never read."""
+        before = self.tree()
+        done = f'nothing to set up: run oasis --project {root} doctor\n'
+        for arguments in ((), ('--apply',)):
+            with self.subTest(root=root.name, arguments=arguments):
+                result = subprocess.run([sys.executable, '-B', str(test_setup.CLI), '--project', str(root), 'setup',
+                                         *arguments], capture_output=True, text=True, env=self.env,
+                                        stdin=subprocess.DEVNULL, cwd=self.scratch)
+                self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
+                self.assertTrue(result.stdout.startswith(f'checkout: {root} ('), result.stdout)
+                self.assertIn(f'\nworkspace: {self.workspace} (existing)\n', result.stdout)
+                self.assertTrue(result.stdout.endswith(done), result.stdout)
+        plan = json.loads(subprocess.run([sys.executable, '-B', str(test_setup.CLI), '--project', str(root), 'setup',
+                                          '--plan', '--json'], capture_output=True, text=True, env=self.env,
+                                         stdin=subprocess.DEVNULL, cwd=self.scratch).stdout)
+        self.assertEqual((plan['changes'], plan['questions'], plan['open']), ([], [], []))
+        status, stdout, written = on_terminal(['--project', str(root), 'setup'], self.env, self.scratch, [])
+        self.assertEqual(status, 0, written)
+        self.assertTrue(stdout.endswith(done), stdout)
+        self.assertEqual(self.tree(), before)
+        self.assertEqual(self.machine.read_text(), 'broken = [\n')
+
+    def test_a_plain_rerun_on_a_version3_workspace_in_the_clone_changes_nothing(self):
+        result = self.setup_cmd(*V3, '--community', str(self.source), *SOURCES, *answers(layout('.oasis/')), '--apply')
+        self.assertEqual((result.returncode, result.stderr), (0, ''))
+        self.workspace = self.checkout / 'oasis-workspace.toml'
+        self.write_machine('broken = [\n')
+        self.assert_nothing_to_change(self.checkout)
+
+    def test_a_plain_rerun_from_every_checkout_of_a_version3_project_folder_changes_nothing(self):
+        # The checkout that wrote it, a second clone of the same series and a linked worktree of the first.
+        directory = self.scratch / 'work'
+        result = self.setup_cmd(*V3, '--workspace', str(directory), '--community', str(self.source), *SOURCES,
+                                *answers(layout('')), '--apply')
+        self.assertEqual((result.returncode, result.stderr), (0, ''))
+        self.workspace = directory / 'oasis-workspace.toml'
+        self.write_machine('broken = [\n')
+        second = directory / 'shop2'
+        self.git(directory, 'clone', '-q', str(self.checkout), str(second))
+        self.git(self.checkout, 'worktree', 'add', '-q', '-b', 'feat', str(directory / 'shop-feat'))
+        for root in (self.checkout, second, directory / 'shop-feat'):
+            self.assert_nothing_to_change(root)
+        self.assertEqual(self.reader(second)['ODOO_CONFIG'], str(directory / 'config/19.0/odoo.conf'))
+
     # -- refusals ---------------------------------------------------------------------------------
 
     def test_another_python_is_refused_and_the_default_one_is_accepted(self):

@@ -124,12 +124,13 @@ QUESTION_IDS = ('series, community, enterprise, environment, python, workspace, 
                 'and requirement:<name>')
 # workspace_version 3 from setup (v0.22.0 S2, --answer workspace_version=3): a new workspace, or a new series of a
 # version 3 file, gets one section with every path asked (version3_section), each recommended at its place in the
-# layout, relative to the workspace directory (under .oasis/ when that is the clone); addons_paths is the checkout's.
+# layout, relative to the workspace directory (under .oasis/ when that is the clone; VERSION3_PATHS), asked in
+# VERSION3_KEYS order; addons_paths, relative to each checkout, is recommended as the checkout's (addon_roots).
+VERSION3_KEYS = ('config', 'env_file', 'compose', 'requirements', 'addons_paths', 'logs', 'data_dir')
 VERSION3_PATHS = {'config': ('The odoo.conf of Odoo {series}', 'config/{series}/odoo.conf'),
                   'env_file': ('The env file of Odoo {series} (its database account)', 'config/{series}/.env'),
                   'compose': ('The compose file of Odoo {series} (its PostgreSQL service)', 'config/{series}/compose.yml'),
                   'requirements': ('The requirements directory of Odoo {series}', 'config/{series}/requirements'),
-                  'addons_paths': None,
                   'logs': ('The logs directory of Odoo {series}', 'logs/{series}'),
                   'data_dir': ("The data directory of Odoo {series} (Odoo's filestore and sessions)", 'data/{series}')}
 VERSION3_HEADER = ('# Written by oasis setup: one section per series, every path written in it (workspace_version 3).\n'
@@ -967,7 +968,7 @@ def addon_roots(root: Path) -> list[str]:
 
 
 def version3_section(root: Path, series: str, options: dict, questions: Questions, directory: Path, layout: str):
-    """(community, enterprise or None, their origins, {key: value} of VERSION3_PATHS) of a version 3 section in the
+    """(community, enterprise or None, their origins, {key: value} of VERSION3_KEYS) of a version 3 section in the
     workspace directory directory (v0.22.0 S2): the sources from --community, --enterprise or --no-enterprise, else
     the questions community (recommended: suggested_source) and enterprise (no recommended answer; none or a
     path), then each path a question recommended at its place in the layout (layout: the .oasis/ prefix or '').
@@ -993,13 +994,14 @@ def version3_section(root: Path, series: str, options: dict, questions: Question
              'flag': '--enterprise <dir> | --no-enterprise'},
             lambda answer: None if answer == 'none' else directory_answer(answer, 'The answer'))
     paths = {}
-    for key, entry in VERSION3_PATHS.items():
-        if entry is None:
+    for key in VERSION3_KEYS:
+        if key == 'addons_paths':
             recommended, check, flag = ','.join(addon_roots(root)), addons_answer, f'--answer {key}=<path>[,<path>...]'
             text = f'The addons paths of Odoo {series}: paths relative to each checkout, separated by commas'
         else:
-            recommended, flag = layout + entry[1].format(series=series), f'--answer {key}=<path>'
-            text = f'{entry[0].format(series=series)}: a path relative to {directory}, or absolute'
+            label, place = VERSION3_PATHS[key]
+            recommended, flag = layout + place.format(series=series), f'--answer {key}=<path>'
+            text = f'{label.format(series=series)}: a path relative to {directory}, or absolute'
             check = lambda answer, key=key: path_answer(answer, key, directory)  # noqa: E731
         paths[key] = questions.path({'id': key, 'text': text, 'options': [{'value': recommended,
                                                                           'label': 'the recommended layout'}],
@@ -1138,19 +1140,24 @@ def make_plan(root: Path, options: dict, questions: Questions) -> dict:
     questions.infer('checkout', root, 'outside git' if kind == 'none' else kind)
     actions, planned = [], set()
     workspace = config.workspace_file(root)
-    target = section_target(root, workspace, options) if workspace is not None else None
-    if target is not None and target[2]['workspace_version'] == config.SECTIONS_ONLY_VERSION:
-        return version3_series_plan(root, options, questions, workspace, target)
-    # workspace_version 3 reads no machine file (v0.22.0 L3): a new one (--answer workspace_version=3), or an existing
-    # one, never reads nor writes it.
-    version3 = ('workspace_version' in questions.answers if workspace is None
-                else file_version(workspace) == config.SECTIONS_ONLY_VERSION)
-    machine = None if version3 else read_machine()
+    # An existing workspace_version 3 file (v0.22.0 S2): a checkout of a series it has no section for gets one
+    # (version3_series_plan); the conversion and the move below are for versions 1 and 2, in their previous order.
+    existing_version3 = workspace is not None and file_version(workspace) == config.SECTIONS_ONLY_VERSION
+    if existing_version3:
+        target = section_target(root, workspace, options)
+        if target is not None:
+            return version3_series_plan(root, options, questions, workspace, target)
+    # workspace_version 3 reads no machine file (v0.22.0 L3): neither an existing one nor a new one asked for with
+    # --answer workspace_version=3. The existing-configuration branch reads machine only for an origin or a refusal
+    # config gives versions 1 and 2 alone (config.layered_configuration).
+    asks_version3 = workspace is None and 'workspace_version' in questions.answers
+    machine = None if existing_version3 or asks_version3 else read_machine()
     if workspace is not None and 'workspace_version' in questions.answers:
         return convert_plan(root, workspace, options, questions)
     if workspace is not None and '--workspace' in options and workspace.parent == root:
         return move_plan(root, workspace, Path(options['--workspace']).resolve(), options, questions)
     if workspace is not None:
+        target = None if existing_version3 else section_target(root, workspace, options)
         if target is not None:
             return series_plan(root, kind, options, questions, workspace, machine, target, lines)
         checkout, slug_line, slug_action = slug_change(root, kind, main)
@@ -1190,7 +1197,7 @@ def make_plan(root: Path, options: dict, questions: Questions) -> dict:
                 values = config.assignments(document, root, base, workspace, name)
             except config.InvalidConfig as exc:
                 raise Refused(str(exc)) from exc
-        elif origins['ODOO_SOURCE_FROM'] == 'machine':
+        elif machine is not None and origins['ODOO_SOURCE_FROM'] == 'machine':
             lines.append(f'kept {machine[0]}: [series.{json.dumps(document["tooling"]["version"])}] gives the '
                          'Odoo source')
         found = other_series(values)
@@ -1220,9 +1227,9 @@ def make_plan(root: Path, options: dict, questions: Questions) -> dict:
         if reason:
             raise Refused(f'Refusing to write {workspace}: {reason}.')
         questions.infer('workspace', directory, 'new')
-        version3 = version3_answer(questions, f'Write {workspace} as workspace_version 3, every path asked?',
-                                   'one section per series, every path written in it')
-        series, series_origin = choose_series(root, options, {} if version3 else machine[2], questions)
+        writes_version3 = version3_answer(questions, f'Write {workspace} as workspace_version 3, every path asked?',
+                                          'one section per series, every path written in it')
+        series, series_origin = choose_series(root, options, {} if writes_version3 else machine[2], questions)
         questions.infer('series', series, series_origin)
         roots = addon_roots(root)
         # The series guard of the configuration about to be written, before any other question (S11): the
@@ -1235,7 +1242,7 @@ def make_plan(root: Path, options: dict, questions: Questions) -> dict:
         adopted = adopted_environment(options['--environment'], series) if '--environment' in options else None
         chosen, origin_environment = chosen_python(options, series), 'from --environment'
         layout = f'{LAYOUT}/' if directory == root else ''
-        if version3:
+        if writes_version3:
             chosen = version3_python(options, series)
             community, enterprise, origin, paths = version3_section(root, series, options, questions, directory,
                                                                     layout)
@@ -1263,7 +1270,7 @@ def make_plan(root: Path, options: dict, questions: Questions) -> dict:
 
         def configured(adopted, chosen):
             """(the workspace file's text, the values it gives) with that adopted environment or Python."""
-            if version3:
+            if writes_version3:
                 # One section with every path (v0.22.0 S2), its environment created with the series' default Python.
                 section = version3_table(community, enterprise, relative(adopted[0], directory) if adopted is not None
                                          else f'{layout}venv/{series}', paths, name, exceptions)
@@ -1311,7 +1318,7 @@ def make_plan(root: Path, options: dict, questions: Questions) -> dict:
         if adopted is None:
             answered_now, chosen_now = environment_choice(options, questions, series,
                                                           Path(values['PROJECT_ENVIRONMENT']), values['PYTHON_VERSION'],
-                                                          python_asked=not version3)
+                                                          python_asked=not writes_version3)
             if answered_now is not None or chosen_now is not None:
                 adopted, chosen, origin_environment = answered_now, chosen_now, 'answered'
                 python_origin = 'answered'
@@ -1941,20 +1948,63 @@ def series_ports(document: dict, workspace: Path) -> dict[int, tuple[str, Path]]
     return taken
 
 
-def series_plan(root, kind, options, questions, workspace, machine, target, lines) -> dict:
-    """make_plan for a checkout of a series the workspace file has no section for (section_target)."""
-    series, origin, document = target
-    lines.append(f'workspace: {workspace} (existing)')
-    questions.infer('workspace', workspace.parent, 'existing')
-    questions.infer('series', series, origin)
+def section_options(root: Path, workspace: Path, options: dict, allowed) -> list[str]:
+    """The --exception modules of a new series section, each once; an option not in allowed, or an --exception that is
+    not a module name, is refused."""
     for option in options:
-        if option not in SERIES_PLAN_OPTIONS:
+        if option not in allowed:
             raise Refused(f'{option}: {root} is already configured by {workspace}; setup only fills what is '
                           'missing.')
     exceptions = list(dict.fromkeys(options.get('--exception', [])))
     for module in exceptions:
         if not config.MODULE_NAME.fullmatch(module):
             raise Refused(f'Invalid --exception {module}: use a module name.')
+    return exceptions
+
+
+def section_sources(questions: Questions, workspace: Path, target, sources, origins, extra=()):
+    """The plan lines of a new series section's series (target: section_target's) and sources, and their inferences."""
+    series, origin, _document = target
+    community, enterprise = sources
+    questions.lines.extend([f'series: {series} ({origin}; {workspace} has no [series.{json.dumps(series)}] section)',
+                            f'community: {community} ({origins[0]})',
+                            f'enterprise: {enterprise or "none"} ({origins[1]})', *extra])
+    infer_sources(questions, community, enterprise, origins)
+
+
+def asked_environment(options: dict, questions: Questions, series: str, adopted, values: dict, python_asked=True):
+    """(the adopted environment or None, the Python of a new one or None) the environment question answers for a new
+    series section whose values give the environment setup would create (environment_choice), or None: an
+    environment was adopted already, or the question is unanswered."""
+    if adopted is not None:
+        return None
+    answered = environment_choice(options, questions, series, Path(values['PROJECT_ENVIRONMENT']),
+                                  values['PYTHON_VERSION'], python_asked=python_asked)
+    return None if answered == (None, None) else answered
+
+
+def section_plan(root: Path, workspace: Path, document: dict, base: Path, values: dict, actions: list,
+                 questions: Questions, python_origin: str, adopted, adopted_origin: str, folder=None) -> dict:
+    """The plan of a new series section appended to workspace (document its checked contents), the guard checked."""
+    guarded(values)
+    # A failed compile or uv venv undoes the edit of the shared workspace file too (undo_after).
+    plan = {'root': root, 'workspace': workspace, 'values': values, 'lines': questions.lines, 'actions': actions,
+            'after': [], 'created': set(), 'new': False, 'taken': series_ports(document, workspace), 'undo_after': True,
+            'project_requirements': folder, 'questions': questions, 'python_origin': python_origin}
+    if adopted is not None:
+        plan['adopted_environment'] = adopted[1]
+        plan['adopted_origin'] = adopted_origin
+    gaps(plan, base, set())
+    return plan
+
+
+def series_plan(root, kind, options, questions, workspace, machine, target, lines) -> dict:
+    """make_plan for a checkout of a series the workspace file has no section for (section_target)."""
+    series, origin, document = target
+    lines.append(f'workspace: {workspace} (existing)')
+    questions.infer('workspace', workspace.parent, 'existing')
+    questions.infer('series', series, origin)
+    exceptions = section_options(root, workspace, options, SERIES_PLAN_OPTIONS)
     # The series guard of the section about to be written, before any question.
     exceptions += section_exceptions(questions, root, series, workspace, document['tooling'].get('addons_paths'),
                                      exceptions)
@@ -1962,10 +2012,7 @@ def series_plan(root, kind, options, questions, workspace, machine, target, line
     chosen, origin_environment = chosen_python(options, series), 'from --environment'
     community, enterprise, source_origin, machine_lines, machine_actions, environments = choose_sources(
         root, series, options, machine, questions)
-    lines += [f'series: {series} ({origin}; {workspace} has no [series.{json.dumps(series)}] section)',
-              f'community: {community} ({source_origin[0]})', f'enterprise: {enterprise or "none"} ({source_origin[1]})',
-              *machine_lines]
-    infer_sources(questions, community, enterprise, source_origin)
+    section_sources(questions, workspace, target, (community, enterprise), source_origin, machine_lines)
 
     def configured(adopted, chosen):
         """The section, the extended workspace file and the values it gives, with that adopted environment or
@@ -1986,25 +2033,14 @@ def series_plan(root, kind, options, questions, workspace, machine, target, line
         return adoption, folder, new, raw, workspace_lines, base, values
     adoption, folder, new, raw, workspace_lines, base, values = configured(adopted, chosen)
     python_origin = questions.flag_origin('--python') if chosen is not None else f'the default of Odoo {series}'
-    if adopted is None:
-        answered_now, chosen_now = environment_choice(options, questions, series, Path(values['PROJECT_ENVIRONMENT']),
-                                                      values['PYTHON_VERSION'])
-        if answered_now is not None or chosen_now is not None:
-            adopted, chosen, origin_environment = answered_now, chosen_now, 'answered'
-            python_origin = 'answered'
-            adoption, folder, new, raw, workspace_lines, base, values = configured(adopted, chosen)
+    answered = asked_environment(options, questions, series, adopted, values)
+    if answered is not None:
+        (adopted, chosen), origin_environment = answered, 'answered'
+        python_origin = 'answered'
+        adoption, folder, new, raw, workspace_lines, base, values = configured(adopted, chosen)
     lines += [*workspace_lines, *adoption]
-    guarded(values)
-    # A failed compile or uv venv undoes the edit of the shared workspace file too (undo_after).
-    plan = {'root': root, 'workspace': workspace, 'values': values, 'lines': lines,
-            'actions': [*machine_actions, ('extend', workspace, raw, new)], 'after': [], 'created': set(),
-            'new': False, 'taken': series_ports(document, workspace), 'undo_after': True,
-            'project_requirements': folder, 'questions': questions, 'python_origin': python_origin}
-    if adopted is not None:
-        plan['adopted_environment'] = adopted[1]
-        plan['adopted_origin'] = origin_environment
-    gaps(plan, base, set())
-    return plan
+    return section_plan(root, workspace, document, base, values, [*machine_actions, ('extend', workspace, raw, new)],
+                        questions, python_origin, adopted, origin_environment, folder)
 
 
 def section_exceptions(questions: Questions, root: Path, series: str, workspace: Path, addons, exceptions) -> list[str]:
@@ -2035,18 +2071,11 @@ def version3_series_plan(root: Path, options: dict, questions: Questions, worksp
         raise Refused(VERSION3_SERIES.format(root=root, series=series, origin=origin, workspace=workspace))
     version3_answer(questions, f'Add a [series.{json.dumps(series)}] section to {workspace}, every path asked?',
                     'a section with every path written in it')
-    lines, base = questions.lines, workspace.parent
-    lines.append(f'workspace: {workspace} (existing, workspace_version 3)')
+    base = workspace.parent
+    questions.lines.append(f'workspace: {workspace} (existing, workspace_version 3)')
     questions.infer('workspace', base, 'existing')
     questions.infer('series', series, origin)
-    for option in options:
-        if option not in VERSION3_SERIES_OPTIONS:
-            raise Refused(f'{option}: {root} is already configured by {workspace}; setup only fills what is '
-                          'missing.')
-    exceptions = list(dict.fromkeys(options.get('--exception', [])))
-    for module in exceptions:
-        if not config.MODULE_NAME.fullmatch(module):
-            raise Refused(f'Invalid --exception {module}: use a module name.')
+    exceptions = section_options(root, workspace, options, VERSION3_SERIES_OPTIONS)
     adopted = adopted_environment(options['--environment'], series) if '--environment' in options else None
     chosen, origin_environment = version3_python(options, series), 'from --environment'
     layout = f'{LAYOUT}/' if base == root else ''
@@ -2054,9 +2083,7 @@ def version3_series_plan(root: Path, options: dict, questions: Questions, worksp
     exceptions += section_exceptions(questions, root, series, workspace, paths['addons_paths'], exceptions)
     default, table = next(iter(config.series_sections(document, workspace).items()))
     name = section_name(table.get('dev_prefix'), default, series)
-    lines += [f'series: {series} ({origin}; {workspace} has no [series.{json.dumps(series)}] section)',
-              f'community: {community} ({source_origin[0]})', f'enterprise: {enterprise or "none"} ({source_origin[1]})']
-    infer_sources(questions, community, enterprise, source_origin)
+    section_sources(questions, workspace, target, (community, enterprise), source_origin)
 
     def configured(adopted):
         section = version3_table(community, enterprise, relative(adopted[0], base) if adopted is not None
@@ -2070,24 +2097,15 @@ def version3_series_plan(root: Path, options: dict, questions: Questions, worksp
             raise Refused(str(exc)) from exc
         return new, raw, workspace_lines, values
     new, raw, workspace_lines, values = configured(adopted)
-    if adopted is None:
-        answered_now, _python = environment_choice(options, questions, series, Path(values['PROJECT_ENVIRONMENT']),
-                                                   values['PYTHON_VERSION'], python_asked=False)
-        if answered_now is not None:
-            adopted, origin_environment = answered_now, 'answered'
-            new, raw, workspace_lines, values = configured(adopted)
-    lines += workspace_lines
-    guarded(values)
-    # A failed compile or uv venv undoes the edit of the shared workspace file too (undo_after).
-    plan = {'root': root, 'workspace': workspace, 'values': values, 'lines': lines,
-            'actions': [('extend', workspace, raw, new)], 'after': [], 'created': set(), 'new': False,
-            'taken': series_ports(document, workspace), 'undo_after': True, 'questions': questions,
-            'python_origin': questions.flag_origin('--python') if chosen is not None else f'the default of Odoo {series}'}
-    if adopted is not None:
-        plan['adopted_environment'] = adopted[1]
-        plan['adopted_origin'] = origin_environment
-    gaps(plan, base, set())
-    return plan
+    python_origin = questions.flag_origin('--python') if chosen is not None else f'the default of Odoo {series}'
+    # Version 3 records no Python: the question python is not asked (a new environment gets the default).
+    answered = asked_environment(options, questions, series, adopted, values, python_asked=False)
+    if answered is not None:
+        adopted, origin_environment = answered[0], 'answered'
+        new, raw, workspace_lines, values = configured(adopted)
+    questions.lines.extend(workspace_lines)
+    return section_plan(root, workspace, document, base, values, [('extend', workspace, raw, new)], questions,
+                        python_origin, adopted, origin_environment)
 
 
 def other_series(values: dict) -> list[dict]:

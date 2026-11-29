@@ -269,6 +269,21 @@ class MoveWorkspaceTests(unittest.TestCase):
         self.assertIn(f'workspace: {self.new} (existing)\n', result.stdout)
         self.assertIn(f'kept the locks in {self.project / ".oasis/config/requirements"}: current\n', result.stdout)
 
+    def test_the_move_comes_before_a_new_series_section(self):
+        # A checkout of a series the file has no section for: --workspace plans the move, a plain run the section.
+        (self.checkout / 'oasis-checkout.toml').write_text("odoo_version = '15.0'\n")
+        before = self.tree()
+        result = self.setup_cmd('--workspace', str(self.project))
+        self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
+        self.assertIn(f'workspace: {self.old} (existing; to move to {self.project})\n', result.stdout)
+        self.assertIn(f'move {self.old} to {self.new} (mode 0600)\n', result.stdout)
+        self.assertNotIn('open question', result.stdout)
+        result = self.setup_cmd()
+        self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
+        self.assertIn('\nopen question community: No Odoo Community source for 15.0 in the machine file ',
+                      result.stdout)
+        self.assertEqual(self.tree(), before)
+
     @unittest.skipIf(os.geteuid() == 0, 'root writes any file')
     def test_a_failed_move_undoes_every_change(self):
         self.exclude.chmod(0o444)

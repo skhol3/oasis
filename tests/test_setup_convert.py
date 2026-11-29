@@ -320,6 +320,24 @@ class ConvertTests(unittest.TestCase):
         self.assert_refused(root, f'{cannot}: the file setup would write does not read back as planned; edit the '
                                   'file yourself.\n')
 
+    def test_the_answer_reaches_the_conversion_before_a_new_series_section(self):
+        # A checkout of a series the file has no section for, and one with no series of its own: the answer is the
+        # conversion's (its plan or its own refusal), never the plan of a new section, which a plain run gives.
+        self.write(self.machine, "[series.\"19.0\"]\ncommunity = '/m/odoo'\n")
+        self.write(self.workspace, VERSION1)
+        old = self.checkout('old', ('acme_sale', '15.0.1.0.0'))
+        bare = self.checkout('bare')
+        self.assert_refused(old, f'ERROR: Cannot convert {self.workspace} to workspace_version 3: {old} is an Odoo '
+                                 f'15.0 checkout (the series of its module manifests), but {self.workspace} has no '
+                                 '[series."15.0"] section: run oasis setup to add it.\n')
+        plain = self.setup_cmd(old)
+        self.assertEqual((plain.returncode, plain.stderr), (0, ''), plain.stdout)
+        self.assertIn('\nopen question community: No Odoo Community source for 15.0 in the machine file ', plain.stdout)
+        result = self.setup_cmd(bare, *ANSWER)
+        self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
+        self.assertIn(CONVERT.format(workspace=self.workspace, version=1) + '\n', result.stdout)
+        self.assertTrue(result.stdout.endswith(DRY_RUN + '\n'), result.stdout)
+
     def test_what_cannot_be_converted_is_refused_and_changes_nothing(self):
         self.write(self.workspace, VERSION2.replace("environment = 'environments/acme-{series}'\n", '')
                    + "\n[environments.default]\npath = 'environments/acme-{series}'\npython = '3.12'\n")
