@@ -65,7 +65,7 @@ class PathFreeConfFixture(unittest.TestCase):
         text = lifecycle.WORKSPACE
         for old, new in replace:
             text = text.replace(old, new)
-        self.profile.write_text(text + extra)
+        lifecycle.write_config(self.root, text + extra)
 
     def odoo_lines(self):
         if not self.commands.exists():
@@ -101,7 +101,10 @@ class PathFreeConfFixture(unittest.TestCase):
                     'odoo-shell': '-d cc_dev_coffee',
                     'start': f'--http-port={self.port} --workers=0'}[command]
                 shell = ' shell' if command == 'odoo-shell' else ''
-                self.assertEqual(self.odoo_lines(), [' '.join([self.odoo + shell, *options, tail])])
+                # The fixture's data_dir (v0.22.0 T8: a version 3 section sets one) unless options name another.
+                data = [] if any(item.startswith('--data-dir=') for item in options) else [
+                    f'--data-dir={self.root / "data"}']
+                self.assertEqual(self.odoo_lines(), [' '.join([self.odoo + shell, *options, *data, tail])])
 
 
 class ComposedAddonsPathTests(PathFreeConfFixture):
@@ -142,14 +145,10 @@ class DataDirTests(PathFreeConfFixture):
         result = subprocess.run([sys.executable, '-B', str(READER), str(self.root)], capture_output=True,
                                 text=True, env=self.env)
         self.assertEqual((result.returncode, result.stderr), (0, ''))
-        self.assertEqual(result.stdout.splitlines()[-3:],
+        # After it only AGENT_DESTRUCTIVE, then the version 3 tail (WORKSPACE_VERSION, SERIES_EXCEPTIONS).
+        self.assertEqual(result.stdout.splitlines()[-5:-2],
                          ['PYTHON_VERSION=3.12', 'DATA_DIR=' + shlex.quote(str(self.root.resolve() / 'dev/data')),
                           'AGENT_DESTRUCTIVE=ask'])
-        self.write_profile()
-        result = subprocess.run([sys.executable, '-B', str(READER), str(self.root)], capture_output=True,
-                                text=True, env=self.env)
-        self.assertEqual((result.returncode, result.stderr), (0, ''))
-        self.assertEqual(result.stdout.splitlines()[-2:], ["DATA_DIR=''", 'AGENT_DESTRUCTIVE=ask'])
 
     def test_an_invalid_data_dir_is_refused_without_assignments(self):
         for value in ('""', '7', '["data"]', '"a\\nb"', '"a\\u0000b"'):
@@ -198,7 +197,7 @@ class PathFreeLinkedWorktreeTests(unittest.TestCase):
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, '', ''))
         return self.odoo_lines(), [self.odoo_call('-d', database, '-i', 'coffee', '--without-demo',
                                                   '--stop-after-init',
-                                                  addons=f'{root},{self.odoo_addons}')]
+                                                  addons=f'{root},{self.odoo_addons}', root=root)]
 
     def test_main_and_linked_checkouts_get_their_own_roots_without_a_rewrite(self):
         for root, database in ((self.main, 'cc_dev_coffee'), (self.linked, 'cc_dev_wt_coffee')):
@@ -233,8 +232,7 @@ class PathFreeDevelopmentTests(unittest.TestCase):
         self.conf = self.root / 'dev/odoo.conf'
 
     def test_path_free_conf_and_data_dir_reach_the_in_process_and_install_command_lines(self):
-        self.profile.write_text(self.profile.read_text().replace(
-            "test_prefix = 'cc_test_'\n", "test_prefix = 'cc_test_'\ndata_dir = '../../data'\n"))
+        self.profile.write_text(self.profile.read_text().replace("data_dir = 'data'\n", "data_dir = '../../data'\n"))
         self.conf.write_text('[options]\n')
         code, output = self.terminal('coffee', 'cc_dev_coffee')
         self.assertEqual(code, 0, output)
@@ -283,7 +281,7 @@ class TestRunSecondPortTests(PathFreeConfFixture):
     def setUp(self):
         super().setUp()
         self.conf.write_text(f'[options]\naddons_path = /srv/addons\nhttp_port = {self.port}\n')
-        self.prefix = f'{self.odoo} -c {self.conf}'
+        self.prefix = f'{self.odoo} -c {self.conf} --data-dir={self.root / "data"}'
 
     def test_test_and_verify_runs_get_a_free_second_port(self):
         tests = (f'{self.prefix} --http-port=<free> --gevent-port=<free> -d cc_test_coffee_r<run> -i coffee '
@@ -345,7 +343,7 @@ class TestRunSecondPortTests(PathFreeConfFixture):
 
 class WorkspacePythonVersionTests(unittest.TestCase):
     """L14: a named environment's python reached require_python_version at the shell boundary; v0.22.0 S5: an
-    environment of any Python is accepted."""
+    environment of any Python is accepted (and a version 3 named environment sets only its path)."""
     setUp_fixture = lifecycle.LifecycleTests.setUp
     invoke = lifecycle.LifecycleTests.invoke
     unchanged = lifecycle.LifecycleTests.unchanged
@@ -359,10 +357,12 @@ class WorkspacePythonVersionTests(unittest.TestCase):
         workspace = self.root.parent.parent
         for directory in (workspace, *(path for path in self.root.parents if path.is_relative_to(workspace))):
             directory.chmod(0o755)
-        (workspace / 'oasis-workspace.toml').write_text('''workspace_version = 1
-odoo_version = '19.0'
+        (workspace / 'oasis-workspace.toml').write_text('''workspace_version = 3
 
-[tooling]
+[environments.default]
+path = 'environments/example'
+
+[series."19.0"]
 community = 'source/odoo'
 config = 'projects/a project/dev/odoo.conf'
 env_file = 'projects/a project/dev/.env'
@@ -372,19 +372,17 @@ addons_paths = ['.']
 db_service = 'db'
 dev_prefix = 'cc_dev_'
 test_prefix = 'cc_test_'
-
-[environments.default]
-path = 'environments/example'
-python = '3.13'
+logs = 'logs'
+data_dir = 'data'
 ''')
 
-    def test_an_interpreter_that_is_not_the_declared_python_runs(self):
+    def test_an_interpreter_of_the_default_python_runs(self):
         self.env['FAKE_EXISTS'] = '1'
         result = self.invoke('install-module', 'coffee')
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, '', ''))
         self.assertIn(' -d cc_dev_coffee -i coffee --without-demo --stop-after-init\n', self.commands.read_text())
 
-    def test_the_declared_python_runs(self):
+    def test_an_interpreter_of_another_python_runs(self):
         self.python.write_text(self.python.read_text().replace('echo 3.12', 'echo 3.13'))
         self.env['FAKE_EXISTS'] = '1'
         result = self.invoke('install-module', 'coffee')

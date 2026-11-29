@@ -270,7 +270,7 @@ class StatusJsonTests(unittest.TestCase):
         self.assertFalse(self.docker_log.exists())
 
     def test_an_invalid_configuration_needs_doctor(self):
-        (self.checkout / 'oasis-workspace.toml').write_text('workspace_version = 1\n')
+        (self.checkout / 'oasis-workspace.toml').write_text('workspace_version = 3\n')
         status = self.status_json()
         self.assertFalse(status['checks']['workspace']['ready'])
         self.assertEqual(status['next'], f'oasis --project {self.checkout} doctor')

@@ -528,8 +528,11 @@ def source_fix(values: dict, found: dict, config) -> str:
     if found.get('ODOO_SOURCE_FROM') == 'machine':
         return (f'set community under [series."{series}"] in {found["MACHINE_FILE"]} to an Odoo {series} '
                 'source')
-    return (f'set [tooling].community in {Path(values["WORKSPACE_ROOT"]) / config.WORKSPACE_NAME} to an Odoo '
-            f'{series} source')
+    workspace = Path(values['WORKSPACE_ROOT']) / config.WORKSPACE_NAME
+    if values.get('WORKSPACE_VERSION') == str(config.SECTIONS_ONLY_VERSION):
+        # Version 3: the source is a key of the series' own section (v0.22.0 L3).
+        return f'set community under [series."{series}"] in {workspace} to an Odoo {series} source'
+    return f'set [tooling].community in {workspace} to an Odoo {series} source'
 
 
 def main(arguments: list[str]) -> int:

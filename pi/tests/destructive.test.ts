@@ -702,7 +702,9 @@ async function worktreeOutside(agentDestructive: string) {
   mkdirSync(main, { recursive: true });
   const fixture = read(new URL("../../tests/fixture-workspace.toml", import.meta.url), "utf8").replaceAll("'../../", "'");
   const workspace = join(project, "oasis-workspace.toml");
-  writeFileSync(workspace, `${fixture}agent_destructive = '${agentDestructive}'\n`);
+  // workspace_version 3: [tooling] holds only agent_destructive, before the series section.
+  writeFileSync(workspace, fixture.replace("workspace_version = 3\n",
+    `workspace_version = 3\n\n[tooling]\nagent_destructive = '${agentDestructive}'\n`));
   writeFileSync(join(main, "README.md"), "fixture\n");
   git(main, "init", "-q");
   git(main, "add", "README.md");

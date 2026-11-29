@@ -1,10 +1,9 @@
 # Test-only synthetic project for model-info; modelled on tests/fixture-workspace.toml.
 # Not a template or default for a real project. The environment, config, environment
 # file and compose paths intentionally do not exist: model-info must not need them.
-workspace_version = 1
-odoo_version = '19.0'
+workspace_version = 3
 
-[tooling]
+[series."19.0"]
 community = '../source/odoo'
 environment = '.venv'
 config = 'dev/odoo.conf'
@@ -15,3 +14,5 @@ addons_paths = ['addons']
 db_service = 'db'
 dev_prefix = 'cc_dev_'
 test_prefix = 'cc_test_'
+logs = 'logs'
+data_dir = 'data'

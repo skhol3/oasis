@@ -49,7 +49,7 @@ class GlobalCliTests(unittest.TestCase):
         # The entry point finds the workspace file with the packaged tools/config.py (and the loader it uses).
         for name in ('config.py', 'siblings.py'):
             shutil.copyfile(ROOT / 'tools' / name, tools / name)
-        (self.project / 'oasis-workspace.toml').write_text('workspace_version = 1\n')
+        (self.project / 'oasis-workspace.toml').write_text('workspace_version = 3\n')
         self.log = self.temp / 'calls.json'
         self.fake = ('#!/bin/bash\nFAKE_TOOL="$0" exec python3 -c '\
                      "'import json, os, sys; "
@@ -252,7 +252,7 @@ class GlobalCliTests(unittest.TestCase):
         (self.project / 'oasis-workspace.toml').unlink()
         checkout = self.project / 'codigo' / 'shop'
         checkout.mkdir(parents=True)
-        (self.project / 'oasis-workspace.toml').write_text('workspace_version = 1\n')
+        (self.project / 'oasis-workspace.toml').write_text('workspace_version = 3\n')
         result = self.invoke('--project', str(checkout), 'status', '--quick')
         self.assertEqual((result.returncode, result.stdout, result.stderr),
                          (17, 'delegated\n', 'delegated error\n'))

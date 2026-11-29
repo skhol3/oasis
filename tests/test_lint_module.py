@@ -164,10 +164,9 @@ raise SystemExit(int(os.environ.get('LINT_EXIT', '0')))
         self.assertEqual(external.read_bytes(), self.before[self.rcfile])
 
     # Workspace mode: no profile; lint_rcfile resolves from the workspace file's directory.
-    WORKSPACE = '''workspace_version = 1
-odoo_version = '19.0'
+    WORKSPACE = '''workspace_version = 3
 
-[tooling]
+[series."19.0"]
 community = 'source/odoo'
 environment = 'a project/.venv'
 config = 'a project/dev/odoo.conf'
@@ -178,6 +177,8 @@ addons_paths = ['addons']
 db_service = 'db'
 dev_prefix = 'cc_dev_'
 test_prefix = 'cc_test_'
+logs = 'logs'
+data_dir = 'data'
 '''
 
     def use_workspace(self, declaration="lint_rcfile = 'shared lint/.pylintrc'\n"):

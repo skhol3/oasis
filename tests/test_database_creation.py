@@ -48,7 +48,7 @@ class InstallModuleTests(CreationBase):
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, '', ''))
         self.assertEqual(self.odoo_lines(), [
             'odoo ' + str(self.source / 'odoo-bin') + ' -c ' + str(self.root / 'dev/odoo.conf')
-            + ' -d cc_dev_coffee -i coffee --without-demo --stop-after-init'])
+            + ' --data-dir=' + str(self.root / 'data') + ' -d cc_dev_coffee -i coffee --without-demo --stop-after-init'])
         self.assertEqual(self.created(), [])
 
     def test_a_missing_database_is_refused_before_odoo_starts_naming_the_plan(self):
@@ -103,7 +103,8 @@ class ServerBase(CreationBase):
                               stdin=subprocess.DEVNULL, timeout=60)
 
     def odoo_line(self, *args):
-        return ' '.join(['odoo', str(self.source / 'odoo-bin'), '-c', str(self.root / 'dev/odoo.conf'), *args])
+        return ' '.join(['odoo', str(self.source / 'odoo-bin'), '-c', str(self.root / 'dev/odoo.conf'),
+                         f'--data-dir={self.root / "data"}', *args])
 
     def existing(self, *names):
         (self.root / 'commands.log.databases').write_text(''.join(f'{name}\n' for name in names))

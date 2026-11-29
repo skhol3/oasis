@@ -67,10 +67,10 @@ class TestEnvironmentTests(unittest.TestCase):
         project = self.scratch / 'acme'
         project.mkdir()
         (project / 'oasis-workspace.toml').write_text(
-            "workspace_version = 1\nodoo_version = '19.0'\n\n[tooling]\ncommunity = '/x/odoo'\n"
+            "workspace_version = 3\n\n[series.\"19.0\"]\ncommunity = '/x/odoo'\n"
             "environment = 'environments/acme'\nconfig = 'config/odoo.conf'\nenv_file = 'config/.env'\n"
             "compose = 'config/compose.yml'\nrequirements = 'config/requirements'\naddons_paths = ['.']\n"
-            "db_service = 'db'\ndev_prefix = 'acme_dev_'\ntest_prefix = 'acme_test_'\n")
+            "db_service = 'db'\ndev_prefix = 'acme_dev_'\ntest_prefix = 'acme_test_'\nlogs = 'logs'\ndata_dir = 'data'\n")
         result = subprocess.run([sys.executable, '-B', str(READER), str(project)], cwd=self.scratch,
                                 env={**os.environ, 'HOME': str(home)}, capture_output=True, text=True)
         self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)

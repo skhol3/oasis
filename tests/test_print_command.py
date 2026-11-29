@@ -49,8 +49,18 @@ class PrintCommandTests(menu.MenuFixture):
                               text=True, cwd=root, env=self.env, capture_output=True,
                               stdin=subprocess.DEVNULL, timeout=60)
 
+    def with_data_dir(self, args):
+        """args with --data-dir of the checkout's workspace file (v0.22.0 T8: a version 3 section sets data_dir,
+        data next to it) after -c <conf> and its --addons-path, where oasis passes it."""
+        args = list(args)
+        if '-c' in args:
+            at = args.index('-c') + 2
+            at += at < len(args) and args[at].startswith('--addons-path=')
+            args.insert(at, f'--data-dir={getattr(self, "data", self.root / "data")}')
+        return args
+
     def line(self, *args):
-        return shlex.join([str(self.python), str(self.source / 'odoo-bin'), *args]) + '\n'
+        return shlex.join([str(self.python), str(self.source / 'odoo-bin'), *self.with_data_dir(args)]) + '\n'
 
     def logged(self, printed):
         """The fake python's log line of the argv a printed line names."""
@@ -79,6 +89,8 @@ class PrintCommandTests(menu.MenuFixture):
     def linked_layout(self):
         shared.shared_layout(self)
         self.addons = f'--addons-path={self.enterprise},{self.linked},{self.odoo_addons}'
+        # The linked worktree reads its own checked-out copy of the workspace file.
+        self.data = self.linked / 'data'
         self.addCleanup(lambda: self.kill_recorded_of(self.linked))
 
     def kill_recorded_of(self, root):
@@ -164,9 +176,10 @@ class PrintCommandTests(menu.MenuFixture):
         self.assertEqual((result.returncode, result.stderr), (0, ''))
         words = shlex.split(result.stdout)
         self.assertEqual(result.stdout.count('\n'), 1)
-        self.assertEqual(words[:4] + words[6:], [str(self.python), str(self.source / 'odoo-bin'), '-c',
-                                                 str(self.conf), '--stop-after-init', '-u', 'coffee'])
-        self.assertRegex(' '.join(words[4:6]), r'^--http-port=\d+ --gevent-port=\d+$')
+        self.assertEqual(words[:5] + words[7:], [str(self.python), str(self.source / 'odoo-bin'), '-c',
+                                                 str(self.conf), f'--data-dir={self.root / "data"}',
+                                                 '--stop-after-init', '-u', 'coffee'])
+        self.assertRegex(' '.join(words[5:7]), r'^--http-port=\d+ --gevent-port=\d+$')
         self.assert_no_side_effects()
 
     def test_start_print_errors_keep_their_messages(self):
@@ -263,9 +276,10 @@ class PrintCommandTests(menu.MenuFixture):
         # v0.15.0 S2: the running server's second port is read from its command line by the
         # series' option (--longpolling-port on 15.0), as --gevent-port is on 19.0.
         lifecycle.use_odoo_15(self)
-        shared.shared_layout(self, shared.SHARED_PROFILE.replace("odoo_version = '19.0'", "odoo_version = '15.0'", 1))
+        shared.shared_layout(self, shared.SHARED_PROFILE.replace('[series."19.0"]', '[series."15.0"]', 1))
         self.conf.write_text(self.conf.read_text().replace('gevent_port =', 'longpolling_port =', 1))
         self.addons = f'--addons-path={self.enterprise},{self.linked},{self.odoo_addons}'
+        self.data = self.linked / 'data'
         self.addCleanup(lambda: self.kill_recorded_of(self.linked))
         self.env['FAKE_SERVE'] = '1'
         self.detach(self.linked)
@@ -372,7 +386,7 @@ exec "{sys.executable}" "$@"
             result = self.run_in(self.linked, 'start', '--workers=0')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.odoo_lines(), [' '.join([
-            'odoo', str(self.source / 'odoo-bin'), '-c', str(self.conf), self.addons,
+            'odoo', str(self.source / 'odoo-bin'), '-c', str(self.conf), self.addons, f'--data-dir={self.data}',
             f'--http-port={self.http_port + 2}', f'--gevent-port={self.gevent_port + 1}', '--workers=0'])])
         self.assertEqual(self.odoo_lines()[-1], self.logged(printed))
 

@@ -345,7 +345,7 @@ class CatalogTests(MenuFixture):
 
     def test_catalog_server_log_follows_the_configured_logs_directory(self):
         profile = self.root / 'oasis-workspace.toml'
-        profile.write_text(profile.read_text() + "logs = '../logs'\n")
+        profile.write_text(lifecycle.merged(profile.read_text() + "logs = '../logs'\n"))
         self.assertEqual(self.catalog()['server_log'], str(self.root.resolve().parent / 'logs/main/server.log'))
         self.assertFalse((self.root.parent / 'logs').exists())
 
@@ -846,7 +846,7 @@ class DetachTests(MenuFixture):
         # A session of its own: no terminal or Ctrl+C of the caller reaches it.
         self.assertEqual(os.getsid(pid), pid)
         self.assertEqual(self.record(), f'pid={pid} port={self.port}\n')
-        self.assertIn(f'odoo {self.source / "odoo-bin"} -c {self.root / "dev/odoo.conf"} '
+        self.assertIn(f'odoo {self.source / "odoo-bin"} -c {self.root / "dev/odoo.conf"} --data-dir={self.root / "data"} '
                       f'--http-port={self.port} --workers=0\n', self.log())
         deadline = time.monotonic() + 10
         while 'serving' not in (self.server_log.read_text() if self.server_log.exists() else ''):
@@ -964,7 +964,7 @@ class DetachTests(MenuFixture):
 
     def test_detach_writes_to_the_configured_logs_directory(self):
         profile = self.root / 'oasis-workspace.toml'
-        profile.write_text(profile.read_text() + "logs = '../logs'\n")
+        profile.write_text(lifecycle.merged(profile.read_text() + "logs = '../logs'\n"))
         self.env['FAKE_SERVE'] = '1'
         result = self.start('--detach')
         self.assertEqual((result.returncode, result.stderr), (0, ''))
@@ -990,7 +990,7 @@ class DetachTests(MenuFixture):
 
     def test_detach_refuses_a_checkout_directory_escaping_the_logs_directory(self):
         profile = self.root / 'oasis-workspace.toml'
-        profile.write_text(profile.read_text() + "logs = '../logs'\n")
+        profile.write_text(lifecycle.merged(profile.read_text() + "logs = '../logs'\n"))
         outside = Path(self.scratch.name) / 'elsewhere'
         outside.mkdir()
         (self.root.parent / 'logs').mkdir()
@@ -1031,14 +1031,14 @@ class DetachTests(MenuFixture):
         self.assertNotIn(first, self.fake_servers())
         conf = self.root / 'dev/odoo.conf'
         self.assertEqual(self.odoo_lines()[-1],
-                         f'odoo {self.source / "odoo-bin"} -c {conf} --http-port={other} --workers=0')
+                         f'odoo {self.source / "odoo-bin"} -c {conf} --data-dir={self.root / "data"} --http-port={other} --workers=0')
         # Options that name another port win; the record follows.
         result = self.oasis('restart', f'--http-port={self.port}')
         self.assertEqual((result.returncode, result.stderr), (0, ''))
         self.assertTrue(result.stdout.startswith(f'Stopped Odoo for this checkout: pid {second}, port {other}.\n'))
         third = self.restarted(result, self.port)
         self.assertEqual(self.record(), f'pid={third} port={self.port}\n')
-        self.assertEqual(self.odoo_lines()[-1], f'odoo {self.source / "odoo-bin"} -c {conf} --http-port={self.port}')
+        self.assertEqual(self.odoo_lines()[-1], f'odoo {self.source / "odoo-bin"} -c {conf} --data-dir={self.root / "data"} --http-port={self.port}')
 
     def test_restart_without_a_server_starts_one(self):
         self.env['FAKE_SERVE'] = '1'
@@ -1047,7 +1047,7 @@ class DetachTests(MenuFixture):
         self.assertTrue(result.stdout.startswith('No Odoo server running for this checkout.\n'), result.stdout)
         pid = self.restarted(result, self.port)
         self.assertEqual(self.record(), f'pid={pid} port={self.port}\n')
-        self.assertEqual(self.odoo_lines(), [f'odoo {self.source / "odoo-bin"} -c {self.root / "dev/odoo.conf"} '
+        self.assertEqual(self.odoo_lines(), [f'odoo {self.source / "odoo-bin"} -c {self.root / "dev/odoo.conf"} --data-dir={self.root / "data"} '
                                              f'--http-port={self.port} -d cc_dev_coffee'])
 
     def test_restart_keeps_the_database_the_stopped_server_recorded(self):
@@ -1057,7 +1057,7 @@ class DetachTests(MenuFixture):
         result = self.start('--detach', '-d', 'cc_dev_coffee')
         self.assertEqual((result.returncode, result.stderr), (0, ''))
         self.detached(result, self.server_log)
-        prefix = f'odoo {self.source / "odoo-bin"} -c {self.root / "dev/odoo.conf"}'
+        prefix = f'odoo {self.source / "odoo-bin"} -c {self.root / "dev/odoo.conf"} --data-dir={self.root / "data"}'
         other = self.port + 1
         # Without -d/--database the recorded database is kept, restart after restart; given ones win.
         for args, port, line in (
@@ -1182,7 +1182,7 @@ class DetachTests(MenuFixture):
 
     def test_start_restart_from_the_menu_starts_then_restarts_and_repeats(self):
         self.env.update(FAKE_SERVE='1', FAKE_DATABASES='cc_dev_coffee', FAKE_EXISTS='1')
-        prefix = f'odoo {self.source / "odoo-bin"} -c {self.root / "dev/odoo.conf"}'
+        prefix = f'odoo {self.source / "odoo-bin"} -c {self.root / "dev/odoo.conf"} --data-dir={self.root / "data"}'
         result = self.terminal('1\n1\n\n\n\ny\n')
         self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
         self.assertIn(f'HTTP port (Enter for {self.port}): ' + self.command('start', '--detach', '-d', 'cc_dev_coffee') +
@@ -1281,7 +1281,7 @@ class DetachTests(MenuFixture):
         self.assertEqual((result.returncode, result.stdout), (0, ''))
         self.assertRegex(result.stderr, rf'^oasis start: http://localhost:{self.port} \(pid \d+\)\n$')
         self.assertEqual([line for line in self.log().splitlines() if line.startswith('odoo ')],
-                         [f'odoo {self.source / "odoo-bin"} -c {self.root / "dev/odoo.conf"} '
+                         [f'odoo {self.source / "odoo-bin"} -c {self.root / "dev/odoo.conf"} --data-dir={self.root / "data"} '
                           f'--http-port={self.port} --workers=0'])
         self.assertFalse((self.root / 'logs').exists())
 

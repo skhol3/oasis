@@ -17,10 +17,18 @@ ROOT = Path(__file__).resolve().parents[1]
 READER = ROOT / 'tools' / 'config.py'
 # A workspace file in each checkout (committed, so a linked worktree has its own copy).
 WORKSPACE = (ROOT / 'tests' / 'fixture-workspace.toml').read_text()
-# Appended after WORKSPACE_ROOT: the Odoo 19.0 options, no named environment, then DATA_DIR
-# (empty without [tooling].data_dir) and AGENT_DESTRUCTIVE (ask by default).
+# Appended after WORKSPACE_ROOT: the Odoo 19.0 options, no named environment, then DATA_DIR (the section's
+# data_dir, data next to the workspace file: appended(root)), AGENT_DESTRUCTIVE (ask by default) and the version 3
+# tail.
 APPENDED = ['ODOO_VERSION=19.0', 'ODOO_SECOND_PORT_OPTION=--gevent-port', 'ODOO_DEMO_OFF_ARGS=--without-demo',
-            "ENVIRONMENT_NAME=''", 'PYTHON_VERSION=3.12', "DATA_DIR=''", 'AGENT_DESTRUCTIVE=ask']
+            "ENVIRONMENT_NAME=''", 'PYTHON_VERSION=3.12', 'DATA_DIR', 'AGENT_DESTRUCTIVE=ask', 'WORKSPACE_VERSION=3',
+            "SERIES_EXCEPTIONS=''"]
+
+
+def appended(root):
+    """APPENDED with the DATA_DIR of root's workspace file."""
+    return ['DATA_DIR=' + shlex.quote(str(root.resolve() / 'data')) if item == 'DATA_DIR' else item
+            for item in APPENDED]
 GIT = ['git', '-c', 'user.name=oasis tests', '-c', 'user.email=tests@example.invalid',
        '-c', 'init.defaultBranch=main', '-c', 'commit.gpgsign=false']
 # The rule the slug errors name (v0.16.0 S4: the 20-character limit).
@@ -125,7 +133,7 @@ class CheckoutIdentityTests(unittest.TestCase):
         return 'WORKSPACE_ROOT=' + shlex.quote(str(root.resolve()))
 
     def logs_dir(self, root):
-        # v0.17.0: without [tooling].logs, logs next to the workspace file (each checkout's own here).
+        # The fixture's logs, next to the workspace file (each checkout's own here).
         return 'LOGS_DIR=' + shlex.quote(str(root.resolve() / 'logs'))
 
     def assert_rejected(self, root, message):
@@ -196,11 +204,12 @@ class CheckoutIdentityTests(unittest.TestCase):
         # Only LOGS_DIR (<workspace directory>/logs without [tooling].logs), WORKSPACE_ROOT (each checkout's own here) and
         # the Odoo series options, environment and DATA_DIR (APPENDED) follow the identity.
         for root, identity in ((main, ["CHECKOUT_KIND=main", "CHECKOUT_SLUG=''", main_line,
-                                       self.logs_dir(main), self.workspace_root(main), *APPENDED]),
+                                       self.logs_dir(main), self.workspace_root(main), *appended(main)]),
                                (linked, ['CHECKOUT_KIND=linked', 'CHECKOUT_SLUG=07_1', main_line,
-                                         self.logs_dir(linked), self.workspace_root(linked), *APPENDED]),
+                                         self.logs_dir(linked), self.workspace_root(linked), *appended(linked)]),
                                (outside, ["CHECKOUT_KIND=none", "CHECKOUT_SLUG=''", "CHECKOUT_MAIN_ROOT=''",
-                                          self.logs_dir(outside), self.workspace_root(outside), *APPENDED])):
+                                          self.logs_dir(outside), self.workspace_root(outside),
+                                          *appended(outside)])):
             with self.subTest(root=root.name):
                 self.assertEqual(self.assignments(root), self.previous_assignments(root) + identity)
 
@@ -243,9 +252,9 @@ class CheckoutIdentityTests(unittest.TestCase):
                 self.assertEqual((result.returncode, result.stderr), (0, ''))
                 lines = result.stdout.splitlines()
                 # The main checkout is unknown without git: CHECKOUT_MAIN_ROOT stays empty.
-                self.assertEqual(lines[-12:], ['CHECKOUT_KIND=linked', 'CHECKOUT_SLUG=mrp_2', "CHECKOUT_MAIN_ROOT=''",
-                                               self.logs_dir(linked), self.workspace_root(linked), *APPENDED])
-                self.assertEqual(lines[:-12], self.previous_assignments(linked))
+                self.assertEqual(lines[-14:], ['CHECKOUT_KIND=linked', 'CHECKOUT_SLUG=mrp_2', "CHECKOUT_MAIN_ROOT=''",
+                                               self.logs_dir(linked), self.workspace_root(linked), *appended(linked)])
+                self.assertEqual(lines[:-14], self.previous_assignments(linked))
 
     def test_git_failure_in_a_main_checkout_fails_closed(self):
         main = self.repository('proj')
@@ -269,7 +278,7 @@ class CheckoutIdentityTests(unittest.TestCase):
                 self.assertEqual((result.returncode, result.stderr), (0, ''))
                 self.assertEqual(result.stdout.splitlines(), self.previous_assignments(root) + [
                     "CHECKOUT_KIND=none", "CHECKOUT_SLUG=''", "CHECKOUT_MAIN_ROOT=''", self.logs_dir(root),
-                    self.workspace_root(root), *APPENDED])
+                    self.workspace_root(root), *appended(root)])
 
     def test_a_repository_above_the_git_ceiling_is_not_searched(self):
         # Real git stops at GIT_CEILING_DIRECTORIES (the scratch directory): a .git above it

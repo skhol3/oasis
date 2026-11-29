@@ -36,10 +36,12 @@ echo 'fatal: not a git repository' >&2
 exit 128
 '''
 COMPOSE = f'name: {MARKER}\nservices:\n  db:\n    image: postgres:16\n'
-WORKSPACE = '''workspace_version = 1
-odoo_version = '19.0'
+WORKSPACE = '''workspace_version = 3
 
-[tooling]
+[environments.default]
+path = 'environments/example'
+
+[series."19.0"]
 community = 'source/odoo'
 config = 'projects/a project/dev/odoo.conf'
 env_file = 'projects/a project/dev/.env'
@@ -51,10 +53,6 @@ dev_prefix = 'cc_dev_'
 test_prefix = 'cc_test_'
 logs = 'logs'
 data_dir = 'data'
-
-[environments.default]
-path = 'environments/example'
-python = '3.12'
 '''
 
 
@@ -105,11 +103,11 @@ class DoctorTests(unittest.TestCase):
     def expected(self, *changed, omit=(), mode='workspace', extra=(), after=None):
         """The all-pass report with some lines replaced (by check name), omitted or added (extra before
         http_port; after: {check: line} after that check)."""
-        lines = [f'PASS configuration={mode}', 'PASS odoo_version=19.0', 'PASS agent_destructive=ask',
-                 *self.origins().splitlines(), 'PASS git=2.47.1', 'PASS docker',
+        lines = [f'PASS configuration={mode}', 'PASS odoo_version=19.0', 'PASS series=19.0 from=workspace',
+                 'PASS agent_destructive=ask', *self.origins().splitlines(), 'PASS git=2.47.1', 'PASS docker',
                  'PASS docker_compose=2.29.1', 'PASS flock', 'PASS proc', 'PASS python=3.12',
                  'PASS odoo_release=19.0', 'PASS odoo_conf', 'PASS compose', 'PASS env_file', 'PASS logs_dir',
-                 *extra, f'PASS http_port={self.port}', self.not_running()]
+                 'PASS data_dir', *extra, f'PASS http_port={self.port}', self.not_running()]
         replacements = {re.split(r'[ =]', line, maxsplit=2)[1]: line for line in changed}
         # The connection check needs the checks it reads: python, odoo_conf and env_file.
         if any(line.startswith('FAIL ') and name in ('python', 'odoo_conf', 'env_file')
@@ -163,20 +161,22 @@ class DoctorTests(unittest.TestCase):
     # -- all checks pass ------------------------------------------------------------------------
 
     def test_workspace_file_in_the_checkout_passes_every_check(self):
-        self.assert_report('PASS configuration=workspace\nPASS odoo_version=19.0\nPASS agent_destructive=ask\n'
+        self.assert_report('PASS configuration=workspace\nPASS odoo_version=19.0\nPASS series=19.0 from=workspace\n'
+                           'PASS agent_destructive=ask\n'
                            f'PASS odoo_source_from=workspace:{self.root}/oasis-workspace.toml\n'
                            f'PASS project_environment_from=workspace:{self.root}/oasis-workspace.toml\n'
                            'PASS git=2.47.1\n'
                            'PASS docker\nPASS docker_compose=2.29.1\nPASS flock\nPASS proc\n'
                            'PASS python=3.12\nPASS odoo_release=19.0\n'
                            'PASS odoo_conf\nPASS compose\n'
-                           f'PASS env_file\nPASS logs_dir\nPASS http_port={self.port}\n'
+                           f'PASS env_file\nPASS logs_dir\nPASS data_dir\nPASS http_port={self.port}\n'
                            f'{self.not_running()}\ndoctor_failures=0\n')
         self.assertEqual(os.listdir(self.runtime.name), [])
 
     def test_workspace_checkout_passes_every_check(self):
         self.workspace_mode()
-        self.assert_report('PASS configuration=workspace\nPASS odoo_version=19.0\nPASS agent_destructive=ask\n'
+        self.assert_report('PASS configuration=workspace\nPASS odoo_version=19.0\nPASS series=19.0 from=workspace\n'
+                           'PASS agent_destructive=ask\n'
                            f'PASS odoo_source_from=workspace:{self.root.parents[1]}/oasis-workspace.toml\n'
                            f'PASS project_environment_from=workspace:{self.root.parents[1]}/oasis-workspace.toml\n'
                            'PASS git=2.47.1\n'
@@ -190,11 +190,13 @@ class DoctorTests(unittest.TestCase):
 
     def test_agent_destructive_setting_is_shown(self):
         profile = self.root / 'oasis-workspace.toml'
+        text = profile.read_text()
         for value in ('deny', 'allow'):
             with self.subTest(value=value):
                 self.commands.unlink(missing_ok=True)
-                profile.write_text(profile.read_text().replace('agent_destructive = ', '# was: ')
-                                   + f"agent_destructive = '{value}'\n")
+                # With workspace_version 3 [tooling] holds only agent_destructive, before the section.
+                profile.write_text(text.replace('workspace_version = 3\n',
+                                                f"workspace_version = 3\n\n[tooling]\nagent_destructive = '{value}'\n"))
                 self.assert_report(self.expected(f'PASS agent_destructive={value}'))
 
     def test_help_and_unknown_arguments(self):
@@ -264,7 +266,8 @@ class DoctorTests(unittest.TestCase):
     def test_wrong_odoo_release_fails(self):
         (self.source / 'odoo/release.py').write_text('version_info = (18, 0, 0, "final", 0)\n')
         self.assert_report(self.expected('FAIL odoo_release=18.0 expected=19.0\n'
-                                         f'  fix: set [tooling].community in {self.workspace} to an Odoo 19.0 source'))
+                                         f'  fix: set community under [series."19.0"] in {self.workspace} to an Odoo '
+                                         '19.0 source'))
 
     @unittest.skipIf(os.getuid() == 0, 'root reads any file')
     def test_unreadable_odoo_conf_fails_and_skips_the_port(self):
@@ -279,11 +282,10 @@ class DoctorTests(unittest.TestCase):
     def test_workspace_conf_holding_location_options_warns(self):
         self.workspace_mode()
         self.conf.write_text(lifecycle.conf_text(f'http_port = {self.port}\n'))
-        self.assert_report(self.expected('WARN odoo_conf=addons_path', mode='workspace', extra=('PASS data_dir',)))
+        self.assert_report(self.expected('WARN odoo_conf=addons_path', mode='workspace'))
         self.commands.unlink()
         self.conf.write_text(lifecycle.conf_text(f'http_port = {self.port}\ndata_dir = /srv/oasis-fixture\n'))
-        self.assert_report(self.expected('WARN odoo_conf=addons_path,data_dir', mode='workspace',
-                                         extra=('PASS data_dir',)))
+        self.assert_report(self.expected('WARN odoo_conf=addons_path,data_dir', mode='workspace'))
 
     def test_compose_without_top_level_name_fails(self):
         # An indented name belongs to another mapping.
@@ -325,20 +327,14 @@ class DoctorTests(unittest.TestCase):
                          (1, self.configuration_report(message, 'oasis setup --apply'), ''))
         self.assertEqual(self.commands.read_text(), 'docker compose version\n')
 
-    def test_no_odoo_source_is_fixed_by_setup(self):
-        # No [tooling].community and no machine file (XDG_CONFIG_HOME is empty scratch).
+    def test_no_odoo_source_names_the_key_of_the_section(self):
+        # A version 3 section sets its source (v0.22.0 L3): without community the configuration names the key.
         self.workspace.write_text(self.workspace.read_text().replace("community = '../../source/odoo'\n", ''))
-        machine = Path(self.env['XDG_CONFIG_HOME']) / 'oasis/config.toml'
-        self.assertFalse(machine.exists())
         self.assert_report(self.configuration_report(
-            f'No Odoo source for 19.0: create the machine file {machine} with community under '
-            f'[series."19.0"], or set [tooling].community in {self.workspace}.', 'oasis setup --apply'))
-        # The same refusal from a machine file without the series: setup adds it.
-        self.commands.unlink(missing_ok=True)
-        machine = self.machine_file('# no series yet\n')
-        self.assert_report(self.configuration_report(
-            f'No Odoo source for 19.0: set community under [series."19.0"] in the machine file {machine}, '
-            f'or [tooling].community in {self.workspace}.', 'oasis setup --apply'))
+            f'Missing key series."19.0".community in {self.workspace}; a workspace_version 3 series section sets: '
+            'community, environment (unless [environments] gives it), config, env_file, compose, addons_paths, '
+            'db_service, dev_prefix, test_prefix, logs, data_dir.',
+            'correct the setting the error names, then run oasis doctor again'))
 
     @unittest.skipIf(os.getuid() == 0, 'root reads any file')
     def test_unreadable_compose_file_fails(self):
@@ -356,7 +352,8 @@ class DoctorTests(unittest.TestCase):
     def test_missing_odoo_release_fails(self):
         (self.source / 'odoo/release.py').unlink()
         self.assert_report(self.expected('FAIL odoo_release=missing\n'
-                                         f'  fix: set [tooling].community in {self.workspace} to an Odoo 19.0 source'))
+                                         f'  fix: set community under [series."19.0"] in {self.workspace} to an Odoo '
+                                         '19.0 source'))
 
     def test_unwritable_logs_and_data_directories_fail_naming_the_path_to_fix(self):
         # The default logs directory, logs next to the workspace file (v0.17.0), is a file here, so that file is
@@ -369,8 +366,7 @@ class DoctorTests(unittest.TestCase):
         self.workspace_mode()
         data = self.root.parents[1] / 'data'
         data.write_text('')
-        self.assert_report(self.expected(extra=(f'FAIL data_dir=not_writable\n'
-                                                f'  fix: make {data} a directory you can write',)))
+        self.assert_report(self.expected(f'FAIL data_dir=not_writable\n  fix: make {data} a directory you can write'))
 
     def test_non_numeric_http_port_fails_without_a_traceback(self):
         for value in ('abc', '70000'):
@@ -417,29 +413,17 @@ class DoctorTests(unittest.TestCase):
         self.env['XDG_CONFIG_HOME'] = str(home)
         return machine
 
-    def test_sources_from_the_machine_file_are_shown_with_its_path(self):
-        enterprise = self.source.parent / 'enterprise'
-        enterprise.mkdir()
-        machine = self.machine_file(f"[series.\"19.0\"]\ncommunity = '{self.source}'\nenterprise = '{enterprise}'\n")
-        self.workspace.write_text(self.workspace.read_text().replace("community = '../../source/odoo'\n", ''))
-        origins = (f'PASS odoo_source_from=machine:{machine}\nPASS enterprise_source_from=machine:{machine}\n'
-                   f'PASS project_environment_from=workspace:{self.workspace}')
-        self.assert_report(self.expected(omit=('odoo_source_from', 'project_environment_from'),
-                                         after={'agent_destructive': origins}))
-        # A wrong release then names the machine file as the place to fix.
-        self.commands.unlink()
-        (self.source / 'odoo/release.py').write_text('version_info = (18, 0, 0, "final", 0)\n')
-        result = self.doctor()
-        self.assertIn('FAIL odoo_release=18.0 expected=19.0\n'
-                      f'  fix: set community under [series."19.0"] in {machine} to an Odoo 19.0 source\n',
-                      result.stdout)
+    def test_a_machine_file_is_not_read(self):
+        # v0.22.0 L3: a version 3 section sets its sources; a machine file is neither read nor shown.
+        self.machine_file(f"[series.\"19.0\"]\ncommunity = '/elsewhere/odoo'\nenterprise = '/elsewhere/enterprise'\n")
+        self.assert_report(self.expected())
 
     def test_values_from_the_checkout_file_are_shown_with_its_path(self):
         self.workspace_mode()
         checkout = self.root / 'oasis-checkout.toml'
         checkout.write_text("[tooling]\nenvironment = 'default'\ncheckout_slug = 'feat'\n")
         report = self.expected(
-            f'PASS project_environment_from=checkout:{checkout}', extra=('PASS data_dir',),
+            f'PASS project_environment_from=checkout:{checkout}',
             after={'project_environment_from': f'PASS checkout_slug_from=checkout:{checkout}'})
         self.assert_report(report)
 
@@ -626,34 +610,41 @@ class DoctorTests(unittest.TestCase):
     # -- the series of the module manifests (S11) -----------------------------------------------
 
     def test_a_module_of_another_series_is_one_fail(self):
+        # The checkout's series from its checkout file (the manifests then do not choose it, v0.15.0 S3): a module of
+        # another series is one FAIL whose fix names the series_exceptions of the section, never setup's answer
+        # (v0.22.0 T8: setup never edits an existing section).
+        checkout = self.root / 'oasis-checkout.toml'
+        checkout.write_text("odoo_version = '19.0'\n")
         manifest = self.root / 'coffee/__manifest__.py'
         manifest.write_text("{'name': 'Coffee', 'version': '15.0.1.0.0'}\n")
         (self.root / 'tea').mkdir()
         (self.root / 'tea/__manifest__.py').write_text("{'name': 'Tea', 'version': '16.0.1.0.0'}\n")
-        self.assert_report(self.expected(after={'odoo_release': (
+        self.assert_report(self.expected('PASS series=19.0 from=checkout', after={'odoo_release': (
             'FAIL module_series=15.0 module=coffee expected=19.0\n'
             '  fix: run oasis in a checkout of an Odoo 19.0 branch, or set the version of coffee to 19.0.x.y.z if '
-            f'it is an Odoo 19.0 module; for Odoo 15.0 here, run oasis setup to add a [series."15.0"] section to '
+            f'it is an Odoo 19.0 module, or list coffee in series_exceptions under [series."19.0"] in '
+            f'{self.workspace}; for Odoo 15.0 here, run oasis setup to add a [series."15.0"] section to '
             f'{self.workspace}')}))
+        self.assertNotIn('series_exceptions=add', self.doctor().stdout)
         # Versions that are not series-style, or of the configured series, are ignored.
         for version in ('1.0', '19.0.1.0.0', '1.2.3.4.5', '2.0.1.0.0'):
             with self.subTest(version=version):
                 self.commands.unlink(missing_ok=True)
                 manifest.write_text(f"{{'name': 'Coffee', 'version': '{version}'}}\n")
                 (self.root / 'tea/__manifest__.py').write_text(f"{{'name': 'Tea', 'version': '{version}'}}\n")
-                self.assert_report(self.expected())
+                self.assert_report(self.expected('PASS series=19.0 from=checkout'))
 
-    def test_a_module_of_another_series_in_a_checkout_of_the_series_names_no_setup_answer(self):
-        # v0.22.0 T8: setup adds no section to an existing file (it converts a version 1 or 2 file first, and never
-        # edits a version 3 section), so the fix no longer names setup --answer series_exceptions=add (v0.16.0 S6).
+    def test_modules_of_two_series_without_a_checkout_series_fail_the_configuration(self):
+        # Without odoo_version in the checkout file the manifests choose the series (version 3): two series stop the
+        # configuration, naming what to set.
         (self.root / 'coffee/__manifest__.py').write_text("{'name': 'Coffee', 'version': '19.0.1.0.0'}\n")
         (self.root / 'tea').mkdir()
         (self.root / 'tea/__manifest__.py').write_text("{'name': 'Tea', 'version': '15.0.1.0.0'}\n")
-        self.assert_report(self.expected(after={'odoo_release': (
-            'FAIL module_series=15.0 module=tea expected=19.0\n'
-            '  fix: run oasis in a checkout of an Odoo 19.0 branch, or set the version of tea to '
-            '19.0.x.y.z if it is an Odoo 19.0 module; for Odoo 15.0 here, run oasis setup to add a [series."15.0"] '
-            f'section to {self.workspace}')}))
+        self.assert_report(self.configuration_report(
+            f'The modules of {self.root} declare several Odoo series: 15.0 (tea), 19.0 (coffee); set odoo_version in '
+            f'{self.root / "oasis-checkout.toml"} to the series of this checkout, or list the modules of the other '
+            f'series in series_exceptions under its [series."<version>"] in {self.workspace}.',
+            'correct the setting the error names, then run oasis doctor again'))
 
     # -- the environment's Python and the code (v0.22.0 S5: no code_python) -----------------------
 

@@ -90,7 +90,7 @@ class DoctorEnvironmentTests(unittest.TestCase):
             f'docker compose --env-file {self.root / "dev/.env"} -f {self.root / "dev/compose.yml"} config -q'])
 
     def test_an_environment_of_another_python_passes(self):
-        # v0.22.0 S5: oasis does not choose the Python: any one passes, also against a named environment's python.
+        # v0.22.0 S5: oasis does not choose the Python: any one passes, also with a named environment (a path only).
         self.prepare()
         for found in ('3.11', '3.8', '3.14'):
             with self.subTest(python=found):
@@ -99,7 +99,7 @@ class DoctorEnvironmentTests(unittest.TestCase):
                 self.python.write_text(self.python.read_text().replace(f'echo {found}', 'echo 3.12'))
         workspace = self.root / 'oasis-workspace.toml'
         workspace.write_text(workspace.read_text().replace("environment = '../../environments/example'\n", '')
-                             + "\n[environments.default]\npath = '../../environments/example'\npython = '3.13'\n")
+                             + "\n[environments.default]\npath = '../../environments/example'\n")
         self.assertEqual(self.observe(())['oasis', ()][:3], (0, self.expected_quick_output(), ''))
 
     def test_a_missing_environment_fails_and_says_the_user_creates_it(self):
