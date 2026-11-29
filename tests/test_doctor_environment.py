@@ -17,6 +17,7 @@ import tempfile
 import unittest
 
 import test_lifecycle as lifecycle
+from test_setup_ports import container
 
 ROOT = lifecycle.STAGE
 FAKE_DEPENDENCIES = 'echo "PASS dependencies"; exit 0'
@@ -155,6 +156,8 @@ class DoctorEnvironmentTests(unittest.TestCase):
             'environment_mode=full\nenvironment_failures=0\n'), ''))
         self.assertNotIn('uv ', log)
         self.env['FAKE_CONNECTION'] = 'authentication_failed'
+        # The compose project's own container publishes that port (v0.22.0 S7).
+        self.env['FAKE_CONTAINERS'] = container('cc-shop-db-1', 6001, running=True, project='cc-shop')
         observed = self.observe(('--full',))
         code, _stdout, stderr, _log = observed['oasis', ('--full',)]
         self.assertEqual(code, 1)

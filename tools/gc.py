@@ -5,7 +5,8 @@ Usage:
   gc.py orphans <project_root> <test_prefix> <slug> <checkout|all> [<test_database>]
       reads database names on stdin and prints the orphans among them, in input order
   gc.py discard <odoo.conf> <database>
-      drops one orphan and its filestore (tools/test_temp.py) and removes its stale run locks
+      drops one orphan and its filestore (tools/test_temp.py: under DATA_DIR; <odoo.conf> is no longer read)
+      and removes its stale run locks
 
 A disposable run database is `<test_prefix><rest>_r<6 hex>`, optionally with `_update`
 (tools/runtime_state.py). It is an orphan when no run lock of any checkout of this user is
@@ -107,7 +108,7 @@ def main(argv):
                 print(name)
             return 0
         if argv[:1] == ['discard'] and len(argv) == 3:
-            if not test_temp.discard(argv[1], argv[2]):
+            if not test_temp.discard(argv[2]):
                 return 1
             runtime_state.discard_stale_run_locks(argv[2])
             return 0

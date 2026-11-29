@@ -300,7 +300,7 @@ class Version3SetupTests(unittest.TestCase):
         self.assert_refused(self.setup_cmd(*base, '--answer', 'requirements=config/19.0/requirements'),
                             '--answer: unknown question requirements (setup asks series, community, enterprise, '
                             'environment, workspace, series_exceptions, development, workspace_version, config, '
-                            'env_file, compose, addons_paths, logs and data_dir).', before)
+                            'env_file, compose, addons_paths, logs, data_dir and db_port).', before)
 
     # -- the default (v0.22.0 T8) ---------------------------------------------------------------
 

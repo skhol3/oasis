@@ -12,9 +12,12 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import hashlib
 import json
+import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 
 import test_lifecycle as lifecycle
@@ -175,6 +178,26 @@ class TrashFixture(unittest.TestCase):
         """A synthetic trash entry dropped at `when` (an aware datetime)."""
         name = f'{original}_trash_{stamp_of(when)}'
         return name, {'size': size, 'comment': f'oasis-trash original={original}' if comment else None}
+
+
+class DataDirectoryTests(unittest.TestCase):
+    """v0.22.0 L22: the filestores are under DATA_DIR only, the data_dir every version 3 section sets; odoo.conf's
+    data_dir is not read (tools/test_temp.py filestore_path)."""
+
+    def test_without_data_dir_no_filestore_is_known_whatever_odoo_conf_says(self):
+        scratch = Path(tempfile.mkdtemp(prefix='oasis-data-dir-'))
+        self.addCleanup(shutil.rmtree, scratch, ignore_errors=True)
+        (scratch / 'data/filestore/cc_dev_coffee').mkdir(parents=True)
+        conf = scratch / 'odoo.conf'
+        conf.write_text(f'[options]\ndata_dir = {scratch / "data"}\n')
+        env = {key: value for key, value in os.environ.items() if key != 'DATA_DIR'}
+        tool = lifecycle.STAGE / 'tools/trash.py'
+        for data_dir, printed in (('', 'none'), (str(scratch / 'data'), str(scratch / 'data/filestore/cc_dev_coffee'))):
+            with self.subTest(data_dir=data_dir):
+                result = subprocess.run([sys.executable, '-B', str(tool), 'filestore', str(conf), 'cc_dev_coffee',
+                                         'cc_dev_tea'], capture_output=True, text=True,
+                                        env={**env, **({'DATA_DIR': data_dir} if data_dir else {})})
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (0, f'{printed}\n', ''))
 
 
 class DropToTrashTests(TrashFixture):

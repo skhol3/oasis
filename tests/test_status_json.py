@@ -19,6 +19,8 @@ import test_setup
 from test_setup import CLI, ROOT
 
 DOCKER = '''#!/bin/sh
+# setup's listing of the containers (v0.22.0 S7): none, and not recorded.
+if [ "$*" = 'ps -aq --no-trunc' ]; then exit 0; fi
 printf 'docker %s\\n' "$*" >> "$FAKE_DOCKER_LOG"
 case "$*" in
   *" ps --format json "*) [ -z "${FAKE_PS_FAIL:-}" ] || exit 1; printf '%s' "${FAKE_PS:-}" ;;

@@ -1077,6 +1077,32 @@ class DetachTests(MenuFixture):
             f'server: running pid {pid} port {other}\nrepository servers: 1\n'
             f'  {self.root.resolve()}: pid {pid}, port {other}, database cc_dev_coffee (this checkout)\n'))
 
+    def test_restart_keeps_the_dev_features_of_the_running_server(self):
+        # v0.22.0 S7 (v0.21.0 L13): with or without -d, restart keeps the --dev features the server runs with (read
+        # from its command line, as its second port), unless the options give others.
+        git = {'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1'}
+        self.env.update(git, FAKE_SERVE='1')
+        subprocess.run(['git', 'init', '-q', str(self.root)], check=True, env=self.env, capture_output=True)
+        result = self.start('--detach', '-d', 'cc_dev_coffee', '--dev', 'xml,qweb')
+        self.assertEqual((result.returncode, result.stderr), (0, ''))
+        self.detached(result, self.server_log)
+        prefix = f'odoo {self.source / "odoo-bin"} -c {self.root / "dev/odoo.conf"} --data-dir={self.root / "data"}'
+        port = f'--http-port={self.port}'
+        printed = self.oasis('restart', '--print-command')
+        self.assertEqual((printed.returncode, printed.stderr), (0, ''))
+        self.assertTrue(printed.stdout.endswith(f' {port} -d cc_dev_coffee --dev=xml,qweb\n'), printed.stdout)
+        for args, line in (
+                ((), f'{port} -d cc_dev_coffee --dev=xml,qweb'),
+                (('-d', 'cc_test_coffee'), f'{port} --dev=xml,qweb -d cc_test_coffee'),
+                (('--dev', 'reload'), f'{port} -d cc_test_coffee --dev reload'),
+                (('--dev=all',), f'{port} -d cc_test_coffee --dev=all'),
+                (('--workers=0',), f'{port} -d cc_test_coffee --dev=all --workers=0')):
+            with self.subTest(args=args):
+                result = self.oasis('restart', *args)
+                self.assertEqual((result.returncode, result.stderr), (0, ''))
+                self.restarted(result, self.port)
+                self.assertEqual(self.odoo_lines()[-1], f'{prefix} {line}')
+
     def test_restart_names_the_database_in_the_repository_status(self):
         git = {'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1'}
         self.env.update(git, FAKE_SERVE='1')
@@ -1177,7 +1203,7 @@ class DetachTests(MenuFixture):
         self.assertEqual((result.returncode, result.stderr), (0, ''))
         self.assertTrue(result.stdout.startswith(usage), result.stdout)
         self.assertIn('--http-port', result.stdout)
-        self.assertIn('the port and the database the stopped server had', ' '.join(result.stdout.split()))
+        self.assertIn('the port, the database and the --dev features the stopped server had', ' '.join(result.stdout.split()))
         self.assertEqual(self.record(), f'pid={pid} port={self.port}\n')
 
     def test_start_restart_from_the_menu_starts_then_restarts_and_repeats(self):

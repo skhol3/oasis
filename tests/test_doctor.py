@@ -19,12 +19,18 @@ import sys
 import unittest
 
 import test_lifecycle as lifecycle
+from test_setup_ports import container
 
 ROOT = lifecycle.STAGE
 CLI = ROOT / 'oasis'
 RUNTIME_STATE = ROOT / 'tools' / 'runtime_state.py'
 MARKER = 'doctor-must-not-print-this'
 DOCKER = '''#!/bin/sh
+# The read-only listing of the containers (v0.22.0 S7, tools/db_account.py containers): FAKE_CONTAINERS, not recorded.
+case "$1" in
+  ps) if [ -n "${FAKE_CONTAINERS:-}" ]; then echo fake; fi; exit 0 ;;
+  inspect) printf '%s\\n' "$FAKE_CONTAINERS"; exit 0 ;;
+esac
 printf 'docker %s\\n' "$*" >> "$FAKE_LOG"
 if [ "$*" = "compose version" ]; then echo "Docker Compose version v2.29.1"; fi
 exit 0
@@ -560,6 +566,8 @@ class DoctorTests(unittest.TestCase):
         # Refused: the volume was initialized with other credentials; the fix is the Tier B recreate.
         self.commands.unlink(missing_ok=True)
         self.env['FAKE_CONNECTION'] = 'authentication_failed'
+        # The compose project's own container publishes that port (v0.22.0 S7).
+        self.env['FAKE_CONTAINERS'] = container('cc-shop-db-1', 6001, running=True, project='cc-shop')
         recreate = shlex.join(['oasis', '--project', str(self.root), 'recreate-postgres-volume', '--confirm',
                                'cc-shop'])
         env_file = self.root / 'dev/.env'

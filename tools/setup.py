@@ -60,6 +60,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import shutil
 import socket
 import subprocess
 import sys
@@ -97,9 +98,14 @@ OPEN_PLAN = ('nothing changed: answer the open questions above (docs/setup.md#qu
 QUESTION_FLAGS = {'series': '--series', 'community': '--community', 'environment': '--environment',
                   'workspace': '--workspace'}
 QUESTION_ID = re.compile(r'series|community|enterprise|environment|workspace|series_exceptions'
-                         r'|development|workspace_version|config|env_file|compose|addons_paths|logs|data_dir')
+                         r'|development|workspace_version|config|env_file|compose|addons_paths|logs|data_dir|db_port')
 QUESTION_IDS = ('series, community, enterprise, environment, workspace, series_exceptions, development, '
-                'workspace_version, config, env_file, compose, addons_paths, logs and data_dir')
+                'workspace_version, config, env_file, compose, addons_paths, logs, data_dir and db_port')
+# A free port docker's containers could not be checked against (v0.22.0 S7, docker_ports): the plan says so and asks
+# it, the question db_port; setup never starts docker.
+PORT_UNCHECKED = ('unchecked: PostgreSQL port {port} is free on 127.0.0.1, but {why}: a stopped container, or one '
+                  'docker starts later, may publish it; setup does not start docker: start it and run {program} '
+                  '--project {root} setup --plan again, or answer --answer db_port=<port>')
 # workspace_version 3, the only format setup writes (v0.22.0 S2, T8): a new workspace, or a new series of a version 3
 # file, gets one section with every path asked (version3_section), each recommended at its place in the layout,
 # relative to the workspace directory (under .oasis/ when that is the clone; VERSION3_PATHS), asked in VERSION3_KEYS
@@ -211,6 +217,10 @@ neither reads nor writes the machine file:
     (those lines only) when the environment file holds the same values; otherwise a WARN line, and both
     files are kept.
 It never creates, syncs or changes the Python environment and compiles no lock.
+A new compose file's port is the first from 5432 free on 127.0.0.1 that no container docker knows
+publishes, running or not (docker ps -aq and docker inspect). setup never starts docker: when its
+socket would start it on demand, or it does not answer, the plan says the port is unchecked and asks
+it (the question db_port, --answer db_port=<port>, recommended at that free port).
 The series comes from the module manifests (<series>.x.y.z), else --series. It ends with the next steps;
 the database service step is setup-postgres, which names no env file (an agent harness may refuse a
 command that names one).
@@ -245,7 +255,7 @@ Questions and answers (docs/setup.md#questions-and-answers): every question has 
 --answer <id>=<value> (repeatable) or --answers <file.json> (a JSON object {"<id>": "<value>"}) answers
 it by its id: series, community, enterprise (a path or none), environment (a path), workspace (the
 project folder or the clone), series_exceptions (add or no), development (add or none), workspace_version
-(3) and the paths of a section (config, env_file, compose, addons_paths, logs, data_dir). Without a
+(3), the paths of a section (config, env_file, compose, addons_paths, logs, data_dir) and db_port. Without a
 terminal and without an answer, a question whose answer setup cannot go without (series, community) ends
 the plan; the others (enterprise, the environment, the paths) are open questions: the plan lists each
 with its flag and --apply refuses, changing nothing; development and workspace take their recommended
@@ -847,6 +857,36 @@ def directories(target: Path, planned: set) -> list:
         missing.append(directory)
     planned.update(missing)
     return [('mkdir', directory) for directory in reversed(missing)]
+
+
+def docker_ports() -> tuple[set, str | None]:
+    """(the host ports docker's containers publish, running or not; why they are unchecked, or None) (v0.22.0 S7: a
+    port free on 127.0.0.1 may be a stopped container's, or one docker starts later). docker is never started: a
+    systemd socket that would start it on demand while its service is down leaves them unchecked, as does a docker
+    that does not answer (db_account.containers)."""
+    if not os.environ.get('DOCKER_HOST') and shutil.which('systemctl'):
+        def state(unit):
+            try:
+                return subprocess.run(['systemctl', 'is-active', unit], capture_output=True, text=True,
+                                      timeout=10).stdout.strip()
+            except (OSError, subprocess.SubprocessError):
+                return ''
+        if state('docker.socket') == 'active' and state('docker.service') != 'active':
+            return set(), 'docker is not running (its socket would start it on demand)'
+    try:
+        return {port for container in db_account.containers() for port in container[3]}, None
+    except db_account.DockerUnavailable as exc:
+        return set(), str(exc)
+
+
+def port_answer(answer: str, taken: dict) -> int:
+    """The answer to db_port: a port number no other series of the workspace uses."""
+    if not re.fullmatch(r'[0-9]{1,5}', answer) or not 1 <= int(answer) <= 65535:
+        raise Refused(f'Invalid answer {answer} for db_port: answer a port number from 1 to 65535.')
+    if int(answer) in taken:
+        other, used = taken[int(answer)]
+        raise Refused(f'Invalid answer {answer} for db_port: Odoo {other} of the workspace uses it ({used}).')
+    return int(answer)
 
 
 def free_port(taken=()) -> int:
@@ -1829,20 +1869,34 @@ def gaps(plan: dict, directory: Path, planned: set):
             raise Refused(f'Port {kept} of Odoo {values["ODOO_VERSION"]} ({path} {verb} it) is already used by Odoo '
                           f'{other} ({used}); two series of a workspace cannot share a PostgreSQL port: {fix}, then '
                           f'run {config.program_name()} setup again.')
+    unchecked = None
+
+    def free():
+        # Neither a port another series uses nor one docker's containers publish (v0.22.0 S7).
+        nonlocal unchecked
+        published, unchecked = docker_ports()
+        return free_port({*taken, *published})
     if conf.exists() and not compose.exists():
-        port = conf_port if conf_port is not None else free_port(taken)
+        port = conf_port if conf_port is not None else free()
     elif compose.exists() and not conf.exists():
-        port, unread = (compose_port, False) if compose_port is not None else (free_port(taken), True)
+        port, unread = (compose_port, False) if compose_port is not None else (free(), True)
     elif not conf.exists():
-        port = free_port(taken)
+        port = free()
     questions = plan['questions']
+    series = values['ODOO_VERSION']
     if conf.exists() and conf_port is not None:
         questions.infer('db_port', conf_port, f'from {conf}')
     elif compose.exists() and compose_port is not None:
         questions.infer('db_port', compose_port, f'from {compose}')
+    elif unchecked is not None:
+        lines.append(PORT_UNCHECKED.format(port=port, why=unchecked, program=config.program_name(), root=root))
+        port, origin = questions.path(
+            {'id': 'db_port', 'text': f'The PostgreSQL port of Odoo {series} (unchecked: {unchecked})',
+             'options': [{'value': str(port), 'label': 'free on 127.0.0.1'}], 'recommended': str(port),
+             'flag': '--answer db_port=<port>'}, lambda answer: port_answer(answer, taken))
+        questions.infer('db_port', port, origin)
     else:
         questions.infer('db_port', port, 'a free port')
-    series = values['ODOO_VERSION']
     postgres = config.versions().capability(series, 'postgres_default')
     name = prefix_name(values).replace('_', '-')
     compose_name = f'oasis-{name}-{hashlib.sha256(str(directory).encode()).hexdigest()[:6]}'

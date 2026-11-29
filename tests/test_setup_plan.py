@@ -163,7 +163,7 @@ class PlanJsonTests(unittest.TestCase):
         self.assert_refused(self.setup_cmd('--answers', str(unknown)),
                             f'--answers {unknown}: unknown question colour (setup asks series, community, enterprise, '
                             'environment, workspace, series_exceptions, development, workspace_version, config, '
-                            'env_file, compose, addons_paths, logs and data_dir).',
+                            'env_file, compose, addons_paths, logs, data_dir and db_port).',
                             before)
         for content in ('[1]', '{"community": 1}', 'not json'):
             with self.subTest(content=content):

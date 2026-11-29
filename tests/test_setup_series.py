@@ -23,7 +23,7 @@ import sys
 import tempfile
 import unittest
 
-from test_setup import ADD_DEVELOPMENT, GIT, UV, answers, environment_step, generated_account, layout, \
+from test_setup import ADD_DEVELOPMENT, GIT, UV, answers, environment_step, fake_docker, generated_account, layout, \
     missing_environment
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -106,10 +106,11 @@ class SeriesSetupTests(unittest.TestCase):
         bindir.mkdir()
         (bindir / 'uv').write_text(UV)
         (bindir / 'uv').chmod(0o755)
+        fake_docker(bindir)
         self.log = self.scratch / 'uv.log'
         (self.scratch / 'home').mkdir()
         self.env = {key: value for key, value in os.environ.items()
-                    if not key.startswith(('GIT_', 'OASIS_'))}
+                    if not key.startswith(('GIT_', 'OASIS_')) and key != 'DOCKER_HOST'}
         self.env.update({'GIT_CEILING_DIRECTORIES': str(self.scratch), 'GIT_CONFIG_GLOBAL': os.devnull,
                          'GIT_CONFIG_NOSYSTEM': '1', 'PYTHONDONTWRITEBYTECODE': '1',
                          'XDG_CONFIG_HOME': str(self.scratch / 'xdg'), 'HOME': str(self.scratch / 'home'),

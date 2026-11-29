@@ -119,6 +119,7 @@ question has an id that `--answer <id>=<value>` (repeatable) or `--answers <file
 | `workspace_version` | `3` | Taken and changes nothing since v0.22.0 for a new workspace, a new section or a version 1 or 2 file: version 3 is the only format setup writes ([Writing workspace_version 3](#writing-workspace_version-3)) and the conversion the only plan of a version 1 or 2 file ([Converting to workspace_version 3](#converting-to-workspace_version-3)); on a version 3 file with no section to add, the answer is refused: `<file> is already workspace_version 3: setup converts only versions 1 and 2.`; any other answer is refused |
 | `config`, `env_file`, `compose`, `logs`, `data_dir` | a path, relative to the workspace directory or absolute | [Writing workspace_version 3](#writing-workspace_version-3) |
 | `addons_paths` | paths relative to each checkout, separated by commas | [Writing workspace_version 3](#writing-workspace_version-3) |
+| `db_port` | a port number (1 to 65535) no other series of the workspace uses | Asked only when docker could not be checked ([One port for odoo.conf and the compose file](#one-port-for-odooconf-and-the-compose-file)); answered otherwise, it is refused as not asked |
 
 ```json
 {"community": "/srv/odoo/19.0/community", "enterprise": "none", "environment": "/srv/envs/shop-19"}
@@ -185,7 +186,7 @@ An example, formatted:
 | `checkout` | The checkout setup plans for. |
 | `complete` | `false` when the plan stopped at a question it cannot go on without; `changes` is then empty. |
 | `ready_to_apply` | `complete` and no open question: `--apply` with the same flags and answers would run. |
-| `inferred` | Each value setup found, with its `origin`: `checkout` (`main`, `linked`, `outside git`), `workspace` (its directory; `new` or `existing`), `series`, `community`, `enterprise` (`null`: none), `name` (a new workspace), `db_port` (`a free port`, `from <odoo.conf>`, `from <compose file>`) and `environment` (a new workspace or series section: `from --environment`, `from --answer environment`, `answered`, `open`; an existing configuration: `existing` or `missing`); `python` is no longer listed (v0.22.0). A plan that stopped lists what it found before. |
+| `inferred` | Each value setup found, with its `origin`: `checkout` (`main`, `linked`, `outside git`), `workspace` (its directory; `new` or `existing`), `series`, `community`, `enterprise` (`null`: none), `name` (a new workspace), `db_port` (`a free port`, `from <odoo.conf>`, `from <compose file>`; when docker could not be checked, the question `db_port`: `from --answer db_port`, `answered`, `open`) and `environment` (a new workspace or series section: `from --environment`, `from --answer environment`, `answered`, `open`; an existing configuration: `existing` or `missing`); `python` is no longer listed (v0.22.0). A plan that stopped lists what it found before. |
 | `changes` | Every change `--apply` would make, in order: `kind` (`mkdir`, `create`, `extend` (appended), `fill` (account variables filled in), `edit` (lines removed), `convert` (the workspace file rewritten as version 3); since v0.22.0 never `compile` nor `environment`), `path`, and `summary` (its plan line). Never a value of the account. |
 | `questions` | Every question the plan met: `id`, `text`, `options` (`value`, `label`), `recommended` (or `null`), `flag` (what answers it), and `answer` with its `origin` (`from --answer`, `from --answers`, `from --environment` or `from --answer environment` for the environment, `answered` on a terminal, `recommended (no terminal)` for `workspace` and `development`), both `null` while it is open. |
 | `open` | The ids of the open questions. |
@@ -217,7 +218,15 @@ set, pin a version of that package that has a wheel in `overrides.txt`.
 
 `odoo.conf`'s `db_port` and the port the compose file publishes to PostgreSQL's 5432 must be the same:
 
-- Both missing: the first free port from 5432 on `127.0.0.1`.
+- Both missing: the first port from 5432 that is free on `127.0.0.1` and that no container docker knows
+  publishes, running or not (v0.22.0: a stopped container, or one docker restarts later, keeps its port;
+  `docker ps -aq` and `docker inspect` of their port bindings only). setup never starts docker: when its
+  systemd socket would start it on demand while `docker.service` is down, or docker does not answer (or is
+  not on PATH), the plan says `unchecked: PostgreSQL port <port> is free on 127.0.0.1, but <why>: a stopped
+  container, or one docker starts later, may publish it; setup does not start docker: start it and run oasis
+  --project <checkout> setup --plan again, or answer --answer db_port=<port>` and the port is the question
+  `db_port`, recommended at that free port: open without a terminal (`--apply` refuses until it is
+  answered), asked on one.
 - Only `odoo.conf` exists: the new compose file publishes its `db_port` (5432, PostgreSQL's default, when it
   has none).
 - Only the compose file exists: the new `odoo.conf` gets the port it publishes to 5432, read from a
@@ -631,7 +640,14 @@ report](checking-environment.md#the-doctor-report)).
   only when `odoo.conf` points at the compose service: `db_host` `127.0.0.1` or `localhost` and the
   `db_port` the compose file publishes to 5432 (5432 without a `db_port`). Another server refusing the
   account gets `correct that account on that server, or set db_host = 127.0.0.1 and the db_port <compose
-  file> publishes in <odoo.conf>` instead: recreating the local volume would not change it. oasis reads the
+  file> publishes in <odoo.conf>` instead: recreating the local volume would not change it. Since v0.22.0 the
+  recreate also needs a running container of the compose file's project (`COMPOSE_PROJECT_NAME` of the env
+  file, else its top-level `name`) to publish that port, as docker reports it: when another container
+  publishes it (the service itself then cannot start), or none does (another process listens there), the fix
+  names it and the port to change (`... it is not the service of <compose file>: port <port> is published by
+  the container <name> (compose project <project>): stop it, or publish another free port to 5432 in
+  <compose file> and set the same db_port in <odoo.conf>; then run oasis --project <checkout> setup-postgres
+  and oasis doctor again`); when docker does not answer, it names both fixes. oasis reads the
   published port only from short entries such as `- '127.0.0.1:6001:5432'`; when the compose file cannot
   be read, publishes several ports to 5432, or has another entry for it under `ports:` (the long syntax
   `target: 5432`, a variable such as `${DB_PORT:-6001}:5432`, a range, no host port; `expose:`,

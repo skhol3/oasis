@@ -58,6 +58,37 @@ case "$1 $2" in
 esac
 exit 0
 '''
+# A fake docker and systemctl (v0.22.0 S7, tests/test_setup_ports.py): setup asks docker for the ports its containers
+# publish, so no test reaches the real one. FAKE_CONTAINERS holds the `docker inspect --format` lines (none by
+# default), FAKE_DOCKER_FAIL makes docker fail, FAKE_DOCKER_LOG records each call; systemctl is-active prints
+# FAKE_DOCKER_SOCKET and FAKE_DOCKER_SERVICE for docker.socket and docker.service (inactive by default).
+DOCKER = '''#!/bin/sh
+if [ -n "${FAKE_DOCKER_LOG:-}" ]; then printf 'docker %s\\n' "$*" >> "$FAKE_DOCKER_LOG"; fi
+if [ -n "${FAKE_DOCKER_FAIL:-}" ]; then exit 1; fi
+case "$1" in
+  ps) if [ -n "${FAKE_CONTAINERS:-}" ]; then echo fake; fi ;;
+  inspect) printf '%s\\n' "$FAKE_CONTAINERS" ;;
+  *) exit 1 ;;
+esac
+'''
+SYSTEMCTL = '''#!/bin/sh
+case "$*" in
+  'is-active docker.socket') state=${FAKE_DOCKER_SOCKET:-inactive} ;;
+  'is-active docker.service') state=${FAKE_DOCKER_SERVICE:-inactive} ;;
+  *) exit 1 ;;
+esac
+echo "$state"
+[ "$state" = active ]
+'''
+
+
+def fake_docker(bindir):
+    """Write the fake docker and systemctl into bindir."""
+    for name, text in (('docker', DOCKER), ('systemctl', SYSTEMCTL)):
+        (bindir / name).write_text(text)
+        (bindir / name).chmod(0o755)
+
+
 # The [development] table of a new workspace (v0.16.0 S6: the question development, recommended add), and the
 # step that names its lines when a workspace has none.
 DEVELOPMENT = ("\n# The administrator of the databases create-database creates; its password is Odoo's default, or "
@@ -148,9 +179,11 @@ class SetupTests(unittest.TestCase):
         self.bindir.mkdir()
         (self.bindir / 'uv').write_text(UV)
         (self.bindir / 'uv').chmod(0o755)
+        fake_docker(self.bindir)
         self.log = self.scratch / 'uv.log'
         (self.scratch / 'home').mkdir()
-        self.env = {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
+        # DOCKER_HOST would skip the fake systemctl (setup's docker_ports).
+        self.env = {key: value for key, value in os.environ.items() if not key.startswith('GIT_') and key != 'DOCKER_HOST'}
         self.env.update({'GIT_CEILING_DIRECTORIES': str(self.scratch), 'GIT_CONFIG_GLOBAL': os.devnull,
                          'GIT_CONFIG_NOSYSTEM': '1', 'PYTHONDONTWRITEBYTECODE': '1',
                          'XDG_CONFIG_HOME': str(self.scratch / 'xdg'), 'HOME': str(self.scratch / 'home'),

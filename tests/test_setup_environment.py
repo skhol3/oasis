@@ -180,7 +180,7 @@ class EnvironmentQuestionTests(unittest.TestCase):
         self.assertTrue(usage.stderr.startswith('Usage: '), usage.stderr)
         self.assertNotIn('--python', usage.stderr)
         known = ('series, community, enterprise, environment, workspace, series_exceptions, development, '
-                 'workspace_version, config, env_file, compose, addons_paths, logs and data_dir')
+                 'workspace_version, config, env_file, compose, addons_paths, logs, data_dir and db_port')
         for answer in ('python=3.12', 'python_ldap=yes', 'requirement:cv2=add'):
             with self.subTest(answer=answer):
                 self.assert_refused(self.setup_cmd(*self.flags(), '--answer', answer),

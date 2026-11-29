@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
-# Options, including --help, go to odoo-bin; only database selections are guarded.
+# Options go to odoo-bin; only database selections are guarded. --help or -h alone prints oasis's help
+# (v0.22.0 S7); with other options, like --version, they reach odoo-bin, which prints and exits.
 # Each checkout runs at most one server, recorded with its pid and HTTP port by
 # tools/runtime_state.py: the main checkout (or a project outside git) uses the odoo.conf
 # http_port (8069 when absent), a linked worktree the first free port after it; an explicit
@@ -31,6 +32,22 @@ set -Eeuo pipefail
 # file Odoo reads (a later -c/--config, else odoo.conf), exists, and refuses a missing one (exit 2) naming
 # create-database --plan (server_args.sh server_databases, require_existing_server_databases). Without a database from
 # any source (Odoo's database selector) nothing is checked; --print-command and Odoo's informational options never check.
+source "$(dirname "$0")/oasis_env.sh"
+usage() {
+  printf 'Usage: %s start [--print-command] [--detach] [odoo options]\n' "$(usage_name)"
+}
+if [[ $# -eq 1 && ( $1 == --help || $1 == -h ) ]]; then
+  usage
+  printf 'Starts the Odoo server of this checkout with the given Odoo options: in the foreground, or\n'
+  printf 'with --detach in the background (its log: server.log in the logs directory; it returns once\n'
+  printf 'the server listens and prints pid=<pid> port=<port> log=<path>). One server per checkout,\n'
+  printf 'recorded with its pid and HTTP port: odoo.conf'"'"'s http_port (8069 without one), the first\n'
+  printf 'free one after it in a linked worktree, or -p/--http-port. Every database it would open\n'
+  printf 'must exist (create-database creates one). --stop-after-init runs a batch on free ports and\n'
+  printf 'serves nothing. With --print-command as the first argument it only prints the odoo-bin\n'
+  printf 'command line it would run (one shell-quoted line, exit 0): nothing is started.\n'
+  exit 0
+fi
 source "$(dirname "$0")/common.sh"
 print_command=false detach=false
 if [[ ${1:-} == --print-command ]]; then

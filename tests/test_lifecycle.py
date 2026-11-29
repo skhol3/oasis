@@ -215,6 +215,10 @@ class LifecycleTests(unittest.TestCase):
         docker.write_text('''#!/bin/sh
 printf "docker %s\\n" "$*" >> "$FAKE_LOG"
 for last; do :; done
+# The containers and their port bindings (v0.22.0 S7, db_account.py containers): FAKE_CONTAINERS, none by default.
+# (No case statement here: tests extend the first `esac` of this script.)
+if [ "$1" = ps ]; then if [ -n "${FAKE_CONTAINERS:-}" ]; then echo fake; fi; exit 0; fi
+if [ "$1" = inspect ]; then printf '%s\\n' "$FAKE_CONTAINERS"; exit 0; fi
 case "$*" in
   *"dropdb --if-exists"*"createdb"*) printf "%s\\n" "$last" >> "$FAKE_LOG.databases" ;;
   *"exec psql"*"SELECT 1 FROM pg_database"*)

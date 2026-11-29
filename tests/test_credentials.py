@@ -23,6 +23,7 @@ import unittest
 
 import test_lifecycle as lifecycle
 import test_setup
+from test_setup_ports import container
 
 ROOT = lifecycle.STAGE
 ACCOUNT = ROOT / 'tools' / 'db_account.py'
@@ -308,13 +309,19 @@ class AuthenticationFixTests(unittest.TestCase):
         self.compose = self.scratch / 'compose.yml'
         self.conf.write_text('[options]\ndb_host = 127.0.0.1\ndb_port = 6001\n')
         self.env_file.write_text(f'ODOO_DB_USER=oasis_cc\nODOO_DB_PASSWORD={MARKER}\n')
+        # docker says who publishes the port (v0.22.0 S7): by default the compose project's own service.
+        bindir = self.scratch / 'bin'
+        bindir.mkdir()
+        test_setup.fake_docker(bindir)
+        self.env = {**os.environ, 'PATH': f'{bindir}:{os.environ["PATH"]}',
+                    'FAKE_CONTAINERS': container('cc-shop-db-1', 6001, running=True, project='cc-shop')}
 
     def fix(self, ports):
         if ports is not None:
             self.compose.write_text(f'name: cc-shop\nservices:\n  db:\n    image: postgres:17\n{ports}')
         result = subprocess.run([sys.executable, '-B', str(ACCOUNT), 'fix', str(self.conf), str(self.env_file),
                                  str(self.compose), 'oasis', str(self.scratch)], capture_output=True, text=True,
-                                timeout=60)
+                                timeout=60, env=self.env)
         self.assertEqual((result.returncode, result.stderr), (0, ''))
         self.assertNotIn(MARKER, result.stdout)
         return result.stdout
@@ -392,6 +399,43 @@ class AuthenticationFixTests(unittest.TestCase):
         # No entry names the container's port: nothing is published to 5432.
         self.assertEqual(self.fix('    environment:\n      POSTGRES_DB: postgres\n'),
                          other.format(conf=self.conf, compose=self.compose, service='no port published to 5432 found'))
+
+    def test_the_volume_recreate_only_for_the_port_of_the_compose_projects_own_container(self):
+        # v0.22.0 S7 (v0.21.0 L12): another server on the port the compose file publishes is named, never recreated.
+        ports = "    ports:\n      - '127.0.0.1:6001:5432'\n"
+        head = (f'the PostgreSQL that {self.conf} names (db_host 127.0.0.1, db_port 6001) refuses the account Odoo '
+                f'uses, and it is not the service of {self.compose}: ')
+        tail = (f': stop it, or publish another free port to 5432 in {self.compose} and set the same db_port in '
+                f'{self.conf}; then run oasis --project {self.scratch} setup-postgres and oasis doctor again\n')
+        for containers, owner in (
+                (container('zuma_db_dev', 6001, running=True, project='zuma'),
+                 'port 6001 is published by the container zuma_db_dev (compose project zuma)'),
+                (container('pg', 6001, running=True), 'port 6001 is published by the container pg'),
+                # A stopped container of the project and another running one: the running one owns the port.
+                (container('cc-shop-db-1', 6001, project='cc-shop') + '\n'
+                 + container('zuma_db_dev', 6001, running=True, project='zuma'),
+                 'port 6001 is published by the container zuma_db_dev (compose project zuma)'),
+                ('', 'no docker container publishes port 6001, so another process listens on it')):
+            with self.subTest(containers=containers):
+                self.env['FAKE_CONTAINERS'] = containers
+                fix = self.fix(ports)
+                self.assertEqual(fix, head + owner + tail)
+                self.assertNotIn('recreate-postgres-volume', fix)
+        # The env file's COMPOSE_PROJECT_NAME names the project, as docker compose reads it.
+        self.env['FAKE_CONTAINERS'] = container('mine-db-1', 6001, running=True, project='mine')
+        self.env_file.write_text(f'ODOO_DB_USER=oasis_cc\nODOO_DB_PASSWORD={MARKER}\nCOMPOSE_PROJECT_NAME=mine\n')
+        self.assertIn('recreates it with them (Tier B', self.fix(ports))
+        # docker does not answer: both fixes, as for a mapping oasis cannot read.
+        self.env['FAKE_DOCKER_FAIL'] = '1'
+        recreate = shlex.join(['oasis', '--project', str(self.scratch), 'recreate-postgres-volume', '--confirm',
+                               'cc-shop'])
+        self.assertEqual(self.fix(ports), (
+            f'the PostgreSQL that {self.conf} names (db_host 127.0.0.1, db_port 6001) refuses the account Odoo uses, and '
+            'oasis could not ask docker which container publishes port 6001 (docker did not answer), so it cannot tell '
+            f'whether that server is the service of {self.compose}: if it is, {recreate} recreates its volume with the '
+            f'account of {self.env_file} (Tier B: it deletes every database of the service); if it is not, stop it or '
+            f'publish another free port to 5432 in {self.compose} and set the same db_port in {self.conf}; then run '
+            'oasis doctor again\n'))
 
 
 class LaunchTests(unittest.TestCase):
@@ -538,6 +582,8 @@ class EnvironmentConnectionTests(unittest.TestCase):
         (self.root / 'dev/compose.yml').write_text("name: cc-shop\nservices:\n  db:\n    image: postgres:17\n"
                                                    "    ports:\n      - '127.0.0.1:6001:5432'\n")
         (self.root / 'dev/odoo.conf').write_text(lifecycle.conf_text('db_host = 127.0.0.1\ndb_port = 6001\n'))
+        # The compose project's own container publishes that port (v0.22.0 S7).
+        self.env['FAKE_CONTAINERS'] = container('cc-shop-db-1', 6001, running=True, project='cc-shop')
 
     def test_an_authentication_failure_names_the_volume_recreate(self):
         self.prepare()
@@ -552,6 +598,17 @@ class EnvironmentConnectionTests(unittest.TestCase):
             f'was initialized with other credentials than {self.root / "dev/.env"}; {command} recreates it with them '
             '(Tier B: it deletes every database of the service)\n'), result.stderr)
         self.assertNotIn('exec psql', self.commands.read_text())
+        # Another container holds the port (v0.22.0 S7, the v0.21.0 field run): named, never recreated.
+        self.env['FAKE_CONTAINERS'] = container('zuma_db_dev', 6001, running=True, project='zuma')
+        result = self.doctor_environment('--full')
+        conf, compose = self.root / 'dev/odoo.conf', self.root / 'dev/compose.yml'
+        self.assertTrue(result.stderr.endswith(
+            'FAIL postgres_connection=authentication_failed\n'
+            f'  fix: the PostgreSQL that {conf} names (db_host 127.0.0.1, db_port 6001) refuses the account Odoo uses, '
+            f'and it is not the service of {compose}: port 6001 is published by the container zuma_db_dev (compose '
+            f'project zuma): stop it, or publish another free port to 5432 in {compose} and set the same db_port in '
+            f'{conf}; then run {shlex.join(["oasis", "--project", str(self.root), "setup-postgres"])} and oasis doctor '
+            'again\n'), result.stderr)
         self.env['FAKE_CONNECTION'] = 'ready'
         result = self.doctor_environment('--full')
         self.assertIn('PASS postgres_connection=ready\n', result.stdout)

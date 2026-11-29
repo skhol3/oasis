@@ -662,12 +662,28 @@ class ServerLifecycleTests(unittest.TestCase):
                           'process.\n'))
         self.unchanged()
 
-    def test_start_help_goes_straight_to_odoo(self):
-        with busy(self.port):
-            result = self.invoke(self.root, 'start', '--help')
-        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, '', ''))
-        self.assertEqual(self.odoo_lines(), [self.odoo_call(self.root, '--help')])
-        self.assertIsNone(self.record(self.root))
+    def test_start_help_prints_the_oasis_usage(self):
+        # v0.22.0 S7 (v0.21.0 L12): --help or -h alone is oasis's help, not odoo-bin's; nothing runs.
+        usage = (f'Usage: {lifecycle.STAGE / "oasis"} start [--print-command] [--detach] [odoo options]\n'
+                 'Starts the Odoo server of this checkout')
+        for option in ('--help', '-h'):
+            with self.subTest(option=option):
+                result = self.invoke(self.root, 'start', option)
+                self.assertEqual((result.returncode, result.stderr), (0, ''))
+                self.assertTrue(result.stdout.startswith(usage), result.stdout)
+                self.assertIn('--detach', result.stdout)
+                self.unchanged()
+                self.assertIsNone(self.record(self.root))
+
+    def test_start_version_and_help_with_other_options_still_go_straight_to_odoo(self):
+        # PRESERVE: Odoo's informational options otherwise reach odoo-bin, as before.
+        for args in (('--version',), ('--help', '--dev', 'all')):
+            with self.subTest(args=args), busy(self.port):
+                self.commands.unlink(missing_ok=True)
+                result = self.invoke(self.root, 'start', *args)
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (0, '', ''))
+                self.assertEqual(self.odoo_lines(), [self.odoo_call(self.root, *args)])
+                self.assertIsNone(self.record(self.root))
 
     def test_second_start_while_live_is_refused(self):
         process = self.serve(self.root)
