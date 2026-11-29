@@ -32,7 +32,7 @@ MARKER = 'setup-must-not-print-this'
 # makes `venv --python <v> <target>` an environment (pyvenv.cfg and bin/python). FAKE_COMPILE_FAIL,
 # FAKE_VENV_FAIL (exit 3) and FAKE_SYNC_FAIL (exit 4) make that step fail; FAKE_SYNC_BREAK=<file> makes
 # `pip sync` overwrite that file with invalid TOML (a file broken after the verification). `uv --version`
-# (tools/locks.py uv_version, v0.16.0 S3) prints a version before 0.13 and is not recorded.
+# prints a version before 0.13 and is not recorded.
 UV = '''#!/bin/sh
 if [ "$1" = --version ]; then echo 'uv 0.9.0 (fake)'; exit 0; fi
 printf 'uv %s (in %s)\\n' "$*" "$PWD" >> "$FAKE_LOG"

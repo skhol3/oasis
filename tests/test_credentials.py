@@ -531,9 +531,9 @@ class EnvironmentConnectionTests(unittest.TestCase):
     doctor_environment = lifecycle.LifecycleTests.doctor_environment
 
     def prepare(self):
-        import test_environment
-        test_environment.EnvironmentTests.prepare(self)
-        test_environment.EnvironmentTests.running_database(self)
+        import test_doctor_environment
+        test_doctor_environment.DoctorEnvironmentTests.prepare(self)
+        test_doctor_environment.DoctorEnvironmentTests.running_database(self)
         # odoo.conf names the endpoint the compose service publishes.
         (self.root / 'dev/compose.yml').write_text("name: cc-shop\nservices:\n  db:\n    image: postgres:17\n"
                                                    "    ports:\n      - '127.0.0.1:6001:5432'\n")

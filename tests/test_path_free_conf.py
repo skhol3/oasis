@@ -344,7 +344,8 @@ class TestRunSecondPortTests(PathFreeConfFixture):
 
 
 class WorkspacePythonVersionTests(unittest.TestCase):
-    """L14: a named environment's python reaches require_python_version at the shell boundary."""
+    """L14: a named environment's python reached require_python_version at the shell boundary; v0.22.0 S5: an
+    environment of any Python is accepted."""
     setUp_fixture = lifecycle.LifecycleTests.setUp
     invoke = lifecycle.LifecycleTests.invoke
     unchanged = lifecycle.LifecycleTests.unchanged
@@ -377,11 +378,11 @@ path = 'environments/example'
 python = '3.13'
 ''')
 
-    def test_an_interpreter_that_is_not_the_declared_python_is_refused(self):
+    def test_an_interpreter_that_is_not_the_declared_python_runs(self):
+        self.env['FAKE_EXISTS'] = '1'
         result = self.invoke('install-module', 'coffee')
-        self.assertEqual((result.returncode, result.stdout, result.stderr),
-                         (2, '', 'Python 3.13 is required; found 3.12.\n'))
-        self.unchanged()
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, '', ''))
+        self.assertIn(' -d cc_dev_coffee -i coffee --without-demo --stop-after-init\n', self.commands.read_text())
 
     def test_the_declared_python_runs(self):
         self.python.write_text(self.python.read_text().replace('echo 3.12', 'echo 3.13'))

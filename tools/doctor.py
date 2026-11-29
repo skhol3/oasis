@@ -15,18 +15,15 @@ series-style version, S11). Its one connection is postgres_connection (v0.16.0
 S2): the environment's Python logs in with Odoo's account to the PostgreSQL odoo.conf names
 (tools/db_account.py probe) and reports one word, never a value. The only external programs it runs
 are `git --version`, `docker compose version` and the environment's Python (its version and that
-probe, and the compile of the checkout's code, code_python, v0.20.0 S3); tools are found on PATH, like `command -v`,
-never through a tool manager.
+probe); tools are found on PATH, like `command -v`, never through a tool manager.
+
+The environment is the user's (v0.22.0 S5): oasis never creates it nor chooses its Python, so an environment of
+any Python passes (Odoo itself checks the Python it runs on); a missing one is a FAIL whose fix says to create it
+with the user's own tool.
 
 A check that needs another one is left out when that one failed: every configuration check
 when the configuration does not load, `docker_compose` without docker, `http_port` when the
-odoo.conf cannot be read, `postgres_connection` when python, odoo_conf or env_file failed,
-`code_python` when python failed.
-
-`code_python` (v0.20.0 S3), after `python`: the environment's Python compiles every .py file of the checkout
-(tools/code_python.py check; none of the code runs, no .pyc is written). A file it cannot load is a FAIL with that file,
-the message and the lowest Python the code needs (best-effort); a file oasis' own Python rejects too is a
-syntax error in the code, a WARN that does not blame the environment.
+odoo.conf cannot be read, `postgres_connection` when python, odoo_conf or env_file failed.
 """
 import ast
 import importlib.util
@@ -126,51 +123,18 @@ def check_docker(report: Report):
     return report.check('docker_compose', '.'.join(map(str, found)) if found else '')
 
 
-def check_python(report: Report, values: dict, versions, program: str):
-    python, expected = values['PYTHON'], values['PYTHON_VERSION']
+def check_python(report: Report, values: dict, program: str):
+    """The environment's Python is there and answers; any version passes (v0.22.0 S5). The user creates or
+    repairs the environment with their own tool: oasis never does."""
+    python, environment = values['PYTHON'], values['PROJECT_ENVIRONMENT']
     if not os.path.lexists(python):
-        return report.fail('python', 'missing', f'{program} bootstrap --apply')
-    # bootstrap refuses an existing environment with another Python: it must be moved away first.
-    recreate = f'move {values["PROJECT_ENVIRONMENT"]} away, then {program} bootstrap --apply'
-    output = probe([python, '-c', PYTHON_PROBE])
-    found = (output or '').strip()
+        return report.fail('python', 'missing', f'create the environment {environment} with your own tool (uv or '
+                                                f'pip), then run {program} doctor')
+    found = (probe([python, '-c', PYTHON_PROBE]) or '').strip()
     if not found:
-        return report.fail('python', 'unavailable', recreate)
-    if found != expected or not versions.python_supported(values['ODOO_VERSION'], found):
-        return report.fail('python', f'{found} expected={expected}', recreate)
+        return report.fail('python', 'unavailable', f'repair the environment {environment} with your own tool (uv '
+                                                    f'or pip) so that {python} runs, then run {program} doctor')
     return report.check('python', found)
-
-
-def check_code_python(report: Report, values: dict, program: str, timeout=None):
-    """The environment's Python compiles the checkout's code (v0.20.0 S3, tools/code_python.py check): PASS with the
-    number of files; FAIL naming the first file it cannot load, the lowest Python the code needs (best-effort) and
-    the fix; WARN for a syntax error in the code (oasis' own Python rejects the file too), a compile that timed out
-    or an interpreter that did not answer. timeout: seconds, by default scaled with the files."""
-    python = values['PYTHON_VERSION']
-    result = sibling('code_python').check(values['PYTHON'], values['PROJECT_ROOT'], int(python.split('.')[1]),
-                                          environment=values['PROJECT_ENVIRONMENT'], timeout=timeout)
-    status = result['status']
-    if status == 'ok':
-        return report.check('code_python', f'{python} files={result["files"]}')
-    if status == 'timeout':
-        return report.warn('code_python', f'timeout files={result["files"]} seconds={result["seconds"]:g}')
-    if status == 'unchecked':
-        return report.warn('code_python', 'unchecked')
-    where = f'{result["path"]}' + (f':{result["line"]}' if result['line'] is not None else '')
-    if status == 'syntax_error':
-        report.warn('code_python', f'syntax_error {where}: {result["message"]}')
-        print(f"  fix: correct {result['path']}: it does not compile with oasis' own Python either, so it is a "
-              "syntax error in the code, not a limit of the environment's Python")
-        return True
-    needs = result['needs']
-    hint = f'needs Python {needs} or newer (best-effort)' if needs else 'the lowest Python it needs is unknown'
-    workspace = Path(values['WORKSPACE_ROOT']) / sibling('config').WORKSPACE_NAME
-    return report.fail('code_python', f'{python} {where}: {result["message"]}; {hint}',
-                       'use an environment whose Python can load the code'
-                       + (f' (Python {needs} or newer)' if needs else '')
-                       + f': set that Python for the environment in {workspace} (docs/workspace-file.md), move '
-                       f'{values["PROJECT_ENVIRONMENT"]} away, then {program} bootstrap --apply; where setup plans '
-                       'an environment, --environment <dir> or --python <x.y> chooses it')
 
 
 def declared_release(path: Path) -> str | None:
@@ -496,10 +460,9 @@ HELP = '''
 Checks the environment contract of this checkout, read-only: the configuration (the workspace
 file), its agent_destructive setting and where
 its layered values came from (machine, workspace or checkout file, or derived), git 2.31 or newer,
-docker and `docker compose version`, flock, /proc, the environment's Python, that it compiles the
-checkout's .py files (code_python: a file it cannot load is a FAIL naming the file, the message and
-the lowest Python the code needs, best-effort; a file oasis' own Python rejects too is a WARN, a
-syntax error in the code), the Odoo source release, the series of the module manifests, odoo.conf,
+docker and `docker compose version`, flock, /proc, the environment's Python (there and answering:
+any version passes; oasis never creates the environment, you do with your own tool), the Odoo source
+release, the series of the module manifests, odoo.conf,
 the compose file's top-level name, the env file (exists, and the database account's variables are not empty and are written as oasis reads them),
 whether odoo.conf holds a db_password (a WARN naming setup --apply, which moves it to the env file), the
 logs and data directories,
@@ -512,18 +475,12 @@ and doctor_failures=<n>; exit 1 when n > 0. A module of another series names fir
 propose it, `setup --answer series_exceptions=add --apply`.
 Never starts services or prints file contents or values; it connects only to check that account.
 
---environment runs the environment checks instead (v0.16.0 S5): does the environment match its locks?
---quick (the default) checks the requirement files and lock.sha256, the environment's Python, the
-virtualenv, uv, the Odoo version and compose config; --full also checks the installed packages against
-the locks, audits the dependencies and logs in to PostgreSQL with Odoo's account (the database service
-running; when it is not, the fix is setup-postgres). Package names are compared normalized (PEP 503:
-zope.event satisfies zope-event). Installed packages that do not match the locks are FAIL
-locked_environment=drifted for an environment oasis created (bootstrap --apply or setup --apply; it
-carries <environment>/.oasis-created), and WARN locked_environment=drifted, not counted as a failure, for an
-adopted one (setup --environment, or any other): its fix line names oasis --project <checkout>
-bootstrap --apply, the one command that changes it. bootstrap --apply ends with these --full checks.
-Prints PASS|WARN|FAIL|SKIP <check>=<value> per check, then environment_mode=<quick|full> and
-environment_failures=<n>; exit 1 when n > 0, 2 when the environment's Python is not the declared one.
+--environment runs the environment checks instead (v0.16.0 S5): --quick (the default) checks that the
+environment is there (its pyvenv.cfg and Python; a missing one is yours to create with your own tool),
+its Python version (any one passes), what Odoo's odoo-bin --version reports and the compose config;
+--full also checks that the database service runs (when it does not, the fix is setup-postgres) and
+logs in to PostgreSQL with Odoo's account. Prints PASS|FAIL|SKIP <check>=<value> per check, then
+environment_mode=<quick|full> and environment_failures=<n>; exit 1 when n > 0.
 '''
 
 
@@ -619,9 +576,7 @@ def main(arguments: list[str]) -> int:
         report.warn('proc', 'missing')
     if values is not None:
         conf_reader = sibling('odoo_addons_path')
-        python_ok = check_python(report, values, config.versions(), program)
-        if python_ok:
-            check_code_python(report, values, program)
+        python_ok = check_python(report, values, program)
         check_release(report, values, source_fix(values, found, config))
         check_module_series(report, values, config)
         conf_ok = check_conf(report, values, conf_reader, program)

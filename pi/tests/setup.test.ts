@@ -169,17 +169,17 @@ test("gentleShellHost: the launcher marker or an absolute GENTLE_PI_CONFIG_HOME"
 });
 
 const CHECKOUT = "/work/shop/code/shop";
+// v0.22.0 S5: no locks check; a missing environment (the user creates it) needs doctor.
 const STATUS = {
-  project: CHECKOUT, ready: ["workspace", "environment"], missing: ["locks", "database_service", "databases", "server"],
+  project: CHECKOUT, ready: ["workspace"], missing: ["environment", "database_service", "databases", "server"],
   checks: {
     workspace: { ready: true, detail: "/work/shop/oasis-workspace.toml" },
-    environment: { ready: true, detail: "/work/shop/.oasis/venv" },
-    locks: { ready: false, detail: "stale" },
+    environment: { ready: false, detail: "/work/shop/.oasis/venv" },
     database_service: { ready: false, detail: "stopped" },
     databases: { ready: false, detail: "unknown while the database service is stopped" },
     server: { ready: false, detail: "stopped" },
   },
-  next: `oasis --project ${CHECKOUT} bootstrap --apply`,
+  next: `oasis --project ${CHECKOUT} doctor`,
 };
 const PLAN = {
   format: "oasis-setup-plan", version: 1, checkout: CHECKOUT, complete: true, ready_to_apply: false,
@@ -204,10 +204,10 @@ test("formatSetupReport: the status checks, the plan's changes and open question
   assert.equal(formatSetupReport({ status: json(STATUS), plan: json(PLAN), overlay: "subagent overlay: x" }), [
     `oasis setup: ${CHECKOUT}`,
     "status (oasis status --json):",
-    "  ready: workspace, environment",
-    "  missing: locks (stale), database_service (stopped), databases (unknown while the database service is stopped), " +
-      "server (stopped)",
-    `  next: oasis --project ${CHECKOUT} bootstrap --apply`,
+    "  ready: workspace",
+    "  missing: environment (/work/shop/.oasis/venv), database_service (stopped), databases (unknown while the database " +
+      "service is stopped), server (stopped)",
+    `  next: oasis --project ${CHECKOUT} doctor`,
     "setup plan (oasis setup --plan --json): 2 changes, 2 open questions",
     "  - create /work/shop/config/odoo.conf (mode 0600)",
     "  - create the directory /work/shop/logs/",
@@ -220,12 +220,13 @@ test("formatSetupReport: the status checks, the plan's changes and open question
 
 test("formatSetupReport: a plan ready to apply, nothing to set up, a refusal and unreadable output", () => {
   const ready = { ...PLAN, ready_to_apply: true, questions: [], open: [] };
-  const done = { ...STATUS, ready: [...STATUS.ready, "locks"], missing: [], next: null,
+  const done = { ...STATUS, ready: ["workspace", "environment", "database_service", "databases", "server"], missing: [],
+    next: null,
     checks: { ...STATUS.checks, databases: { ready: true, detail: ["shop_dev_manual"] } } };
   const report = (status: Result, plan: Result) => formatSetupReport({ status, plan, overlay: "subagent overlay: x" });
   assert.equal(report(json(done), json(ready)).split("\n").slice(1).join("\n"), [
     "status (oasis status --json):",
-    "  ready: workspace, environment, locks",
+    "  ready: workspace, environment, database_service, databases, server",
     "  missing: none",
     "  next: none",
     "setup plan (oasis setup --plan --json): 2 changes",

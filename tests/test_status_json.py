@@ -1,7 +1,7 @@
 """`oasis status --json`: what is ready, what is missing and the next oasis command (v0.16.0 S3).
 
-The checkout is tests/test_setup.py's fixture, configured with `oasis setup --apply`, then the environment and the
-locks the user makes since setup creates neither (v0.22.0 S5: user_environment, with the fake uv); docker is
+The checkout is tests/test_setup.py's fixture, configured with `oasis setup --apply`, then the environment the user
+makes since setup never creates one (v0.22.0 S5: user_environment; status reads no locks); docker is
 a fake that answers `compose ps` with FAKE_PS and the database query with FAKE_DATABASES, and records every call,
 so nothing reaches a real service.
 """
@@ -26,7 +26,8 @@ case "$*" in
   *) exit 9 ;;
 esac
 '''
-CHECKS = ('workspace', 'environment', 'locks', 'database_service', 'databases', 'server')
+# v0.22.0 S5: no locks check (oasis never manages the Python environment).
+CHECKS = ('workspace', 'environment', 'database_service', 'databases', 'server')
 RUNNING = '{"Service":"db","State":"running","Health":"healthy"}\n'
 
 
@@ -84,17 +85,14 @@ class StatusJsonTests(unittest.TestCase):
         self.assertEqual(result.stdout, self.status('--json').stdout)
 
     def user_environment(self):
-        """What the user makes after setup --apply (v0.22.0 S5: setup creates neither): the environment
-        (.oasis/venv, as the fake uv venv makes one) and the locks (tools/locks.py compile, with the fake uv)."""
+        """What the user makes after setup --apply (v0.22.0 S5: setup never creates it): the environment
+        (.oasis/venv) with its pyvenv.cfg and Python."""
         environment = self.checkout / '.oasis/venv'
         (environment / 'bin').mkdir(parents=True)
         (environment / 'pyvenv.cfg').write_text('home = /usr/bin\n')
         (environment / 'bin/python').write_text('#!/bin/sh\necho 3.12\n')
         (environment / 'bin/python').chmod(0o755)
-        compiled = subprocess.run([sys.executable, '-B', str(ROOT / 'tools/locks.py'), 'compile',
-                                   str(self.checkout / '.oasis/config/requirements'), '3.12', 'oasis bootstrap --apply'],
-                                  capture_output=True, text=True, env=self.env)
-        self.assertEqual(compiled.returncode, 0, compiled.stderr)
+        return environment
 
     def test_a_configured_checkout_reports_each_step_and_the_next_command(self):
         applied = self.setup_cmd('--apply', '--community', str(self.source), '--no-enterprise', *test_setup.CREATE)
@@ -102,12 +100,12 @@ class StatusJsonTests(unittest.TestCase):
         self.user_environment()
         program = f'oasis --project {self.checkout}'
         status = self.status_json()
-        self.assertEqual(status['ready'], ['workspace', 'environment', 'locks'])
+        self.assertEqual(status['ready'], ['workspace', 'environment'])
         self.assertEqual(status['missing'], ['database_service', 'databases', 'server'])
         self.assertEqual(status['checks']['workspace'],
                          {'ready': True, 'detail': str(self.checkout / 'oasis-workspace.toml')})
         self.assertEqual(status['checks']['environment'], {'ready': True, 'detail': str(self.checkout / '.oasis/venv')})
-        self.assertEqual(status['checks']['locks'], {'ready': True, 'detail': 'current'})
+        self.assertNotIn('locks', status['checks'])
         self.assertEqual(status['checks']['database_service'], {'ready': False, 'detail': 'stopped'})
         self.assertEqual(status['checks']['databases'],
                          {'ready': False, 'detail': 'unknown while the database service is stopped'})
@@ -140,12 +138,6 @@ class StatusJsonTests(unittest.TestCase):
         self.assertEqual(status['checks']['databases'], {'ready': True, 'detail': ['shop_dev_manual', 'shop_test_x']})
         self.assertEqual(status['missing'], ['server'])
         self.assertEqual(status['next'], f'{program} start')
-        # A stale lock comes before the database: bootstrap.
-        requirements = self.checkout / '.oasis/config/requirements'
-        (requirements / 'runtime.in').write_text((requirements / 'runtime.in').read_text() + 'requests\n')
-        status = self.status_json()
-        self.assertEqual(status['checks']['locks'], {'ready': False, 'detail': 'stale'})
-        self.assertEqual(status['next'], f'{program} bootstrap --apply')
 
     def configured(self, *answers):
         applied = self.setup_cmd('--apply', '--community', str(self.source), '--no-enterprise', *test_setup.CREATE,
@@ -224,24 +216,29 @@ class StatusJsonTests(unittest.TestCase):
         self.assertEqual(status['checks']['server'], {'ready': True, 'detail': f'running pid {os.getpid()} port 8069'})
         self.assertIsNone(status['next'])
 
-    def test_a_lock_changed_by_hand_needs_doctor(self):
-        program = self.configured()
-        lock = self.checkout / '.oasis/config/requirements/dev.txt'
-        lock.write_text(lock.read_text() + '# edited\n')
+    def test_a_missing_environment_needs_doctor_and_the_locks_are_not_read(self):
+        # v0.22.0 S5: the user creates the environment (doctor's fix says so); requirement files and locks, edited,
+        # unreadable or absent, change nothing.
+        applied = self.setup_cmd('--apply', '--community', str(self.source), '--no-enterprise', *test_setup.CREATE)
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        program = shlex.join(['oasis', '--project', str(self.checkout)])
+        environment = self.checkout / '.oasis/venv'
+        self.env['FAKE_PS'] = RUNNING
         status = self.status_json()
-        self.assertEqual(status['checks']['locks'], {'ready': False, 'detail': 'edited'})
+        self.assertEqual(status['checks']['environment'], {'ready': False, 'detail': str(environment)})
         self.assertEqual(status['next'], f'{program} doctor')
-
-    @unittest.skipIf(os.geteuid() == 0, 'root reads any file')
-    def test_locks_that_cannot_be_read_are_unknown_in_one_json_object(self):
-        program = self.configured()
-        runtime_in = self.checkout / '.oasis/config/requirements/runtime.in'
-        runtime_in.chmod(0)
-        self.addCleanup(runtime_in.chmod, 0o644)
-        status = self.status_json()
-        self.assertEqual(status['checks']['locks'],
-                         {'ready': False, 'detail': f"unknown ([Errno 13] Permission denied: '{runtime_in}')"})
-        self.assertEqual(status['next'], f'{program} doctor')
+        self.user_environment()
+        (environment / 'bin/python').chmod(0o644)
+        self.assertEqual(self.status_json()['checks']['environment'], {'ready': False, 'detail': str(environment)})
+        (environment / 'bin/python').chmod(0o755)
+        expected = self.status_json()
+        self.assertEqual(expected['checks']['environment'], {'ready': True, 'detail': str(environment)})
+        self.assertEqual(expected['next'], f'{program} create-database --plan --json')
+        requirements = self.checkout / '.oasis/config/requirements'
+        requirements.mkdir(parents=True, exist_ok=True)
+        (requirements / 'dev.txt').write_text('# edited by hand\n')
+        (requirements / 'lock.sha256').write_text('0' * 64 + '  dev.txt\n')
+        self.assertEqual(self.status_json(), expected)
 
     def test_a_configuration_that_cannot_be_read_is_unknown_in_one_json_object(self):
         self.configured()

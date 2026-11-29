@@ -55,22 +55,9 @@ require_source() {
   fi
 }
 
-require_python_version() {
-  local python_version
-  if [[ ! -e "$PYTHON" ]]; then
-    printf 'Missing required local path: %s\n' "$PYTHON" >&2
-    return 1
-  fi
-  python_version=$("$PYTHON" -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")') || return $?
-  # The series' default for [tooling].environment; a named environment declares its own (config.py).
-  if [[ "$python_version" != "$PYTHON_VERSION" ]]; then
-    printf 'Python %s is required; found %s.\n' "$PYTHON_VERSION" "$python_version" >&2
-    return 2
-  fi
-}
-
-# The local paths, the Odoo source release and the Python version of the runtime, without running
-# Odoo (start --print-command); require_runtime also checks what odoo-bin --version reports.
+# The local paths and the Odoo source release of the runtime, without running Odoo (start --print-command);
+# require_runtime also checks what odoo-bin --version reports. The environment's Python may be any version
+# (v0.22.0 S5: oasis never chooses it; Odoo itself checks the Python it runs on).
 require_runtime_paths() {
   local path
   for path in "$PYTHON" "$ODOO_BIN" "$ODOO_CONFIG" "$COMPOSE_FILE" "$ENV_FILE"; do
@@ -80,7 +67,6 @@ require_runtime_paths() {
     fi
   done
   require_source
-  require_python_version
 }
 
 # The exact command a refusal names (a Tier B one's --confirm, tools/policy.py; the plan of
@@ -296,20 +282,6 @@ wait_for_database() {
 run_odoo() {
   odoo_config_arguments || return $?
   "$PYTHON" "$ODOO_BIN" "${ODOO_CONFIG_ARGUMENTS[@]}" "$@"
-}
-
-# Whether lock.sha256 matches the dependency inputs and locks. Its entries are relative to its
-# own directory (as tools/locks.py writes them, or `sha256sum ... > lock.sha256` run there).
-dependency_locks_current() {
-  [[ -f "$REQUIREMENTS_DIR/lock.sha256" ]] || return 1
-  (cd "$REQUIREMENTS_DIR" && sha256sum --check --strict lock.sha256 >/dev/null 2>&1)
-}
-
-run_audit() {
-  local root
-  local args=(--project-root "$PROJECT_ROOT" --requirements-dir "$REQUIREMENTS_DIR")
-  while IFS= read -r root; do args+=(--addon-root "$root"); done <<< "$ADDON_ROOTS"
-  exec "$PYTHON" "$(dirname "${BASH_SOURCE[0]}")/audit_dependencies.py" "${args[@]}" "$@"
 }
 
 database_psql() {

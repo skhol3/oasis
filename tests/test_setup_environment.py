@@ -203,5 +203,30 @@ class EnvironmentQuestionTests(unittest.TestCase):
                          (str(self.checkout / 'envs/shop'), '3.12'))
 
 
+@unittest.skipUnless(shutil.which('git'), 'git is required')
+class SetupMarkTests(unittest.TestCase):
+    """Moved from tests/test_adopted_environment.py (v0.22.0 T6 removed the locks and their drift checks)."""
+    setUp = test_setup.SetupTests.setUp
+    git = test_setup.SetupTests.git
+    odoo_source = test_setup.SetupTests.odoo_source
+    module = test_setup.SetupTests.module
+    setup_cmd = test_setup.SetupTests.setup_cmd
+    existing_environment = test_setup.SetupTests.existing_environment
+
+    def test_setup_never_marks_an_environment_nor_creates_one(self):
+        # v0.22.0 S5: setup creates no environment, so it marks none (the .oasis-created mark of earlier versions);
+        # an existing one is left as it is.
+        environment = self.existing_environment('shop', '3.12.3')
+        result = self.setup_cmd('--apply', '--environment', str(environment), '--community', str(self.source),
+                                '--no-enterprise')
+        self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
+        self.assertFalse((environment / '.oasis-created').exists())
+        (self.checkout / 'oasis-workspace.toml').unlink()
+        result = self.setup_cmd('--apply', '--community', str(self.source), '--no-enterprise', *test_setup.CREATE)
+        self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
+        self.assertFalse((self.checkout / '.oasis/venv').exists())
+        self.assertFalse(self.log.exists())
+
+
 if __name__ == '__main__':
     unittest.main()

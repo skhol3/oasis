@@ -105,6 +105,17 @@ class PrintCommandTests(menu.MenuFixture):
         self.assertIn("'", result.stdout)
         self.assert_no_side_effects()
 
+    def test_an_environment_of_a_non_default_python_prints_the_command(self):
+        # v0.22.0 S5: Python 3.14 (supported by 19.0, not its default 3.12) is accepted: no Python version check.
+        self.python.write_text(self.python.read_text().replace('echo 3.12', 'echo 3.14'))
+        for command in ('start', 'restart'):
+            with self.subTest(command=command):
+                result = self.run_in(self.root, command, '--print-command', '-d', 'cc_dev_coffee')
+                self.assertEqual((result.returncode, result.stdout, result.stderr),
+                                 (0, self.line('-c', str(self.conf), f'--http-port={self.port}', '-d', 'cc_dev_coffee'),
+                                  ''))
+                self.assert_no_side_effects()
+
     def test_start_prints_the_command_of_a_linked_worktree_without_secrets(self):
         self.linked_layout()
         with socket.socket() as holder:

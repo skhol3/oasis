@@ -72,8 +72,7 @@ while another checkout's server runs). It takes no `--confirm`: the Gentle Shell
 | Operation | Tier | Why | `--confirm` |
 | --- | --- | --- | --- |
 | `setup` | A | prints the plan of the configuration; changes nothing |  |
-| `setup --apply` | A | creates only the missing configuration and environment; rebuildable |  |
-| `bootstrap` | A | creates the virtual environment from the lock; rebuildable |  |
+| `setup --apply` | A | creates only the missing configuration; rebuildable |  |
 | `create-database --plan` | A | prints the questions of a new database (its name, dev, test or both, module, demo data, language and country) and, once answered, the dry run and --confirm command of each database; changes nothing |  |
 | `create-database --dry-run` | A | prints the database it would create, its kind, module, demo data, language and country; changes nothing |  |
 | `create-database` | B | creates a dev or test database with role accounts through Odoo, the one oasis command that creates a database: the user decides it, its name, module, demo data, language and country (drop-database moves it to the trash) | database name |
@@ -95,9 +94,8 @@ while another checkout's server runs). It takes no `--confirm`: the Gentle Shell
 | `module-info` | A | reads source; changes nothing |  |
 | `view-info` | A | reads source; changes nothing |  |
 | `xmlid-info` | A | reads source; changes nothing |  |
-| `audit-dependencies` | A | reads and reports; changes nothing |  |
 | `doctor` | A | reads and reports; changes nothing |  |
-| `doctor --environment` | A | checks the environment against its locks; reads and reports, changes nothing |  |
+| `doctor --environment` | A | checks the environment, the Odoo runtime and the database service; reads and reports, changes nothing |  |
 | `policy` | A | prints this policy table; changes nothing |  |
 | `gc` | A | lists leftover disposable test databases; changes nothing |  |
 | `gc --apply` | A | drops disposable test databases no live run holds; rebuildable |  |
