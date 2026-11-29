@@ -50,6 +50,37 @@ if "$environment"; then
   else fail "odoo_version=${odoo_version:-unavailable} expected=$ODOO_VERSION"
   fi
 fi
+# The dependencies the environment is missing, by name (v0.22.0 S6, tools/dependencies.py): the environment's Python
+# reads Odoo's requirements.txt, the project's requirement files and the external_dependencies of the checkout's
+# modules, the latter the way the series' Odoo reads them (tools/odoo_versions.py), compares the names with what is
+# installed there and installs nothing. An answer it does not print (an error of that Python) is unchecked.
+if "$environment"; then
+  versions="$(dirname "$0")/odoo_versions.py"
+  eval "manifest_names=($(python3 -I -B "$versions" "$ODOO_VERSION" manifest_names))"
+  dependency_args=(--environment "$PROJECT_ENVIRONMENT" --again "$again"
+    --odoo-requirements "$ODOO_SOURCE/requirements.txt" --project-requirements "$REQUIREMENTS_DIR")
+  for name in "${manifest_names[@]}"; do dependency_args+=(--manifest-name "$name"); done
+  if [[ "$(python3 -I -B "$versions" "$ODOO_VERSION" manifest_python_markers)" == true ]]; then
+    dependency_args+=(--manifest-markers)
+  fi
+  while IFS= read -r root; do
+    if [[ -n "$root" ]]; then dependency_args+=(--addons "$root"); fi
+  done <<< "$ADDON_ROOTS"
+  answered=0
+  dependencies=$("$PYTHON" -I -B "$(dirname "$0")/dependencies.py" "${dependency_args[@]}" 2>/dev/null) || answered=$?
+  if [[ "$answered" == 0 && "$dependencies" == "PASS dependencies" ]]; then
+    printf '%s\n' "$dependencies"
+  elif [[ "$answered" == 1 && "${dependencies%%$'\n'*}" =~ ^FAIL\ missing_dependencies=[1-9][0-9]*$
+          && "$dependencies" == *$'\n'* ]]; then
+    printf '%s\n' "$dependencies" >&2
+    failures=$((failures + 1))
+  else
+    fail "dependencies=unchecked"
+    fix "repair the environment $PROJECT_ENVIRONMENT with your own tool (uv or pip) so that $PYTHON runs tools/dependencies.py, then run $again"
+  fi
+else
+  printf 'SKIP dependencies=no_environment\n'
+fi
 if compose config -q >/dev/null 2>&1; then pass "compose_config=valid"
 else fail "compose_config=invalid"
 fi

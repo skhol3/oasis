@@ -477,7 +477,10 @@ Never starts services or prints file contents or values; it connects only to che
 
 --environment runs the environment checks instead (v0.16.0 S5): --quick (the default) checks that the
 environment is there (its pyvenv.cfg and Python; a missing one is yours to create with your own tool),
-its Python version (any one passes), what Odoo's odoo-bin --version reports and the compose config;
+its Python version (any one passes), what Odoo's odoo-bin --version reports, the dependencies the environment
+is missing, by name (Odoo's requirements.txt, the requirement files of the requirements directory and the
+modules' external_dependencies, read the way the series' Odoo reads them; nothing is installed, the fix names
+an install command for you to run) and the compose config;
 --full also checks that the database service runs (when it does not, the fix is setup-postgres) and
 logs in to PostgreSQL with Odoo's account. Prints PASS|FAIL|SKIP <check>=<value> per check, then
 environment_mode=<quick|full> and environment_failures=<n>; exit 1 when n > 0.

@@ -55,6 +55,7 @@ jobs:
         run: |
           python3 -B -m unittest -v \
             test_dev_users.DevelopmentUsersTests.test_the_runner_works_with_an_odoo_15_python \
+            test_dependencies.DependenciesTests.test_the_helper_runs_with_an_odoo_15_python \
             2>&1 | tee "$RUNNER_TEMP/odoo15-python.log"
           if grep -n 'skipped' "$RUNNER_TEMP/odoo15-python.log"; then
             echo '::error::an Odoo 15 Python test skipped: its interpreter was not found'

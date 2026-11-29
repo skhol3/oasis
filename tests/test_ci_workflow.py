@@ -42,6 +42,7 @@ class WorkflowTests(unittest.TestCase):
         # v0.22.0 S5: the audit and lock comparison tests went with audit-dependencies and the locks.
         self.assertEqual(names, [
             'test_dev_users.DevelopmentUsersTests.test_the_runner_works_with_an_odoo_15_python',
+            'test_dependencies.DependenciesTests.test_the_helper_runs_with_an_odoo_15_python',  # v0.22.0 S6
         ])
         for name in names:
             with self.subTest(test=name):

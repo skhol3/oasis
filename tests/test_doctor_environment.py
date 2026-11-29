@@ -19,6 +19,7 @@ import unittest
 import test_lifecycle as lifecycle
 
 ROOT = lifecycle.STAGE
+FAKE_DEPENDENCIES = 'echo "PASS dependencies"; exit 0'
 PROGRAMS = ('oasis',)
 MODES = ((), ('--quick',), ('--full',))
 
@@ -31,7 +32,9 @@ class DoctorEnvironmentTests(unittest.TestCase):
         S2) with FAKE_CONNECTION, ready by default."""
         self.python.write_text(self.python.read_text().replace(
             'if [ "$2" = "--version" ]; then',
-            'case "$3" in */db_account.py) echo "${FAKE_CONNECTION:-ready}"; exit 0 ;; esac\n'
+            'case "$3" in */db_account.py) echo "${FAKE_CONNECTION:-ready}"; exit 0 ;;\n'
+            # The missing dependencies (tools/dependencies.py, v0.22.0 S6): none, unless a test answers otherwise.
+            f'  */dependencies.py) {FAKE_DEPENDENCIES} ;; esac\n'
             'if [ "$2" = "--version" ]; then'))
 
     def test_missing_runtime_files_are_counted_failures(self):
@@ -61,7 +64,7 @@ class DoctorEnvironmentTests(unittest.TestCase):
 
     def expected_quick_output(self, python='3.12'):
         return (f'PASS environment={self.python.parent.parent}\nPASS python_version={python}\n'
-                'PASS odoo_version=19.0\nPASS compose_config=valid\n'
+                'PASS odoo_version=19.0\nPASS dependencies\nPASS compose_config=valid\n'
                 'SKIP postgres_connection=use_--full\nenvironment_mode=quick\nenvironment_failures=0\n')
 
     def cli(self, program, *args, project=None):
@@ -108,13 +111,13 @@ class DoctorEnvironmentTests(unittest.TestCase):
                f'pip), then run {shlex.join(["oasis", "--project", str(self.root), "doctor", "--environment"])}\n')
         observed = self.observe(*MODES)
         self.assertEqual(observed['oasis', ()][:3], (
-            1, 'PASS compose_config=valid\nSKIP postgres_connection=use_--full\nenvironment_mode=quick\n'
-               'environment_failures=1\n', fix))
+            1, 'SKIP dependencies=no_environment\nPASS compose_config=valid\nSKIP postgres_connection=use_--full\n'
+               'environment_mode=quick\nenvironment_failures=1\n', fix))
         self.running_database()
         code, stdout, stderr, log = self.cli('oasis', 'doctor', '--environment', '--full')
         self.assertEqual((code, stdout, stderr), (
-            1, 'PASS compose_config=valid\nPASS postgres_service=running\nenvironment_mode=full\n'
-               'environment_failures=1\n', fix))
+            1, 'SKIP dependencies=no_environment\nPASS compose_config=valid\nPASS postgres_service=running\n'
+               'environment_mode=full\nenvironment_failures=1\n', fix))
         self.assertNotIn('odoo ', log)
         # An environment without its Python is incomplete (one without pyvenv.cfg is refused by the configuration).
         environment.mkdir()
@@ -123,8 +126,8 @@ class DoctorEnvironmentTests(unittest.TestCase):
                       'tool (uv or pip): it has no executable bin/python; then run '
                       f'{shlex.join(["oasis", "--project", str(self.root), "doctor", "--environment"])}\n')
         self.assertEqual(self.cli('oasis', 'doctor', '--environment')[:3], (
-            1, 'PASS compose_config=valid\nSKIP postgres_connection=use_--full\nenvironment_mode=quick\n'
-               'environment_failures=1\n', incomplete))
+            1, 'SKIP dependencies=no_environment\nPASS compose_config=valid\nSKIP postgres_connection=use_--full\n'
+               'environment_mode=quick\nenvironment_failures=1\n', incomplete))
 
     def test_failures_are_counted_and_exit_1(self):
         # An Odoo runtime of another series is one counted failure (before: a refusal with exit 2).
@@ -148,7 +151,7 @@ class DoctorEnvironmentTests(unittest.TestCase):
         code, stdout, stderr, log = observed['oasis', ('--full',)]
         self.assertEqual((code, stdout, stderr), (0, (
             f'PASS environment={self.python.parent.parent}\nPASS python_version=3.12\nPASS odoo_version=19.0\n'
-            'PASS compose_config=valid\nPASS postgres_service=running\nPASS postgres_connection=ready\n'
+            'PASS dependencies\nPASS compose_config=valid\nPASS postgres_service=running\nPASS postgres_connection=ready\n'
             'environment_mode=full\nenvironment_failures=0\n'), ''))
         self.assertNotIn('uv ', log)
         self.env['FAKE_CONNECTION'] = 'authentication_failed'
@@ -185,6 +188,8 @@ class DoctorEnvironmentTests(unittest.TestCase):
         self.assertTrue(stdout.startswith(f'Usage: {ROOT / "oasis"} doctor [--environment [--quick|--full]]\n'), stdout)
         text = ' '.join(stdout.split())
         self.assertIn('--environment runs the environment checks instead', text)
+        # v0.22.0 S6: what the environment is missing, by name; nothing is installed.
+        self.assertIn('the dependencies the environment is missing, by name', text)
         # v0.21.0 S7: the deprecated alias is gone from the help; v0.22.0 S5: so are the locks and bootstrap.
         for gone in ('check-environment', 'bootstrap', 'locks', 'lock.sha256', 'uv,', 'virtualenv', 'code_python'):
             self.assertNotIn(gone, text)
@@ -198,6 +203,84 @@ class DoctorEnvironmentTests(unittest.TestCase):
                         ''))
                     # doctor itself still runs there (one FAIL configuration).
                     self.assertTrue(self.cli(program, 'doctor', project=plain)[1].startswith('FAIL configuration='))
+
+
+class DependencyCheckTests(unittest.TestCase):
+    """The dependency check of doctor --environment (v0.22.0 S6) with the environment's Python: the fake one hands
+    tools/dependencies.py to a real environment (`python3 -m venv --without-pip`, nothing installed)."""
+    setUp = lifecycle.LifecycleTests.setUp
+    prepare = DoctorEnvironmentTests.prepare
+    running_database = DoctorEnvironmentTests.running_database
+    cli = DoctorEnvironmentTests.cli
+
+    def real_environment(self):
+        venv = tempfile.TemporaryDirectory(prefix='oasis-dependencies-')
+        self.addCleanup(venv.cleanup)
+        subprocess.run([sys.executable, '-m', 'venv', '--without-pip', venv.name], check=True)
+        self.prepare()
+        self.python.write_text(self.python.read_text().replace(
+            FAKE_DEPENDENCIES, f'exec {shlex.quote(venv.name)}/bin/python "$@"'))
+        (self.source / 'requirements.txt').write_text(
+            "lxml==5.2.1 ; python_version >= '3.0'\npypiwin32 ; sys_platform == 'win32'\n")
+        (self.root / 'coffee/__manifest__.py').write_text(
+            "{'external_dependencies': {'python': [\"pywin-oasis ; sys_platform == 'win32'\"], "
+            "'bin': ['wkhtml-oasis-test']}}\n")
+        (self.root / 'tea').mkdir()
+        (self.root / 'tea/__openerp__.py').write_text("{'external_dependencies': {'python': ['tea-oasis']}}\n")
+
+    def expected(self, *names):
+        environment = self.python.parent.parent
+        again = shlex.join(['oasis', '--project', str(self.root), 'doctor', '--environment'])
+        python = shlex.quote(str(self.python))
+        listed = ' '.join(name for name, _where in names)
+        return (f'FAIL missing_dependencies={len(names) + 1}\n'
+                + ''.join(f'  missing: {name} ({where})\n' for name, where in names)
+                + f'  fix: install the Python distributions above into {environment} with your own tool, for example '
+                  f'uv pip install --python {python} {listed} or {python} -m pip install {listed}; then run {again}\n'
+                  '  missing_bin: wkhtml-oasis-test (coffee manifest)\n'
+                  f'  fix: install wkhtml-oasis-test with the system package manager, then run {again}\n')
+
+    def test_the_missing_names_are_a_counted_failure(self):
+        self.real_environment()
+        self.running_database()
+        for mode in MODES:
+            with self.subTest(mode=mode):
+                code, stdout, stderr, log = self.cli('oasis', 'doctor', '--environment', *mode)
+                self.assertEqual(code, 1)
+                self.assertIn('PASS odoo_version=19.0\nPASS compose_config=valid\n', stdout)
+                self.assertTrue(stdout.endswith('environment_failures=1\n'), stdout)
+                self.assertTrue(stderr.startswith(self.expected(('lxml', 'requirements.txt'))), stderr)
+                # Nothing is installed: no package tool runs.
+                self.assertNotIn('pip', log)
+                self.assertNotIn('uv ', log)
+
+    def test_the_series_decides_how_manifests_are_read(self):
+        # 15.0 reads __openerp__.py too and requires a manifest entry whatever its marker (tools/odoo_versions.py).
+        self.real_environment()
+        lifecycle.use_odoo_15(self)
+        code, stdout, stderr, _log = self.cli('oasis', 'doctor', '--environment')
+        self.assertEqual(code, 1)
+        self.assertTrue(stdout.endswith('environment_failures=1\n'), stdout)
+        self.assertTrue(stderr.startswith(self.expected(
+            ('lxml', 'requirements.txt'), ('pywin-oasis', 'coffee manifest'), ('tea-oasis', 'tea manifest'))), stderr)
+
+    def test_an_answer_the_check_does_not_read_is_unchecked(self):
+        # The environment's Python failed (a traceback, an old Python): one counted FAIL, never a PASS.
+        self.prepare()
+        for answer in ('exit 0', 'echo "PASS dependencies"; exit 1', 'echo Traceback; exit 1',
+                       'echo "FAIL missing_dependencies=x"; exit 1', 'echo "PASS dependencies now"; exit 0'):
+            with self.subTest(answer=answer):
+                text = self.python.read_text()
+                self.python.write_text(text.replace(FAKE_DEPENDENCIES, answer))
+                code, stdout, stderr, _log = self.cli('oasis', 'doctor', '--environment')
+                self.python.write_text(text)
+                self.assertEqual(code, 1)
+                self.assertNotIn('PASS dependencies', stdout)
+                self.assertTrue(stdout.endswith('environment_failures=1\n'), stdout)
+                again = shlex.join(['oasis', '--project', str(self.root), 'doctor', '--environment'])
+                self.assertEqual(stderr, (
+                    f'FAIL dependencies=unchecked\n  fix: repair the environment {self.python.parent.parent} with your '
+                    f'own tool (uv or pip) so that {self.python} runs tools/dependencies.py, then run {again}\n'))
 
 
 if __name__ == '__main__':
