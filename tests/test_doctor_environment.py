@@ -38,7 +38,8 @@ class DoctorEnvironmentTests(unittest.TestCase):
         # v0.22.0 S5 (T6 verifier B1): without odoo.conf, the env file, compose or odoo-bin the environment checks
         # never end with environment_failures=0; each missing file is one FAIL naming it.
         self.prepare()
-        names = {'config': self.root / 'dev/odoo.conf', 'env': self.root / 'dev' / ('.' + 'env')}
+        names = {'config': self.root / 'dev/odoo.conf', 'env': self.root / 'dev' / ('.' + 'env'),
+                 'compose': self.root / 'dev/compose.yml', 'odoo-bin': self.source / 'odoo-bin'}
         for label, path in names.items():
             text = path.read_text()
             path.unlink()
