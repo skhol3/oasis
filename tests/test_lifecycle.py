@@ -232,6 +232,11 @@ exit 0
 ''')
         self.python.chmod(0o755)
         docker.chmod(0o755)
+        # systemctl as tests/test_setup.py fakes it (docker.socket and docker.service inactive unless FAKE_DOCKER_SOCKET
+        # / FAKE_DOCKER_SERVICE say otherwise): doctor's port check never depends on the machine's docker units.
+        import test_setup
+        (self.bindir / 'systemctl').write_text(test_setup.SYSTEMCTL)
+        (self.bindir / 'systemctl').chmod(0o755)
         self.env = {**os.environ, 'PATH': str(self.bindir) + ':' + os.environ['PATH'],
                     'FAKE_LOG': str(self.commands), 'PYTHONDONTWRITEBYTECODE': '1',
                     'OASIS_TOOLS_DIR': str(STAGE / 'tools'),

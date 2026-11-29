@@ -33,8 +33,11 @@ Usage:
 
 The fix asks docker which container publishes the port odoo.conf names before it offers the Tier B recreate (v0.22.0
 S7): the volume recreate only for a container of the compose file's own project; another container, or a port no
-container publishes (another process), is named with the port to change; when docker does not answer, both fixes.
-containers() reads only each container's name, state, labels and port bindings (setup's port choice uses it too).
+container publishes (another process), is named with the port to change; when docker does not answer, or is down
+with its systemd socket waiting (never started, as setup), both fixes. The project is the one docker compose labels
+the containers with (label_project: its name normalized as compose does). containers() reads only each container's
+name, state, labels and port bindings (setup's port choice uses it too); a container removed between docker ps and
+docker inspect is left out, not a failure.
 
 A value this reader cannot read as docker compose does is never passed on: exports refuses it (exit 2,
 naming the file and the variable) rather than giving Odoo another credential. Nothing here prints a value
@@ -48,6 +51,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 
@@ -87,7 +91,24 @@ class DockerUnavailable(Exception):
     """docker did not list its containers; the message says why, never what docker printed."""
 
 
-def docker(arguments) -> str:
+def docker_waiting() -> bool:
+    """Whether docker is down while its systemd socket would start it on demand: any docker call would start it
+    (v0.22.0 S7: neither setup nor doctor starts docker). Never with DOCKER_HOST, which names another daemon."""
+    if os.environ.get('DOCKER_HOST') or not shutil.which('systemctl'):
+        return False
+
+    def state(unit):
+        try:
+            return subprocess.run(['systemctl', 'is-active', unit], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                  stdin=subprocess.DEVNULL, universal_newlines=True, timeout=10).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            return ''
+    return state('docker.socket') == 'active' and state('docker.service') != 'active'
+
+
+def docker(arguments, partial=False) -> str:
+    """What docker prints; with partial, also when it fails after printing something (an inspect of several ids, one
+    of them removed meanwhile, prints the others and exits 1)."""
     try:
         result = subprocess.run(['docker', *arguments], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                 stdin=subprocess.DEVNULL, universal_newlines=True, timeout=DOCKER_TIMEOUT)
@@ -95,7 +116,7 @@ def docker(arguments) -> str:
         raise DockerUnavailable('docker is not on PATH') from None
     except (OSError, subprocess.SubprocessError):
         raise DockerUnavailable('docker did not answer') from None
-    if result.returncode != 0:
+    if result.returncode != 0 and not (partial and result.stdout.strip()):
         raise DockerUnavailable('docker did not answer')
     return result.stdout
 
@@ -103,10 +124,14 @@ def docker(arguments) -> str:
 def containers() -> list:
     """[(name, compose project or None, running, {host port...})] of every container docker knows, running or not
     (`docker ps -aq`, then `docker inspect` of their port bindings: the ports each publishes when it runs). Raises
-    DockerUnavailable when docker does not answer."""
+    DockerUnavailable when docker does not answer, or is down and its socket would start it (docker_waiting)."""
+    if docker_waiting():
+        raise DockerUnavailable('docker is not running (its socket would start it on demand)')
     ids = docker(['ps', '-aq', '--no-trunc']).split()
     found = []
-    for line in (docker(['inspect', '--format', INSPECT, *ids]).splitlines() if ids else ()):
+    for line in (docker(['inspect', '--format', INSPECT, *ids], partial=True).splitlines() if ids else ()):
+        if not line.strip():
+            continue
         try:
             name, running, labels, bindings = (json.loads(field) for field in line.split('\t'))
         except ValueError:
@@ -432,14 +457,30 @@ def recreate_command(compose, program, root) -> str:
     return ' '.join(shlex.quote(word) for word in command)
 
 
-def port_owner(port, env_file, compose):
-    """None when a running container of the compose file's project publishes port (COMPOSE_PROJECT_NAME of the env
-    file, else the file's top-level name, as docker compose reads them), else who holds it instead: the container
-    that publishes it, or another process. Raises DockerUnavailable."""
+def normalized_project(name):
+    """A project name as docker compose normalizes it (compose-go loader.NormalizeProjectName): lowercase, only
+    [a-z0-9_-] kept, no leading _ or -."""
+    return ''.join(re.findall(r'[a-z0-9_-]', name.lower())).lstrip('_-')
+
+
+def label_project(env_file, compose):
+    """The com.docker.compose.project label docker compose gives the compose file's containers, or None: the env
+    file's COMPOSE_PROJECT_NAME when set, which compose refuses unless it is normalized already (None then), else the
+    file's top-level name, normalized."""
     try:
-        project = env_values(env_file, ['COMPOSE_PROJECT_NAME']).get('COMPOSE_PROJECT_NAME') or compose_project(compose)
+        name = env_values(env_file, ['COMPOSE_PROJECT_NAME']).get('COMPOSE_PROJECT_NAME')
+        if name:
+            return name if normalized_project(name) == name else None
+        name = compose_project(compose)
     except (AccountError, OSError, UnicodeError):
-        project = None
+        return None
+    return normalized_project(name) or None if name else None
+
+
+def port_owner(port, env_file, compose):
+    """None when a running container of the compose file's project (label_project) publishes port, else who holds it
+    instead: the container that publishes it, or another process. Raises DockerUnavailable."""
+    project = label_project(env_file, compose)
     running = [(name, label) for name, label, live, ports in containers() if live and port in ports]
     if project is not None and any(label == project for _name, label in running):
         return None
@@ -500,9 +541,10 @@ def authentication_fix(conf, env_file, compose, program, root) -> str:
                 f'with the account of {env_file} (Tier B: it deletes every database of the service); if it is not, '
                 f'stop it or {move}; then run {program} doctor again')
     if owner is not None:
+        setup_postgres = ' '.join(shlex.quote(word) for word in (program, '--project', str(root), 'setup-postgres'))
         return (f'the PostgreSQL that {conf} names ({where}) refuses the account Odoo uses, and it is not the service '
                 f'of {compose}: {owner}: stop it, or {move}; then run '
-                f'{shlex.join([program, "--project", str(root), "setup-postgres"])} and {program} doctor again')
+                f'{setup_postgres} and {program} doctor again')
     return (f'the PostgreSQL that {conf} names refuses the account Odoo uses: its volume was initialized with other '
             f'credentials than {env_file}; {recreate_command(compose, program, root)} recreates it with them '
             '(Tier B: it deletes every database of the service)')

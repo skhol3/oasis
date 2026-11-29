@@ -25,6 +25,8 @@ import test_lifecycle as lifecycle
 import test_setup
 from test_setup_ports import container
 
+INSPECT = '{{json .Name}}\t{{json .State.Running}}\t{{json .Config.Labels}}\t{{json .HostConfig.PortBindings}}'
+
 ROOT = lifecycle.STAGE
 ACCOUNT = ROOT / 'tools' / 'db_account.py'
 MARKER = 'credentials-must-not-print-this'
@@ -427,15 +429,67 @@ class AuthenticationFixTests(unittest.TestCase):
         self.assertIn('recreates it with them (Tier B', self.fix(ports))
         # docker does not answer: both fixes, as for a mapping oasis cannot read.
         self.env['FAKE_DOCKER_FAIL'] = '1'
+        self.assertEqual(self.fix(ports), self.unasked('docker did not answer'))
+
+    def unasked(self, why):
+        """The fix when oasis could not ask docker who publishes port 6001: both fixes."""
         recreate = shlex.join(['oasis', '--project', str(self.scratch), 'recreate-postgres-volume', '--confirm',
                                'cc-shop'])
-        self.assertEqual(self.fix(ports), (
-            f'the PostgreSQL that {self.conf} names (db_host 127.0.0.1, db_port 6001) refuses the account Odoo uses, and '
-            'oasis could not ask docker which container publishes port 6001 (docker did not answer), so it cannot tell '
-            f'whether that server is the service of {self.compose}: if it is, {recreate} recreates its volume with the '
-            f'account of {self.env_file} (Tier B: it deletes every database of the service); if it is not, stop it or '
-            f'publish another free port to 5432 in {self.compose} and set the same db_port in {self.conf}; then run '
-            'oasis doctor again\n'))
+        return (f'the PostgreSQL that {self.conf} names (db_host 127.0.0.1, db_port 6001) refuses the account Odoo uses, '
+                f'and oasis could not ask docker which container publishes port 6001 ({why}), so it cannot tell whether '
+                f'that server is the service of {self.compose}: if it is, {recreate} recreates its volume with the '
+                f'account of {self.env_file} (Tier B: it deletes every database of the service); if it is not, stop it '
+                f'or publish another free port to 5432 in {self.compose} and set the same db_port in {self.conf}; then '
+                'run oasis doctor again\n')
+
+    def test_the_port_owner_reads_project_names_and_bindings_as_docker_writes_them(self):
+        # v0.22.0 T9 review (L25): compose's project name, docker's own shapes, a race and a docker never started.
+        ports = "    ports:\n      - '127.0.0.1:6001:5432'\n"
+        recreated = 'recreates it with them (Tier B'
+        other = f'and it is not the service of {self.compose}: '
+        ours = container('cc-shop-db-1', 6001, running=True, project='cc-shop')
+        # The compose file's name is normalized as compose-go's NormalizeProjectName does (lowercase, only
+        # [a-z0-9_-], no leading _ or -): its containers carry the label cc-shop.
+        self.compose.write_text(f'name: _CC-Shop!\nservices:\n  db:\n    image: postgres:17\n{ports}')
+        self.assertIn(recreated, self.fix(None))
+        # COMPOSE_PROJECT_NAME is used only as written: compose refuses one that is not normalized already.
+        self.env['FAKE_CONTAINERS'] = container('mine-db-1', 6001, running=True, project='mine')
+        self.env_file.write_text(f'ODOO_DB_USER=oasis_cc\nODOO_DB_PASSWORD={MARKER}\nCOMPOSE_PROJECT_NAME=Mine\n')
+        self.assertIn(other + 'port 6001 is published by the container mine-db-1 (compose project mine)',
+                      self.fix(ports))
+        self.env_file.write_text(f'ODOO_DB_USER=oasis_cc\nODOO_DB_PASSWORD={MARKER}\n')
+        # A HostPort range publishes every port in it; null labels and bindings publish nothing.
+        nothing = '\t'.join(['"/bare"', 'true', 'null', 'null'])
+        ranged = '\t'.join(['"/zuma_db_dev"', 'true', '{"com.docker.compose.project": "zuma"}',
+                            '{"5432/tcp": [{"HostIp": "", "HostPort": "6000-6002"}], "80/tcp": null}'])
+        for containers, expected in (
+                (nothing, other + 'no docker container publishes port 6001, so another process listens on it'),
+                (nothing + '\n' + ranged, other + 'port 6001 is published by the container zuma_db_dev (compose project zuma)'),
+                ('"/half"\ttrue', self.unasked('docker inspect printed what oasis does not read'))):
+            with self.subTest(containers=containers):
+                self.env['FAKE_CONTAINERS'] = containers
+                self.assertIn(expected, self.fix(ports))
+        # A container removed between docker ps and docker inspect: inspect lists the others and exits 1.
+        race = self.scratch / 'race'
+        race.mkdir()
+        (race / 'docker').write_text('#!/bin/sh\ncase "$1" in\n  ps) printf "kept\\ngone\\n" ;;\n'
+                                     '  inspect) printf "%s\\n" "$FAKE_CONTAINERS"; echo "Error: No such object: gone" >&2;'
+                                     ' exit 1 ;;\nesac\n')
+        (race / 'docker').chmod(0o755)
+        path = self.env['PATH']
+        self.env.update(PATH=f'{race}:{path}', FAKE_CONTAINERS=ours)
+        self.assertIn(recreated, self.fix(ports))
+        # docker not on PATH (no systemctl either): unasked.
+        self.env['PATH'] = str(self.scratch / 'race-empty')
+        self.assertEqual(self.fix(ports), self.unasked('docker is not on PATH'))
+        # docker down with its socket waiting (as setup checks): never asked, so never started.
+        log = self.scratch / 'docker.log'
+        self.env.update(PATH=path, FAKE_DOCKER_LOG=str(log), FAKE_DOCKER_SOCKET='active', FAKE_DOCKER_SERVICE='inactive')
+        self.assertEqual(self.fix(ports), self.unasked('docker is not running (its socket would start it on demand)'))
+        self.assertFalse(log.exists())
+        self.env['FAKE_DOCKER_SERVICE'] = 'active'
+        self.assertIn(recreated, self.fix(ports))
+        self.assertEqual(log.read_text(), f'docker ps -aq --no-trunc\ndocker inspect --format {INSPECT} fake\n')
 
 
 class LaunchTests(unittest.TestCase):
@@ -609,6 +663,14 @@ class EnvironmentConnectionTests(unittest.TestCase):
             f'project zuma): stop it, or publish another free port to 5432 in {compose} and set the same db_port in '
             f'{conf}; then run {shlex.join(["oasis", "--project", str(self.root), "setup-postgres"])} and oasis doctor '
             'again\n'), result.stderr)
+        # docker down with its socket waiting (L25): doctor does not list the containers, which would start it.
+        self.commands.unlink(missing_ok=True)
+        self.env.update(FAKE_DOCKER_SOCKET='active', FAKE_DOCKER_SERVICE='inactive')
+        result = self.doctor_environment('--full')
+        self.assertIn('could not ask docker which container publishes port 6001 (docker is not running (its socket '
+                      'would start it on demand))', result.stderr)
+        self.assertNotIn('docker ps -aq', self.commands.read_text())
+        self.assertNotIn('docker inspect', self.commands.read_text())
         self.env['FAKE_CONNECTION'] = 'ready'
         result = self.doctor_environment('--full')
         self.assertIn('PASS postgres_connection=ready\n', result.stdout)
@@ -867,6 +929,19 @@ class OldPythonSourceTests(unittest.TestCase):
         tree = ast.parse((ROOT / 'tools/db_account.py').read_text(encoding='utf-8'))
         self.assertTrue(any(isinstance(n, ast.ImportFrom) and n.module == '__future__'
                             and [a.name for a in n.names] == ['annotations'] for n in tree.body))
+
+    def test_db_account_calls_nothing_newer_than_python_3_7(self):
+        # L25: no Python 3.7 is at hand to run it with (3.8 already has shlex.join), so the source is checked: 3.7's
+        # grammar, and none of the standard library calls added in 3.8 or 3.9 that this module could reach for.
+        import ast
+        tree = ast.parse((ROOT / 'tools/db_account.py').read_text(encoding='utf-8'), feature_version=(3, 7))
+        newer = {('shlex', 'join'), ('math', 'prod'), ('math', 'isqrt'), ('functools', 'cached_property'),
+                 ('importlib', 'metadata'), ('os', 'waitstatus_to_exitcode'), ('random', 'randbytes')}
+        found = sorted({(node.value.id, node.attr) for node in ast.walk(tree) if isinstance(node, ast.Attribute)
+                        and isinstance(node.value, ast.Name) and (node.value.id, node.attr) in newer}
+                       | {('str', node.attr) for node in ast.walk(tree) if isinstance(node, ast.Attribute)
+                          and node.attr in ('removeprefix', 'removesuffix')})
+        self.assertEqual(found, [])
 
 
 if __name__ == '__main__':

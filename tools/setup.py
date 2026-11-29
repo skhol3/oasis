@@ -60,7 +60,6 @@ import os
 from pathlib import Path
 import re
 import secrets
-import shutil
 import socket
 import subprocess
 import sys
@@ -863,16 +862,7 @@ def docker_ports() -> tuple[set, str | None]:
     """(the host ports docker's containers publish, running or not; why they are unchecked, or None) (v0.22.0 S7: a
     port free on 127.0.0.1 may be a stopped container's, or one docker starts later). docker is never started: a
     systemd socket that would start it on demand while its service is down leaves them unchecked, as does a docker
-    that does not answer (db_account.containers)."""
-    if not os.environ.get('DOCKER_HOST') and shutil.which('systemctl'):
-        def state(unit):
-            try:
-                return subprocess.run(['systemctl', 'is-active', unit], capture_output=True, text=True,
-                                      timeout=10).stdout.strip()
-            except (OSError, subprocess.SubprocessError):
-                return ''
-        if state('docker.socket') == 'active' and state('docker.service') != 'active':
-            return set(), 'docker is not running (its socket would start it on demand)'
+    that does not answer (db_account.containers and docker_waiting, which doctor's fix uses too)."""
     try:
         return {port for container in db_account.containers() for port in container[3]}, None
     except db_account.DockerUnavailable as exc:
