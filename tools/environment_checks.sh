@@ -53,7 +53,7 @@ if "$environment"; then
   else
     fail "odoo_version=${odoo_version:-unavailable} expected=$ODOO_VERSION"
     # Why odoo-bin could not tell (v0.22.0 field run): its last error line, often a package the environment lacks.
-    if [[ -n "$version_error" ]]; then
+    if [[ -z "$odoo_version" && -n "$version_error" ]]; then
       fix "$PYTHON $ODOO_BIN --version failed: $version_error; install what it names in the environment with your own tool (uv or pip), then run $again"
     fi
   fi
