@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Starts this checkout's database service, its PostgreSQL (v0.16.0 S1, S6; v0.20.0 S13 renamed it from start-database,
 # whose alias v0.21.0 S7 removed): `docker compose up -d --wait` of
-# [tooling].db_service with the compose file and the env file of the checkout's series, under the
+# the series section's db_service with the compose file and the env file of the checkout's series, under the
 # cross-checkout lock, exactly as every database command starts it (common.sh wait_for_database), and
 # prints one line. Tier A in the agent policy (tools/policy.py): an agent runs it alone; `stop --database`
 # stops the service again. It is the command setup's next steps, `status --json` and doctor name, because an
 # agent harness may refuse a command that names an env file: no output of this command names the env file's
 # path. docker compose's own output is printed only when it fails, with that path replaced by
-# [tooling].env_file; oasis's own WARNING lines are kept on stderr.
+# series."<x.y>".env_file; oasis's own WARNING lines are kept on stderr.
 set -Eeuo pipefail
 source "$(dirname "$0")/oasis_env.sh"
 usage() {
@@ -15,7 +15,7 @@ usage() {
 }
 if [[ $# == 1 && ${1:-} == --help ]]; then
   usage
-  printf '%s\n' 'Starts the database service of this checkout (docker compose up -d --wait of [tooling].db_service, with' \
+  printf '%s\n' 'Starts the database service of this checkout (docker compose up -d --wait of the series section'"'"'s db_service, with' \
     'the compose file and the env file of its configuration, under the lock the checkouts sharing that compose' \
     'file take) and waits until it runs; prints one line, and names no env file. stop --database stops it.'
   exit 0
@@ -30,13 +30,13 @@ if [[ ! -e "$COMPOSE_FILE" ]]; then
   exit 1
 fi
 if [[ ! -e "$ENV_FILE" ]]; then
-  printf 'ERROR: the env file of this checkout ([tooling].env_file) is missing: %s creates it.\n' \
+  printf 'ERROR: the env file of this checkout (series."%s".env_file) is missing: %s creates it.\n' "$ODOO_VERSION" \
     "$(confirm_command setup --apply)" >&2
   exit 1
 fi
 status=0
 output=$(wait_for_database 2>&1) || status=$?
-output=${output//"$ENV_FILE"/[tooling].env_file}
+output=${output//"$ENV_FILE"/series.\"$ODOO_VERSION\".env_file}
 if (( status != 0 )); then
   if [[ -n "$output" ]]; then
     printf '%s\n' "$output" >&2

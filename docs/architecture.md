@@ -6,7 +6,7 @@ checks the command and the project, then runs `tools/<command>`. The bash guard 
 Shell: it checks the agent's bash commands before they run. An agent in another harness and a person at a
 terminal have no guard, so each Tier B script refuses to run without `--confirm <exact name>`.
 
-This page describes the tree as of v0.21.0. The [Known growth problems](#known-growth-problems) are
+This page describes the tree as of v0.22.0. The [Known growth problems](#known-growth-problems) are
 follow-ups, not plans.
 
 ## Layers and call direction
@@ -31,19 +31,19 @@ follow-ups, not plans.
  │ 4. exec bash tools/<command> with OASIS_PROJECT_ROOT, OASIS_ENTRYPOINT      │
  └──────────────────────────────────────┬──────────────────────────────────────┘
                                         v
- tools/<command>  (29 bash files, found by file name)
+ tools/<command>  (27 bash files, found by file name)
    ├─ thin, 3-4 lines: exec python3 -I -B tools/<module>.py      (10 commands)
    └─ bash logic: source common.sh (→ oasis_env.sh, config.py),
-      server_args.sh, compact.sh; then Python helpers         (19 commands)
+      server_args.sh, compact.sh; then Python helpers         (17 commands)
                                         v
- tools/*.py helpers: config.py, runtime_state.py, db_account.py, ... (32 files)
+ tools/*.py helpers: config.py, runtime_state.py, db_account.py, ... (27 files)
                                         | read
                                         v
  configuration (table below)
                                         | run
                                         v
  runtime: docker compose (the PostgreSQL service; psql runs inside it),
-          the project's Python environment, odoo-bin, uv (bootstrap, setup)
+          the project's Python environment (the user's: oasis never creates it), odoo-bin
 
  off to the side
    install.sh: git archive of HEAD → ~/.agents/skills/oasis, without AGENTS.md, .gitignore,
@@ -54,13 +54,14 @@ follow-ups, not plans.
 
 | File | Where | Read by |
 | --- | --- | --- |
-| Machine `config.toml` | `$XDG_CONFIG_HOME/oasis/config.toml`, else `~/.config/oasis/config.toml` | `config.py` |
 | `oasis-workspace.toml` | At or above the checkout (a linked worktree may use its main checkout's) | `config.py`; `pi/lib/project.ts` only finds it |
 | `oasis-checkout.toml` | The checkout | `config.py` |
-| Project `.env` | `[tooling].env_file` | `db_account.py`, docker compose |
-| `odoo.conf` | `[tooling].config` | `odoo_addons_path.py`, `db_account.py`, Odoo |
+| Project `.env` | the series section's `env_file` | `db_account.py`, docker compose |
+| `odoo.conf` | the series section's `config` | `odoo_addons_path.py`, `db_account.py`, Odoo |
 
-`config.py` reads the three TOML files and resolves the paths of the others. It prints shell assignments,
+`config.py` reads the two TOML files (`workspace_version = 3` only) and resolves the paths of the others. Since v0.22.0
+no command reads the machine file `config.toml` but `setup`, whose conversion of a `workspace_version` 1 or 2 file copies
+its Odoo source paths (`setup.py`). It prints shell assignments,
 which `common.sh` evaluates; Python tools load it as a module. See [Workspace file](workspace-file.md).
 
 ## Commands by job
@@ -70,9 +71,7 @@ From `COMMANDS` in the entry point. Every file is under `tools/`.
 | Job | Command | Files |
 | --- | --- | --- |
 | Setup and environment | `setup` | `setup`, `setup.py` |
-| | `bootstrap` | `bootstrap`, `locks.py`, `environment_origin.py`, `log_dirs.py`; ends by running `doctor --environment --full` |
-| | `doctor` | `doctor`, `doctor.py`, `code_python.py`; `--environment`: `environment_checks.sh`, `check_environment.py`, `locks.py`, `audit-dependencies` |
-| | `audit-dependencies` | `audit-dependencies`, `audit_dependencies.py` (run by the project's Python) |
+| | `doctor` | `doctor`, `doctor.py`; `--environment`: `environment_checks.sh`, `dependencies.py` (run by the environment's Python), `db_account.py` |
 | | `worktree-init` | `worktree-init`, `worktree_init.py` |
 | Database | `setup-postgres` | `setup-postgres` (`compose up` of the service) |
 | | `recreate-postgres-volume` | `recreate-postgres-volume`, `db_account.py` |
@@ -104,24 +103,23 @@ They are repository tools for the [release gate](release-gate.md) and the recipe
 ## Shared modules
 
 The users are the files that load, import, source or run the module. Comments don't count. Counted with
-grep on the v0.21.0 tree.
+grep on the v0.21.0 tree, then corrected for the files v0.22.0 removed and added.
 
 | Module | Owns | Users |
 | --- | --- | --- |
 | `config.py` | The configuration: TOML files, series, checkout identity, git reading, missing-configuration messages | 16: the entry point, `common.sh`, `pi/extensions/oasis.ts` and 13 Python tools |
-| `common.sh` | The shell runtime: config assignments, runtime checks, database name guards, psql in the service, disposable databases, `confirm_command` | 21: 19 command scripts, `environment_checks.sh`, `test_temp.py` |
+| `common.sh` | The shell runtime: config assignments, runtime checks, database name guards, psql in the service, disposable databases, `confirm_command` | 19: 17 command scripts, `environment_checks.sh`, `test_temp.py` |
 | `runtime_state.py` | Server records, port probes, run locks, the compose lock, the menu's last action | 10: `common.sh`, `start`, `restart`, `stop`, `actions.py`, `doctor.py`, `gc.py`, `status_json.py`, `test_temp.py`, `pi/extensions/oasis.ts` |
-| `odoo_addons_path.py` | The Odoo command-line options (`-c`, `--addons-path`, `--data-dir`) and odoo.conf reading | 8: `common.sh`, `server_args.sh`, `actions.py`, `dev_users.py`, `doctor.py`, `setup.py`, `test_temp.py`, `trash.py` |
+| `odoo_addons_path.py` | The Odoo command-line options (`-c`, `--addons-path`, `--data-dir`) and odoo.conf reading | 6: `common.sh`, `server_args.sh`, `actions.py`, `dev_users.py`, `doctor.py`, `setup.py` |
 | `db_account.py` | The database account in `.env` and odoo.conf, the probe, the compose project | 6: `common.sh`, `environment_checks.sh`, `recreate-postgres-volume`, `dev_users.py`, `doctor.py`, `setup.py` |
-| `locks.py` | The dependency locks and `lock.sha256`, uv compile | 4: `bootstrap`, `environment_checks.sh`, `setup.py`, `status_json.py` |
 | `trash.py` | Moving databases and filestores to the trash and back | 5: `drop-database`, `gc`, `trash`, `common.sh`, `status_json.py` |
 | `test_temp.py` | Disposable test databases and their cleanup | 4: `test-module`, `verify-module`, `gc.py`, `trash.py` |
-| `odoo_versions.py` | What each Odoo series supports (options, Python, capabilities) | 6 direct: `config.py`, `install-module`, `test-module`, `server_args.sh`, `recipe_evals.py`, `render_recipes.py` (the rest through `config.versions()`) |
+| `odoo_versions.py` | What each Odoo series supports (options, Python, capabilities) | 7 direct: `config.py`, `install-module`, `test-module`, `server_args.sh`, `environment_checks.sh`, `recipe_evals.py`, `render_recipes.py` (the rest through `config.versions()`) |
 | `siblings.py` | Loading a helper next to it by path (for `python3 -I`) | 13 Python tools |
 | `server_args.sh` | Server arguments, ports, the databases a server may open | 2: `start`, `restart` |
-| `compact.sh` | Run log directories and `server.log` (through `log_dirs.py`) | 6: `bootstrap`, `start`, `test-module`, `update-module`, `verify-module`, `test_temp.py` |
-| `oasis_env.sh` | `OASIS_*` variables, `usage_name`, `program_name` | 11: `common.sh` and 10 command scripts (every bash tool through `common.sh`) |
-| `environment_checks.sh` | The `doctor --environment` checks | 1: `doctor.py` (`bootstrap` reaches it through `tools/doctor`) |
+| `compact.sh` | Run log directories and `server.log` (through `log_dirs.py`) | 5: `start`, `test-module`, `update-module`, `verify-module`, `test_temp.py` |
+| `oasis_env.sh` | `OASIS_*` variables, `usage_name`, `program_name` | 12: `common.sh` and 11 command scripts (every bash tool through `common.sh`; `start` sources it first for its `--help`) |
+| `environment_checks.sh` | The `doctor --environment` checks | 1: `doctor.py` |
 
 ## Policy: one table, three enforcers
 
@@ -186,15 +184,15 @@ Only when the command is in the menu or is an agent tool, up to 6 more:
 Follow-ups, one line each:
 
 - **Loop:** `oasis menu` → `tools/actions.py` runs `oasis --project <root> <command>` again (`actions.py:403`, `:639`, `:658`).
-- **Loop:** `common.sh` `list_checkout_databases` imports `trash.py` → `test_temp.py`, which runs `bash common.sh <function>` (`common.sh:384-405`, `test_temp.py:43-56`).
-- **Round trip, not a cycle:** `doctor.py` → `environment_checks.sh` → `common.sh` → `config.py` again, then `locks.py` (`doctor.py:581`).
-- **Tools call tools past the entry point:** `bootstrap:154` → `tools/doctor`, `verify-module:137-156` → 4 tools, `restart:138` → `start`, `environment_checks.sh:91` → `audit-dependencies`, `database_plan.py:227` → `create-database`.
+- **Loop:** `common.sh` `list_checkout_databases` imports `trash.py` → `test_temp.py`, which runs `bash common.sh <function>` (`common.sh:356-377`, `test_temp.py:45-57`).
+- **Round trip, not a cycle:** `doctor.py` → `environment_checks.sh` → `common.sh` → `config.py` again (`doctor.py:537`).
+- **Tools call tools past the entry point:** `verify-module:137-156` → 4 tools, `restart:144` → `start`, `database_plan.py:227` → `create-database` (v0.22.0 removed `bootstrap` → `tools/doctor` and `environment_checks.sh` → `audit-dependencies`).
 - **Side doors:** `pi/extensions/oasis.ts` runs `tools/config.py` and `tools/runtime_state.py` directly (`CONFIG_PY`, `RUNTIME_STATE_PY`) for the status, the test summary, `agent_destructive` and the panel.
-- **Too many jobs:** `tools/setup.py` (2500 lines), `tools/runtime_state.py` (1123), `tools/config.py` (1030), `pi/lib/bash-guard.ts` (877), `pi/lib/menu.ts` (838), `tools/actions.py` (705), `pi/extensions/oasis.ts` (664), `tools/doctor.py` (642), `tools/common.sh` (548).
-- **No rule for shell or Python:** 19 commands keep their logic in bash and 10 in Python. Some rules exist in both, like the database name guards in `common.sh` and their copy in `dev_users.py:135`.
-- **Three ways to load a helper:** `siblings.load` (13 tools), plain `import config` under `python3 -B` (`gc.py`, `trash.py`, `test_temp.py`, `dev_users.py`) and `sys.path.insert` under `-I` (`status_json.py:31`, `database_plan.py:39`, `common.sh:390`). `siblings.py:3-5` says a tool never imports a helper.
+- **Too many jobs:** `tools/setup.py` (about 2200 lines), `tools/runtime_state.py` (1123), `tools/config.py` (1125), `pi/lib/bash-guard.ts` (877), `pi/lib/menu.ts` (838), `tools/actions.py` (705), `pi/extensions/oasis.ts` (664), `tools/doctor.py` (about 600), `tools/common.sh` (520).
+- **No rule for shell or Python:** 17 commands keep their logic in bash and 10 in Python. Some rules exist in both, like the database name guards in `common.sh` and their copy in `dev_users.py:135`.
+- **Three ways to load a helper:** `siblings.load` (13 tools), plain `import config` under `python3 -B` (`gc.py`, `trash.py`, `test_temp.py`, `dev_users.py`) and `sys.path.insert` under `-I` (`status_json.py:32`, `database_plan.py:39`, `common.sh:365`). `siblings.py:3-5` says a tool never imports a helper.
 - **`-I` or `-B` without a rule:** most helpers run as `python3 -I -B`, but `config.py` (`common.sh:12`), `trash.py`, `gc.py`, `test_temp.py` and `dev_users.py` run as `python3 -B`.
 - **`oasis_*` tools written by hand:** 11 names in `pi/extensions/oasis.ts`, `pi/lib/activation.ts`, `pi/agent-overlays/oasis.json` (twice) and `tests/test_pi_layer.py`. None comes from `COMMANDS` or the policy table.
 - **Command list copied:** `COMMANDS` in `oasis` and `PUBLIC` in `tests/test_global_cli.py`.
-- **Usage lines without the command:** `usage_name()` (`tools/oasis_env.sh:13`) prints the path of the entry point. So `verify-module`, `drop-database`, `stop` and 9 more bash tools print `Usage: /…/oasis <module> …`. `gc`, `restart`, `trash` and the Python tools add the command;
+- **Usage lines without the command:** `usage_name()` (`tools/oasis_env.sh:13`) prints the path of the entry point. So `verify-module`, `drop-database`, `stop` and 7 more bash tools print `Usage: /…/oasis <module> …`. `gc`, `restart`, `start` (v0.22.0), `trash` and the Python tools add the command;
   `install-module` and `create-database` print the bare command name instead.

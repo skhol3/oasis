@@ -148,7 +148,7 @@ raise SystemExit(int(os.environ.get('LINT_EXIT', '0')))
                             'lint_rcfile = "bad\\nname"\n'):
             self.profile.write_text(original.replace("lint_rcfile = 'lint rules/.pylintrc'\n", declaration))
             with self.subTest(declaration=declaration):
-                self.rejected(('coffee',), 'Declare a nonempty tooling.lint_rcfile without control characters.')
+                self.rejected(('coffee',), 'Declare a nonempty lint_rcfile in the series section without control characters.')
         self.profile.write_text(original.replace("lint rules/.pylintrc", 'absent'))
         self.rejected(('coffee',), 'Lint rcfile not found: ' + str(self.root / 'absent'))
 
@@ -164,10 +164,9 @@ raise SystemExit(int(os.environ.get('LINT_EXIT', '0')))
         self.assertEqual(external.read_bytes(), self.before[self.rcfile])
 
     # Workspace mode: no profile; lint_rcfile resolves from the workspace file's directory.
-    WORKSPACE = '''workspace_version = 1
-odoo_version = '19.0'
+    WORKSPACE = '''workspace_version = 3
 
-[tooling]
+[series."19.0"]
 community = 'source/odoo'
 environment = 'a project/.venv'
 config = 'a project/dev/odoo.conf'
@@ -178,6 +177,8 @@ addons_paths = ['addons']
 db_service = 'db'
 dev_prefix = 'cc_dev_'
 test_prefix = 'cc_test_'
+logs = 'logs'
+data_dir = 'data'
 '''
 
     def use_workspace(self, declaration="lint_rcfile = 'shared lint/.pylintrc'\n"):
@@ -211,7 +212,7 @@ test_prefix = 'cc_test_'
                 if not self.profile.exists():
                     self.profile.write_text('')
                 self.use_workspace(declaration)
-                self.rejected(('coffee',), 'Declare a nonempty tooling.lint_rcfile without control characters.')
+                self.rejected(('coffee',), 'Declare a nonempty lint_rcfile in the series section without control characters.')
         self.profile.write_text('')
         # Relative to the workspace directory, not to the checkout.
         self.use_workspace("lint_rcfile = 'lint rules/.pylintrc'\n")
@@ -231,8 +232,21 @@ test_prefix = 'cc_test_'
         self.python.unlink()
         self.rejected(('coffee',), 'Project Python is not executable: ' + str(self.python))
 
+    def test_any_python_of_the_environment_lints_with_its_own_py_version(self):
+        # v0.22.0 S5: the environment's Python is the user's choice; pylint targets the one it runs.
+        for version in ('3.10', '3.14'):
+            self.env['PROBE_RESULT'] = json.dumps({**self.metadata, 'python': version})
+            with self.subTest(version=version):
+                result = self.invoke('coffee')
+                self.assertEqual((result.returncode, result.stdout, result.stderr),
+                                 (0, 'pylint diagnostic\n', 'pylint stderr\n'))
+                self.assertEqual(json.loads(self.analyzer.read_text())['argv'], [
+                    '-I', '-B', '-m', 'pylint', '--rcfile=' + str(self.rcfile), '--valid-odoo-versions=19.0',
+                    '--py-version=' + version, '--persistent=no', '--', str(self.module)])
+
     def test_wrong_python_nonisolated_environment_and_missing_dependencies(self):
-        cases = (({'python': '3.11'}, 'Lint requires the declared Python 3.12.'),
+        cases = (({'python': None}, 'Unable to inspect project lint dependencies.'),
+                 ({'python': '3.14; rm'}, 'Unable to inspect project lint dependencies.'),
                  ({'prefix': '/base-python'}, 'Lint requires the configured isolated project environment.'),
                  ({'pylint': None}, 'Project environment must provide pylint and pylint-odoo.'),
                  ({'pylint_odoo': None}, 'Project environment must provide pylint and pylint-odoo.'),

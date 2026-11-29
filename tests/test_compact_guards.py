@@ -210,7 +210,7 @@ class ConfiguredLogsCompactTests(unittest.TestCase):
         self.logs = self.main.parent / 'logs'
         for root in (self.main, self.linked):
             profile = root / 'oasis-workspace.toml'
-            profile.write_text(profile.read_text() + "logs = '../logs'\n")
+            profile.write_text(lifecycle.merged(profile.read_text() + "logs = '../logs'\n"))
 
     def invoke(self, root, command, *args):
         return subprocess.run(lifecycle.oasis_argv(root, command, *args), text=True, cwd=root, env=self.env,

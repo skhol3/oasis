@@ -63,11 +63,19 @@ Keys:
   uv creates has none and uv pip sync removes it from one that has it (without it odoo-bin stops with
   "No module named 'pkg_resources'"; odd/tasks/v0.15.0.md L24); setuptools' deprecation warning for
   pkg_resources says to pin Setuptools<81 to keep it.
-- ldap_override: (Odoo's python-ldap pin, the pin that replaces it) when that pin does not build against
-  OpenLDAP 2.6, else None (v0.16.0 S3). 15.0: python-ldap==3.4.0 links libldap_r, which OpenLDAP 2.6
-  removed; 3.4.4 builds against both. `oasis setup` proposes the replacement in overrides.txt when the
-  source's requirements.txt has that pin and this machine has OpenLDAP 2.6 without libldap_r
-  (tools/known_problems.py).
+- manifest_names: the manifest file names Odoo reads in a module directory, in its order; doctor
+  --environment reads the external_dependencies of the first one a module of the checkout's
+  addons_paths holds (v0.22.0 S6, tools/dependencies.py). 19.0: odoo/modules/module.py:53 (commit
+  8a2481dfc). 15.0: also __openerp__.py (module.py:22).
+- manifest_python_markers: whether Odoo skips an external_dependencies python entry whose PEP 508
+  environment marker does not match the Python it runs on. 19.0: true, check_python_external_dependency
+  parses the entry as a packaging Requirement and returns on a marker that does not match
+  (module.py:588-599), then looks the distribution up by its name (importlib.metadata.version, :601).
+  15.0: false, it passes the whole entry to pkg_resources.get_distribution (module.py:472-488), whose
+  lookup does not skip on the marker: an installed distribution passes, a missing one fails whatever
+  the marker. In both, an entry no distribution provides still passes when the whole entry imports as a
+  module (19.0 :605, 15.0 :477), and a bin entry must be found by find_in_path, PATH then odoo.conf's
+  bin_path (19.0 :261-265 and odoo/tools/misc.py:142-146; 15.0 module.py:499-502 and misc.py:73-77).
 
 Shell tools read one value with `python3 -I -B odoo_versions.py <version> <key>`: a boolean
 prints true or false, a list its items quoted for the shell, anything else its text. An
@@ -97,9 +105,10 @@ CAPABILITIES = {
         'dev_reload_packages': ['inotify', 'watchdog'],
         'user_groups_field': 'group_ids',
         'runtime_requirements': [],
-        'ldap_override': None,
         # -d reads PGDATABASE and -c expands variables and ~ (odoo/tools/config.py:377, :1063-1066).
         'configuration_reads_environment': True,
+        'manifest_names': ['__manifest__.py'],
+        'manifest_python_markers': True,
     },
     '15.0': {
         'python': ('3.7', '3.12'),
@@ -121,9 +130,10 @@ CAPABILITIES = {
         'runtime_requirements': [('setuptools<81', 'Odoo 15.0 imports pkg_resources without listing setuptools, '
                                   'which provides it: an environment uv creates has none and uv pip sync would '
                                   'remove it; setuptools advises <81 to keep pkg_resources.')],
-        'ldap_override': ('python-ldap==3.4.0', 'python-ldap==3.4.4'),
         # -d has no variable and -c is taken as given (odoo/tools/config.py:239, :426-427).
         'configuration_reads_environment': False,
+        'manifest_names': ['__manifest__.py', '__openerp__.py'],
+        'manifest_python_markers': False,
     },
 }
 

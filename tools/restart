@@ -2,9 +2,10 @@
 set -Eeuo pipefail
 # restart [odoo options]: stops this checkout's server as `stop` does, then starts it again in the
 # background as `start --detach [odoo options]` (the same one-server record, log and port rules).
-# Without an explicit -p/--http-port the new server keeps the port of the stopped one, and without
-# -d/--database (or an abbreviation) the database its record names, if any; a checkout without a
-# running server gets start's port and no database. What start would refuse (a database guard, an
+# Without an explicit -p/--http-port the new server keeps the port of the stopped one, without
+# -d/--database (or an abbreviation) the database its record names, if any, and without --dev the --dev
+# features on its command line (v0.22.0 S7), if any; a checkout without a running server gets start's port,
+# no database and no --dev. What start would refuse (a database guard, an
 # invalid or busy explicit port, --stop-after-init, a database that does not exist) is refused before
 # the server is stopped, and so are --detach (implied) and informational options. When stop fails, nothing starts and restart
 # exits with stop's status after stop's own message: a server that did not stop in time is left
@@ -22,10 +23,11 @@ usage() {
 if [[ $# -eq 1 && ( $1 == --help || $1 == -h ) ]]; then
   usage
   printf 'Stops the Odoo server of this checkout (as stop: SIGTERM, waits up to 20 s), then starts\n'
-  printf 'it in the background with the given Odoo options (as start --detach). It keeps the port\n'
-  printf 'and the database the stopped server had unless the options name others (-p or\n'
-  printf -- '--http-port, -d or --database); a server started without a database restarts without\n'
-  printf 'one. When the server does not stop, nothing is restarted (exit 1): run stop --force first.\n'
+  printf 'it in the background with the given Odoo options (as start --detach). It keeps the port,\n'
+  printf 'the database and the --dev features the stopped server had unless the options name others\n'
+  printf -- '(-p or --http-port, -d or --database, --dev); a server started without a database or --dev\n'
+  printf 'restarts without them. Other options are passed only when given. When the server does not\n'
+  printf 'stop, nothing is restarted (exit 1): run stop --force first.\n'
   printf 'With --print-command as the first argument it only prints the odoo-bin command line the\n'
   printf 'restart would run (one shell-quoted line, exit 0): nothing is stopped or started.\n'
   exit 0
@@ -63,7 +65,7 @@ if "$batch"; then
   exit 2
 fi
 server=$(runtime_state show "$PROJECT_ROOT")
-old_pid='' old_port='' old_database=''
+old_pid='' old_port='' old_database='' old_dev=''
 if [[ -n "$server" ]]; then
   read -r old_pid old_port <<< "$server"
   old_pid=${old_pid#pid=}
@@ -73,6 +75,7 @@ if [[ -n "$server" ]]; then
     # Still a database of this checkout's namespace: refused before the server is stopped.
     if [[ -n "$old_database" ]]; then require_working_database_name "$old_database"; fi
   fi
+  if ! "$explicit_dev"; then old_dev=$(running_option "$old_pid" --dev); fi
 fi
 if [[ -n "$explicit_port" ]]; then
   if ! valid_port "$explicit_port"; then
@@ -94,6 +97,9 @@ if [[ -z "$explicit_port" && -n "$old_port" ]]; then
 fi
 if [[ -n "$old_database" ]]; then
   kept+=(-d "$old_database")
+fi
+if [[ -n "$old_dev" ]]; then
+  kept+=("--dev=$old_dev")
 fi
 if ! "$print_command"; then
   # start refuses a missing database (Odoo would create it): refused here before the server is stopped. Without -d,

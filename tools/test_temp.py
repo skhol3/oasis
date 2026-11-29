@@ -16,6 +16,9 @@ Usage:
   test_temp.py --discard <database> <odoo.conf> <project_root>
       drop a disposable database and its filestore, then remove its run lock (verify-module).
 
+The filestore of a database is <DATA_DIR>/filestore/<database> (filestore_path); <odoo.conf> is no longer read for
+it (v0.22.0 L22: every workspace_version 3 section sets data_dir, which common.sh exports as DATA_DIR).
+
 This process owns the cleanup because it already owns the signals: it forwards SIGINT and
 SIGTERM to the Odoo test process and cleans up after that process ends, whether the signal
 reached the whole process group (a terminal) or only this process (test-module execs it).
@@ -30,7 +33,6 @@ import sys
 import tempfile
 
 import config
-import odoo_addons_path
 import runtime_state
 
 TOOLS = Path(__file__).resolve().parent
@@ -59,34 +61,22 @@ def create_step(database):
     return result.returncode, 'already exists' in result.stderr
 
 
-def filestore_path(conf, database):
-    """<data_dir>/filestore/<database>, or None without a known data_dir.
-
-    data_dir is DATA_DIR ([tooling].data_dir, which Odoo receives as --data-dir; common.sh
-    exports it) when set; otherwise only the conf's data_dir is read. Without an absolute
-    data_dir (absent, or relative to an unknown working directory) nothing is known. An
-    unreadable conf raises odoo_addons_path.ConfError. tools/trash.py moves filestores with it.
-    """
+def filestore_path(database):
+    """<DATA_DIR>/filestore/<database>, or None without an absolute DATA_DIR (the section's data_dir, which Odoo
+    receives as --data-dir; common.sh exports it). tools/trash.py moves filestores with it."""
     data_dir = os.environ.get('DATA_DIR', '')
-    if not data_dir:
-        value = (odoo_addons_path.read_option(conf, 'data_dir') or '').strip()
-        data_dir = os.path.expanduser(value) if value else ''
     if not os.path.isabs(data_dir):
         return None
     return Path(data_dir) / 'filestore' / database
 
 
-def remove_filestore(conf, database):
-    """Remove <data_dir>/filestore/<database> (filestore_path).
+def remove_filestore(database):
+    """Remove <DATA_DIR>/filestore/<database> (filestore_path).
 
     Without a known data_dir there is nothing known to remove. A filestore entry that is not a
     directory is never followed.
     """
-    try:
-        path = filestore_path(conf, database)
-    except odoo_addons_path.ConfError as exc:
-        print(f'{exc} Filestore of {database} not removed.', file=sys.stderr)
-        return False
+    path = filestore_path(database)
     if path is None:
         return True
     try:
@@ -102,11 +92,11 @@ def remove_filestore(conf, database):
     return True
 
 
-def discard(conf, database):
+def discard(database):
     """Drop a disposable database, then remove its filestore; True when the database is gone."""
     if database_step('drop_disposable_database', database) != 0:
         return False
-    remove_filestore(conf, database)
+    remove_filestore(database)
     return True
 
 
@@ -188,16 +178,16 @@ def main():
         if len(args) != 4:
             print(USAGE, file=sys.stderr)
             return 2
-        database, conf, root = args[1:]
-        if not discard(conf, database):
+        database, _conf, root = args[1:]
+        if not discard(database):
             return 1
         return 0 if unlock(root, database) else 1
-    disposable = conf = None
+    disposable = None
     if args[:1] == ['--disposable']:
         if len(args) < 5:
             print(USAGE, file=sys.stderr)
             return 2
-        disposable, conf, args = args[1], args[2], args[3:]
+        disposable, args = args[1], args[3:]
     if len(args) < 2:
         print('Test scratch helper requires project root and command.', file=sys.stderr)
         return 2
@@ -279,7 +269,7 @@ def main():
                       file=sys.stderr)
                 status = status or 1
         dropped = True
-        if created and not discard(conf, disposable):
+        if created and not discard(disposable):
             print(f'Cannot drop disposable test database {disposable}; '
                   f'run {config.program_name()} gc --apply later.',
                   file=sys.stderr)

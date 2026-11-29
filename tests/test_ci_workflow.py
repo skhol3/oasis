@@ -39,13 +39,10 @@ class WorkflowTests(unittest.TestCase):
     def test_the_odoo15_job_runs_tests_that_exist(self):
         body = self.jobs['odoo15-python']
         names = re.findall(r'^ +(test_[a-z_0-9]+\.[A-Za-z]+Tests(?:\.test_[a-z_0-9]+)?) \\$', body, re.M)
+        # v0.22.0 S5: the audit and lock comparison tests went with audit-dependencies and the locks.
         self.assertEqual(names, [
-            'test_audit_dependencies.AuditDependenciesTests.test_python_39_and_38_give_the_same_output',
-            'test_check_environment.OldPythonAuditTests',
             'test_dev_users.DevelopmentUsersTests.test_the_runner_works_with_an_odoo_15_python',
-            'test_adopted_environment.LockComparisonTests.test_names_are_normalized_on_both_sides_on_python_39_and_38',
-            'test_adopted_environment.LockComparisonTests.'
-            'test_a_distribution_without_usable_metadata_is_left_out_on_python_39_and_38',
+            'test_dependencies.DependenciesTests.test_the_helper_runs_with_an_odoo_15_python',  # v0.22.0 S6
         ])
         for name in names:
             with self.subTest(test=name):

@@ -23,8 +23,11 @@ class CapabilityTableTests(unittest.TestCase):
         'test_tags_implies_stop': True, 'test_class_filter': True,
         'dev_option': '--dev', 'dev_features': ['access', 'qweb', 'reload', 'replica', 'xml'],
         'dev_all': ['access', 'qweb', 'reload', 'xml'], 'dev_reload_packages': ['inotify', 'watchdog'],
-        'user_groups_field': 'group_ids', 'runtime_requirements': [], 'ldap_override': None,
-        'configuration_reads_environment': True}
+        'user_groups_field': 'group_ids', 'runtime_requirements': [],
+        # v0.22.0 S5: no ldap_override (setup proposes no overrides).
+        'configuration_reads_environment': True,
+        # v0.22.0 S6: how doctor --environment reads the modules' external_dependencies (module.py:53, :594-599).
+        'manifest_names': ['__manifest__.py'], 'manifest_python_markers': True}
     # v0.15.0 S2, read from the local 15.0 source (tools/odoo_versions.py cites the lines).
     ODOO_15 = {
         'python': ('3.7', '3.12'), 'python_default': '3.9', 'postgres_min': 12,
@@ -38,8 +41,9 @@ class CapabilityTableTests(unittest.TestCase):
         'runtime_requirements': [('setuptools<81', 'Odoo 15.0 imports pkg_resources without listing setuptools, '
                                   'which provides it: an environment uv creates has none and uv pip sync would '
                                   'remove it; setuptools advises <81 to keep pkg_resources.')],
-        # v0.16.0 S3: python-ldap 3.4.0 links libldap_r, which OpenLDAP 2.6 removed.
-        'ldap_override': ('python-ldap==3.4.0', 'python-ldap==3.4.4'), 'configuration_reads_environment': False}
+        'configuration_reads_environment': False,
+        # v0.22.0 S6: __openerp__.py too (module.py:22); pkg_resources skips no entry on its marker (:472-488).
+        'manifest_names': ['__manifest__.py', '__openerp__.py'], 'manifest_python_markers': False}
 
     def test_odoo_19_and_15_are_supported_with_their_capabilities(self):
         self.assertEqual(odoo_versions.CAPABILITIES, {'19.0': self.ODOO_19, '15.0': self.ODOO_15})
@@ -182,7 +186,11 @@ class VersionNeutralToolsTests(unittest.TestCase):
                                        ('15.0', 'second_port_conf_option', 'longpolling_port\n'),
                                        ('15.0', 'test_tags_implies_stop', 'false\n'), ('15.0', 'test_class_filter', 'true\n'),
                                        ('15.0', 'python', '3.7 3.12\n'), ('15.0', 'postgres_default', '14\n'),
-                                       ('15.0', 'dev_all', 'pdb reload qweb werkzeug xml\n')):
+                                       ('15.0', 'dev_all', 'pdb reload qweb werkzeug xml\n'),
+                                       ('19.0', 'manifest_names', '__manifest__.py\n'),
+                                       ('15.0', 'manifest_names', '__manifest__.py __openerp__.py\n'),
+                                       ('19.0', 'manifest_python_markers', 'true\n'),
+                                       ('15.0', 'manifest_python_markers', 'false\n')):
             with self.subTest(version=version, key=key):
                 result = read(version, key)
                 self.assertEqual((result.returncode, result.stdout, result.stderr), (0, expected, ''))

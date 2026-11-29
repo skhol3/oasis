@@ -39,6 +39,8 @@ Since v0.21.0 nothing of an install before 0.17.0 (`~/.agents/skills/odoo19`) is
 [README](../README.md) contract note of v0.21.0 says what a project from an earlier version runs (its
 `.odoo19-agent.toml`, project wrappers that call `~/.agents/skills/odoo19/tools`, an old `lock.sha256`). Only the
 `OASIS_*` variables are read; the entry point sets no `ODOO19_*` one (v0.21.0 removed the project wrapper templates).
+A project configured before v0.22.0 converts its workspace file with `oasis setup`: the README contract note of
+v0.22.0 says what it runs.
 
 ## Running the CLI
 
@@ -58,12 +60,15 @@ run without a workspace file: [`setup`](setup.md) creates one, and `doctor` repo
 
 ## Where the Odoo source is declared
 
-Declare the Odoo source of each series once per machine, in `~/.config/oasis/config.toml`
-(`$XDG_CONFIG_HOME/oasis/config.toml` when that is set); every project of that series then uses
-it, and a project's workspace file sets a source only to override it. `oasis setup` writes it the
-first time it sets up a project of that series. See [Machine file](workspace-file.md#machine-file).
+Each series section of the workspace file declares its Odoo source: `community`, and `enterprise` when the
+project uses it (v0.22.0). `oasis setup` asks both when it writes the section, recommending a source it finds
+near the checkout; projects of one series may point at the same folder. The machine file of earlier
+releases (`~/.config/oasis/config.toml`) is read only by setup's conversion of a `workspace_version` 1 or 2
+file, which copies its sources into each section; remove it once no old workspace file is left to convert
+(see [Machine file](workspace-file.md#machine-file)).
 
 ```toml
+# Excerpt of a section of oasis-workspace.toml: its other keys left out.
 [series."19.0"]
 community = '/srv/odoo/19.0/source/odoo'
 enterprise = '/srv/odoo/19.0/source/enterprise'

@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 """`oasis status --json` (v0.16.0 S3): what is ready, what is missing and the next command, as one JSON object
 (docs/servers-and-ports.md#status-as-json), also when a step cannot be read (its detail is `unknown (<reason>)`,
-exit 0). It only reads: the configuration (tools/config.py), the environment's pyvenv.cfg, the locks
-(tools/locks.py current/state), `docker compose ps` of the database service, this checkout's databases when the
-service runs (the query list-databases runs, inside the service), and the server record (tools/runtime_state.py).
-It never starts the service: `oasis status` without --json is unchanged.
+exit 0). It only reads: the configuration (tools/config.py), the environment's pyvenv.cfg and Python, `docker
+compose ps` of the database service, this checkout's databases when the service runs (the query list-databases runs,
+inside the service), and the server record (tools/runtime_state.py). It never starts the service: `oasis status`
+without --json is unchanged. No locks (v0.22.0 S5: oasis never manages the Python environment).
 
-The checks, in order, each {"ready": bool, "detail": ...}: workspace, environment, locks, database_service,
-databases, server; `next` is the command of the first one that is not ready (null when all are), shell-quoted:
-  workspace         setup --plan --json (no workspace file), doctor (a configuration that does not load)
-  environment/locks bootstrap --apply (doctor for a lock changed by hand or locks that cannot be read)
+The checks, in order, each {"ready": bool, "detail": ...}: workspace, environment, database_service, databases,
+server; `next` is the command of the first one that is not ready (null when all are), shell-quoted:
+  workspace         setup --plan --json (no workspace file, or a workspace_version 1 or 2 file: its conversion),
+                    doctor (a configuration that does not load)
+  environment       doctor, whose fix says to create it with the user's own tool (oasis never creates one)
   database_service  setup-postgres, which starts it (stopped or starting) and names no env file (an agent harness
                     may refuse a command that does; list-databases would start it too, but the policy says it only
                     reads), doctor when it is unhealthy or its state cannot be read
@@ -30,11 +31,10 @@ import sys
 TOOLS = Path(__file__).resolve().parent
 sys.path.insert(0, str(TOOLS))
 import config  # noqa: E402
-import locks  # noqa: E402
 import runtime_state  # noqa: E402
 import trash  # noqa: E402
 
-CHECKS = ('workspace', 'environment', 'locks', 'database_service', 'databases', 'server')
+CHECKS = ('workspace', 'environment', 'database_service', 'databases', 'server')
 PSQL = ('set -eu\nexport PGPASSWORD="$ODOO_DB_PASSWORD"\n'
         'exec psql -U "$ODOO_DB_USER" -d "$POSTGRES_DB" "$@"\n')
 # The database service states whose next command starts it (setup-postgres waits until it is healthy).
@@ -108,6 +108,10 @@ def report(root: Path) -> dict:
         return done(command('setup', '--plan', '--json'))
     try:
         values = config.load(root)
+    except config.ConvertedVersion as exc:
+        # A workspace_version 1 or 2 file: its conversion is setup's plan (v0.22.0 T8).
+        checks['workspace']['detail'] = str(exc)
+        return done(command('setup', '--plan', '--json'))
     except config.InvalidConfig as exc:
         checks['workspace']['detail'] = str(exc)
         return done(command('doctor'))
@@ -118,13 +122,6 @@ def report(root: Path) -> dict:
     environment = Path(values['PROJECT_ENVIRONMENT'])
     checks['environment'] = {'ready': (environment / 'pyvenv.cfg').is_file() and os.access(values['PYTHON'], os.X_OK),
                              'detail': str(environment)}
-    requirements = Path(values['REQUIREMENTS_DIR'])
-    try:
-        current = locks.current(requirements)
-        state = 'current' if current else locks.state(requirements)
-    except (OSError, ValueError) as exc:
-        current, state = False, f'unknown ({exc})'
-    checks['locks'] = {'ready': current, 'detail': state}
     service = service_state(values)
     checks['database_service'] = {'ready': service == 'running', 'detail': service}
     if service == 'running':
@@ -140,9 +137,8 @@ def report(root: Path) -> dict:
                             else {'ready': False, 'detail': 'stopped'})
     except (OSError, ValueError, runtime_state.StateError) as exc:
         checks['server'] = {'ready': False, 'detail': f'unknown ({exc})'}
-    if not checks['environment']['ready'] or not current:
-        return done(command('doctor') if state == 'edited' or state.startswith('unknown')
-                    else command('bootstrap', '--apply'))
+    if not checks['environment']['ready']:
+        return done(command('doctor'))
     if not checks['database_service']['ready']:
         return done(command('setup-postgres') if service in STARTS else command('doctor'))
     if not checks['databases']['ready']:

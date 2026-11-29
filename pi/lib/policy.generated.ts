@@ -11,8 +11,7 @@ export interface PolicyEntry {
 }
 export const POLICY: readonly PolicyEntry[] = [
   {"operation": "setup", "tier": "A", "kind": "oasis", "reason": "prints the plan of the configuration; changes nothing", "example": "oasis --project /p setup", "confirm": null},
-  {"operation": "setup --apply", "tier": "A", "kind": "oasis", "reason": "creates only the missing configuration and environment; rebuildable", "example": "oasis --project /p setup --apply", "confirm": null},
-  {"operation": "bootstrap", "tier": "A", "kind": "oasis", "reason": "creates the virtual environment from the lock; rebuildable", "example": "oasis --project /p bootstrap", "confirm": null},
+  {"operation": "setup --apply", "tier": "A", "kind": "oasis", "reason": "creates only the missing configuration; rebuildable", "example": "oasis --project /p setup --apply", "confirm": null},
   {"operation": "create-database --plan", "tier": "A", "kind": "oasis", "reason": "prints the questions of a new database (its name, dev, test or both, module, demo data, language and country) and, once answered, the dry run and --confirm command of each database; changes nothing", "example": "oasis --project /p create-database --plan --json", "confirm": null},
   {"operation": "create-database --dry-run", "tier": "A", "kind": "oasis", "reason": "prints the database it would create, its kind, module, demo data, language and country; changes nothing", "example": "oasis --project /p create-database coffee cc_dev_x --dry-run", "confirm": null},
   {"operation": "create-database", "tier": "B", "kind": "oasis", "reason": "creates a dev or test database with role accounts through Odoo, the one oasis command that creates a database: the user decides it, its name, module, demo data, language and country (drop-database moves it to the trash)", "example": "oasis --project /p create-database coffee cc_dev_x --confirm cc_dev_x", "confirm": "database name"},
@@ -34,9 +33,8 @@ export const POLICY: readonly PolicyEntry[] = [
   {"operation": "module-info", "tier": "A", "kind": "oasis", "reason": "reads source; changes nothing", "example": "oasis --project /p module-info coffee", "confirm": null},
   {"operation": "view-info", "tier": "A", "kind": "oasis", "reason": "reads source; changes nothing", "example": "oasis --project /p view-info sale.order", "confirm": null},
   {"operation": "xmlid-info", "tier": "A", "kind": "oasis", "reason": "reads source; changes nothing", "example": "oasis --project /p xmlid-info sale.view_order_form", "confirm": null},
-  {"operation": "audit-dependencies", "tier": "A", "kind": "oasis", "reason": "reads and reports; changes nothing", "example": "oasis --project /p audit-dependencies", "confirm": null},
   {"operation": "doctor", "tier": "A", "kind": "oasis", "reason": "reads and reports; changes nothing", "example": "oasis --project /p doctor", "confirm": null},
-  {"operation": "doctor --environment", "tier": "A", "kind": "oasis", "reason": "checks the environment against its locks; reads and reports, changes nothing", "example": "oasis --project /p doctor --environment --quick", "confirm": null},
+  {"operation": "doctor --environment", "tier": "A", "kind": "oasis", "reason": "checks the environment, the Odoo runtime and the database service; reads and reports, changes nothing", "example": "oasis --project /p doctor --environment --quick", "confirm": null},
   {"operation": "policy", "tier": "A", "kind": "oasis", "reason": "prints this policy table; changes nothing", "example": "oasis --project /p policy --json", "confirm": null},
   {"operation": "gc", "tier": "A", "kind": "oasis", "reason": "lists leftover disposable test databases; changes nothing", "example": "oasis --project /p gc", "confirm": null},
   {"operation": "gc --apply", "tier": "A", "kind": "oasis", "reason": "drops disposable test databases no live run holds; rebuildable", "example": "oasis --project /p gc --apply", "confirm": null},
@@ -52,6 +50,6 @@ export const POLICY: readonly PolicyEntry[] = [
   {"operation": "dropdb", "tier": "C", "kind": "program", "reason": "in an Odoo project it bypasses the database prefix guards: use drop-database", "example": "dropdb x", "confirm": null},
   {"operation": "psql", "tier": "C", "kind": "program", "reason": "in an Odoo project it bypasses the database prefix guards: use the oasis commands", "example": "psql -l", "confirm": null},
   {"operation": "create a branch", "tier": "B", "kind": "action", "reason": "adds a branch to the person's repository", "example": null, "confirm": null},
-  {"operation": "edit a setting file", "tier": "B", "kind": "action", "reason": "the files that hold [tooling].agent_destructive, a checkout's oasis-checkout.toml and the machine file change the agent's own permission, a database namespace or the Odoo source", "example": null, "confirm": null},
+  {"operation": "edit a setting file", "tier": "B", "kind": "action", "reason": "the files that hold [tooling].agent_destructive, a checkout's oasis-checkout.toml and the machine file (setup copies its Odoo source paths into a converted workspace file) change the agent's own permission, a database namespace or the Odoo source", "example": null, "confirm": null},
   {"operation": "type a password", "tier": "C", "kind": "action", "reason": "only when the person wants their own; no oasis workflow needs one", "example": null, "confirm": null},
 ];

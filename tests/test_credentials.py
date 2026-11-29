@@ -23,6 +23,9 @@ import unittest
 
 import test_lifecycle as lifecycle
 import test_setup
+from test_setup_ports import container
+
+INSPECT = '{{json .Name}}\t{{json .State.Running}}\t{{json .Config.Labels}}\t{{json .HostConfig.PortBindings}}'
 
 ROOT = lifecycle.STAGE
 ACCOUNT = ROOT / 'tools' / 'db_account.py'
@@ -64,15 +67,14 @@ class GeneratedAccountTests(unittest.TestCase):
     def test_setup_generates_the_account_in_one_0600_file_and_never_prints_it(self):
         result = self.setup_cmd('--apply', '--community', str(self.source), '--no-enterprise', *test_setup.CREATE)
         self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
-        config = self.checkout / '.oasis/config'
+        config = self.checkout / '.oasis/config/19.0'
         env_file, conf = config / '.env', config / 'odoo.conf'
         user, password = account_lines(env_file)
         self.assertEqual(user, 'ODOO_DB_USER=oasis_shop')
         self.assertRegex(password, r'\AODOO_DB_PASSWORD=[A-Za-z0-9_-]{32}\Z')
         self.assertEqual(env_file.stat().st_mode & 0o777, 0o600)
         self.assertNotIn(password.split('=', 1)[1], result.stdout + result.stderr)
-        self.assertIn(f'create {env_file} (mode 0600): ODOO_DB_USER oasis_shop and a generated ODOO_DB_PASSWORD\n',
-                      result.stdout)
+        self.assertIn(f'{test_setup.generated_account(env_file)}\n', result.stdout)
         # odoo.conf stays path-free and password-free: Odoo gets the account of the env file.
         text = conf.read_text()
         self.assertTrue(text.endswith('db_user =\ndb_password =\n'), text)
@@ -86,9 +88,9 @@ class GeneratedAccountTests(unittest.TestCase):
         shutil.copytree(self.checkout, other, symlinks=True,
                         ignore=shutil.ignore_patterns('.oasis', 'oasis-workspace.toml'))
         self.checkout = other
-        again = self.setup_cmd('--apply', *test_setup.CREATE)
+        again = self.setup_cmd('--apply', '--community', str(self.source), '--no-enterprise', *test_setup.CREATE)
         self.assertEqual((again.returncode, again.stderr), (0, ''), again.stdout)
-        self.assertNotEqual(account_lines(other / '.oasis/config/.env')[1], password)
+        self.assertNotEqual(account_lines(other / '.oasis/config/19.0/.env')[1], password)
 
     def test_a_kept_odoo_conf_with_an_account_gives_the_new_env_file_its_values(self):
         project = self.existing_workspace()
@@ -104,10 +106,13 @@ class GeneratedAccountTests(unittest.TestCase):
                 self.assertNotIn(MARKER, result.stdout)
                 self.assertEqual(account_lines(env_file), expected)
                 self.assertEqual(env_file.stat().st_mode & 0o777, 0o600)
+                # v0.22.0 S3: only a generated value gets "unless ... set" (here the user name).
                 source = (f'ODOO_DB_USER from db_user of {conf}' if 'db_user' in options
                           else 'ODOO_DB_USER oasis_shop')
+                unless = ('' if 'db_user' in options else f', unless {env_file} is created first with ODOO_DB_USER '
+                          'and ODOO_DB_PASSWORD set (setup then keeps them)')
                 self.assertIn(f'create {env_file} (mode 0600): {source} and ODOO_DB_PASSWORD from db_password of '
-                              f'{conf}\n', result.stdout)
+                              f'{conf}{unless}\n', result.stdout)
                 # The move (S2, "Los respeta y ofrece migrar"): the env file now holds odoo.conf's account, so
                 # setup removes it from odoo.conf, those lines only.
                 moved = 'db_user and db_password' if 'db_user' in options else 'db_password'
@@ -144,7 +149,7 @@ class GeneratedAccountTests(unittest.TestCase):
         plan = self.setup_cmd()
         self.assertEqual((plan.returncode, plan.stderr), (0, ''))
         self.assertIn(f'kept {conf}\n', plan.stdout)
-        self.assertIn(f'kept {env_file}\n{line}', plan.stdout)
+        self.assertIn(f'kept {env_file}\n{test_setup.kept_account(env_file)}\n{line}', plan.stdout)
         self.assertNotIn(MARKER, plan.stdout)
         self.assertEqual(self.tree(), before)
         result = self.setup_cmd('--apply')
@@ -167,16 +172,18 @@ class GeneratedAccountTests(unittest.TestCase):
         conf_text = f'[options]\ndb_port = 6543\ndb_user = legacy\ndb_password = {MARKER}\n'
         tail = (f': both files kept, and Odoo keeps connecting with the account of {conf}; setup moves it to '
                 f'{env_file} only when both hold the same values\n')
-        for env_text, details in (
-                (f'ODOO_DB_USER=legacy\nODOO_DB_PASSWORD={MARKER}-other\n', 'db_password (another value)'),
-                (f'ODOO_DB_PASSWORD={MARKER}\n', 'db_user (not set)'),
-                (f'ODOO_DB_USER=mine\nODOO_DB_PASSWORD="${{SECRET}}"\n', 'db_user and db_password (another value)')):
+        kept = f'{test_setup.kept_account(env_file)}\n'
+        for env_text, details, both in (
+                (f'ODOO_DB_USER=legacy\nODOO_DB_PASSWORD={MARKER}-other\n', 'db_password (another value)', kept),
+                (f'ODOO_DB_PASSWORD={MARKER}\n', 'db_user (not set)', ''),
+                (f'ODOO_DB_USER=mine\nODOO_DB_PASSWORD="${{SECRET}}"\n', 'db_user and db_password (another value)',
+                 kept)):
             with self.subTest(env_text=env_text):
                 conf.write_text(conf_text)
                 env_file.write_text(env_text)
                 result = self.setup_cmd('--apply')
                 self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
-                self.assertIn(f'kept {env_file}\nWARN: {env_file} does not hold the account {conf} sets: '
+                self.assertIn(f'kept {env_file}\n{both}WARN: {env_file} does not hold the account {conf} sets: '
                               f'{details}{tail}', result.stdout)
                 self.assertNotIn('remove db_', result.stdout)
                 self.assertNotIn(MARKER, result.stdout)
@@ -187,18 +194,22 @@ class GeneratedAccountTests(unittest.TestCase):
         conf, env_file = project / 'config/odoo.conf', project / 'config/.env'
         password = r'[A-Za-z0-9_-]{32}'
         both = 'ODOO_DB_USER and ODOO_DB_PASSWORD'
-        generated = 'ODOO_DB_USER oasis_shop and a generated ODOO_DB_PASSWORD'
+        # v0.22.0 S3: each generated value is the user's when they set it in the env file first.
+        unless_both = f', unless {both} are set in {env_file} first (setup then keeps them)'
+        unless_password = f', unless ODOO_DB_PASSWORD is set in {env_file} first (setup then keeps it)'
+        generated = f'ODOO_DB_USER oasis_shop and a generated ODOO_DB_PASSWORD{unless_both}'
         for conf_text, env_text, names, described, expected, moved in (
                 ('', '# mine\nODOO_DB_USER=\nOTHER=kept\nexport ODOO_DB_PASSWORD="" # fill in\n', both, generated,
                  rf'# mine\nODOO_DB_USER=oasis_shop\nOTHER=kept\nexport ODOO_DB_PASSWORD={password} # fill in\n',
                  None),
-                ('', 'ODOO_DB_USER=mine\nODOO_DB_PASSWORD=\n', 'ODOO_DB_PASSWORD', 'a generated ODOO_DB_PASSWORD',
-                 rf'ODOO_DB_USER=mine\nODOO_DB_PASSWORD={password}\n', None),
+                ('', 'ODOO_DB_USER=mine\nODOO_DB_PASSWORD=\n', 'ODOO_DB_PASSWORD',
+                 f'a generated ODOO_DB_PASSWORD{unless_password}', rf'ODOO_DB_USER=mine\nODOO_DB_PASSWORD={password}\n',
+                 None),
                 # A value that is only a comment is empty, as doctor reads it (FAIL env_file=empty).
                 ('', 'ODOO_DB_USER= # comment\nODOO_DB_PASSWORD=\t# fill in\n', both, generated,
                  rf'ODOO_DB_USER=oasis_shop # comment\nODOO_DB_PASSWORD={password}\t# fill in\n', None),
                 ('db_user = legacy\n', 'ODOO_DB_USER=\nODOO_DB_PASSWORD=\n', both,
-                 f'ODOO_DB_USER from db_user of {conf} and a generated ODOO_DB_PASSWORD',
+                 f'ODOO_DB_USER from db_user of {conf} and a generated ODOO_DB_PASSWORD{unless_password}',
                  rf'ODOO_DB_USER=legacy\nODOO_DB_PASSWORD={password}\n', 'db_user')):
             with self.subTest(env_text=env_text, conf_text=conf_text):
                 conf.write_text(f'[options]\ndb_port = 6543\n{conf_text}')
@@ -224,7 +235,7 @@ class GeneratedAccountTests(unittest.TestCase):
         # Filled: a second run keeps it.
         again = self.setup_cmd('--apply')
         self.assertEqual((again.returncode, again.stderr), (0, ''))
-        self.assertIn(f'kept {env_file}\n', again.stdout)
+        self.assertIn(f'kept {env_file}\n{test_setup.kept_account(env_file)}\n', again.stdout)
         self.assertNotIn('fill ', again.stdout)
 
     def test_setup_keeps_a_tilde_or_null_account_value_as_a_value(self):
@@ -238,7 +249,7 @@ class GeneratedAccountTests(unittest.TestCase):
                 env_file.chmod(0o600)
                 result = self.setup_cmd('--apply')
                 self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
-                self.assertIn(f'kept {env_file}\n', result.stdout)
+                self.assertIn(f'kept {env_file}\n{test_setup.kept_account(env_file)}\n', result.stdout)
                 self.assertNotIn('fill ', result.stdout)
                 self.assertNotIn(f'WARN: {env_file}', result.stdout)
                 self.assertEqual(env_file.read_text(), env_text)
@@ -300,13 +311,19 @@ class AuthenticationFixTests(unittest.TestCase):
         self.compose = self.scratch / 'compose.yml'
         self.conf.write_text('[options]\ndb_host = 127.0.0.1\ndb_port = 6001\n')
         self.env_file.write_text(f'ODOO_DB_USER=oasis_cc\nODOO_DB_PASSWORD={MARKER}\n')
+        # docker says who publishes the port (v0.22.0 S7): by default the compose project's own service.
+        bindir = self.scratch / 'bin'
+        bindir.mkdir()
+        test_setup.fake_docker(bindir)
+        self.env = {**os.environ, 'PATH': f'{bindir}:{os.environ["PATH"]}',
+                    'FAKE_CONTAINERS': container('cc-shop-db-1', 6001, running=True, project='cc-shop')}
 
     def fix(self, ports):
         if ports is not None:
             self.compose.write_text(f'name: cc-shop\nservices:\n  db:\n    image: postgres:17\n{ports}')
         result = subprocess.run([sys.executable, '-B', str(ACCOUNT), 'fix', str(self.conf), str(self.env_file),
                                  str(self.compose), 'oasis', str(self.scratch)], capture_output=True, text=True,
-                                timeout=60)
+                                timeout=60, env=self.env)
         self.assertEqual((result.returncode, result.stderr), (0, ''))
         self.assertNotIn(MARKER, result.stdout)
         return result.stdout
@@ -384,6 +401,99 @@ class AuthenticationFixTests(unittest.TestCase):
         # No entry names the container's port: nothing is published to 5432.
         self.assertEqual(self.fix('    environment:\n      POSTGRES_DB: postgres\n'),
                          other.format(conf=self.conf, compose=self.compose, service='no port published to 5432 found'))
+
+    def test_the_volume_recreate_only_for_the_port_of_the_compose_projects_own_container(self):
+        # v0.22.0 S7 (v0.21.0 L12): another server on the port the compose file publishes is named, never recreated.
+        ports = "    ports:\n      - '127.0.0.1:6001:5432'\n"
+        head = (f'the PostgreSQL that {self.conf} names (db_host 127.0.0.1, db_port 6001) refuses the account Odoo '
+                f'uses, and it is not the service of {self.compose}: ')
+        tail = (f': stop it, or publish another free port to 5432 in {self.compose} and set the same db_port in '
+                f'{self.conf}; then run oasis --project {self.scratch} setup-postgres and oasis doctor again\n')
+        for containers, owner in (
+                (container('zuma_db_dev', 6001, running=True, project='zuma'),
+                 'port 6001 is published by the container zuma_db_dev (compose project zuma)'),
+                (container('pg', 6001, running=True), 'port 6001 is published by the container pg'),
+                # A stopped container of the project and another running one: the running one owns the port.
+                (container('cc-shop-db-1', 6001, project='cc-shop') + '\n'
+                 + container('zuma_db_dev', 6001, running=True, project='zuma'),
+                 'port 6001 is published by the container zuma_db_dev (compose project zuma)'),
+                ('', 'no docker container publishes port 6001, so another process listens on it')):
+            with self.subTest(containers=containers):
+                self.env['FAKE_CONTAINERS'] = containers
+                fix = self.fix(ports)
+                self.assertEqual(fix, head + owner + tail)
+                self.assertNotIn('recreate-postgres-volume', fix)
+        # The env file's COMPOSE_PROJECT_NAME names the project, as docker compose reads it.
+        self.env['FAKE_CONTAINERS'] = container('mine-db-1', 6001, running=True, project='mine')
+        self.env_file.write_text(f'ODOO_DB_USER=oasis_cc\nODOO_DB_PASSWORD={MARKER}\nCOMPOSE_PROJECT_NAME=mine\n')
+        self.assertIn('recreates it with them (Tier B', self.fix(ports))
+        # docker does not answer: both fixes, as for a mapping oasis cannot read.
+        self.env['FAKE_DOCKER_FAIL'] = '1'
+        self.assertEqual(self.fix(ports), self.unasked('docker did not answer'))
+
+    def unasked(self, why):
+        """The fix when oasis could not ask docker who publishes port 6001: both fixes."""
+        recreate = shlex.join(['oasis', '--project', str(self.scratch), 'recreate-postgres-volume', '--confirm',
+                               'cc-shop'])
+        return (f'the PostgreSQL that {self.conf} names (db_host 127.0.0.1, db_port 6001) refuses the account Odoo uses, '
+                f'and oasis could not ask docker which container publishes port 6001 ({why}), so it cannot tell whether '
+                f'that server is the service of {self.compose}: if it is, {recreate} recreates its volume with the '
+                f'account of {self.env_file} (Tier B: it deletes every database of the service); if it is not, stop it '
+                f'or publish another free port to 5432 in {self.compose} and set the same db_port in {self.conf}; then '
+                'run oasis doctor again\n')
+
+    def test_the_port_owner_reads_project_names_and_bindings_as_docker_writes_them(self):
+        # v0.22.0 T9 review (L25): compose's project name, docker's own shapes, a race and a docker never started.
+        ports = "    ports:\n      - '127.0.0.1:6001:5432'\n"
+        recreated = 'recreates it with them (Tier B'
+        other = f'and it is not the service of {self.compose}: '
+        ours = container('cc-shop-db-1', 6001, running=True, project='cc-shop')
+        # The compose file's name is normalized as compose-go's NormalizeProjectName does (lowercase, only
+        # [a-z0-9_-], no leading _ or -): its containers carry the label cc-shop.
+        self.compose.write_text(f'name: _CC-Shop!\nservices:\n  db:\n    image: postgres:17\n{ports}')
+        self.assertIn(recreated, self.fix(None))
+        # COMPOSE_PROJECT_NAME is used only as written: compose refuses one that is not normalized already.
+        self.env['FAKE_CONTAINERS'] = container('mine-db-1', 6001, running=True, project='mine')
+        self.env_file.write_text(f'ODOO_DB_USER=oasis_cc\nODOO_DB_PASSWORD={MARKER}\nCOMPOSE_PROJECT_NAME=Mine\n')
+        self.assertIn(other + 'port 6001 is published by the container mine-db-1 (compose project mine)',
+                      self.fix(ports))
+        self.env_file.write_text(f'ODOO_DB_USER=oasis_cc\nODOO_DB_PASSWORD={MARKER}\n')
+        # A HostPort range publishes every port in it; null labels and bindings publish nothing.
+        nothing = '\t'.join(['"/bare"', 'true', 'null', 'null'])
+        ranged = '\t'.join(['"/zuma_db_dev"', 'true', '{"com.docker.compose.project": "zuma"}',
+                            '{"5432/tcp": [{"HostIp": "", "HostPort": "6000-6002"}], "80/tcp": null}'])
+        for containers, expected in (
+                (nothing, other + 'no docker container publishes port 6001, so another process listens on it'),
+                (nothing + '\n' + ranged, other + 'port 6001 is published by the container zuma_db_dev (compose project zuma)'),
+                ('"/half"\ttrue', self.unasked('docker inspect printed what oasis does not read'))):
+            with self.subTest(containers=containers):
+                self.env['FAKE_CONTAINERS'] = containers
+                self.assertIn(expected, self.fix(ports))
+        # A container removed between docker ps and docker inspect: inspect lists the others and exits 1.
+        race = self.scratch / 'race'
+        race.mkdir()
+        (race / 'docker').write_text('#!/bin/sh\ncase "$1" in\n  ps) printf "kept\\ngone\\n" ;;\n'
+                                     '  inspect) printf "%s\\n" "$FAKE_CONTAINERS"; echo "WARNING: a config notice" >&2; echo "Error: No such object: gone" >&2;'
+                                     ' exit 1 ;;\nesac\n')
+        (race / 'docker').chmod(0o755)
+        path = self.env['PATH']
+        self.env.update(PATH=f'{race}:{path}', FAKE_CONTAINERS=ours)
+        self.assertIn(recreated, self.fix(ports))
+        # Any other failure after a partial listing still counts as no answer: a missed container could own the port.
+        (race / 'docker').write_text((race / 'docker').read_text().replace('No such object: gone',
+                                                                         'Error response from daemon: busy'))
+        self.assertEqual(self.fix(ports), self.unasked('docker did not answer'))
+        # docker not on PATH (no systemctl either): unasked.
+        self.env['PATH'] = str(self.scratch / 'race-empty')
+        self.assertEqual(self.fix(ports), self.unasked('docker is not on PATH'))
+        # docker down with its socket waiting (as setup checks): never asked, so never started.
+        log = self.scratch / 'docker.log'
+        self.env.update(PATH=path, FAKE_DOCKER_LOG=str(log), FAKE_DOCKER_SOCKET='active', FAKE_DOCKER_SERVICE='inactive')
+        self.assertEqual(self.fix(ports), self.unasked('docker is not running (its socket would start it on demand)'))
+        self.assertFalse(log.exists())
+        self.env['FAKE_DOCKER_SERVICE'] = 'active'
+        self.assertIn(recreated, self.fix(ports))
+        self.assertEqual(log.read_text(), f'docker ps -aq --no-trunc\ndocker inspect --format {INSPECT} fake\n')
 
 
 class LaunchTests(unittest.TestCase):
@@ -523,13 +633,15 @@ class EnvironmentConnectionTests(unittest.TestCase):
     doctor_environment = lifecycle.LifecycleTests.doctor_environment
 
     def prepare(self):
-        import test_environment
-        test_environment.EnvironmentTests.prepare(self)
-        test_environment.EnvironmentTests.running_database(self)
+        import test_doctor_environment
+        test_doctor_environment.DoctorEnvironmentTests.prepare(self)
+        test_doctor_environment.DoctorEnvironmentTests.running_database(self)
         # odoo.conf names the endpoint the compose service publishes.
         (self.root / 'dev/compose.yml').write_text("name: cc-shop\nservices:\n  db:\n    image: postgres:17\n"
                                                    "    ports:\n      - '127.0.0.1:6001:5432'\n")
         (self.root / 'dev/odoo.conf').write_text(lifecycle.conf_text('db_host = 127.0.0.1\ndb_port = 6001\n'))
+        # The compose project's own container publishes that port (v0.22.0 S7).
+        self.env['FAKE_CONTAINERS'] = container('cc-shop-db-1', 6001, running=True, project='cc-shop')
 
     def test_an_authentication_failure_names_the_volume_recreate(self):
         self.prepare()
@@ -544,6 +656,25 @@ class EnvironmentConnectionTests(unittest.TestCase):
             f'was initialized with other credentials than {self.root / "dev/.env"}; {command} recreates it with them '
             '(Tier B: it deletes every database of the service)\n'), result.stderr)
         self.assertNotIn('exec psql', self.commands.read_text())
+        # Another container holds the port (v0.22.0 S7, the v0.21.0 field run): named, never recreated.
+        self.env['FAKE_CONTAINERS'] = container('zuma_db_dev', 6001, running=True, project='zuma')
+        result = self.doctor_environment('--full')
+        conf, compose = self.root / 'dev/odoo.conf', self.root / 'dev/compose.yml'
+        self.assertTrue(result.stderr.endswith(
+            'FAIL postgres_connection=authentication_failed\n'
+            f'  fix: the PostgreSQL that {conf} names (db_host 127.0.0.1, db_port 6001) refuses the account Odoo uses, '
+            f'and it is not the service of {compose}: port 6001 is published by the container zuma_db_dev (compose '
+            f'project zuma): stop it, or publish another free port to 5432 in {compose} and set the same db_port in '
+            f'{conf}; then run {shlex.join(["oasis", "--project", str(self.root), "setup-postgres"])} and oasis doctor '
+            'again\n'), result.stderr)
+        # docker down with its socket waiting (L25): doctor does not list the containers, which would start it.
+        self.commands.unlink(missing_ok=True)
+        self.env.update(FAKE_DOCKER_SOCKET='active', FAKE_DOCKER_SERVICE='inactive')
+        result = self.doctor_environment('--full')
+        self.assertIn('could not ask docker which container publishes port 6001 (docker is not running (its socket '
+                      'would start it on demand))', result.stderr)
+        self.assertNotIn('docker ps -aq', self.commands.read_text())
+        self.assertNotIn('docker inspect', self.commands.read_text())
         self.env['FAKE_CONNECTION'] = 'ready'
         result = self.doctor_environment('--full')
         self.assertIn('PASS postgres_connection=ready\n', result.stdout)
@@ -793,6 +924,28 @@ class RecreateVolumeTests(unittest.TestCase):
             f'ERROR: {self.root / "dev/compose.yml"} has no top-level name: add one (oasis doctor checks it), then run '
             'recreate-postgres-volume again.\n')))
         self.assertEqual(self.calls(), [])
+
+
+class OldPythonSourceTests(unittest.TestCase):
+    def test_db_account_postpones_annotations_for_the_environment_python(self):
+        # The environment's Python, any version Odoo runs on (3.7 or later), runs `db_account.py probe`.
+        import ast
+        tree = ast.parse((ROOT / 'tools/db_account.py').read_text(encoding='utf-8'))
+        self.assertTrue(any(isinstance(n, ast.ImportFrom) and n.module == '__future__'
+                            and [a.name for a in n.names] == ['annotations'] for n in tree.body))
+
+    def test_db_account_calls_nothing_newer_than_python_3_7(self):
+        # L25: no Python 3.7 is at hand to run it with (3.8 already has shlex.join), so the source is checked: 3.7's
+        # grammar, and none of the standard library calls added in 3.8 or 3.9 that this module could reach for.
+        import ast
+        tree = ast.parse((ROOT / 'tools/db_account.py').read_text(encoding='utf-8'), feature_version=(3, 7))
+        newer = {('shlex', 'join'), ('math', 'prod'), ('math', 'isqrt'), ('functools', 'cached_property'),
+                 ('importlib', 'metadata'), ('os', 'waitstatus_to_exitcode'), ('random', 'randbytes')}
+        found = sorted({(node.value.id, node.attr) for node in ast.walk(tree) if isinstance(node, ast.Attribute)
+                        and isinstance(node.value, ast.Name) and (node.value.id, node.attr) in newer}
+                       | {('str', node.attr) for node in ast.walk(tree) if isinstance(node, ast.Attribute)
+                          and node.attr in ('removeprefix', 'removesuffix')})
+        self.assertEqual(found, [])
 
 
 if __name__ == '__main__':

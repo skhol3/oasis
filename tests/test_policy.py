@@ -24,7 +24,7 @@ def tiers():
 class PolicyTableTests(unittest.TestCase):
     def test_tiers_follow_s1(self):
         table = tiers()
-        for operation in ('setup', 'setup --apply', 'bootstrap', 'start', 'stop', 'restart',
+        for operation in ('setup', 'setup --apply', 'start', 'stop', 'restart',
                           'setup-postgres',
                           'install-module', 'update-module', 'doctor', 'doctor --environment', 'gc', 'gc --apply',
                           'test-module', 'verify-module', 'worktree-init --dry-run'):
@@ -70,6 +70,18 @@ class PolicyTableTests(unittest.TestCase):
         self.assertEqual((rows['recreate-postgres-volume']['tier'], rows['recreate-postgres-volume']['confirm']),
                          ('B', 'compose project'))
         self.assertEqual((rows['setup-postgres']['tier'], rows['setup-postgres']['confirm']), ('A', None))
+
+    def test_the_environment_commands_have_no_row_v0_22_0(self):
+        # v0.22.0 S5: oasis never manages the Python environment: bootstrap and audit-dependencies are gone, setup
+        # --apply creates no environment and doctor --environment reads no locks.
+        rows = {row['operation']: row for row in policy.operations()}
+        for name in ('bootstrap', 'audit-dependencies'):
+            self.assertNotIn(name, rows)
+        self.assertEqual(rows['setup --apply']['reason'], 'creates only the missing configuration; rebuildable')
+        self.assertEqual(rows['doctor --environment']['reason'],
+                         'checks the environment, the Odoo runtime and the database service; reads and reports, '
+                         'changes nothing')
+        self.assertNotIn('lock', policy.as_json())
 
     def test_every_row_is_complete_and_unique(self):
         rows = policy.operations()

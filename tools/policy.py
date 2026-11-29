@@ -35,10 +35,8 @@ HARNESS = {'A': 'allow', 'B': 'ask', 'C': 'deny'}
 OPERATIONS = (
     ('setup', 'A', 'oasis', 'prints the plan of the configuration; changes nothing',
      'oasis --project /p setup'),
-    ('setup --apply', 'A', 'oasis', 'creates only the missing configuration and environment; rebuildable',
+    ('setup --apply', 'A', 'oasis', 'creates only the missing configuration; rebuildable',
      'oasis --project /p setup --apply'),
-    ('bootstrap', 'A', 'oasis', 'creates the virtual environment from the lock; rebuildable',
-     'oasis --project /p bootstrap'),
     ('create-database --plan', 'A', 'oasis',
      'prints the questions of a new database (its name, dev, test or both, module, demo data, language and country) '
      'and, once answered, the dry run and --confirm command of each database; changes nothing',
@@ -78,10 +76,9 @@ OPERATIONS = (
     ('module-info', 'A', 'oasis', 'reads source; changes nothing', 'oasis --project /p module-info coffee'),
     ('view-info', 'A', 'oasis', 'reads source; changes nothing', 'oasis --project /p view-info sale.order'),
     ('xmlid-info', 'A', 'oasis', 'reads source; changes nothing', 'oasis --project /p xmlid-info sale.view_order_form'),
-    ('audit-dependencies', 'A', 'oasis', 'reads and reports; changes nothing',
-     'oasis --project /p audit-dependencies'),
     ('doctor', 'A', 'oasis', 'reads and reports; changes nothing', 'oasis --project /p doctor'),
-    ('doctor --environment', 'A', 'oasis', 'checks the environment against its locks; reads and reports, changes nothing',
+    ('doctor --environment', 'A', 'oasis',
+     'checks the environment, the Odoo runtime and the database service; reads and reports, changes nothing',
      'oasis --project /p doctor --environment --quick'),
     ('policy', 'A', 'oasis', 'prints this policy table; changes nothing', 'oasis --project /p policy --json'),
     ('gc', 'A', 'oasis', 'lists leftover disposable test databases; changes nothing', 'oasis --project /p gc'),
@@ -113,6 +110,7 @@ OPERATIONS = (
     ('create a branch', 'B', 'action', "adds a branch to the person's repository", None),
     ('edit a setting file', 'B', 'action',
      'the files that hold [tooling].agent_destructive, a checkout\'s oasis-checkout.toml and the machine file '
+     '(setup copies its Odoo source paths into a converted workspace file) '
      "change the agent's own permission, a database namespace or the Odoo source",
      None),
     ('type a password', 'C', 'action', 'only when the person wants their own; no oasis workflow needs one', None),

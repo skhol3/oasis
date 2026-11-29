@@ -31,6 +31,14 @@ Usage:
   db_account.py compose-project-name <env_file>
       the env file's COMPOSE_PROJECT_NAME (docker compose reads it from --env-file), or nothing.
 
+The fix asks docker which container publishes the port odoo.conf names before it offers the Tier B recreate (v0.22.0
+S7): the volume recreate only for a container of the compose file's own project; another container, or a port no
+container publishes (another process), is named with the port to change; when docker does not answer, or is down
+with its systemd socket waiting (never started, as setup), both fixes. The project is the one docker compose labels
+the containers with (label_project: its name normalized as compose does). containers() reads only each container's
+name, state, labels and port bindings (setup's port choice uses it too); a container removed between docker ps and
+docker inspect is left out, not a failure.
+
 A value this reader cannot read as docker compose does is never passed on: exports refuses it (exit 2,
 naming the file and the variable) rather than giving Odoo another credential. Nothing here prints a value
 of the account, a line of either file or a message of the server. Python 3.7 compatible: the probe runs
@@ -39,9 +47,12 @@ with the environment's Python, as old as Odoo 15's.
 from __future__ import annotations
 
 import configparser
+import json
 import os
 import re
 import shlex
+import shutil
+import subprocess
 import sys
 
 ENV_ASSIGNMENT = re.compile(r'\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)')
@@ -65,12 +76,78 @@ UNREAD_ENTRY = 'an entry other than - [<address>:]<port>:5432'
 # The hosts that reach the port the compose service publishes on 127.0.0.1.
 LOCAL_HOSTS = ('127.0.0.1', 'localhost')
 POSTGRES_PORT = 5432
+# What `docker inspect` prints of a container (containers): never its environment, which holds its passwords.
+INSPECT = '{{json .Name}}\t{{json .State.Running}}\t{{json .Config.Labels}}\t{{json .HostConfig.PortBindings}}'
+DOCKER_TIMEOUT = 20
 NOT_RUNNING = ('could not connect', 'connection refused', 'no such file or directory', 'timeout expired',
                'could not translate host name', 'server closed the connection', 'network is unreachable')
 
 
 class AccountError(Exception):
     """A file cannot be read; the message names the path, never content."""
+
+
+class DockerUnavailable(Exception):
+    """docker did not list its containers; the message says why, never what docker printed."""
+
+
+def docker_waiting() -> bool:
+    """Whether docker is down while its systemd socket would start it on demand: any docker call would start it
+    (v0.22.0 S7: neither setup nor doctor starts docker). Never with DOCKER_HOST, which names another daemon."""
+    if os.environ.get('DOCKER_HOST') or not shutil.which('systemctl'):
+        return False
+
+    def state(unit):
+        try:
+            return subprocess.run(['systemctl', 'is-active', unit], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                  stdin=subprocess.DEVNULL, universal_newlines=True, timeout=10).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            return ''
+    return state('docker.socket') == 'active' and state('docker.service') != 'active'
+
+
+def docker(arguments, partial=False) -> str:
+    """What docker prints; with partial, also when it fails after printing something only because an id it was given
+    is gone (an inspect of several ids, one of them removed meanwhile, prints the others and exits 1). Any other
+    failure is no answer: a container it could not read might publish the port."""
+    try:
+        result = subprocess.run(['docker', *arguments], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                stdin=subprocess.DEVNULL, universal_newlines=True, timeout=DOCKER_TIMEOUT)
+    except FileNotFoundError:
+        raise DockerUnavailable('docker is not on PATH') from None
+    except (OSError, subprocess.SubprocessError):
+        raise DockerUnavailable('docker did not answer') from None
+    errors = [line for line in result.stderr.splitlines() if line.startswith('Error')]  # not docker's WARNING lines
+    vanished = errors and all('No such object' in line or 'No such container' in line for line in errors)
+    if result.returncode != 0 and not (partial and result.stdout.strip() and vanished):
+        raise DockerUnavailable('docker did not answer')
+    return result.stdout
+
+
+def containers() -> list:
+    """[(name, compose project or None, running, {host port...})] of every container docker knows, running or not
+    (`docker ps -aq`, then `docker inspect` of their port bindings: the ports each publishes when it runs). Raises
+    DockerUnavailable when docker does not answer, or is down and its socket would start it (docker_waiting)."""
+    if docker_waiting():
+        raise DockerUnavailable('docker is not running (its socket would start it on demand)')
+    ids = docker(['ps', '-aq', '--no-trunc']).split()
+    found = []
+    for line in (docker(['inspect', '--format', INSPECT, *ids], partial=True).splitlines() if ids else ()):
+        if not line.strip():
+            continue
+        try:
+            name, running, labels, bindings = (json.loads(field) for field in line.split('\t'))
+        except ValueError:
+            raise DockerUnavailable('docker inspect printed what oasis does not read') from None
+        ports = set()
+        for entries in (bindings or {}).values() if isinstance(bindings, dict) else ():
+            for entry in entries or ():
+                first, _, last = str((entry or {}).get('HostPort') or '').partition('-')
+                if first.isdigit() and (last or first).isdigit():
+                    ports.update(range(int(first), int(last or first) + 1))
+        project = labels.get('com.docker.compose.project') if isinstance(labels, dict) else None
+        found.append((str(name).lstrip('/'), project or None, running is True, ports))
+    return found
 
 
 class UnsupportedValue(Exception):
@@ -142,6 +219,27 @@ def fill_names(values: dict) -> list:
     """The account variables `oasis setup` writes to an existing env file (v0.16.0 S2): only those it assigns an
     empty value (as older setups wrote them); an absent one is never added (an existing file is respected)."""
     return [name for name in account_names() if name in values and not values[name]]
+
+
+def unless_set(env_file, names, created) -> str:
+    """What setup's plan adds to a line that generates names of the account (v0.22.0 S3: the user sets them in the
+    env file, else oasis generates them): the file and the variables to edit first, never a value."""
+    listed, them = ' and '.join(names), 'them' if len(names) > 1 else 'it'
+    if created:
+        return f'unless {env_file} is created first with {listed} set (setup then keeps {them})'
+    return f'unless {listed} {"are" if len(names) > 1 else "is"} set in {env_file} first (setup then keeps {them})'
+
+
+def edit_fix(env_file, names, program, missing=False) -> str:
+    """doctor's fix for a missing env file or empty account variables (v0.22.0 S3): set them in the file, or let
+    setup write them (generated, or the db_user and db_password odoo.conf sets)."""
+    listed = ' and '.join(names)
+    if missing:
+        return (f'create {env_file} with {listed} set, or run {program} setup --apply, which creates it with '
+                'generated values (or those odoo.conf sets)')
+    what = ('them with generated values (or those odoo.conf sets)' if len(names) > 1
+            else 'it with a generated value (or the one odoo.conf sets)')
+    return f'set {listed} in {env_file}, or run {program} setup --apply, which fills {what}, every other line kept'
 
 
 def unassigned_advice(env_file, program) -> str:
@@ -362,6 +460,40 @@ def recreate_command(compose, program, root) -> str:
     return ' '.join(shlex.quote(word) for word in command)
 
 
+def normalized_project(name):
+    """A project name as docker compose normalizes it (compose-go loader.NormalizeProjectName): lowercase, only
+    [a-z0-9_-] kept, no leading _ or -."""
+    return ''.join(re.findall(r'[a-z0-9_-]', name.lower())).lstrip('_-')
+
+
+def label_project(env_file, compose):
+    """The com.docker.compose.project label docker compose gives the compose file's containers, or None: the env
+    file's COMPOSE_PROJECT_NAME when set, which compose refuses unless it is normalized already (None then), else the
+    file's top-level name, normalized."""
+    try:
+        name = env_values(env_file, ['COMPOSE_PROJECT_NAME']).get('COMPOSE_PROJECT_NAME')
+        if name:
+            return name if normalized_project(name) == name else None
+        name = compose_project(compose)
+    except (AccountError, OSError, UnicodeError):
+        return None
+    return normalized_project(name) or None if name else None
+
+
+def port_owner(port, env_file, compose):
+    """None when a running container of the compose file's project (label_project) publishes port, else who holds it
+    instead: the container that publishes it, or another process. Raises DockerUnavailable."""
+    project = label_project(env_file, compose)
+    running = [(name, label) for name, label, live, ports in containers() if live and port in ports]
+    if project is not None and any(label == project for _name, label in running):
+        return None
+    if running:
+        name, label = running[0]
+        return (f'port {port} is published by the container {name}'
+                + (f' (compose project {label})' if label else ''))
+    return f'no docker container publishes port {port}, so another process listens on it'
+
+
 def authentication_fix(conf, env_file, compose, program, root) -> str:
     """What fixes Odoo's account being refused: odoo.conf's own account values when they differ from the
     env file's; else, when the port the compose file publishes to 5432 cannot be read (port_mapping), both
@@ -400,6 +532,22 @@ def authentication_fix(conf, env_file, compose, program, root) -> str:
         return (f'the PostgreSQL that {conf} names ({where}) refuses the account Odoo uses, and it is not the service '
                 f'of {compose} ({service}): correct that account on that server, or set db_host = 127.0.0.1 and the '
                 f'db_port {compose} publishes in {conf}; then run {program} doctor again')
+    # The port is the service's only when a container of its compose project publishes it (v0.22.0 S7): another
+    # container, or another process, may hold it while the service is stopped.
+    move = f'publish another free port to 5432 in {compose} and set the same db_port in {conf}'
+    try:
+        owner = port_owner(published, env_file, compose)
+    except DockerUnavailable as exc:
+        return (f'the PostgreSQL that {conf} names ({where}) refuses the account Odoo uses, and oasis could not ask '
+                f'docker which container publishes port {published} ({exc}), so it cannot tell whether that server is '
+                f'the service of {compose}: if it is, {recreate_command(compose, program, root)} recreates its volume '
+                f'with the account of {env_file} (Tier B: it deletes every database of the service); if it is not, '
+                f'stop it or {move}; then run {program} doctor again')
+    if owner is not None:
+        setup_postgres = ' '.join(shlex.quote(word) for word in (program, '--project', str(root), 'setup-postgres'))
+        return (f'the PostgreSQL that {conf} names ({where}) refuses the account Odoo uses, and it is not the service '
+                f'of {compose}: {owner}: stop it, or {move}; then run '
+                f'{setup_postgres} and {program} doctor again')
     return (f'the PostgreSQL that {conf} names refuses the account Odoo uses: its volume was initialized with other '
             f'credentials than {env_file}; {recreate_command(compose, program, root)} recreates it with them '
             '(Tier B: it deletes every database of the service)')

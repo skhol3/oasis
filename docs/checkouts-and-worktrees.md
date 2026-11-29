@@ -16,9 +16,9 @@ flowchart TD
     M --> MP["Port: http_port of odoo.conf (8069 when absent)"]
     N --> MP
     L --> LP["Port: first free from http_port + 1 to http_port + 50,<br/>and a free --gevent-port"]
-    M --> ML["Logs: [tooling].logs/main (logs next to the workspace file by default)"]
+    M --> ML["Logs: the section's logs/main"]
     N --> ML
-    L --> LL["Logs: [tooling].logs/slug (logs next to the workspace file by default)"]
+    L --> LL["Logs: the section's logs/slug"]
     D --> REC["Server record: runtime directory / sha256 of the checkout path / server.json"]
 ```
 
@@ -78,21 +78,21 @@ Every checkout reads one workspace file (see [Workspace file](workspace-file.md)
 <project>/oasis-workspace.toml             the workspace file
 <project>/codigo/<main checkout>           main checkout
 <project>/codigo/<main checkout>-<feature> linked worktrees, siblings at the same depth
-<project>/config/                          odoo.conf, environment file, compose file, requirements/
-<project>/data/                            Odoo data directory ([tooling].data_dir)
-<project>/logs/                            compact runs, browser evidence, server.log ([tooling].logs)
+<project>/config/19.0/                     odoo.conf, environment file, compose file
+<project>/data/19.0/                       Odoo data directory (the section's data_dir)
+<project>/logs/19.0/                       compact runs, browser evidence, server.log (the section's logs)
 ```
 
 ```toml
-# In <project>/oasis-workspace.toml, example only: paths relative to that file.
-config = 'config/odoo.conf'
-env_file = 'config/.env'
-compose = 'config/compose.yml'
-requirements = 'config/requirements'
-logs = 'logs'
+# In [series."19.0"] of <project>/oasis-workspace.toml, example only: paths relative to that file.
+config = 'config/19.0/odoo.conf'
+env_file = 'config/19.0/.env'
+compose = 'config/19.0/compose.yml'
+logs = 'logs/19.0'
+data_dir = 'data/19.0'
 ```
 
-With `logs`, compact runs (`--compact`) and the browser evidence of `test-module` go to `<project>/logs/<checkout>/run-*`, where `<checkout>` is `main` for the main checkout and the slug for a linked worktree (`<project>/logs/shop_feature/`), so the checkouts need no `dev/` directory at all. Missing directories are created private (0700). `logs` resolves from the workspace file's directory like the other paths, and a run directory that resolves outside it (for example `<checkout>` as a symlink elsewhere) is refused with `Compact logs must remain inside the configured logs directory.` before anything is created. Runs written before 0.8.0 under `<logs>/odoo19/<checkout>/` are never moved or deleted, and `oasis_test_summary` still reads them. Without `logs`, the logs directory is `logs` next to the workspace file, as `oasis setup` writes the key (`logs/<x.y>` with `workspace_version = 2`); see the end of this section.
+With `logs`, compact runs (`--compact`) and the browser evidence of `test-module` go to `<project>/logs/19.0/<checkout>/run-*`, where `<checkout>` is `main` for the main checkout and the slug for a linked worktree (`<project>/logs/19.0/shop_feature/`), so the checkouts need no `dev/` directory at all. Missing directories are created private (0700). `logs` resolves from the workspace file's directory like the other paths, and a run directory that resolves outside it (for example `<checkout>` as a symlink elsewhere) is refused with `Compact logs must remain inside the configured logs directory.` before anything is created. Runs written before 0.8.0 under `<logs>/odoo19/<checkout>/` are never moved or deleted (`oasis_test_summary` no longer reads them since v0.21.0). Every series section sets `logs` (v0.22.0); see the end of this section for earlier defaults.
 
 ### Addons path in a linked worktree
 
@@ -119,6 +119,6 @@ A shared `odoo.conf` may name the main checkout in its `addons_path`. In a linke
 - Adding a worktree (and a new branch) is Tier B in the [agent contract](agent-contract.md): it runs only with `--confirm <worktree path>`, the path the plan names after `worktree:`. Without it, or with another path, it exits 2 and names the exact command (`worktree-init adds the git worktree <path> and its branch <branch> (Tier B: it needs explicit confirmation); nothing changed. Run: oasis --project <root> worktree-init <feature> <branch> --confirm <path>`). `--dry-run` and `--resume` of an existing worktree need none; `/oasis worktree` passes it after you confirm. In Gentle Shell an agent's `worktree-init` waits for your confirmation in a dialog, like `drop-database` (see [Bash guard](bash-guard.md)).
 - A branch held by a worktree entry whose folder is gone (git lists it as prunable) is refused with `Branch <branch> is held by the prunable worktree entry <path> (its folder is gone); run git -C <main checkout> worktree prune, then run worktree-init again.`
 
-### Logs without [tooling].logs
+### Earlier logs defaults
 
-Without `[tooling].logs` (v0.17.0), every checkout uses `logs` next to the workspace file it reads, resolved like the other paths: `<workspace dir>/logs/<main|slug>/`, so a linked worktree that reads the main checkout's workspace file shares its logs directory, in a folder of its own (`logs/<x.y>/<main|slug>/` with `workspace_version = 2`, one per series). The rules are those of `logs` above, refusal included (`Compact logs must remain inside the configured logs directory.`). Before 0.17.0 the default was each checkout's `dev/logs/odoo19/`, which a linked worktree could link to the main checkout's: that directory is no log location any more. Runs already there are left as they are, and `oasis_test_summary` no longer reads them.
+Since v0.22.0 every series section sets `logs` (`workspace_version = 3` has no default): a linked worktree that reads the main checkout's workspace file shares its logs directory, in a folder of its own (`<logs>/<main|slug>/`). From v0.17.0 to v0.21.0 a file without `logs` used `logs` next to the workspace file (`logs/<x.y>` for a version 2 section); setup's [conversion](setup.md#converting-to-workspace_version-3) writes that default into each section, so the runs stay where they are. Before 0.17.0 the default was each checkout's `dev/logs/odoo19/`, which a linked worktree could link to the main checkout's: that directory is no log location any more. Runs already there are left as they are, and `oasis_test_summary` no longer reads them.

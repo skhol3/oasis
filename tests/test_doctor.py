@@ -8,8 +8,6 @@ may appear. Every FAIL line is followed by `  fix: <command or action>` (v0.14.0
 origins follow the configuration lines (S2).
 """
 import oasis_test_env  # noqa: F401  first: XDG_CONFIG_HOME is scratch (tests/oasis_test_env.py)
-import contextlib
-import io
 import os
 from pathlib import Path
 import re
@@ -20,14 +18,19 @@ import subprocess
 import sys
 import unittest
 
-import test_code_python as code_python
 import test_lifecycle as lifecycle
+from test_setup_ports import container
 
 ROOT = lifecycle.STAGE
 CLI = ROOT / 'oasis'
 RUNTIME_STATE = ROOT / 'tools' / 'runtime_state.py'
 MARKER = 'doctor-must-not-print-this'
 DOCKER = '''#!/bin/sh
+# The read-only listing of the containers (v0.22.0 S7, tools/db_account.py containers): FAKE_CONTAINERS, not recorded.
+case "$1" in
+  ps) if [ -n "${FAKE_CONTAINERS:-}" ]; then echo fake; fi; exit 0 ;;
+  inspect) printf '%s\\n' "$FAKE_CONTAINERS"; exit 0 ;;
+esac
 printf 'docker %s\\n' "$*" >> "$FAKE_LOG"
 if [ "$*" = "compose version" ]; then echo "Docker Compose version v2.29.1"; fi
 exit 0
@@ -39,10 +42,12 @@ echo 'fatal: not a git repository' >&2
 exit 128
 '''
 COMPOSE = f'name: {MARKER}\nservices:\n  db:\n    image: postgres:16\n'
-WORKSPACE = '''workspace_version = 1
-odoo_version = '19.0'
+WORKSPACE = '''workspace_version = 3
 
-[tooling]
+[environments.default]
+path = 'environments/example'
+
+[series."19.0"]
 community = 'source/odoo'
 config = 'projects/a project/dev/odoo.conf'
 env_file = 'projects/a project/dev/.env'
@@ -54,10 +59,6 @@ dev_prefix = 'cc_dev_'
 test_prefix = 'cc_test_'
 logs = 'logs'
 data_dir = 'data'
-
-[environments.default]
-path = 'environments/example'
-python = '3.12'
 '''
 
 
@@ -82,22 +83,13 @@ class DoctorTests(unittest.TestCase):
         executable(self.bindir / 'flock', '#!/bin/sh\nexit 0\n')
         executable(self.bindir / 'python3', f'#!/bin/sh\nexec {sys.executable!r} "$@"\n')
         # The connection probe (tools/db_account.py, v0.16.0 S2) answers FAKE_CONNECTION, by default a
-        # service that does not answer; it runs no docker. The compile of the code (tools/code_python.py, v0.20.0
-        # S3) runs with the host Python (code_case replaces it).
+        # service that does not answer; it runs no docker.
         self.python.write_text(self.python.read_text().replace(
             '#!/bin/sh\n', '#!/bin/sh\ncase "$3" in */db_account.py) echo "${FAKE_CONNECTION:-not_running}"; '
-            f'exit 0 ;; {self.code_case(sys.executable)} esac\n', 1))
+            'exit 0 ;; esac\n', 1))
         (self.bindir / 'dirname').symlink_to(shutil.which('dirname'))
         self.env['PATH'] = str(self.bindir)
         self.workspace = self.root / 'oasis-workspace.toml'
-
-    @staticmethod
-    def code_case(python):
-        """The case of the fake environment Python that runs the compile of the code with python."""
-        return f'*/code_python.py) exec {str(python)!r} "$@" ;;'
-
-    def code_files(self):
-        return len(list(self.root.rglob('*.py')))
 
     def origins(self):
         return (f'PASS odoo_source_from=workspace:{self.workspace}\n'
@@ -117,19 +109,16 @@ class DoctorTests(unittest.TestCase):
     def expected(self, *changed, omit=(), mode='workspace', extra=(), after=None):
         """The all-pass report with some lines replaced (by check name), omitted or added (extra before
         http_port; after: {check: line} after that check)."""
-        lines = [f'PASS configuration={mode}', 'PASS odoo_version=19.0', 'PASS agent_destructive=ask',
-                 *self.origins().splitlines(), 'PASS git=2.47.1', 'PASS docker',
+        lines = [f'PASS configuration={mode}', 'PASS odoo_version=19.0', 'PASS series=19.0 from=workspace',
+                 'PASS agent_destructive=ask', *self.origins().splitlines(), 'PASS git=2.47.1', 'PASS docker',
                  'PASS docker_compose=2.29.1', 'PASS flock', 'PASS proc', 'PASS python=3.12',
-                 f'PASS code_python=3.12 files={self.code_files()}', 'PASS odoo_release=19.0', 'PASS odoo_conf', 'PASS compose', 'PASS env_file', 'PASS logs_dir',
-                 *extra, f'PASS http_port={self.port}', self.not_running()]
+                 'PASS odoo_release=19.0', 'PASS odoo_conf', 'PASS compose', 'PASS env_file', 'PASS logs_dir',
+                 'PASS data_dir', *extra, f'PASS http_port={self.port}', self.not_running()]
         replacements = {re.split(r'[ =]', line, maxsplit=2)[1]: line for line in changed}
-        # The connection check needs the checks it reads: python, odoo_conf and env_file; the compile of the code
-        # (v0.20.0 S3) needs python.
+        # The connection check needs the checks it reads: python, odoo_conf and env_file.
         if any(line.startswith('FAIL ') and name in ('python', 'odoo_conf', 'env_file')
                for name, line in replacements.items()):
             omit = (*omit, 'postgres_connection')
-        if replacements.get('python', '').startswith('FAIL '):
-            omit = (*omit, 'code_python')
         report = []
         for line in lines:
             name = re.split(r'[ =]', line, maxsplit=2)[1]
@@ -178,25 +167,27 @@ class DoctorTests(unittest.TestCase):
     # -- all checks pass ------------------------------------------------------------------------
 
     def test_workspace_file_in_the_checkout_passes_every_check(self):
-        self.assert_report('PASS configuration=workspace\nPASS odoo_version=19.0\nPASS agent_destructive=ask\n'
+        self.assert_report('PASS configuration=workspace\nPASS odoo_version=19.0\nPASS series=19.0 from=workspace\n'
+                           'PASS agent_destructive=ask\n'
                            f'PASS odoo_source_from=workspace:{self.root}/oasis-workspace.toml\n'
                            f'PASS project_environment_from=workspace:{self.root}/oasis-workspace.toml\n'
                            'PASS git=2.47.1\n'
                            'PASS docker\nPASS docker_compose=2.29.1\nPASS flock\nPASS proc\n'
-                           'PASS python=3.12\nPASS code_python=3.12 files=1\nPASS odoo_release=19.0\n'
+                           'PASS python=3.12\nPASS odoo_release=19.0\n'
                            'PASS odoo_conf\nPASS compose\n'
-                           f'PASS env_file\nPASS logs_dir\nPASS http_port={self.port}\n'
+                           f'PASS env_file\nPASS logs_dir\nPASS data_dir\nPASS http_port={self.port}\n'
                            f'{self.not_running()}\ndoctor_failures=0\n')
         self.assertEqual(os.listdir(self.runtime.name), [])
 
     def test_workspace_checkout_passes_every_check(self):
         self.workspace_mode()
-        self.assert_report('PASS configuration=workspace\nPASS odoo_version=19.0\nPASS agent_destructive=ask\n'
+        self.assert_report('PASS configuration=workspace\nPASS odoo_version=19.0\nPASS series=19.0 from=workspace\n'
+                           'PASS agent_destructive=ask\n'
                            f'PASS odoo_source_from=workspace:{self.root.parents[1]}/oasis-workspace.toml\n'
                            f'PASS project_environment_from=workspace:{self.root.parents[1]}/oasis-workspace.toml\n'
                            'PASS git=2.47.1\n'
                            'PASS docker\nPASS docker_compose=2.29.1\nPASS flock\nPASS proc\n'
-                           'PASS python=3.12\nPASS code_python=3.12 files=1\nPASS odoo_release=19.0\n'
+                           'PASS python=3.12\nPASS odoo_release=19.0\n'
                            'PASS odoo_conf\nPASS compose\n'
                            'PASS env_file\nPASS logs_dir\nPASS data_dir\n'
                            f'PASS http_port={self.port}\n{self.not_running()}\n'
@@ -205,11 +196,13 @@ class DoctorTests(unittest.TestCase):
 
     def test_agent_destructive_setting_is_shown(self):
         profile = self.root / 'oasis-workspace.toml'
+        text = profile.read_text()
         for value in ('deny', 'allow'):
             with self.subTest(value=value):
                 self.commands.unlink(missing_ok=True)
-                profile.write_text(profile.read_text().replace('agent_destructive = ', '# was: ')
-                                   + f"agent_destructive = '{value}'\n")
+                # With workspace_version 3 [tooling] holds only agent_destructive, before the section.
+                profile.write_text(text.replace('workspace_version = 3\n',
+                                                f"workspace_version = 3\n\n[tooling]\nagent_destructive = '{value}'\n"))
                 self.assert_report(self.expected(f'PASS agent_destructive={value}'))
 
     def test_help_and_unknown_arguments(self):
@@ -260,19 +253,27 @@ class DoctorTests(unittest.TestCase):
         (self.bindir / 'flock').unlink()
         self.assert_report(self.expected('WARN flock=missing'))
 
-    def test_python_mismatch_fails(self):
-        self.python.write_text(self.python.read_text().replace('echo 3.12', 'echo 3.11'))
-        self.assert_report(self.expected('FAIL python=3.11 expected=3.12\n'
-                                         f'  fix: move {self.python.parent.parent} away, then oasis bootstrap --apply'))
+    def test_an_environment_of_another_python_passes(self):
+        # v0.22.0 S5: oasis does not choose the Python: an environment of any Python passes, also one other than the
+        # series' default or a named environment's python (Odoo itself checks the Python it runs on).
+        for found in ('3.11', '3.8', '3.14'):
+            with self.subTest(python=found):
+                self.commands.unlink(missing_ok=True)
+                self.python.write_text(re.sub(r'echo 3\.\d+', f'echo {found}', self.python.read_text()))
+                self.assert_report(self.expected(f'PASS python={found}'))
 
     def test_missing_environment_python_fails(self):
+        # v0.22.0 S5: oasis never creates the environment: the user does, with their own tool.
         self.python.unlink()
-        self.assert_report(self.expected('FAIL python=missing\n  fix: oasis bootstrap --apply'))
+        self.assert_report(self.expected(
+            f'FAIL python=missing\n  fix: create the environment {self.python.parent.parent} with your own tool '
+            '(uv or pip), then run oasis doctor'))
 
     def test_wrong_odoo_release_fails(self):
         (self.source / 'odoo/release.py').write_text('version_info = (18, 0, 0, "final", 0)\n')
         self.assert_report(self.expected('FAIL odoo_release=18.0 expected=19.0\n'
-                                         f'  fix: set [tooling].community in {self.workspace} to an Odoo 19.0 source'))
+                                         f'  fix: set community under [series."19.0"] in {self.workspace} to an Odoo '
+                                         '19.0 source'))
 
     @unittest.skipIf(os.getuid() == 0, 'root reads any file')
     def test_unreadable_odoo_conf_fails_and_skips_the_port(self):
@@ -287,11 +288,10 @@ class DoctorTests(unittest.TestCase):
     def test_workspace_conf_holding_location_options_warns(self):
         self.workspace_mode()
         self.conf.write_text(lifecycle.conf_text(f'http_port = {self.port}\n'))
-        self.assert_report(self.expected('WARN odoo_conf=addons_path', mode='workspace', extra=('PASS data_dir',)))
+        self.assert_report(self.expected('WARN odoo_conf=addons_path', mode='workspace'))
         self.commands.unlink()
         self.conf.write_text(lifecycle.conf_text(f'http_port = {self.port}\ndata_dir = /srv/oasis-fixture\n'))
-        self.assert_report(self.expected('WARN odoo_conf=addons_path,data_dir', mode='workspace',
-                                         extra=('PASS data_dir',)))
+        self.assert_report(self.expected('WARN odoo_conf=addons_path,data_dir', mode='workspace'))
 
     def test_compose_without_top_level_name_fails(self):
         # An indented name belongs to another mapping.
@@ -305,7 +305,10 @@ class DoctorTests(unittest.TestCase):
 
     def test_missing_env_file_fails(self):
         (self.root / 'dev/.env').unlink()
-        self.assert_report(self.expected('FAIL env_file=missing\n  fix: oasis setup --apply'))
+        # v0.22.0 S3: the user sets the account in the file, else setup generates it.
+        self.assert_report(self.expected(
+            f'FAIL env_file=missing\n  fix: create {self.root / "dev/.env"} with ODOO_DB_USER and ODOO_DB_PASSWORD '
+            'set, or run oasis setup --apply, which creates it with generated values (or those odoo.conf sets)'))
 
     # -- the fix line of each FAIL, exactly (docs/checking-environment.md, the fix table) ------
 
@@ -330,20 +333,14 @@ class DoctorTests(unittest.TestCase):
                          (1, self.configuration_report(message, 'oasis setup --apply'), ''))
         self.assertEqual(self.commands.read_text(), 'docker compose version\n')
 
-    def test_no_odoo_source_is_fixed_by_setup(self):
-        # No [tooling].community and no machine file (XDG_CONFIG_HOME is empty scratch).
+    def test_no_odoo_source_names_the_key_of_the_section(self):
+        # A version 3 section sets its source (v0.22.0 L3): without community the configuration names the key.
         self.workspace.write_text(self.workspace.read_text().replace("community = '../../source/odoo'\n", ''))
-        machine = Path(self.env['XDG_CONFIG_HOME']) / 'oasis/config.toml'
-        self.assertFalse(machine.exists())
         self.assert_report(self.configuration_report(
-            f'No Odoo source for 19.0: create the machine file {machine} with community under '
-            f'[series."19.0"], or set [tooling].community in {self.workspace}.', 'oasis setup --apply'))
-        # The same refusal from a machine file without the series: setup adds it.
-        self.commands.unlink(missing_ok=True)
-        machine = self.machine_file('# no series yet\n')
-        self.assert_report(self.configuration_report(
-            f'No Odoo source for 19.0: set community under [series."19.0"] in the machine file {machine}, '
-            f'or [tooling].community in {self.workspace}.', 'oasis setup --apply'))
+            f'Missing key series."19.0".community in {self.workspace}; a workspace_version 3 series section sets: '
+            'community, environment (unless [environments] gives it), config, env_file, compose, addons_paths, '
+            'db_service, dev_prefix, test_prefix, logs, data_dir.',
+            'correct the setting the error names, then run oasis doctor again'))
 
     @unittest.skipIf(os.getuid() == 0, 'root reads any file')
     def test_unreadable_compose_file_fails(self):
@@ -354,13 +351,15 @@ class DoctorTests(unittest.TestCase):
 
     def test_unavailable_environment_python_fails(self):
         self.python.write_text('#!/bin/sh\nexit 1\n')
-        self.assert_report(self.expected('FAIL python=unavailable\n'
-                                         f'  fix: move {self.python.parent.parent} away, then oasis bootstrap --apply'))
+        self.assert_report(self.expected(
+            f'FAIL python=unavailable\n  fix: repair the environment {self.python.parent.parent} with your own tool '
+            f'(uv or pip) so that {self.python} runs, then run oasis doctor'))
 
     def test_missing_odoo_release_fails(self):
         (self.source / 'odoo/release.py').unlink()
         self.assert_report(self.expected('FAIL odoo_release=missing\n'
-                                         f'  fix: set [tooling].community in {self.workspace} to an Odoo 19.0 source'))
+                                         f'  fix: set community under [series."19.0"] in {self.workspace} to an Odoo '
+                                         '19.0 source'))
 
     def test_unwritable_logs_and_data_directories_fail_naming_the_path_to_fix(self):
         # The default logs directory, logs next to the workspace file (v0.17.0), is a file here, so that file is
@@ -373,8 +372,7 @@ class DoctorTests(unittest.TestCase):
         self.workspace_mode()
         data = self.root.parents[1] / 'data'
         data.write_text('')
-        self.assert_report(self.expected(extra=(f'FAIL data_dir=not_writable\n'
-                                                f'  fix: make {data} a directory you can write',)))
+        self.assert_report(self.expected(f'FAIL data_dir=not_writable\n  fix: make {data} a directory you can write'))
 
     def test_non_numeric_http_port_fails_without_a_traceback(self):
         for value in ('abc', '70000'):
@@ -421,29 +419,17 @@ class DoctorTests(unittest.TestCase):
         self.env['XDG_CONFIG_HOME'] = str(home)
         return machine
 
-    def test_sources_from_the_machine_file_are_shown_with_its_path(self):
-        enterprise = self.source.parent / 'enterprise'
-        enterprise.mkdir()
-        machine = self.machine_file(f"[series.\"19.0\"]\ncommunity = '{self.source}'\nenterprise = '{enterprise}'\n")
-        self.workspace.write_text(self.workspace.read_text().replace("community = '../../source/odoo'\n", ''))
-        origins = (f'PASS odoo_source_from=machine:{machine}\nPASS enterprise_source_from=machine:{machine}\n'
-                   f'PASS project_environment_from=workspace:{self.workspace}')
-        self.assert_report(self.expected(omit=('odoo_source_from', 'project_environment_from'),
-                                         after={'agent_destructive': origins}))
-        # A wrong release then names the machine file as the place to fix.
-        self.commands.unlink()
-        (self.source / 'odoo/release.py').write_text('version_info = (18, 0, 0, "final", 0)\n')
-        result = self.doctor()
-        self.assertIn('FAIL odoo_release=18.0 expected=19.0\n'
-                      f'  fix: set community under [series."19.0"] in {machine} to an Odoo 19.0 source\n',
-                      result.stdout)
+    def test_a_machine_file_is_not_read(self):
+        # v0.22.0 L3: a version 3 section sets its sources; a machine file is neither read nor shown.
+        self.machine_file(f"[series.\"19.0\"]\ncommunity = '/elsewhere/odoo'\nenterprise = '/elsewhere/enterprise'\n")
+        self.assert_report(self.expected())
 
     def test_values_from_the_checkout_file_are_shown_with_its_path(self):
         self.workspace_mode()
         checkout = self.root / 'oasis-checkout.toml'
         checkout.write_text("[tooling]\nenvironment = 'default'\ncheckout_slug = 'feat'\n")
         report = self.expected(
-            f'PASS project_environment_from=checkout:{checkout}', extra=('PASS data_dir',),
+            f'PASS project_environment_from=checkout:{checkout}',
             after={'project_environment_from': f'PASS checkout_slug_from=checkout:{checkout}'})
         self.assert_report(report)
 
@@ -459,8 +445,9 @@ class DoctorTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.commands.unlink(missing_ok=True)
                 env_file.write_text(text)
-                # setup --apply generates what is empty (v0.16.0 S2), keeping every other byte.
-                self.assert_report(self.expected(f'FAIL env_file=empty {empty}\n  fix: oasis setup --apply'))
+                # setup --apply generates what is empty (v0.16.0 S2), keeping every other byte; the user may set
+                # it in the file instead (v0.22.0 S3).
+                self.assert_report(self.expected(f'FAIL env_file=empty {empty}\n  fix: {self.empty_fix(empty)}'))
         # Filled in (the last assignment wins): passes.
         self.commands.unlink(missing_ok=True)
         env_file.write_text(f'ODOO_DB_PASSWORD=\nODOO_DB_PASSWORD={MARKER}\nODOO_DB_USER={MARKER}\n')
@@ -477,6 +464,13 @@ class DoctorTests(unittest.TestCase):
                 self.commands.unlink(missing_ok=True)
                 env_file.write_text(text)
                 self.assert_report(self.expected(self.unassigned()))
+
+    def empty_fix(self, empty):
+        names = empty.split(',')
+        what = ('them with generated values (or those odoo.conf sets)' if len(names) > 1
+                else 'it with a generated value (or the one odoo.conf sets)')
+        return (f'set {" and ".join(names)} in {self.root / "dev/.env"}, or run oasis setup --apply, which fills '
+                f'{what}, every other line kept')
 
     def unassigned(self):
         env_file = self.root / 'dev/.env'
@@ -537,7 +531,8 @@ class DoctorTests(unittest.TestCase):
                 self.conf.write_text(f'[options]\nhttp_port = {self.port}\n{options}')
                 if warning is None:
                     # Empty account values fail first; their fix (setup --apply) moves the password too.
-                    report = self.expected('FAIL env_file=empty ODOO_DB_USER,ODOO_DB_PASSWORD\n  fix: oasis setup --apply',
+                    report = self.expected('FAIL env_file=empty ODOO_DB_USER,ODOO_DB_PASSWORD\n  fix: '
+                                           f'{self.empty_fix("ODOO_DB_USER,ODOO_DB_PASSWORD")}',
                                            after={'odoo_conf': moves.format(options='db_user and db_password',
                                                                             lines='those lines')})
                 elif text == '# nothing yet\n':
@@ -571,6 +566,8 @@ class DoctorTests(unittest.TestCase):
         # Refused: the volume was initialized with other credentials; the fix is the Tier B recreate.
         self.commands.unlink(missing_ok=True)
         self.env['FAKE_CONNECTION'] = 'authentication_failed'
+        # The compose project's own container publishes that port (v0.22.0 S7).
+        self.env['FAKE_CONTAINERS'] = container('cc-shop-db-1', 6001, running=True, project='cc-shop')
         recreate = shlex.join(['oasis', '--project', str(self.root), 'recreate-postgres-volume', '--confirm',
                                'cc-shop'])
         env_file = self.root / 'dev/.env'
@@ -606,11 +603,10 @@ class DoctorTests(unittest.TestCase):
                                 'setup --apply removes it itself when both files hold the same values'}))
 
     def test_the_connection_is_left_out_when_a_check_it_needs_failed(self):
-        self.python.write_text(self.python.read_text().replace('echo 3.12', 'echo 3.11'))
+        self.python.write_text('#!/bin/sh\nexit 1\n')
         result = self.doctor()
         self.assertNotIn('postgres_connection', result.stdout)
-        self.assertNotIn('code_python', result.stdout)
-        self.assertIn('FAIL python=3.11 expected=3.12\n', result.stdout)
+        self.assertIn('FAIL python=unavailable\n', result.stdout)
 
     @unittest.skipIf(os.getuid() == 0, 'root reads any file')
     def test_unreadable_env_file_fails(self):
@@ -622,96 +618,49 @@ class DoctorTests(unittest.TestCase):
     # -- the series of the module manifests (S11) -----------------------------------------------
 
     def test_a_module_of_another_series_is_one_fail(self):
+        # The checkout's series from its checkout file (the manifests then do not choose it, v0.15.0 S3): a module of
+        # another series is one FAIL whose fix names the series_exceptions of the section, never setup's answer
+        # (v0.22.0 T8: setup never edits an existing section).
+        checkout = self.root / 'oasis-checkout.toml'
+        checkout.write_text("odoo_version = '19.0'\n")
         manifest = self.root / 'coffee/__manifest__.py'
         manifest.write_text("{'name': 'Coffee', 'version': '15.0.1.0.0'}\n")
         (self.root / 'tea').mkdir()
         (self.root / 'tea/__manifest__.py').write_text("{'name': 'Tea', 'version': '16.0.1.0.0'}\n")
-        self.assert_report(self.expected(after={'odoo_release': (
+        self.assert_report(self.expected('PASS series=19.0 from=checkout', after={'odoo_release': (
             'FAIL module_series=15.0 module=coffee expected=19.0\n'
             '  fix: run oasis in a checkout of an Odoo 19.0 branch, or set the version of coffee to 19.0.x.y.z if '
-            f'it is an Odoo 19.0 module; for Odoo 15.0 here, run oasis setup to add a [series."15.0"] section to '
+            f'it is an Odoo 19.0 module, or list coffee in series_exceptions under [series."19.0"] in '
+            f'{self.workspace}; for Odoo 15.0 here, run oasis setup to add a [series."15.0"] section to '
             f'{self.workspace}')}))
+        self.assertNotIn('series_exceptions=add', self.doctor().stdout)
         # Versions that are not series-style, or of the configured series, are ignored.
         for version in ('1.0', '19.0.1.0.0', '1.2.3.4.5', '2.0.1.0.0'):
             with self.subTest(version=version):
                 self.commands.unlink(missing_ok=True)
                 manifest.write_text(f"{{'name': 'Coffee', 'version': '{version}'}}\n")
                 (self.root / 'tea/__manifest__.py').write_text(f"{{'name': 'Tea', 'version': '{version}'}}\n")
-                self.assert_report(self.expected())
+                self.assert_report(self.expected('PASS series=19.0 from=checkout'))
 
-    def test_a_module_of_another_series_in_a_checkout_of_the_series_first_names_the_setup_exception(self):
-        # v0.16.0 S6: when setup would propose the exception (the checkout stays an Odoo 19.0 one and the workspace
-        # file has no [series."19.0"] section, which setup never edits), the fix names that oasis action first.
+    def test_modules_of_two_series_without_a_checkout_series_fail_the_configuration(self):
+        # Without odoo_version in the checkout file the manifests choose the series (version 3): two series stop the
+        # configuration, naming what to set.
         (self.root / 'coffee/__manifest__.py').write_text("{'name': 'Coffee', 'version': '19.0.1.0.0'}\n")
         (self.root / 'tea').mkdir()
         (self.root / 'tea/__manifest__.py').write_text("{'name': 'Tea', 'version': '15.0.1.0.0'}\n")
-        setup = shlex.join(['oasis', '--project', str(self.root), 'setup', '--answer', 'series_exceptions=add',
-                            '--apply'])
-        self.assert_report(self.expected(after={'odoo_release': (
-            'FAIL module_series=15.0 module=tea expected=19.0\n'
-            f'  fix: {setup} lists tea in series_exceptions under [series."19.0"] in {self.workspace} (setup proposes '
-            'the exception), or run oasis in a checkout of an Odoo 19.0 branch, or set the version of tea to '
-            '19.0.x.y.z if it is an Odoo 19.0 module; for Odoo 15.0 here, run oasis setup to add a [series."15.0"] '
-            f'section to {self.workspace}')}))
+        self.assert_report(self.configuration_report(
+            f'The modules of {self.root} declare several Odoo series: 15.0 (tea), 19.0 (coffee); set odoo_version in '
+            f'{self.root / "oasis-checkout.toml"} to the series of this checkout, or list the modules of the other '
+            f'series in series_exceptions under its [series."<version>"] in {self.workspace}.',
+            'correct the setting the error names, then run oasis doctor again'))
 
-    # -- the environment's Python and the code (v0.20.0 S3) -------------------------------------
+    # -- the environment's Python and the code (v0.22.0 S5: no code_python) -----------------------
 
-    def test_code_the_environment_python_cannot_load_fails_naming_the_file_the_lowest_python_and_the_fix(self):
-        # The field run: billing-o15, Python 3.8, adopted for a 15.0 checkout whose code uses match.
-        self.workspace.write_text(self.workspace.read_text().replace("odoo_version = '19.0'", "odoo_version = '15.0'")
-                                  .replace("environment = '../../environments/example'\n", '')
-                                  + "\n[environments.default]\npath = '../../environments/example'\npython = '3.8'\n")
-        (self.source / 'odoo/release.py').write_text('version_info = (15, 0, 0, "final", 0)\n')
-        python38 = code_python.fake_interpreter(self.root.parents[1] / 'python3.8', 8, self.root)
-        self.python.write_text(self.python.read_text().replace('echo 3.12', 'echo 3.8')
-                               .replace(self.code_case(sys.executable), self.code_case(python38)))
-        models = self.root / 'coffee/models.py'
-        models.write_text(code_python.MATCH)
-        error = code_python.feature_error(code_python.MATCH, models, 8)
-        fix = (f'use an environment whose Python can load the code (Python 3.10 or newer): set that Python for the '
-               f'environment in {self.workspace} (docs/workspace-file.md), move {self.python.parent.parent} away, then '
-               'oasis bootstrap --apply; where setup plans an environment, --environment <dir> or --python <x.y> '
-               'chooses it')
-        self.assert_report(self.expected(
-            'PASS odoo_version=15.0', 'PASS python=3.8', 'PASS odoo_release=15.0',
-            f'FAIL code_python=3.8 {models}:{error.lineno}: {error.msg}; needs Python 3.10 or newer (best-effort)\n'
-            f'  fix: {fix}'))
-        # With Python 3.10's grammar the same code loads.
-        self.commands.unlink()
-        python310 = code_python.fake_interpreter(self.root.parents[1] / 'python3.10', 10, self.root)
-        self.workspace.write_text(self.workspace.read_text().replace("python = '3.8'", "python = '3.10'"))
-        self.python.write_text(self.python.read_text().replace('echo 3.8', 'echo 3.10')
-                               .replace(self.code_case(python38), self.code_case(python310)))
-        self.assert_report(self.expected('PASS odoo_version=15.0', 'PASS python=3.10', 'PASS odoo_release=15.0',
-                                         'PASS code_python=3.10 files=2'))
-
-    def test_a_syntax_error_in_the_code_is_a_warn_that_does_not_blame_the_environment(self):
-        broken = self.root / 'coffee/broken.py'
-        broken.write_text('def broken(:\n    pass\n')
-        error = code_python.host_error('def broken(:\n    pass\n', broken)
-        self.assert_report(self.expected(
-            f'WARN code_python=syntax_error {broken}:{error.lineno}: {error.msg}\n'
-            f"  fix: correct {broken}: it does not compile with oasis' own Python either, so it is a syntax error in "
-            "the code, not a limit of the environment's Python"))
-
-    def test_a_compile_that_times_out_or_does_not_answer_is_a_warn(self):
-        doctor = code_python.load_tool('doctor')
-        slow = self.root.parents[1] / 'slow-python'
-        slow.write_text('#!/bin/sh\nexec sleep 30\n')
-        slow.chmod(0o755)
-        silent = self.root.parents[1] / 'silent-python'
-        silent.write_text('#!/bin/sh\nexit 0\n')
-        silent.chmod(0o755)
-        values = {'PROJECT_ROOT': str(self.root), 'PYTHON_VERSION': '3.12', 'PROJECT_ENVIRONMENT': str(self.python.parent.parent),
-                  'WORKSPACE_ROOT': str(self.root)}
-        for python, timeout, line in ((slow, 0.5, 'WARN code_python=timeout files=1 seconds=0.5\n'),
-                                      (silent, None, 'WARN code_python=unchecked\n')):
-            with self.subTest(python=python.name):
-                report, output = doctor.Report(), io.StringIO()
-                with contextlib.redirect_stdout(output):
-                    self.assertTrue(doctor.check_code_python(report, {**values, 'PYTHON': str(python)}, 'oasis',
-                                                             timeout=timeout))
-                self.assertEqual((output.getvalue(), report.failures), (line, 0))
+    def test_code_the_environment_python_cannot_compile_adds_no_line(self):
+        # v0.22.0 S5: doctor no longer compiles the checkout's code with the environment's Python (code_python).
+        (self.root / 'coffee/broken.py').write_text('def broken(:\n    pass\n')
+        result = self.assert_report(self.expected())
+        self.assertNotIn('code_python', result.stdout)
 
     def test_project_wrappers_are_not_read(self):
         # v0.21.0 S6: no project_wrappers check; a wrapper calling the pre-0.17.0 install directory adds no line.

@@ -4,11 +4,11 @@ Use the standalone global `lint-module` command for Python/manifest changes. It 
 
 ## Quick path
 
-1. Declare an existing, trusted rcfile in the project's `oasis-workspace.toml`:
+1. Declare an existing, trusted rcfile in the series section of the project's `oasis-workspace.toml`:
 
    ```toml
-   [tooling]
-   # Other required project tooling declarations remain unchanged.
+   [series."19.0"]
+   # The section's other required keys remain unchanged.
    lint_rcfile = 'config/lint/.pylintrc'
    ```
 
@@ -24,8 +24,8 @@ Use the standalone global `lint-module` command for Python/manifest changes. It 
 
 ## Behavior and boundaries
 
-- The selected isolated Python must match the declared Python (`PYTHON_VERSION`: by default 3.12 on Odoo 19.0 and 3.9 on 15.0, or the named environment's `python`). It must already provide Pylint and pylint-odoo; the plugin must advertise support for the workspace's `odoo_version` (19.0 or 15.0). Missing/incompatible prerequisites fail rather than installing or falling back to a global interpreter.
-- Only a whole technical module under a configured `[tooling].addons_paths` root inside the selected project is accepted. Traversal, module escape and escaping symlinks are refused. This command accepts no arbitrary Pylint arguments or file lists.
+- The selected isolated Python is the configured environment's, whatever its version (since v0.22.0 no declared Python is compared; Pylint targets the version that environment runs). It must already provide Pylint and pylint-odoo; the plugin must advertise support for the checkout's series (19.0 or 15.0). Missing/incompatible prerequisites fail rather than installing or falling back to a global interpreter.
+- Only a whole technical module under a configured `addons_paths` root of the series section, inside the selected project, is accepted. Traversal, module escape and escaping symlinks are refused. This command accepts no arbitrary Pylint arguments or file lists.
 - The command passes the declared Odoo and Python targets and disables Pylint persistence/Python bytecode writes. It does not rewrite the rcfile or override its rules/plugin list. A trusted rcfile and plugins can execute Python hooks: this is not a sandbox or a guarantee that arbitrary plugin code is side-effect-free.
 - No Odoo server/configuration, credentials, Docker, database, package installer or SonarQube connection is needed. `lint-module --help` requires only the normal explicit project selection, not lint configuration or an installed analyzer.
 - stdout, stderr and the analyzer's exit status pass through unchanged. Setup errors use exit 2 and occur before analyzer execution. Declared paths are inputs, not operational consent.

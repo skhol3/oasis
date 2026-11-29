@@ -15,13 +15,14 @@
 #                       the unambiguous prefixes of --config down to --c), or empty: Odoo reads that one instead of
 #                       the odoo.conf start passes first (optparse keeps the last value)
 #   explicit_gevent     true when the series' second port option is given
+#   explicit_dev        true when --dev is given (`--dev <features>` or `--dev=<features>`)
 #   informational       true for -h, --help or --version
 #   batch               true for --stop-after-init
 # Nothing after `--` is read.
 parse_server_arguments() {
   local arguments=("$@") index
   explicit_port='' explicit_interface='' explicit_database='' explicit_config=''
-  interface_given=false explicit_gevent=false informational=false batch=false
+  interface_given=false explicit_gevent=false explicit_dev=false informational=false batch=false
   for (( index = 0; index < ${#arguments[@]}; index++ )); do
     case ${arguments[index]} in
       --) break ;;
@@ -56,6 +57,8 @@ parse_server_arguments() {
         explicit_interface=${arguments[index]#*=} ;;
       "$ODOO_SECOND_PORT_OPTION") explicit_gevent=true; (( index += 1 )) ;;
       "$ODOO_SECOND_PORT_OPTION"=*) explicit_gevent=true ;;
+      --dev) explicit_dev=true; (( index += 1 )) ;;
+      --dev=*) explicit_dev=true ;;
       -h|--help|--version) informational=true ;;
       --stop-after-init) batch=true ;;
     esac
@@ -149,20 +152,28 @@ choose_server_ports() {
   fi
 }
 
-# running_second_port <pid>: the second (gevent or longpolling) port on the command line of a running
-# server ($ODOO_SECOND_PORT_OPTION=<port> or as a separate word, the last one), or nothing, silently,
-# when that command line cannot be read (the server ended after its record was read).
-running_second_port() {
+# running_option <pid> <option>: the value of option on the command line of a running server (<option>=<value>
+# or as a separate word, the last one), or nothing, silently, when that command line cannot be read (the server
+# ended after its record was read).
+running_option() {
   local words=() index value=''
   # stderr is redirected first, so a failing input redirection prints nothing.
   mapfile -d '' words 2>/dev/null < "/proc/$1/cmdline" || return 0
   for (( index = 0; index < ${#words[@]}; index++ )); do
     case ${words[index]} in
       --) break ;;
-      "$ODOO_SECOND_PORT_OPTION") value=${words[index + 1]:-}; (( index += 1 )) ;;
-      "$ODOO_SECOND_PORT_OPTION"=*) value=${words[index]#*=} ;;
+      "$2") value=${words[index + 1]:-}; (( index += 1 )) ;;
+      "$2"=*) value=${words[index]#*=} ;;
     esac
   done
+  printf '%s\n' "$value"
+}
+
+# running_second_port <pid>: the second (gevent or longpolling) port of a running server ($ODOO_SECOND_PORT_OPTION),
+# or nothing.
+running_second_port() {
+  local value
+  value=$(running_option "$1" "$ODOO_SECOND_PORT_OPTION")
   if valid_port "$value"; then printf '%s\n' $(( 10#$value )); fi
 }
 

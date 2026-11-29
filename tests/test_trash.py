@@ -12,9 +12,12 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import hashlib
 import json
+import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 
 import test_lifecycle as lifecycle
@@ -127,7 +130,9 @@ class TrashFixture(unittest.TestCase):
         self.seed({})
 
     def write_profile(self, extra=''):
-        lifecycle.write_config(self.root, lifecycle.WORKSPACE + self.profile_extra + extra)
+        # The section's data_dir is the filestores' directory (v0.22.0 T8: a version 3 section sets one).
+        lifecycle.write_config(self.root, lifecycle.WORKSPACE + f"data_dir = '{self.data}'\n" + self.profile_extra
+                               + extra)
 
     def seed(self, databases):
         self.state.write_text(json.dumps({'databases': {
@@ -173,6 +178,26 @@ class TrashFixture(unittest.TestCase):
         """A synthetic trash entry dropped at `when` (an aware datetime)."""
         name = f'{original}_trash_{stamp_of(when)}'
         return name, {'size': size, 'comment': f'oasis-trash original={original}' if comment else None}
+
+
+class DataDirectoryTests(unittest.TestCase):
+    """v0.22.0 L22: the filestores are under DATA_DIR only, the data_dir every version 3 section sets; odoo.conf's
+    data_dir is not read (tools/test_temp.py filestore_path)."""
+
+    def test_without_data_dir_no_filestore_is_known_whatever_odoo_conf_says(self):
+        scratch = Path(tempfile.mkdtemp(prefix='oasis-data-dir-'))
+        self.addCleanup(shutil.rmtree, scratch, ignore_errors=True)
+        (scratch / 'data/filestore/cc_dev_coffee').mkdir(parents=True)
+        conf = scratch / 'odoo.conf'
+        conf.write_text(f'[options]\ndata_dir = {scratch / "data"}\n')
+        env = {key: value for key, value in os.environ.items() if key != 'DATA_DIR'}
+        tool = lifecycle.STAGE / 'tools/trash.py'
+        for data_dir, printed in (('', 'none'), (str(scratch / 'data'), str(scratch / 'data/filestore/cc_dev_coffee'))):
+            with self.subTest(data_dir=data_dir):
+                result = subprocess.run([sys.executable, '-B', str(tool), 'filestore', str(conf), 'cc_dev_coffee',
+                                         'cc_dev_tea'], capture_output=True, text=True,
+                                        env={**env, **({'DATA_DIR': data_dir} if data_dir else {})})
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (0, f'{printed}\n', ''))
 
 
 class DropToTrashTests(TrashFixture):
@@ -604,20 +629,6 @@ class GcTrashTests(TrashFixture):
         self.assertNotIn(self.old, self.databases())
         self.assertEqual(store.read_text(), 'not a directory\n')
 
-    def test_a_filestore_whose_path_cannot_be_resolved_is_reported_with_the_literal_path(self):
-        conf = self.root / 'dev/odoo.conf'
-        self.env['FAKE_DROP_BREAKS_CONF'] = str(conf)
-        result = self.gc('--apply', '--trash', '--confirm', str(self.root))
-        self.assertEqual((result.returncode, result.stdout, result.stderr), (
-            1, 'dropped=0\nfailed=1\n',
-            f'Cannot read data_dir from {conf}: invalid configuration file. Filestore of {self.old} not removed.\n'
-            f'Database {self.old} was dropped, but its filestore is left: <data_dir>/filestore/{self.old}; '
-            'remove it by hand.\n'
-            f'failed {self.old}\n'))
-        self.assertNotIn(self.old, self.databases())
-        # The filestore is never guessed at, so it stays where it was.
-        self.assertIn(self.old, self.filestores())
-
     def test_plain_gc_and_gc_apply_are_unchanged_by_the_trash(self):
         before = self.snapshot()
         result = self.gc()
@@ -656,7 +667,7 @@ class MainCheckoutTrashTests(TrashFixture):
 
     def setUp(self):
         super().setUp()
-        shared.shared_layout(self)
+        shared.shared_layout(self, lifecycle.merged(shared.SHARED_PROFILE + f"data_dir = '{self.data}'\n"))
         (self.conf).write_text(self.conf.read_text() + f'data_dir = {self.data}\n')
         now = datetime.now(timezone.utc)
         self.main_trash, main_entry = self.trashed('cc_dev_coffee', now - timedelta(days=9))

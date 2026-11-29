@@ -759,7 +759,7 @@ class DevelopmentUsersTests(unittest.TestCase):
 
     def use_odoo_15(self):
         """An Odoo 15.0 checkout (v0.15.0 S2): workspace series, source release, Python 3.9."""
-        self.profile.write_text(self.profile.read_text().replace("odoo_version = '19.0'", "odoo_version = '15.0'", 1))
+        self.profile.write_text(self.profile.read_text().replace('[series."19.0"]', '[series."15.0"]', 1))
         (self.source / 'odoo/release.py').write_text('version_info = (15, 0, 0, "final", 0)\n')
         self.python.write_text(self.python.read_text().replace('print("3.12")', 'print("3.9")', 1)
                                .replace('Odoo Server 19.0', 'Odoo Server 15.0', 1))
@@ -771,6 +771,7 @@ class DevelopmentUsersTests(unittest.TestCase):
         self.profile.write_text(self.profile.read_text().replace(
             "administrator_login = 'local_admin'", "administrator_login = 'local_admin'\ndemo_modules = ['purchase_stock']"))
         conf = str(self.root / 'dev/odoo.conf')
+        data = f'--data-dir={self.root / "data"}'
         for demo, flags in ((False, ['--without-demo=all']), (True, [])):
             with self.subTest(demo=demo):
                 self.state.unlink(missing_ok=True)
@@ -780,9 +781,9 @@ class DevelopmentUsersTests(unittest.TestCase):
                 state = json.loads(self.state.read_text())
                 self.assertIs(state['demo'], demo)
                 self.assertEqual(json.loads(Path(str(self.state) + '.config').read_text()),
-                                 ['-c', conf, '--no-http', *flags, '--log-level=critical'])
+                                 ['-c', conf, data, '--no-http', *flags, '--log-level=critical'])
                 self.assertEqual(state['installs'], [
-                    [str(self.source / 'odoo-bin'), '-c', conf, '-d', 'cc_dev_coffee', '-i', module, *flags,
+                    [str(self.source / 'odoo-bin'), '-c', conf, data, '-d', 'cc_dev_coffee', '-i', module, *flags,
                      '--stop-after-init', '--no-http', '--log-level=critical']
                     for module in (['purchase_stock', 'coffee'] if demo else ['coffee'])])
                 self.assertEqual(state['users']['planner']['groups'], [1, 3])
@@ -796,10 +797,9 @@ class DevelopmentUsersTests(unittest.TestCase):
         self.assertEqual((state['lang'], state['country']), ('es_AR', 'ar'))
 
     # Workspace mode: the checkout has no profile; [development] lives in the workspace file.
-    WORKSPACE = '''workspace_version = 1
-odoo_version = '19.0'
+    WORKSPACE = '''workspace_version = 3
 
-[tooling]
+[series."19.0"]
 community = 'source/odoo'
 environment = 'environments/example'
 config = 'projects/a project/dev/odoo.conf'
@@ -810,6 +810,8 @@ addons_paths = ['.']
 db_service = 'db'
 dev_prefix = 'cc_dev_'
 test_prefix = 'cc_test_'
+logs = 'logs'
+data_dir = 'data'
 '''
 
     def use_workspace(self, development=PROFILE):
@@ -967,9 +969,10 @@ test_prefix = 'cc_test_'
         self.assertEqual(set(state['users']), {'local_admin', 'planner', 'manager'})
         self.assertEqual(state['users']['planner']['groups'], [1, 3])
         conf = str(self.root / 'dev/odoo.conf')
+        data = f'--data-dir={self.root / "data"}'
         self.assertEqual(json.loads(Path(str(self.state) + '.config').read_text()),
-                         ['-c', conf, '--no-http', '--without-demo', '--log-level=critical'])
-        self.assertEqual(state['installs'], [[str(self.source / 'odoo-bin'), '-c', conf, '-d', 'cc_dev_coffee',
+                         ['-c', conf, data, '--no-http', '--without-demo', '--log-level=critical'])
+        self.assertEqual(state['installs'], [[str(self.source / 'odoo-bin'), '-c', conf, data, '-d', 'cc_dev_coffee',
                                               '-i', 'coffee', '--without-demo', '--stop-after-init', '--no-http',
                                               '--log-level=critical']])
 

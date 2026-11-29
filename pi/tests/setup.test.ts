@@ -169,31 +169,31 @@ test("gentleShellHost: the launcher marker or an absolute GENTLE_PI_CONFIG_HOME"
 });
 
 const CHECKOUT = "/work/shop/code/shop";
+// v0.22.0 S5: no locks check; a missing environment (the user creates it) needs doctor.
 const STATUS = {
-  project: CHECKOUT, ready: ["workspace", "environment"], missing: ["locks", "database_service", "databases", "server"],
+  project: CHECKOUT, ready: ["workspace"], missing: ["environment", "database_service", "databases", "server"],
   checks: {
     workspace: { ready: true, detail: "/work/shop/oasis-workspace.toml" },
-    environment: { ready: true, detail: "/work/shop/.oasis/venv" },
-    locks: { ready: false, detail: "stale" },
+    environment: { ready: false, detail: "/work/shop/.oasis/venv" },
     database_service: { ready: false, detail: "stopped" },
     databases: { ready: false, detail: "unknown while the database service is stopped" },
     server: { ready: false, detail: "stopped" },
   },
-  next: `oasis --project ${CHECKOUT} bootstrap --apply`,
+  next: `oasis --project ${CHECKOUT} doctor`,
 };
 const PLAN = {
   format: "oasis-setup-plan", version: 1, checkout: CHECKOUT, complete: true, ready_to_apply: false,
   inferred: {}, lines: [],
   changes: [
     { kind: "create", path: "/work/shop/config/odoo.conf", summary: "create /work/shop/config/odoo.conf (mode 0600)" },
-    { kind: "compile", path: "/work/shop/config/requirements", summary: "compile the locks (uv pip compile)" },
+    { kind: "mkdir", path: "/work/shop/logs", summary: "create the directory /work/shop/logs/" },
   ],
   questions: [
     { id: "workspace", text: "Workspace directory", flag: "--workspace <dir>", recommended: "/work/shop", answer: null },
-    { id: "requirement:cv2", text: "Add cv2 to runtime.in?", flag: "--answer requirement:cv2=<add|skip>",
+    { id: "enterprise", text: "Odoo Enterprise source for 19.0", flag: "--enterprise <dir> | --no-enterprise",
       recommended: null, answer: null },
   ],
-  open: ["workspace", "requirement:cv2"],
+  open: ["workspace", "enterprise"],
 };
 
 function json(value: unknown, code = 0): Result {
@@ -204,15 +204,15 @@ test("formatSetupReport: the status checks, the plan's changes and open question
   assert.equal(formatSetupReport({ status: json(STATUS), plan: json(PLAN), overlay: "subagent overlay: x" }), [
     `oasis setup: ${CHECKOUT}`,
     "status (oasis status --json):",
-    "  ready: workspace, environment",
-    "  missing: locks (stale), database_service (stopped), databases (unknown while the database service is stopped), " +
-      "server (stopped)",
-    `  next: oasis --project ${CHECKOUT} bootstrap --apply`,
+    "  ready: workspace",
+    "  missing: environment (/work/shop/.oasis/venv), database_service (stopped), databases (unknown while the database " +
+      "service is stopped), server (stopped)",
+    `  next: oasis --project ${CHECKOUT} doctor`,
     "setup plan (oasis setup --plan --json): 2 changes, 2 open questions",
     "  - create /work/shop/config/odoo.conf (mode 0600)",
-    "  - compile the locks (uv pip compile)",
+    "  - create the directory /work/shop/logs/",
     "  open question workspace: Workspace directory (--workspace <dir>; recommended: /work/shop)",
-    "  open question requirement:cv2: Add cv2 to runtime.in? (--answer requirement:cv2=<add|skip>; no recommended answer)",
+    "  open question enterprise: Odoo Enterprise source for 19.0 (--enterprise <dir> | --no-enterprise; no recommended answer)",
     "  nothing applied: answer the open questions, then run oasis --project /work/shop/code/shop setup --apply",
     "subagent overlay: x",
   ].join("\n"));
@@ -220,17 +220,18 @@ test("formatSetupReport: the status checks, the plan's changes and open question
 
 test("formatSetupReport: a plan ready to apply, nothing to set up, a refusal and unreadable output", () => {
   const ready = { ...PLAN, ready_to_apply: true, questions: [], open: [] };
-  const done = { ...STATUS, ready: [...STATUS.ready, "locks"], missing: [], next: null,
+  const done = { ...STATUS, ready: ["workspace", "environment", "database_service", "databases", "server"], missing: [],
+    next: null,
     checks: { ...STATUS.checks, databases: { ready: true, detail: ["shop_dev_manual"] } } };
   const report = (status: Result, plan: Result) => formatSetupReport({ status, plan, overlay: "subagent overlay: x" });
   assert.equal(report(json(done), json(ready)).split("\n").slice(1).join("\n"), [
     "status (oasis status --json):",
-    "  ready: workspace, environment, locks",
+    "  ready: workspace, environment, database_service, databases, server",
     "  missing: none",
     "  next: none",
     "setup plan (oasis setup --plan --json): 2 changes",
     "  - create /work/shop/config/odoo.conf (mode 0600)",
-    "  - compile the locks (uv pip compile)",
+    "  - create the directory /work/shop/logs/",
     `  nothing applied: oasis --project ${CHECKOUT} setup --apply applies it`,
     "subagent overlay: x",
   ].join("\n"));
@@ -246,6 +247,43 @@ test("formatSetupReport: a plan ready to apply, nothing to set up, a refusal and
   ].join("\n"));
   assert.match(report({ code: 2, stdout: "", stderr: "" }, json(ready)), /^status \(oasis status --json\): unavailable \(exit 2\)$/m);
   assert.match(report(json(STATUS), json(ready)), new RegExp(`^oasis setup: ${CHECKOUT}$`, "m"));
+});
+
+test("formatSetupReport: the path questions of a workspace_version 3 plan are open questions with the layout", () => {
+  // `oasis setup --plan --json` (v0.22.0 S2, T8): each path of the version 3 section is a question by its key.
+  const paths: [string, string, string][] = [
+    ["config", "The odoo.conf of Odoo 19.0", ".oasis/config/19.0/odoo.conf"],
+    ["env_file", "The env file of Odoo 19.0 (its database account)", ".oasis/config/19.0/.env"],
+    ["logs", "The logs directory of Odoo 19.0", ".oasis/logs/19.0"],
+  ];
+  const where = `: a path relative to ${CHECKOUT}, or absolute`;
+  const plan = {
+    ...PLAN, changes: [],
+    questions: [
+      ...paths.map(([id, text, recommended]) => ({
+        id, text: text + where, options: [{ value: recommended, label: "the recommended layout" }], recommended,
+        flag: `--answer ${id}=<path>`, answer: null, origin: null,
+      })),
+      { id: "addons_paths", text: "The addons paths of Odoo 19.0: paths relative to each checkout, separated by commas",
+        recommended: ".", flag: "--answer addons_paths=<path>[,<path>...]", answer: null },
+      { id: "enterprise", text: "Odoo Enterprise source for 19.0 (absolute path, or none)",
+        flag: "--enterprise <dir> | --no-enterprise", recommended: null, answer: null },
+    ],
+    open: ["config", "env_file", "logs", "addons_paths", "enterprise"],
+  };
+  const lines = formatSetupReport({ status: json(STATUS), plan: json(plan), overlay: "subagent overlay: x" })
+    .split("\n");
+  assert.deepEqual(lines.slice(lines.indexOf("setup plan (oasis setup --plan --json): 5 open questions")), [
+    "setup plan (oasis setup --plan --json): 5 open questions",
+    ...paths.map(([id, text, recommended]) =>
+      `  open question ${id}: ${text}${where} (--answer ${id}=<path>; recommended: ${recommended})`),
+    "  open question addons_paths: The addons paths of Odoo 19.0: paths relative to each checkout, separated by " +
+      "commas (--answer addons_paths=<path>[,<path>...]; recommended: .)",
+    "  open question enterprise: Odoo Enterprise source for 19.0 (absolute path, or none) (--enterprise <dir> | " +
+      "--no-enterprise; no recommended answer)",
+    `  nothing applied: answer the open questions, then run oasis --project ${CHECKOUT} setup --apply`,
+    "subagent overlay: x",
+  ]);
 });
 
 test("formatSetupReport: the apply hint shell-quotes the checkout and is left out when none is known", () => {

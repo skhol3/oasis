@@ -17,6 +17,8 @@ import sys
 import tempfile
 import unittest
 
+from test_lifecycle import merged
+
 # Workspace files must not be group-writable (trust rule); keep test results independent of the caller's umask.
 os.umask(0o022)
 
@@ -28,10 +30,9 @@ LEGACY_PROFILE = "[tooling]\nversion = '19.0'\npython_version = '3.12'\n"
 MODEL_INFO = ROOT / 'tests' / 'fixtures' / 'model_info'
 GIT = ['git', '-c', 'user.name=oasis tests', '-c', 'user.email=tests@example.invalid',
        '-c', 'init.defaultBranch=main', '-c', 'commit.gpgsign=false']
-WORKSPACE = '''workspace_version = 1
-odoo_version = '19.0'
+WORKSPACE = '''workspace_version = 3
 
-[tooling]
+[series."19.0"]
 community = 'source/odoo'
 environment = 'environments/acme'
 config = 'config/odoo.conf'
@@ -43,18 +44,27 @@ db_service = 'db'
 dev_prefix = 'acme_dev_'
 test_prefix = 'acme_test_'
 logs = 'logs'
+data_dir = 'data'
 '''
 CHECKOUT_ONLY = 'oasis-checkout.toml may only set odoo_version, [tooling].checkout_slug and [tooling].environment: '
-# The same workspace with named environments instead of [tooling].environment.
+# The same workspace with named environments instead of the section's environment (a path only, v0.22.0).
 NAMED = WORKSPACE.replace("environment = 'environments/acme'\n", '') + '''
 [environments.default]
 path = 'environments/acme'
-python = '3.12'
 
 [environments.next]
 path = 'environments/acme-next'
-python = '3.13'
 '''
+
+
+def with_keys(extra):
+    """WORKSPACE with the section keys of extra set (an appended key replaces the fixture's)."""
+    return merged(WORKSPACE + extra)
+
+
+def with_agent_destructive(value):
+    """WORKSPACE with [tooling].agent_destructive (version 3: [tooling] holds only it, before the section)."""
+    return WORKSPACE.replace('workspace_version = 3\n', f"workspace_version = 3\n\n[tooling]\nagent_destructive = {value}\n")
 
 
 @unittest.skipUnless(shutil.which('git'), 'git is required')
@@ -112,7 +122,7 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual((result.returncode, result.stdout, result.stderr), (2, '', f'ERROR: {message}\n'))
 
     def expected(self, checkout, kind, slug, environment='', python='3.12', path='environments/acme',
-                 data_dir='', agent_destructive='ask'):
+                 data_dir=None, agent_destructive='ask'):
         project = self.project
         values = {
             'PROJECT_ROOT': str(checkout), 'PROJECT_NAME': checkout.name,
@@ -132,10 +142,10 @@ class WorkspaceTests(unittest.TestCase):
             # Appended after WORKSPACE_ROOT: the series' Odoo options and the environment.
             'ODOO_VERSION': '19.0', 'ODOO_SECOND_PORT_OPTION': '--gevent-port', 'ODOO_DEMO_OFF_ARGS': '--without-demo',
             'ENVIRONMENT_NAME': environment, 'PYTHON_VERSION': python,
-            # Appended after them: [tooling].data_dir, empty when absent.
-            'DATA_DIR': data_dir,
-            # Appended last: [tooling].agent_destructive, ask when absent.
-            'AGENT_DESTRUCTIVE': agent_destructive,
+            # Appended after them: the section's data_dir.
+            'DATA_DIR': str(project / 'data') if data_dir is None else data_dir,
+            # Appended after it: [tooling].agent_destructive, ask when absent; last, the version 3 tail.
+            'AGENT_DESTRUCTIVE': agent_destructive, 'WORKSPACE_VERSION': '3', 'SERIES_EXCEPTIONS': '',
         }
         # ADDON_ROOTS spans two lines (a newline-separated list inside one quoted value).
         return ''.join(f'{name}={shlex.quote(value)}\n' for name, value in values.items())
@@ -147,20 +157,20 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual(self.output(main), self.expected(main, 'main', ''))
 
     def test_data_dir_resolves_from_the_workspace_for_every_checkout(self):
-        main = self.layout(WORKSPACE + "data_dir = 'data'\n")
+        main = self.layout()
         linked = self.linked()
         data = str(self.project / 'data')
         self.assertEqual(self.output(main), self.expected(main, 'main', '', data_dir=data))
         self.assertEqual(self.output(linked), self.expected(linked, 'linked', 'feat', data_dir=data))
-        self.workspace.write_text(WORKSPACE + 'data_dir = ""\n')
+        self.workspace.write_text(with_keys('data_dir = ""\n'))
         self.assert_rejected(main, 'Invalid tooling path: data_dir.')
 
     def test_agent_destructive_applies_to_every_checkout_and_only_the_workspace_sets_it(self):
-        main = self.layout(WORKSPACE + "agent_destructive = 'deny'\n")
+        main = self.layout(with_agent_destructive("'deny'"))
         linked = self.linked()
         self.assertEqual(self.output(main), self.expected(main, 'main', '', agent_destructive='deny'))
         self.assertEqual(self.output(linked), self.expected(linked, 'linked', 'feat', agent_destructive='deny'))
-        self.workspace.write_text(WORKSPACE + "agent_destructive = 'sometimes'\n")
+        self.workspace.write_text(with_agent_destructive("'sometimes'"))
         self.assert_rejected(main, 'Invalid tooling agent_destructive: use ask, deny or allow.')
         # A checkout cannot loosen it: oasis-checkout.toml refuses the key.
         self.workspace.write_text(WORKSPACE)
@@ -183,7 +193,7 @@ class WorkspaceTests(unittest.TestCase):
         return new
 
     def test_a_worktree_outside_the_workspace_reads_the_main_checkouts_workspace_file(self):
-        main = self.layout(WORKSPACE + "data_dir = 'data'\n")
+        main = self.layout()
         linked = self.outside()
         self.assertIsNone(next((d for d in (linked, *linked.parents) if (d / 'oasis-workspace.toml').is_file()), None))
         data = str(self.project / 'data')
@@ -198,7 +208,7 @@ class WorkspaceTests(unittest.TestCase):
         self.layout(NAMED)
         linked = self.outside()
         (linked / 'oasis-checkout.toml').write_text("[tooling]\ncheckout_slug = 'mrp_2'\nenvironment = 'next'\n")
-        self.assertEqual(self.output(linked), self.expected(linked, 'linked', 'mrp_2', 'next', '3.13',
+        self.assertEqual(self.output(linked), self.expected(linked, 'linked', 'mrp_2', 'next', '3.12',
                                                             'environments/acme-next'))
 
     def test_the_upward_search_comes_before_the_main_checkouts_workspace_file(self):
@@ -340,32 +350,32 @@ class WorkspaceTests(unittest.TestCase):
 
     def test_unsupported_workspace_version_is_refused(self):
         main = self.layout()
-        # 2 is a supported version (tests/test_workspace_v2.py); 3 is not.
-        for line, shown in (('workspace_version = 3\n', '3'), ('workspace_version = "1"\n', '"1"'),
+        # 1 and 2 are refused naming their conversion (tests/test_workspace_v2.py); 4 is not a version.
+        for line, shown in (('workspace_version = 4\n', '4'), ('workspace_version = "1"\n', '"1"'),
                             ('workspace_version = true\n', 'true'), ('', '(missing)')):
             with self.subTest(shown=shown):
-                self.workspace.write_text(WORKSPACE.replace('workspace_version = 1\n', line))
+                self.workspace.write_text(WORKSPACE.replace('workspace_version = 3\n', line))
                 self.assert_rejected(main, f'Unsupported workspace_version {shown} in {self.workspace}.')
 
-    def test_unsupported_odoo_version_is_refused(self):
+    def test_an_unsupported_series_is_refused(self):
         main = self.layout()
-        for line, shown in (("odoo_version = '18.0'\n", '"18.0"'), ("odoo_version = '12.0'\n", '"12.0"'),
-                            ('odoo_version = 19\n', '19'), ('', '(missing)')):
+        for header, shown in (('[series."18.0"]', '"18.0"'), ('[series."12.0"]', '"12.0"'),
+                              ('[series."19"]', '"19"')):
             with self.subTest(shown=shown):
-                self.workspace.write_text(WORKSPACE.replace("odoo_version = '19.0'\n", line))
-                self.assert_rejected(main, f'Unsupported odoo_version {shown} in {self.workspace}; '
-                                           'supported: 19.0, 15.0.')
+                self.workspace.write_text(WORKSPACE.replace('[series."19.0"]', header))
+                self.assert_rejected(main, f'Unknown series {shown} in {self.workspace}; supported: 19.0, 15.0.')
 
     def test_derived_and_checkout_keys_are_refused_in_the_workspace(self):
+        # A section sets no derived key (the series' version and Python) nor a checkout's slug.
         main = self.layout()
-        for key, value in (('version', "'19.0'"), ('python_version', "'3.12'")):
+        for key, value in (('version', "'19.0'"), ('python_version', "'3.12'"), ('checkout_slug', "'all'")):
             with self.subTest(key=key):
                 self.workspace.write_text(WORKSPACE + f'{key} = {value}\n')
-                self.assert_rejected(main, f'[tooling].{key} is derived in a workspace; '
-                                           f'remove it from {self.workspace}.')
-        self.workspace.write_text(WORKSPACE + "checkout_slug = 'all'\n")
-        self.assert_rejected(main, f'[tooling].checkout_slug belongs in a checkout\'s oasis-checkout.toml, '
-                                   f'not in {self.workspace}.')
+                result = self.run_reader(main)
+                self.assertEqual((result.returncode, result.stdout), (2, ''))
+                self.assertTrue(result.stderr.startswith(
+                    f'ERROR: Unknown key series."19.0".{key} in {self.workspace}; a workspace_version 3 series '
+                    'section may set: '), result.stderr)
 
     def test_workspace_tooling_keeps_its_validation(self):
         main = self.layout()
@@ -392,38 +402,31 @@ class WorkspaceTests(unittest.TestCase):
             table['python_default'] = '3.12'
 
     def shipped_example(self):
-        """The shipped example and, in this test's scratch XDG_CONFIG_HOME, the machine file it
-        documents (its commented [series."19.0"] block), which gives the source (v0.14.0 S10)."""
-        raw = (ROOT / 'odoo-environment/assets/oasis-workspace.example.toml').read_text()
-        block = re.search(r'^#   \[series\."19\.0"\]\n(?:#   [a-z]+ = .*\n)+', raw, re.MULTILINE)
-        self.assertIsNotNone(block, raw)
-        machine = self.scratch / 'xdg' / 'oasis' / 'config.toml'
-        machine.parent.mkdir(mode=0o700, parents=True)
-        machine.write_text(re.sub(r'^#   ', '', block.group(0), flags=re.MULTILINE))
-        machine.chmod(0o600)
-        return raw
+        """The shipped example: a workspace_version 3 file whose section sets the source (v0.22.0 L3)."""
+        return (ROOT / 'odoo-environment/assets/oasis-workspace.example.toml').read_text()
 
     def test_shipped_example_is_accepted(self):
         raw = self.shipped_example()
         main = self.layout(raw)
         lines = self.output(main).splitlines()
-        # The source comes from the machine file the example documents.
-        self.assertIn('ODOO_SOURCE=/srv/odoo/19.0/source/odoo', lines)
-        self.assertIn('ENTERPRISE_SOURCE=/srv/odoo/19.0/source/enterprise', lines)
-        self.assertEqual(lines[-8:], ['WORKSPACE_ROOT=' + shlex.quote(str(self.project)), 'ODOO_VERSION=19.0',
-                                      'ODOO_SECOND_PORT_OPTION=--gevent-port', 'ODOO_DEMO_OFF_ARGS=--without-demo',
-                                      "ENVIRONMENT_NAME=''", 'PYTHON_VERSION=3.12', "DATA_DIR=''",
-                                      'AGENT_DESTRUCTIVE=ask'])
-        self.assertIn('ODOO_CONFIG=' + shlex.quote(str(self.project / 'config/odoo.conf')), lines)
-        self.assertIn('ADDON_ROOTS=' + shlex.quote(str(main)), lines)
-        # Uncommenting the documented overrides makes the project's source win over the machine's.
-        self.assertIn("# community = 'source/odoo'\n", raw)
-        self.assertIn("# enterprise = 'source/enterprise'\n", raw)
-        self.workspace.write_text(raw.replace("# community = 'source/odoo'\n", "community = 'source/odoo'\n")
-                                  .replace("# enterprise = 'source/enterprise'\n", 'enterprise = false\n'))
-        lines = self.output(main).splitlines()
         self.assertIn('ODOO_SOURCE=' + shlex.quote(str(self.project / 'source/odoo')), lines)
         self.assertFalse(any(line.startswith('ENTERPRISE_SOURCE=') for line in lines), lines)
+        self.assertEqual(lines[-10:], ['WORKSPACE_ROOT=' + shlex.quote(str(self.project)), 'ODOO_VERSION=19.0',
+                                       'ODOO_SECOND_PORT_OPTION=--gevent-port', 'ODOO_DEMO_OFF_ARGS=--without-demo',
+                                       "ENVIRONMENT_NAME=''", 'PYTHON_VERSION=3.12',
+                                       'DATA_DIR=' + shlex.quote(str(self.project / 'data/19.0')),
+                                       'AGENT_DESTRUCTIVE=ask', 'WORKSPACE_VERSION=3', "SERIES_EXCEPTIONS=''"])
+        self.assertIn('ODOO_CONFIG=' + shlex.quote(str(self.project / 'config/19.0/odoo.conf')), lines)
+        self.assertIn('ADDON_ROOTS=' + shlex.quote(str(main)), lines)
+        self.assertIn("REQUIREMENTS_DIR=''", lines)
+        # Uncommenting the documented optional keys gives Enterprise and a requirements directory.
+        for line in ("# enterprise = 'source/enterprise'\n", "# requirements = 'config/19.0/requirements'\n"):
+            self.assertIn(line, raw)
+        self.workspace.write_text(raw.replace("# enterprise = 'source/enterprise'\n", "enterprise = 'source/enterprise'\n")
+                                  .replace("# requirements = ", 'requirements = '))
+        lines = self.output(main).splitlines()
+        self.assertIn('ENTERPRISE_SOURCE=' + shlex.quote(str(self.project / 'source/enterprise')), lines)
+        self.assertIn('REQUIREMENTS_DIR=' + shlex.quote(str(self.project / 'config/19.0/requirements')), lines)
 
     def test_shipped_example_documents_named_environments(self):
         # Uncommenting the documented [environments.default] block in place of
@@ -436,20 +439,20 @@ class WorkspaceTests(unittest.TestCase):
                  + re.sub(r'^# ', '', block.group(0), flags=re.MULTILINE))
         main = self.layout(named)
         lines = self.output(main).splitlines()
-        self.assertEqual(lines[-4:], ['ENVIRONMENT_NAME=default', 'PYTHON_VERSION=3.12', "DATA_DIR=''",
-                                      'AGENT_DESTRUCTIVE=ask'])
+        self.assertEqual(lines[-6:-4], ['ENVIRONMENT_NAME=default', 'PYTHON_VERSION=3.12'])
         self.assertIn('PROJECT_ENVIRONMENT=' + shlex.quote(str(self.project / 'environments/acme')), lines)
         self.assertRegex(raw, r"(?m)^#\s+environment = '[a-z_]+'$")
 
     def test_shipped_example_documents_agent_destructive(self):
         # Uncommenting the documented agent_destructive line with each value is accepted.
         raw = self.shipped_example()
-        self.assertIn("# agent_destructive = 'ask'\n", raw)
+        self.assertIn("# [tooling]\n# agent_destructive = 'ask'\n", raw)
         main = self.layout(raw)
         for value in ('ask', 'deny', 'allow'):
             with self.subTest(value=value):
-                self.workspace.write_text(raw.replace("# agent_destructive = 'ask'\n", f"agent_destructive = '{value}'\n"))
-                self.assertEqual(self.output(main).splitlines()[-1], f'AGENT_DESTRUCTIVE={value}')
+                self.workspace.write_text(raw.replace("# [tooling]\n# agent_destructive = 'ask'\n",
+                                                      f"[tooling]\nagent_destructive = '{value}'\n"))
+                self.assertEqual(self.output(main).splitlines()[-3], f'AGENT_DESTRUCTIVE={value}')
 
     # -- named environments -----------------------------------------------------------------
 
@@ -463,9 +466,9 @@ class WorkspaceTests(unittest.TestCase):
         main = self.layout(NAMED)
         checkout = main / 'oasis-checkout.toml'
         checkout.write_text("[tooling]\nenvironment = 'next'\n")
-        self.assertEqual(self.output(main), self.expected(main, 'main', '', 'next', '3.13', 'environments/acme-next'))
+        self.assertEqual(self.output(main), self.expected(main, 'main', '', 'next', '3.12', 'environments/acme-next'))
         checkout.write_text("[tooling]\ncheckout_slug = 'mrp_2'\nenvironment = 'next'\n")
-        self.assertEqual(self.output(main), self.expected(main, 'main', 'mrp_2', 'next', '3.13',
+        self.assertEqual(self.output(main), self.expected(main, 'main', 'mrp_2', 'next', '3.12',
                                                           'environments/acme-next'))
         # Only this checkout: a worktree without its own selection keeps the default.
         linked = self.linked()
@@ -487,20 +490,6 @@ class WorkspaceTests(unittest.TestCase):
         checkout.write_text("[tooling]\nenvironment = 'default'\n")
         self.assert_rejected(main, f'Unknown environment "default"; {self.workspace} declares: (none).')
 
-    def test_environment_python_must_be_in_the_odoo_range(self):
-        main = self.layout(NAMED)
-        for value, shown in (("'3.9'", '"3.9"'), ("'3.15'", '"3.15"'), ("'3.12.1'", '"3.12.1"'),
-                             ('3.12', '3.12'), (None, '(missing)')):
-            with self.subTest(value=value):
-                line = f'python = {value}\n' if value is not None else ''
-                self.workspace.write_text(NAMED.replace("python = '3.12'\n", line))
-                self.assert_rejected(main, f'Unsupported python {shown} for environment "default" in '
-                                           f'{self.workspace}; Odoo 19.0 supports 3.10 to 3.14.')
-        for python in ('3.10', '3.14'):
-            with self.subTest(python=python):
-                self.workspace.write_text(NAMED.replace("python = '3.12'", f"python = '{python}'"))
-                self.assertEqual(self.output(main), self.expected(main, 'main', '', 'default', python))
-
     def test_environment_path_keeps_the_environment_rules(self):
         main = self.layout(NAMED)
         source = self.project / 'source/odoo'
@@ -514,10 +503,13 @@ class WorkspaceTests(unittest.TestCase):
         # Any directory that does not exist yet, whatever its parent's name (v0.14.0 S5).
         self.workspace.write_text(NAMED.replace("path = 'environments/acme'\n", "path = 'other/acme'\n"))
         self.assertIn(self.line('PROJECT_ENVIRONMENT', self.project / 'other/acme'), self.assignments(main))
-        for line in ("path = ''\n", 'path = 7\n', 'path = "a\\u0000b"\n', ''):
+        for line in ("path = ''\n", 'path = 7\n', 'path = "a\\u0000b"\n'):
             with self.subTest(line=line):
                 self.workspace.write_text(NAMED.replace("path = 'environments/acme'\n", line))
                 self.assert_rejected(main, 'Invalid tooling path: environment.')
+        self.workspace.write_text(NAMED.replace("path = 'environments/acme'\n", ''))
+        self.assert_rejected(main, f'Missing key environments."default".path in {self.workspace}; a workspace_version '
+                                   '3 named environment sets path.')
         # The advisory [environment].python still has to agree with the selected path.
         self.workspace.write_text(NAMED + "[environment]\npython = 'environments/other/bin/python'\n")
         self.assert_rejected(main, 'Conflicting advisory and tooling values: environment.python.')
@@ -529,9 +521,11 @@ class WorkspaceTests(unittest.TestCase):
         self.workspace.write_text(WORKSPACE.replace("environment = 'environments/acme'\n", '')
                                   + "[environments]\ndefault = 'environments/acme'\n")
         self.assert_rejected(main, f'Invalid environment "default" in {self.workspace}.')
-        self.workspace.write_text(NAMED.replace("[tooling]\n", "[tooling]\nenvironment = 'environments/acme'\n"))
-        self.assert_rejected(main, f'Set either [tooling].environment or [environments] in {self.workspace}, '
-                                   'not both.')
+        # Version 3: a section's own environment wins over the default named one (a checkout's choice wins over it).
+        self.workspace.write_text(WORKSPACE + NAMED[len(WORKSPACE.replace("environment = 'environments/acme'\n", '')):])
+        self.assertIn(self.line('PROJECT_ENVIRONMENT', self.project / 'environments/acme'), self.assignments(main))
+        (main / 'oasis-checkout.toml').write_text("[tooling]\nenvironment = 'next'\n")
+        self.assertIn(self.line('PROJECT_ENVIRONMENT', self.project / 'environments/acme-next'), self.assignments(main))
 
     # -- paths and the environment rule (docs/new-workspace.md) -----------------------------
 
@@ -647,36 +641,18 @@ class WorkspaceTests(unittest.TestCase):
         return match.group(1)
 
     def guide_configuration(self, series):
-        """The guide's example tree under series: its machine file, written to this test's scratch
-        XDG_CONFIG_HOME, and its workspace file's text, with the guide's /home/you/odoo/19.0 as series.
-        The workspace file names no source: the machine file gives it (v0.14.0 S10)."""
-        def placed(text):
-            return text.replace('/home/you/odoo/19.0', str(series))
-        machine = self.scratch / 'xdg' / 'oasis' / 'config.toml'
-        machine.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        machine.write_text(placed(self.guide_block('# ~/.config/oasis/config.toml')))
-        machine.chmod(0o600)
-        workspace = placed(self.guide_block('# projects/acme/oasis-workspace.toml'))
-        self.assertNotRegex(workspace, r'(?m)^(community|enterprise) = ')
+        """The guide's example tree under series: its workspace file's text, with the guide's /home/you/odoo/19.0
+        as series. Its section sets the source (v0.22.0 L3: no machine file)."""
+        workspace = self.guide_block('# projects/acme/oasis-workspace.toml').replace('/home/you/odoo/19.0', str(series))
+        self.assertRegex(workspace, r"(?m)^community = '")
         return workspace
 
-    def test_guide_follows_the_declared_python_and_checks_the_locks_with_full(self):
+    def test_guide_names_no_machine_file_no_lock_and_no_command_oasis_removed(self):
+        # v0.22.0: the environment is the user's (no locks, no bootstrap) and the source a key of the section.
         guide = (ROOT / 'docs' / 'new-workspace.md').read_text(encoding='utf-8')
-        # The commands take the environment's declared Python, never a fixed one.
-        self.assertEqual(re.findall(r'--python(?:-version)? 3\.\d+', guide), [])
-        self.assertIn('--python "$python"', guide)
-        self.assertIn('--python-version "$python"', guide)
-        # Checking the installed packages against the locks is --full; --quick skips it.
-        self.assertIn('doctor --environment --full', guide)
-        # Each block that uses "$python" sets it first: a block pasted in a new shell works alone.
-        blocks = re.findall(r'^ *```bash\n(.*?)^ *```$', guide, re.MULTILINE | re.DOTALL)
-        using = [block for block in blocks if '"$python"' in block]
-        self.assertGreaterEqual(len(using), 2)
-        for block in using:
-            with self.subTest(block=block.splitlines()[0].strip()):
-                lines = [line.strip() for line in block.splitlines()]
-                first_use = next(index for index, line in enumerate(lines) if '"$python"' in line)
-                self.assertTrue(any(re.fullmatch(r'python=3\.\d+', line) for line in lines[:first_use]), block)
+        for removed in ('bootstrap', 'lock.sha256', 'config.toml', 'workspace_version = 1', '[tooling].environment'):
+            self.assertNotIn(removed, guide)
+        self.assertIn('doctor --environment', guide)
 
     def test_guide_workspace_resolves_to_its_example_tree(self):
         series = self.scratch / 'odoo' / '19.0'
@@ -691,18 +667,18 @@ class WorkspaceTests(unittest.TestCase):
                 lines = self.assignments(checkout)
                 for name, value in (('ODOO_SOURCE', series / 'source/odoo'),
                                     ('PROJECT_ENVIRONMENT', series / 'environments/acme'),
-                                    ('ODOO_CONFIG', self.project / 'config/odoo.conf'),
-                                    ('COMPOSE_FILE', self.project / 'config/compose.yml'),
-                                    ('REQUIREMENTS_DIR', self.project / 'config/requirements'),
+                                    ('ODOO_CONFIG', self.project / 'config/19.0/odoo.conf'),
+                                    ('COMPOSE_FILE', self.project / 'config/19.0/compose.yml'),
+                                    ('REQUIREMENTS_DIR', ''),
                                     ('ADDON_ROOTS', checkout), ('CHECKOUT_SLUG', slug),
-                                    ('LOGS_DIR', self.project / 'logs'), ('DATA_DIR', self.project / 'data'),
+                                    ('LOGS_DIR', self.project / 'logs/19.0'), ('DATA_DIR', self.project / 'data/19.0'),
                                     ('WORKSPACE_ROOT', self.project)):
                     self.assertIn(self.line(name, value), lines)
-        # The named form: the guide's [environments] block in place of [tooling].environment,
+        # The named form: the guide's [environments] block in place of the section's environment,
         # and the guide's oasis-checkout.toml selecting the second one in the worktree.
         environment = re.search(r"^environment = '[^']*'\n", workspace, re.MULTILINE)
         self.assertIsNotNone(environment, workspace)
-        named = self.guide_block('# In oasis-workspace.toml, in place of [tooling].environment:')
+        named = self.guide_block("# In oasis-workspace.toml, in place of the section's environment:")
         self.workspace.write_text(workspace.replace(environment.group(0), '') + '\n' + named)
         lines = self.assignments(main)
         self.assertIn(self.line('PROJECT_ENVIRONMENT', series / 'environments/acme'), lines)
@@ -710,7 +686,7 @@ class WorkspaceTests(unittest.TestCase):
         (linked / 'oasis-checkout.toml').write_text(self.guide_block('# codigo/acme-shop-feature/oasis-checkout.toml'))
         lines = self.assignments(linked)
         self.assertIn(self.line('PROJECT_ENVIRONMENT', series / 'environments/acme-next'), lines)
-        self.assertEqual(lines[-4:-2], ['ENVIRONMENT_NAME=next', 'PYTHON_VERSION=3.13'])
+        self.assertEqual(lines[-6:-4], ['ENVIRONMENT_NAME=next', 'PYTHON_VERSION=3.12'])
 
     def test_guide_environment_table_matches_the_rule(self):
         # Each relative value of the table under "The Python environment" in docs/new-workspace.md,

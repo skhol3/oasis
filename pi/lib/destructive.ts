@@ -28,7 +28,7 @@ const SETTING_NAMES = new Set([WORKSPACE_NAME]);
 // How a write to the machine file is spelled when the text does not tell its directory.
 const MACHINE_TAIL = "oasis/config.toml";
 const NOTE = " (it holds [tooling].agent_destructive)";
-const MACHINE_NOTE = " (the machine file: it holds the Odoo source paths)";
+const MACHINE_NOTE = " (the machine file: setup copies its Odoo source paths into a converted workspace file)";
 const CHECKOUT_NOTE = " (it sets checkout_slug, the database namespace, and the environment)";
 
 export interface GateUi {

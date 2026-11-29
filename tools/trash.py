@@ -6,7 +6,7 @@ Usage:
       prints the trash name of database for a drop now
   trash.py filestore <odoo.conf> <from> <to>
       prints the filestore directory that moves with the database (or `none`); exit 2 when it
-      cannot move: not a directory, the target path exists, or the conf cannot be read
+      cannot move: not a directory, or the target path exists
   trash.py move-filestore <odoo.conf> <from> <to>
       the same checks, then renames <data_dir>/filestore/<from> to <data_dir>/filestore/<to>
   trash.py size <bytes>
@@ -22,6 +22,9 @@ Usage:
       drops a trash database (common.sh drop_trash_database) and removes its filestore; exit 1
       when the database is not dropped, 3 when it is dropped but its filestore is left (its path
       on stderr, to remove by hand)
+
+Filestores are <DATA_DIR>/filestore/<database> (tools/test_temp.py filestore_path); <odoo.conf> is no longer read
+for them (v0.22.0 L22).
 
 Trash name: `<original>_trash_<YYYYMMDD>_<HHMMSS>` (the drop time in UTC). When that exceeds 63
 bytes, the original part becomes its first 34 bytes, `_` and 6 hex of the SHA-256 of the
@@ -44,7 +47,6 @@ import stat
 import sys
 
 import config
-import odoo_addons_path
 import siblings
 import test_temp
 
@@ -154,13 +156,9 @@ def age(when, now):
     return f'{seconds // 86400}d{seconds % 86400 // 3600:02d}h'
 
 
-def filestores(conf, source, target):
+def filestores(source, target):
     """(source directory or None, target path) of a filestore move; Refused when it cannot move."""
-    try:
-        origin = test_temp.filestore_path(conf, source)
-        destination = test_temp.filestore_path(conf, target)
-    except odoo_addons_path.ConfError as exc:
-        raise Refused(f'{exc} Filestore of {source} not moved.') from exc
+    origin, destination = test_temp.filestore_path(source), test_temp.filestore_path(target)
     if origin is None:
         return None, None
     if os.path.lexists(destination):
@@ -176,8 +174,8 @@ def filestores(conf, source, target):
     return origin, destination
 
 
-def move_filestore(conf, source, target):
-    origin, destination = filestores(conf, source, target)
+def move_filestore(source, target):
+    origin, destination = filestores(source, target)
     if origin is None:
         return 0
     try:
@@ -188,17 +186,14 @@ def move_filestore(conf, source, target):
     return 0
 
 
-def purge(conf, name):
+def purge(name):
     """Drop a trash database, then remove its filestore: 0 when both are gone, 1 when the
     database is not dropped, 3 when it is dropped but its filestore is left (its path on stderr)."""
     if test_temp.database_step('drop_trash_database', name) != 0:
         return 1
-    if test_temp.remove_filestore(conf, name):
+    if test_temp.remove_filestore(name):
         return 0
-    try:
-        path = test_temp.filestore_path(conf, name)
-    except odoo_addons_path.ConfError:
-        path = None
+    path = test_temp.filestore_path(name)
     print(f'Database {name} was dropped, but its filestore is left: {path or f"<data_dir>/filestore/{name}"}; '
           'remove it by hand.', file=sys.stderr)
     return 3
@@ -211,11 +206,11 @@ def main(argv):
             print(new_name(*args))
             return 0
         if command == 'filestore' and len(args) == 3:
-            origin, _destination = filestores(*args)
+            origin, _destination = filestores(*args[1:])
             print(origin or 'none')
             return 0
         if command == 'move-filestore' and len(args) == 3:
-            return move_filestore(*args)
+            return move_filestore(*args[1:])
         if command == 'size' and len(args) == 1:
             print(human_size(int(args[0]) if args[0].isdigit() else None))
             return 0
@@ -244,7 +239,7 @@ def main(argv):
                     print(name)
             return 0
         if command == 'purge' and len(args) == 2:
-            return purge(*args)
+            return purge(args[1])
     except Refused as exc:
         print(exc, file=sys.stderr)
         return 2

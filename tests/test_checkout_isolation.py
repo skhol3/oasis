@@ -50,7 +50,7 @@ class IsolationBase(unittest.TestCase):
 
     def odoo_call(self, *args):
         return ' '.join(['odoo', str(self.source / 'odoo-bin'), '-c', str(self.root / 'dev/odoo.conf'),
-                         *args])
+                         f'--data-dir={self.root / "data"}', *args])
 
     def assert_rejected(self, result, stderr):
         self.assertEqual((result.returncode, result.stdout, result.stderr), (2, '', stderr))
@@ -158,7 +158,7 @@ class SluggedCheckoutTests(IsolationBase):
         self.assertEqual(self.odoo_lines(), [
             self.odoo_call('-d', 'cc_dev_wt_1_coffee', '-u', 'coffee', '--stop-after-init'),
             ' '.join(['odoo', str(self.source / 'odoo-bin'), 'shell', '-c',
-                      str(self.root / 'dev/odoo.conf'), '-d', 'cc_test_wt_1_coffee']),
+                      str(self.root / 'dev/odoo.conf'), f'--data-dir={self.root / "data"}', '-d', 'cc_test_wt_1_coffee']),
             self.odoo_call('-d', 'cc_test_wt_1_demo', '-i', 'coffee', '--with-demo', '--stop-after-init'),
             self.odoo_call('--http-port=<free>', '--gevent-port=<free>', '-d', 'cc_test_wt_1_other', '-i', 'coffee', '--without-demo', '--test-tags',
                            '/coffee', '--stop-after-init')])

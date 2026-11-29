@@ -18,7 +18,7 @@ unset _config_output
 # The Odoo series' demo-off options (tools/odoo_versions.py) as words; config.py shell-quoted them.
 eval "ODOO_DEMO_OFF_ARGUMENTS=($ODOO_DEMO_OFF_ARGS)"
 # Child helpers (test_temp.py -> compact_log_directory) need the logs directory and the checkout slug;
-# test_temp.py (also through gc.py) removes filestores under DATA_DIR when [tooling].data_dir is set.
+# test_temp.py (also through gc.py) removes filestores under DATA_DIR (the series section's data_dir).
 export CHECKOUT_KIND CHECKOUT_SLUG CHECKOUT_MAIN_ROOT LOGS_DIR DATA_DIR
 
 # The single derivation of a checkout's managed database name: the checkout slug goes right
@@ -55,22 +55,9 @@ require_source() {
   fi
 }
 
-require_python_version() {
-  local python_version
-  if [[ ! -e "$PYTHON" ]]; then
-    printf 'Missing required local path: %s\n' "$PYTHON" >&2
-    return 1
-  fi
-  python_version=$("$PYTHON" -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")') || return $?
-  # The series' default for [tooling].environment; a named environment declares its own (config.py).
-  if [[ "$python_version" != "$PYTHON_VERSION" ]]; then
-    printf 'Python %s is required; found %s.\n' "$PYTHON_VERSION" "$python_version" >&2
-    return 2
-  fi
-}
-
-# The local paths, the Odoo source release and the Python version of the runtime, without running
-# Odoo (start --print-command); require_runtime also checks what odoo-bin --version reports.
+# The local paths and the Odoo source release of the runtime, without running Odoo (start --print-command);
+# require_runtime also checks what odoo-bin --version reports. The environment's Python may be any version
+# (v0.22.0 S5: oasis never chooses it; Odoo itself checks the Python it runs on).
 require_runtime_paths() {
   local path
   for path in "$PYTHON" "$ODOO_BIN" "$ODOO_CONFIG" "$COMPOSE_FILE" "$ENV_FILE"; do
@@ -80,7 +67,6 @@ require_runtime_paths() {
     fi
   done
   require_source
-  require_python_version
 }
 
 # The exact command a refusal names (a Tier B one's --confirm, tools/policy.py; the plan of
@@ -98,8 +84,8 @@ require_runtime() {
   series="(^|[^0-9])${ODOO_VERSION//./\\.}([^0-9]|\$)"
   if [[ ! "$odoo_version" =~ $series ]]; then
     printf 'Odoo runtime %s is required; %s reports: %s.\n' "$ODOO_VERSION" "$ODOO_BIN" "${odoo_version%%$'\n'*}" >&2
-    printf 'Point [tooling].community at an Odoo %s source, then check it with %s doctor.\n' \
-      "$ODOO_VERSION" "$(program_name)" >&2
+    printf 'Point community under [series."%s"] at an Odoo %s source, then check it with %s doctor.\n' \
+      "$ODOO_VERSION" "$ODOO_VERSION" "$(program_name)" >&2
     return 2
   fi
 }
@@ -112,7 +98,7 @@ require_runtime() {
 # source, the checkout's addon roots and the Community addons (every kind of checkout). With
 # one, a linked worktree that shares the main checkout's odoo.conf gets that addons_path with
 # the main checkout's root replaced by its own root; the main checkout and a project outside
-# git keep -c alone. [tooling].data_dir adds --data-dir=<DATA_DIR>. When git failed in a linked
+# git keep -c alone. The series section's data_dir adds --data-dir=<DATA_DIR>. When git failed in a linked
 # worktree whose oasis-checkout.toml sets checkout_slug, config.py reports no main checkout: an odoo.conf
 # inside the worktree is used as it is, a shared one with an addons_path is refused.
 odoo_config_arguments() {
@@ -296,20 +282,6 @@ wait_for_database() {
 run_odoo() {
   odoo_config_arguments || return $?
   "$PYTHON" "$ODOO_BIN" "${ODOO_CONFIG_ARGUMENTS[@]}" "$@"
-}
-
-# Whether lock.sha256 matches the dependency inputs and locks. Its entries are relative to its
-# own directory (as tools/locks.py writes them, or `sha256sum ... > lock.sha256` run there).
-dependency_locks_current() {
-  [[ -f "$REQUIREMENTS_DIR/lock.sha256" ]] || return 1
-  (cd "$REQUIREMENTS_DIR" && sha256sum --check --strict lock.sha256 >/dev/null 2>&1)
-}
-
-run_audit() {
-  local root
-  local args=(--project-root "$PROJECT_ROOT" --requirements-dir "$REQUIREMENTS_DIR")
-  while IFS= read -r root; do args+=(--addon-root "$root"); done <<< "$ADDON_ROOTS"
-  exec "$PYTHON" "$(dirname "${BASH_SOURCE[0]}")/audit_dependencies.py" "${args[@]}" "$@"
 }
 
 database_psql() {

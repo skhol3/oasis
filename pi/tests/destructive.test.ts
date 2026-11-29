@@ -702,7 +702,9 @@ async function worktreeOutside(agentDestructive: string) {
   mkdirSync(main, { recursive: true });
   const fixture = read(new URL("../../tests/fixture-workspace.toml", import.meta.url), "utf8").replaceAll("'../../", "'");
   const workspace = join(project, "oasis-workspace.toml");
-  writeFileSync(workspace, `${fixture}agent_destructive = '${agentDestructive}'\n`);
+  // workspace_version 3: [tooling] holds only agent_destructive, before the series section.
+  writeFileSync(workspace, fixture.replace("workspace_version = 3\n",
+    `workspace_version = 3\n\n[tooling]\nagent_destructive = '${agentDestructive}'\n`));
   writeFileSync(join(main, "README.md"), "fixture\n");
   git(main, "init", "-q");
   git(main, "add", "README.md");
@@ -1010,7 +1012,7 @@ test("a linked worktree's oasis-checkout.toml, found through git, and the main c
 
 // The machine file holds the Odoo source of each series (v0.14.0 S2, S10): the agent's changes to it
 // ask too, wherever the session runs, whatever agent_destructive says.
-const MACHINE_NOTE = "(the machine file: it holds the Odoo source paths)";
+const MACHINE_NOTE = "(the machine file: setup copies its Odoo source paths into a converted workspace file)";
 
 test("the agent's edits of the machine file always ask, at $XDG_CONFIG_HOME or ~/.config", async () => {
   const cases: [Record<string, string | undefined>, string, string][] = [

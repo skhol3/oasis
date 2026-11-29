@@ -582,7 +582,8 @@ class ServerLifecycleTests(unittest.TestCase):
         return [line for line in self.commands.read_text().splitlines() if line.startswith('odoo ')]
 
     def odoo_call(self, root, *args):
-        return ' '.join(['odoo', str(self.source / 'odoo-bin'), '-c', str(root / 'dev/odoo.conf'), *args])
+        return ' '.join(['odoo', str(self.source / 'odoo-bin'), '-c', str(root / 'dev/odoo.conf'),
+                         f'--data-dir={root / "data"}', *args])
 
     def record(self, root):
         path = state_dir(self.xdg, root) / 'server.json'
@@ -661,12 +662,28 @@ class ServerLifecycleTests(unittest.TestCase):
                           'process.\n'))
         self.unchanged()
 
-    def test_start_help_goes_straight_to_odoo(self):
-        with busy(self.port):
-            result = self.invoke(self.root, 'start', '--help')
-        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, '', ''))
-        self.assertEqual(self.odoo_lines(), [self.odoo_call(self.root, '--help')])
-        self.assertIsNone(self.record(self.root))
+    def test_start_help_prints_the_oasis_usage(self):
+        # v0.22.0 S7 (v0.21.0 L12): --help or -h alone is oasis's help, not odoo-bin's; nothing runs.
+        usage = (f'Usage: {lifecycle.STAGE / "oasis"} start [--print-command] [--detach] [odoo options]\n'
+                 'Starts the Odoo server of this checkout')
+        for option in ('--help', '-h'):
+            with self.subTest(option=option):
+                result = self.invoke(self.root, 'start', option)
+                self.assertEqual((result.returncode, result.stderr), (0, ''))
+                self.assertTrue(result.stdout.startswith(usage), result.stdout)
+                self.assertIn('--detach', result.stdout)
+                self.unchanged()
+                self.assertIsNone(self.record(self.root))
+
+    def test_start_version_and_help_with_other_options_still_go_straight_to_odoo(self):
+        # PRESERVE: Odoo's informational options otherwise reach odoo-bin, as before.
+        for args in (('--version',), ('--help', '--dev', 'all')):
+            with self.subTest(args=args), busy(self.port):
+                self.commands.unlink(missing_ok=True)
+                result = self.invoke(self.root, 'start', *args)
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (0, '', ''))
+                self.assertEqual(self.odoo_lines(), [self.odoo_call(self.root, *args)])
+                self.assertIsNone(self.record(self.root))
 
     def test_second_start_while_live_is_refused(self):
         process = self.serve(self.root)
@@ -742,7 +759,8 @@ class ServerLifecycleTests(unittest.TestCase):
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, '', ''))
         [line] = self.odoo_lines()
         self.assert_batch_port(line, ' '.join(['odoo', str(self.source / 'odoo-bin'), '-c', str(self.conf),
-                                               self.addons]), '--stop-after-init -u coffee')
+                                               self.addons, f'--data-dir={self.linked / "data"}']),
+                               '--stop-after-init -u coffee')
         self.assertIsNone(self.record(self.linked))
 
     @unittest.skipUnless(privileged_port_is_refused(), 'port 1 is bindable here (root or sysctl)')
@@ -844,7 +862,7 @@ class ServerLifecycleTests(unittest.TestCase):
         # gevent: the first free port after the conf's gevent_port that is not the HTTP port.
         self.assertEqual(self.odoo_lines(), [' '.join([
             'odoo', str(self.source / 'odoo-bin'), '-c', str(self.conf), self.addons,
-            f'--http-port={self.port + 2}', f'--gevent-port={self.port + 3}'])])
+            f'--data-dir={self.linked / "data"}', f'--http-port={self.port + 2}', f'--gevent-port={self.port + 3}'])])
         self.assertEqual(self.record(self.linked)['port'], self.port + 2)
 
     def test_linked_start_passes_an_explicit_gevent_port_as_given(self):
@@ -856,7 +874,7 @@ class ServerLifecycleTests(unittest.TestCase):
                 self.assertEqual((result.returncode, result.stdout), (0, ''), result.stderr)
                 self.assertEqual(self.odoo_lines(), [' '.join([
                     'odoo', str(self.source / 'odoo-bin'), '-c', str(self.conf), self.addons,
-                    f'--http-port={self.port + 1}', *given])])
+                    f'--data-dir={self.linked / "data"}', f'--http-port={self.port + 1}', *given])])
                 self.commands.unlink()
                 (state_dir(self.xdg, self.linked) / 'server.json').unlink(missing_ok=True)
 
@@ -1132,7 +1150,7 @@ class TestRunPortTests(unittest.TestCase):
         return match.group(3)
 
     def test_test_and_verify_runs_pass_a_free_http_port(self):
-        prefix = f'odoo {self.source / "odoo-bin"} -c {self.root / "dev/odoo.conf"}'
+        prefix = f'odoo {self.source / "odoo-bin"} -c {self.root / "dev/odoo.conf"} --data-dir={self.root / "data"}'
         # The default test database is disposable: cc_test_coffee_r<6 hex>, and its _update sibling.
         tests = '-d cc_test_coffee_r<run> -i coffee --without-demo --test-tags /coffee --stop-after-init'
         for command, args in (('test-module', ()), ('test-module', ('--compact',)),

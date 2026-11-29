@@ -134,12 +134,14 @@ class DisposableFixture(unittest.TestCase):
         self.data = self.root.parent / 'data'
         self.locks = self.root.parent / 'locks'
         self.env.update(FAKE_DATA=str(self.data), FAKE_LOCKS=str(self.locks))
+        self.write_profile('')
 
     def write_conf(self, extra=''):
         (self.root / 'dev/odoo.conf').write_text(f'[options]\ndata_dir = {self.data}\n{extra}')
 
     def write_profile(self, extra):
-        lifecycle.write_config(self.root, lifecycle.WORKSPACE + extra)
+        # The section's data_dir is the filestores' directory (v0.22.0 T8: a version 3 section sets one).
+        lifecycle.write_config(self.root, lifecycle.WORKSPACE + f"data_dir = '{self.data}'\n" + extra)
 
     def add_module(self, name):
         (self.root / name).mkdir()
@@ -274,13 +276,6 @@ class DisposableTestModuleTests(DisposableFixture):
         self.assertTrue(link.is_symlink())
         self.assertEqual((outside / 'keep').read_text(), 'kept\n')
         self.assert_disposable_cycle(database)
-
-    def test_without_data_dir_the_filestore_step_is_skipped(self):
-        result = self.invoke('test-module', 'coffee')
-        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, '', ''))
-        database = self.run_database()
-        self.assert_disposable_cycle(database)
-        self.assertTrue((self.data / 'filestore' / database).is_dir())
 
     def test_compact_run_reports_the_disposable_database(self):
         for exit_code in (0, 7):
@@ -798,10 +793,9 @@ class GcWorktreeTests(DisposableFixture):
 class GcWorkspaceWorktreeTests(DisposableFixture):
     """Workspace mode: a linked worktree's slug comes from its oasis-checkout.toml."""
 
-    WORKSPACE = '''workspace_version = 1
-odoo_version = '19.0'
+    WORKSPACE = '''workspace_version = 3
 
-[tooling]
+[series."19.0"]
 community = 'source/odoo'
 environment = 'environments/example'
 config = 'projects/config/odoo.conf'
@@ -812,6 +806,8 @@ addons_paths = ['.']
 db_service = 'db'
 dev_prefix = 'cc_dev_'
 test_prefix = 'cc_test_'
+logs = 'logs'
+data_dir = 'data'
 '''
 
     def setUp(self):

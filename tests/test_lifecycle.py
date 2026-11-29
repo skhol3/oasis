@@ -15,14 +15,33 @@ import unittest
 STAGE = Path(__file__).resolve().parents[1]
 WORKSPACE = (Path(__file__).resolve().parent / 'fixture-workspace.toml').read_text()
 CHECKOUT_SLUG = re.compile(r'^checkout_slug = .*\n', re.MULTILINE)
+TOML_KEY = re.compile(r'([A-Za-z0-9_-]+)[ \t]*=')
+
+
+def merged(text):
+    """text with a key that one table sets twice set once, where it first was, to its last value: a test appends
+    `<key> = <value>` to the fixture (whose [series."19.0"] section is its last table) to change that key."""
+    table, seen, lines = None, {}, []
+    for line in text.splitlines(keepends=True):
+        match = TOML_KEY.match(line)
+        if line.startswith('['):
+            table = line.strip()
+        elif match:
+            key = (table, match.group(1))
+            if key in seen:
+                lines[seen[key]] = line
+                continue
+            seen[key] = len(lines)
+        lines.append(line)
+    return ''.join(lines)
 
 
 def write_config(root, text):
-    """Write a fixture configuration into the checkout root: the workspace text as
-    oasis-workspace.toml, except its [tooling].checkout_slug line (a workspace file refuses it),
+    """Write a fixture configuration into the checkout root: the workspace text (merged) as
+    oasis-workspace.toml, except its checkout_slug line (a workspace file refuses it),
     which becomes the checkout's oasis-checkout.toml; without one, no checkout file is left."""
     slugs = CHECKOUT_SLUG.findall(text)
-    (root / 'oasis-workspace.toml').write_text(CHECKOUT_SLUG.sub('', text))
+    (root / 'oasis-workspace.toml').write_text(merged(CHECKOUT_SLUG.sub('', text)))
     checkout = root / 'oasis-checkout.toml'
     if slugs:
         checkout.write_text('[tooling]\n' + ''.join(slugs))
@@ -140,10 +159,10 @@ RUN_DATABASE = r'_r[0-9a-f]{6}'
 
 def use_odoo_15(case):
     """Turn a LifecycleTests fixture into an Odoo 15.0 checkout (v0.15.0 S2): the workspace's
-    odoo_version, the source release and what the fake environment reports (Python 3.9, the
+    section, the source release and what the fake environment reports (Python 3.9, the
     15.0 python_default, and Odoo Server 15.0)."""
     workspace = case.root / 'oasis-workspace.toml'
-    workspace.write_text(workspace.read_text().replace("odoo_version = '19.0'", "odoo_version = '15.0'", 1))
+    workspace.write_text(workspace.read_text().replace('[series."19.0"]', '[series."15.0"]', 1))
     (case.source / 'odoo/release.py').write_text('version_info = (15, 0, 0, "final", 0)\n')
     case.python.write_text(case.python.read_text().replace('echo 3.12', 'echo 3.9', 1)
                            .replace('Odoo Server 19.0', 'Odoo Server 15.0', 1))
@@ -196,6 +215,10 @@ class LifecycleTests(unittest.TestCase):
         docker.write_text('''#!/bin/sh
 printf "docker %s\\n" "$*" >> "$FAKE_LOG"
 for last; do :; done
+# The containers and their port bindings (v0.22.0 S7, db_account.py containers): FAKE_CONTAINERS, none by default.
+# (No case statement here: tests extend the first `esac` of this script.)
+if [ "$1" = ps ]; then if [ -n "${FAKE_CONTAINERS:-}" ]; then echo fake; fi; exit 0; fi
+if [ "$1" = inspect ]; then printf '%s\\n' "$FAKE_CONTAINERS"; exit 0; fi
 case "$*" in
   *"dropdb --if-exists"*"createdb"*) printf "%s\\n" "$last" >> "$FAKE_LOG.databases" ;;
   *"exec psql"*"SELECT 1 FROM pg_database"*)
@@ -209,6 +232,11 @@ exit 0
 ''')
         self.python.chmod(0o755)
         docker.chmod(0o755)
+        # systemctl as tests/test_setup.py fakes it (docker.socket and docker.service inactive unless FAKE_DOCKER_SOCKET
+        # / FAKE_DOCKER_SERVICE say otherwise): doctor's port check never depends on the machine's docker units.
+        import test_setup
+        (self.bindir / 'systemctl').write_text(test_setup.SYSTEMCTL)
+        (self.bindir / 'systemctl').chmod(0o755)
         self.env = {**os.environ, 'PATH': str(self.bindir) + ':' + os.environ['PATH'],
                     'FAKE_LOG': str(self.commands), 'PYTHONDONTWRITEBYTECODE': '1',
                     'OASIS_TOOLS_DIR': str(STAGE / 'tools'),
@@ -262,19 +290,20 @@ exit 0
                 commands = self.commands.read_text() if self.commands.exists() else ''
                 self.assertNotIn('ALTER DATABASE', commands)
 
-    def test_wrong_runtime_version_rejects_before_docker(self):
+    def test_an_environment_of_another_python_runs(self):
+        # v0.22.0 S5: an environment of any Python is accepted (Odoo itself checks the Python it runs on).
         self.python.write_text(self.python.read_text().replace('echo 3.12', 'echo 3.11'))
+        self.env['FAKE_EXISTS'] = '1'
         result = self.invoke('install-module', 'coffee')
-        self.assertEqual((result.returncode, result.stdout, result.stderr),
-                         (2, '', 'Python 3.12 is required; found 3.11.\n'))
-        self.unchanged()
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, '', ''))
+        self.assertIn(' -d cc_dev_coffee -i coffee --without-demo --stop-after-init\n', self.commands.read_text())
 
     def test_wrong_odoo_runtime_rejects_before_docker(self):
         self.python.write_text(self.python.read_text().replace('Odoo Server 19.0', 'Odoo Server 119.0'))
         result = self.invoke('install-module', 'coffee')
         self.assertEqual((result.returncode, result.stdout, result.stderr), (2, '', (
             f'Odoo runtime 19.0 is required; {self.source / "odoo-bin"} reports: Odoo Server 119.0.\n'
-            'Point [tooling].community at an Odoo 19.0 source, then check it with oasis doctor.\n')))
+            'Point community under [series."19.0"] at an Odoo 19.0 source, then check it with oasis doctor.\n')))
         self.unchanged()
 
     def test_odoo_shell_refuses_extra_arguments_with_its_usage(self):
@@ -298,11 +327,13 @@ exit 0
         result = self.invoke('install-module', 'coffee')
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, '', ''))
         self.assertIn('odoo ' + str(self.source / 'odoo-bin') + ' -c ' + str(self.root / 'dev/odoo.conf') +
+                      ' --data-dir=' + str(self.root / 'data') +
                       ' -d cc_dev_coffee -i coffee --without-demo --stop-after-init\n', self.commands.read_text())
         self.env['FAKE_EXISTS'] = '1'
         result = self.invoke('odoo-shell', 'cc_dev_coffee', input='print(42)\n')
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, 'print(42)\n', ''))
-        self.assertIn(' shell -c ' + str(self.root / 'dev/odoo.conf') + ' -d cc_dev_coffee\n',
+        self.assertIn(' shell -c ' + str(self.root / 'dev/odoo.conf') + ' --data-dir=' + str(self.root / 'data') +
+                      ' -d cc_dev_coffee\n',
                       self.commands.read_text())
 
     def test_an_existing_project_wrapper_copy_keeps_working(self):
@@ -693,17 +724,18 @@ exit 0
     def test_odoo_command_lines_outside_git_are_exact(self):
         odoo = 'odoo ' + str(self.source / 'odoo-bin')
         conf = str(self.root / 'dev/odoo.conf')
+        data = self.root / 'data'
         port = free_port()
         (self.root / 'dev/odoo.conf').write_text(conf_text(f'http_port = {port}\n'))
         for command, args, exists, line in (
-                ('test-module', ('coffee',), '0', f'{odoo} -c {conf} --http-port=<free> --gevent-port=<free> -d cc_test_coffee_r<run> '
+                ('test-module', ('coffee',), '0', f'{odoo} -c {conf} --data-dir={data} --http-port=<free> --gevent-port=<free> -d cc_test_coffee_r<run> '
                  '-i coffee --without-demo --test-tags /coffee --stop-after-init'),
                 ('install-module', ('coffee',), '1',
-                 f'{odoo} -c {conf} -d cc_dev_coffee -i coffee --without-demo --stop-after-init'),
+                 f'{odoo} -c {conf} --data-dir={data} -d cc_dev_coffee -i coffee --without-demo --stop-after-init'),
                 ('update-module', ('coffee', 'cc_dev_coffee'), '1',
-                 f'{odoo} -c {conf} -d cc_dev_coffee -u coffee --stop-after-init'),
-                ('odoo-shell', ('cc_dev_coffee',), '1', f'{odoo} shell -c {conf} -d cc_dev_coffee'),
-                ('start', ('--workers=0',), '0', f'{odoo} -c {conf} --http-port={port} --workers=0')):
+                 f'{odoo} -c {conf} --data-dir={data} -d cc_dev_coffee -u coffee --stop-after-init'),
+                ('odoo-shell', ('cc_dev_coffee',), '1', f'{odoo} shell -c {conf} --data-dir={data} -d cc_dev_coffee'),
+                ('start', ('--workers=0',), '0', f'{odoo} -c {conf} --data-dir={data} --http-port={port} --workers=0')):
             with self.subTest(command=command):
                 self.env['FAKE_EXISTS'] = exists
                 result = self.invoke(command, *args, input='')
@@ -722,11 +754,12 @@ exit 0
         # 19.0 it keeps the previous explicit --without-demo, so these argv are unchanged.
         odoo = 'odoo ' + str(self.source / 'odoo-bin')
         conf = str(self.root / 'dev/odoo.conf')
+        data = self.root / 'data'
         (self.root / 'dev/odoo.conf').write_text(conf_text())
         for command, before in (
-                ('test-module', [odoo, '-c', conf, '--http-port=<free>', '--gevent-port=<free>', '-d', 'cc_test_coffee_r<run>', '-i',
+                ('test-module', [odoo, '-c', conf, f'--data-dir={data}', '--http-port=<free>', '--gevent-port=<free>', '-d', 'cc_test_coffee_r<run>', '-i',
                                  'coffee', '--without-demo', '--test-tags', '/coffee', '--stop-after-init']),
-                ('install-module', [odoo, '-c', conf, '-d', 'cc_dev_coffee', '-i', 'coffee', '--without-demo',
+                ('install-module', [odoo, '-c', conf, f'--data-dir={data}', '-d', 'cc_dev_coffee', '-i', 'coffee', '--without-demo',
                                     '--stop-after-init'])):
             with self.subTest(command=command):
                 # install-module on an existing database: it never creates one (v0.20.0 S12).
@@ -772,6 +805,7 @@ class Odoo15CommandLineTests(unittest.TestCase):
         use_odoo_15(self)
         self.odoo = 'odoo ' + str(self.source / 'odoo-bin')
         self.conf = str(self.root / 'dev/odoo.conf')
+        self.data = str(self.root / 'data')
 
     def odoo_lines(self):
         return [any_run_database(any_test_port(line)) for line in self.commands.read_text().splitlines()
@@ -787,7 +821,7 @@ class Odoo15CommandLineTests(unittest.TestCase):
                 result = self.invoke('test-module', *args)
                 self.assertEqual((result.returncode, result.stdout, result.stderr), (0, '', ''))
                 self.assertEqual(self.odoo_lines(), [
-                    f'{self.odoo} -c {self.conf} --http-port=<free> --longpolling-port=<free> -d cc_test_coffee_r<run> '
+                    f'{self.odoo} -c {self.conf} --data-dir={self.data} --http-port=<free> --longpolling-port=<free> -d cc_test_coffee_r<run> '
                     f'-i coffee --without-demo=all --test-tags {tags} --stop-after-init'])
 
     def test_reused_test_database_and_update_stop_after_init(self):
@@ -799,11 +833,11 @@ class Odoo15CommandLineTests(unittest.TestCase):
         result = self.invoke('update-module', 'coffee', 'cc_dev_coffee')
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, '', ''))
         self.assertEqual(self.odoo_lines(), [
-            f'{self.odoo} -c {self.conf} --http-port=<free> --longpolling-port=<free> -d cc_test_coffee '
+            f'{self.odoo} -c {self.conf} --data-dir={self.data} --http-port=<free> --longpolling-port=<free> -d cc_test_coffee '
             '-i coffee --without-demo=all --test-tags /coffee --stop-after-init',
-            f'{self.odoo} -c {self.conf} --http-port=<free> --longpolling-port=<free> -d cc_test_coffee '
+            f'{self.odoo} -c {self.conf} --data-dir={self.data} --http-port=<free> --longpolling-port=<free> -d cc_test_coffee '
             '-u coffee --test-tags /coffee --stop-after-init',
-            f'{self.odoo} -c {self.conf} -d cc_dev_coffee -u coffee --stop-after-init'])
+            f'{self.odoo} -c {self.conf} --data-dir={self.data} -d cc_dev_coffee -u coffee --stop-after-init'])
 
     def test_install_without_and_with_demo(self):
         # Demo data is on by default in 15.0 (no --with-demo option): the opt-in passes nothing. The databases
@@ -814,8 +848,8 @@ class Odoo15CommandLineTests(unittest.TestCase):
         result = self.invoke('install-module', '--with-demo', 'coffee', 'cc_dev_other')
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, '', ''))
         self.assertEqual(self.odoo_lines(), [
-            f'{self.odoo} -c {self.conf} -d cc_dev_coffee -i coffee --without-demo=all --stop-after-init',
-            f'{self.odoo} -c {self.conf} -d cc_dev_other -i coffee --stop-after-init'])
+            f'{self.odoo} -c {self.conf} --data-dir={self.data} -d cc_dev_coffee -i coffee --without-demo=all --stop-after-init',
+            f'{self.odoo} -c {self.conf} --data-dir={self.data} -d cc_dev_other -i coffee --stop-after-init'])
         result = self.invoke('install-module', '--help')
         self.assertEqual(result.returncode, 0)
         self.assertEqual(result.stdout.splitlines()[1], 'Default: --without-demo=all. The database must be managed '
@@ -824,15 +858,15 @@ class Odoo15CommandLineTests(unittest.TestCase):
     def test_a_batch_start_gets_a_free_longpolling_port(self):
         # As on 19.0 (--gevent-port): a free ephemeral --http-port and a distinct free second port,
         # here --longpolling-port; an explicit port of either kind is passed as given.
-        head = [str(self.python), str(self.source / 'odoo-bin'), '-c', self.conf]
+        head = [str(self.python), str(self.source / 'odoo-bin'), '-c', self.conf, f'--data-dir={self.data}']
         for given in ((), ('--http-port', '9000'), ('--longpolling-port', '9001'), ('--longpolling-port=9001',)):
             with self.subTest(given=given):
                 result = self.invoke('start', '--print-command', '--stop-after-init', '-u', 'coffee', *given)
                 self.assertEqual((result.returncode, result.stderr), (0, ''))
                 words = shlex.split(result.stdout)
                 self.assertEqual(result.stdout.count('\n'), 1)
-                added = words[4:-3 - len(given)]
-                self.assertEqual(words[:4] + words[4 + len(added):], [*head, '--stop-after-init', '-u', 'coffee', *given])
+                added = words[5:-3 - len(given)]
+                self.assertEqual(words[:5] + words[5 + len(added):], [*head, '--stop-after-init', '-u', 'coffee', *given])
                 if not given:
                     match = re.fullmatch(r'--http-port=(\d+) --longpolling-port=(\d+)', ' '.join(added))
                     self.assertIsNotNone(match, added)
@@ -849,17 +883,17 @@ class Odoo15CommandLineTests(unittest.TestCase):
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, '', ''))
         lines = [line for line in self.commands.read_text().splitlines() if line.startswith('odoo ')]
         self.assertEqual(len(lines), 1)
-        self.assertRegex(lines[0], '^' + re.escape(f'{self.odoo} -c {self.conf}') +
+        self.assertRegex(lines[0], '^' + re.escape(f'{self.odoo} -c {self.conf} --data-dir={self.data}') +
                          r' --http-port=\d+ --longpolling-port=\d+ --stop-after-init -u coffee -d cc_dev_coffee$')
 
     def test_verify_runs_every_phase_to_its_end(self):
         result = self.invoke('verify-module', 'coffee')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.odoo_lines(), [
-            f'{self.odoo} -c {self.conf} --http-port=<free> --longpolling-port=<free> -d cc_test_coffee_r<run> '
+            f'{self.odoo} -c {self.conf} --data-dir={self.data} --http-port=<free> --longpolling-port=<free> -d cc_test_coffee_r<run> '
             '-i coffee --without-demo=all --test-tags /coffee --stop-after-init',
-            f'{self.odoo} -c {self.conf} -d cc_test_coffee_r<run>_update -i coffee --without-demo=all --stop-after-init',
-            f'{self.odoo} -c {self.conf} -d cc_test_coffee_r<run>_update -u coffee --stop-after-init'])
+            f'{self.odoo} -c {self.conf} --data-dir={self.data} -d cc_test_coffee_r<run>_update -i coffee --without-demo=all --stop-after-init',
+            f'{self.odoo} -c {self.conf} --data-dir={self.data} -d cc_test_coffee_r<run>_update -u coffee --stop-after-init'])
 
     def test_odoo_shell_opens_the_shell_subcommand_on_the_dev_database(self):
         # v0.20.0 S11: the shell subcommand with the conf and the database only (no second port: it serves
@@ -867,7 +901,7 @@ class Odoo15CommandLineTests(unittest.TestCase):
         self.env['FAKE_EXISTS'] = '1'
         result = self.invoke('odoo-shell', 'cc_dev_coffee', input='print(42)\n')
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, 'print(42)\n', ''))
-        self.assertEqual(self.odoo_lines(), [f'{self.odoo} shell -c {self.conf} -d cc_dev_coffee'])
+        self.assertEqual(self.odoo_lines(), [f'{self.odoo} shell -c {self.conf} --data-dir={self.data} -d cc_dev_coffee'])
 
     def test_start_dev_passes_the_15_dev_features(self):
         # v0.20.0 S11: the main checkout's server on its odoo.conf port with 15.0's own dev features
@@ -882,7 +916,7 @@ class Odoo15CommandLineTests(unittest.TestCase):
                 self.assertEqual((result.returncode, result.stdout), (0, ''))
                 self.assertRegex(result.stderr, rf'^oasis start: http://localhost:{port} \(pid \d+\)\n$')
                 self.assertEqual(self.odoo_lines(),
-                                 [f'{self.odoo} -c {self.conf} --http-port={port} -d cc_dev_coffee --dev {dev}'])
+                                 [f'{self.odoo} -c {self.conf} --data-dir={self.data} --http-port={port} -d cc_dev_coffee --dev {dev}'])
 
     def test_restart_keeps_the_port_and_database_and_takes_the_new_dev_features(self):
         # v0.20.0 S11: restart stops the running 15.0 server and starts it detached again with its port and
@@ -920,8 +954,8 @@ class Odoo15CommandLineTests(unittest.TestCase):
         self.assertNotEqual(first, second)
         self.assertEqual(menu.DetachTests.record(self), f'pid={second} port={port}\n')
         self.assertEqual(self.odoo_lines(), [
-            f'{self.odoo} -c {self.conf} --http-port={port} -d cc_dev_coffee --dev pdb,werkzeug',
-            f'{self.odoo} -c {self.conf} --http-port={port} -d cc_dev_coffee --dev reload,qweb'])
+            f'{self.odoo} -c {self.conf} --data-dir={self.data} --http-port={port} -d cc_dev_coffee --dev pdb,werkzeug',
+            f'{self.odoo} -c {self.conf} --data-dir={self.data} --http-port={port} -d cc_dev_coffee --dev reload,qweb'])
 
 
 
@@ -935,7 +969,7 @@ class SecondPortConfTests(unittest.TestCase):
         profile = shared.SHARED_PROFILE
         if series == '15.0':
             use_odoo_15(self)
-            profile = profile.replace("odoo_version = '19.0'", "odoo_version = '15.0'", 1)
+            profile = profile.replace('[series."19.0"]', '[series."15.0"]', 1)
         shared.shared_layout(self, profile)
         self.addons = f'{self.enterprise},{self.linked},{self.source / "addons"}'
         # The conf sets both options, so only the series' own one can explain the chosen port.
@@ -956,7 +990,7 @@ class SecondPortConfTests(unittest.TestCase):
         self.assertEqual((result.returncode, result.stderr), (0, ''))
         self.assertEqual(result.stdout, shlex.join([
             str(self.python), str(self.source / 'odoo-bin'), '-c', str(self.conf), f'--addons-path={self.addons}',
-            f'--http-port={self.http_port + 1}', f'{option}={self.gevent_port + 1}']) + '\n')
+            f'--data-dir={self.linked / "data"}', f'--http-port={self.http_port + 1}', f'{option}={self.gevent_port + 1}']) + '\n')
         self.unchanged()
 
     def assert_busy_range(self, series, name, option):
@@ -1012,7 +1046,7 @@ class SecondPortConfTests(unittest.TestCase):
         self.setUp_fixture()
         self.layout('15.0')
         head = [str(self.python), str(self.source / 'odoo-bin'), '-c', str(self.conf), f'--addons-path={self.addons}',
-                f'--http-port={self.http_port + 1}']
+                f'--data-dir={self.linked / "data"}', f'--http-port={self.http_port + 1}']
         for given in (('--longpolling-port', '9001'), ('--longpolling-port=9001',), ('--workers=2', '--longpolling-port=9001')):
             with self.subTest(given=given):
                 result = self.start('--print-command', *given)

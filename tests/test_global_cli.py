@@ -17,7 +17,8 @@ PROGRAMS = ('oasis',)
 
 # v0.20.0 S12: create-database is the one creator (init-dev-database is gone); S13: setup-postgres and
 # recreate-postgres-volume. v0.21.0 S7: the deprecated aliases are gone.
-PUBLIC = ('audit-dependencies', 'bootstrap', 'create-database', 'doctor',
+# v0.22.0 S5: bootstrap and audit-dependencies are gone (oasis never manages the Python environment).
+PUBLIC = ('create-database', 'doctor',
           'drop-database', 'gc', 'install-module', 'lint-module', 'list-databases',
           'menu', 'model-info', 'module-info', 'module-status', 'odoo-shell', 'policy',
           'recreate-postgres-volume', 'restart', 'setup', 'setup-postgres', 'start',
@@ -26,6 +27,8 @@ PUBLIC = ('audit-dependencies', 'bootstrap', 'create-database', 'doctor',
 # v0.21.0 S7: the deprecated aliases (v0.16.0 S5, v0.20.0 S13) and the command each named.
 REMOVED_ALIASES = {'check-environment': 'doctor --environment', 'start-database': 'setup-postgres',
                    'recreate-database-volume': 'recreate-postgres-volume'}
+# v0.22.0 S5: the commands that managed the environment, removed without a replacement.
+REMOVED_COMMANDS = ('bootstrap', 'audit-dependencies')
 
 
 class GlobalCliTests(unittest.TestCase):
@@ -46,7 +49,7 @@ class GlobalCliTests(unittest.TestCase):
         # The entry point finds the workspace file with the packaged tools/config.py (and the loader it uses).
         for name in ('config.py', 'siblings.py'):
             shutil.copyfile(ROOT / 'tools' / name, tools / name)
-        (self.project / 'oasis-workspace.toml').write_text('workspace_version = 1\n')
+        (self.project / 'oasis-workspace.toml').write_text('workspace_version = 3\n')
         self.log = self.temp / 'calls.json'
         self.fake = ('#!/bin/bash\nFAKE_TOOL="$0" exec python3 -c '\
                      "'import json, os, sys; "
@@ -87,7 +90,7 @@ class GlobalCliTests(unittest.TestCase):
         self.assertIn('doctor --environment --quick', result.stdout)
         # v0.21.0 S7: the deprecated aliases are gone from the command list and the help.
         self.assertNotIn('Deprecated aliases', result.stdout)
-        for name in ('init-dev-database', *REMOVED_ALIASES):
+        for name in ('init-dev-database', *REMOVED_ALIASES, *REMOVED_COMMANDS):
             self.assertNotIn(name, result.stdout)
         for name in PUBLIC:
             self.assertIn(name, result.stdout)
@@ -249,7 +252,7 @@ class GlobalCliTests(unittest.TestCase):
         (self.project / 'oasis-workspace.toml').unlink()
         checkout = self.project / 'codigo' / 'shop'
         checkout.mkdir(parents=True)
-        (self.project / 'oasis-workspace.toml').write_text('workspace_version = 1\n')
+        (self.project / 'oasis-workspace.toml').write_text('workspace_version = 3\n')
         result = self.invoke('--project', str(checkout), 'status', '--quick')
         self.assertEqual((result.returncode, result.stdout, result.stderr),
                          (17, 'delegated\n', 'delegated error\n'))
@@ -315,6 +318,21 @@ class GlobalCliTests(unittest.TestCase):
         self.assert_no_calls(self.invoke('--project', str(self.project), 'init-dev-database', 'coffee', 'cc_dev_x'),
                              'ERROR: Unsupported oasis command: init-dev-database\n')
 
+    def test_bootstrap_and_audit_dependencies_are_gone(self):
+        # v0.22.0 S5: each name runs nothing, even with its tool on disk: refused like any unknown command, with or
+        # without arguments and a workspace file; the bundle ships neither tool script.
+        for name in REMOVED_COMMANDS:
+            (self.bundle / 'tools' / name).write_text(self.fake)
+        plain = self.temp / 'plain'
+        plain.mkdir()
+        for name in REMOVED_COMMANDS:
+            for args in ((), ('--apply',), ('--preview',), ('coffee',), ('--help',)):
+                for project in (self.project, plain):
+                    with self.subTest(name=name, args=args, project=project.name):
+                        self.assert_no_calls(self.invoke('--project', str(project), name, *args),
+                                             f'ERROR: Unsupported oasis command: {name}\n')
+            self.assertFalse((ROOT / 'tools' / name).exists(), name)
+
     def test_the_deprecated_aliases_are_gone(self):
         # v0.21.0 S7: each old name runs nothing, even with its tool on disk: refused like any unknown command
         # (as migrate is), with or without arguments and a workspace file.
@@ -375,11 +393,13 @@ class GlobalCliTests(unittest.TestCase):
             shutil.copyfile(ROOT / 'tools' / name, self.bundle / 'tools' / name)
         workspace = self.project / 'oasis-workspace.toml'
         for text, error in (
-                ('workspace_version = 1\nodoo_version = "18.0"\n[tooling]\n',
-                 f'ERROR: Unsupported odoo_version "18.0" in {workspace}; supported: 19.0, 15.0.\n'),
+                ('workspace_version = 3\n[series."18.0"]\n',
+                 f'ERROR: Unknown series "18.0" in {workspace}; supported: 19.0, 15.0.\n'),
+                # v0.22.0 T8: a version 1 or 2 file is refused, naming its conversion.
                 ('workspace_version = 1\nodoo_version = "19.0"\n[tooling]\n'
                  'dev_prefix = "unsafe"\ntest_prefix = "unsafe"\n',
-                 'ERROR: Unsafe tooling database prefixes.\n')):
+                 f'ERROR: {workspace} is workspace_version 1; oasis reads only workspace_version 3: run oasis '
+                 f'--project {self.project} setup --plan to see its conversion, then setup --apply.\n')):
             workspace.write_text(text)
             self.assert_no_calls(self.invoke('--project', str(self.project), 'status'), error)
 

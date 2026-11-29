@@ -1,8 +1,9 @@
 """Where `oasis setup` puts a new workspace (v0.16.0 S4.11): the project folder above a clone in
 <project>/code/<repo> or <project>/codigo/<repo>, else the clone itself.
 
-The fixture is tests/test_setup.py's (scratch directories, git with an empty configuration, a scratch machine
-file and a fake uv); the clone lives in work/<project>/<folder>/shop.
+The fixture is tests/test_setup.py's (scratch directories, git with an empty configuration, a scratch HOME and
+XDG_CONFIG_HOME and a fake uv); the clone lives in work/<project>/<folder>/shop. Since v0.22.0 T8 the workspace is
+a version 3 file, its path questions answered with the recommended layout.
 """
 import oasis_test_env  # noqa: F401  first: XDG_CONFIG_HOME is scratch (tests/oasis_test_env.py)
 import importlib.util
@@ -47,7 +48,7 @@ class ProjectFolderTests(unittest.TestCase):
         return self.project
 
     def json_plan(self, *args):
-        # The environment questions answered as an agent relays them (v0.20.0 S1).
+        # The environment question answered as an agent relays it (v0.22.0 S5).
         result = self.setup_cmd('--plan', '--json', '--community', str(self.source), '--no-enterprise', *CREATE, *args)
         self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
         return json.loads(result.stdout)
@@ -68,7 +69,9 @@ class ProjectFolderTests(unittest.TestCase):
                 self.assertEqual(plan['inferred']['workspace'], {'value': str(project), 'origin': 'new'})
                 self.assertEqual(plan['questions'][0], self.question(folder, str(project), 'recommended (no terminal)'))
                 self.assertTrue(plan['ready_to_apply'])
-                result = self.setup_cmd('--community', str(self.source), '--no-enterprise', *CREATE)
+                # In the project folder the recommended layout has no .oasis/.
+                in_project = ('--environment', 'venv/19.0', *test_setup.answers(test_setup.layout('')))
+                result = self.setup_cmd('--community', str(self.source), '--no-enterprise', *in_project)
                 port = self.port_of(result.stdout)
                 expected = self.plan(port, base='', directory=project).replace(
                     f'workspace: {project} (new)\n',
@@ -84,12 +87,13 @@ class ProjectFolderTests(unittest.TestCase):
                                      (0, self.plan(port) + DRY_RUN, ''))
                     self.assertNotIn('workspace', [item['id'] for item in self.json_plan(*arguments)['questions']])
                 # Applied: the workspace file in the project folder, nothing excluded in the clone.
-                result = self.setup_cmd('--apply', '--community', str(self.source), '--no-enterprise', *CREATE)
+                result = self.setup_cmd('--apply', '--community', str(self.source), '--no-enterprise', *in_project)
                 self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
-                self.assertEqual((project / 'oasis-workspace.toml').read_text(), WORKSPACE.format(base=''))
+                self.assertEqual((project / 'oasis-workspace.toml').read_text(),
+                                 WORKSPACE.format(base='', source=self.source))
                 self.assertFalse((self.checkout / 'oasis-workspace.toml').exists())
                 self.assertNotIn('oasis', (self.checkout / '.git/info/exclude').read_text())
-                self.machine.unlink()
+                self.assertFalse(self.machine.exists())
 
     def test_elsewhere_the_clone_stays_the_default(self):
         cases = (('src', None), ('code', '.git'), ('code', 'odoo-bin'), ('code', 'oasis-checkout.toml'))
@@ -109,7 +113,7 @@ class ProjectFolderTests(unittest.TestCase):
         prompt = (f'Workspace directory: Enter puts it in {project} (the project folder above code/), or type '
                   f'{self.checkout} to keep it in the clone: ')
         arguments = ['--project', str(self.checkout), 'setup', '--community', str(self.source), '--no-enterprise',
-                     '--python', '3.12', '--answer', 'development=add']
+                     *CREATE, '--answer', 'development=add']
         code, stdout, written = on_terminal(arguments, self.env, self.scratch, [(prompt, b'\n')])
         self.assertEqual(code, 0, written)
         self.assertIn(f'workspace: {project} (new; the project folder above code/; ', stdout)
@@ -118,7 +122,7 @@ class ProjectFolderTests(unittest.TestCase):
                                             [(prompt, b'/elsewhere\n'), (retry + prompt, f'{self.checkout}\n'.encode())])
         self.assertEqual(code, 0, written)
         self.assertIn(f'workspace: {self.checkout} (new)\n', stdout)
-        self.assertIn(f'create {self.checkout / ".oasis/config/odoo.conf"}', stdout)
+        self.assertIn(f'create {self.checkout / ".oasis/config/19.0/odoo.conf"}', stdout)
 
 
 
@@ -231,7 +235,6 @@ class MoveWorkspaceTests(unittest.TestCase):
         self.old = self.checkout / 'oasis-workspace.toml'
         self.new = self.project / 'oasis-workspace.toml'
         self.exclude = self.checkout / '.git/info/exclude'
-        self.log.unlink()
 
     def values(self):
         result = subprocess.run([sys.executable, '-B', str(READER), str(self.checkout)], capture_output=True,
@@ -241,7 +244,7 @@ class MoveWorkspaceTests(unittest.TestCase):
 
     def test_the_plan_moves_the_workspace_file_its_folder_and_the_exclude_entries(self):
         original = self.old.read_bytes()
-        self.old.write_text(self.old.read_text().replace("logs = '.oasis/logs'", "logs = 'mylogs'"))
+        self.old.write_text(self.old.read_text().replace("logs = '.oasis/logs/19.0'", "logs = 'mylogs'"))
         before = self.tree()
         result = self.setup_cmd('--workspace', str(self.project))
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, (
@@ -254,20 +257,37 @@ class MoveWorkspaceTests(unittest.TestCase):
         result = self.setup_cmd('--apply', '--workspace', str(self.project))
         self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
         self.assertIn(f'verified: {self.checkout} loads its configuration from {self.new}\n', result.stdout)
-        self.assertEqual(self.new.read_bytes(), original.replace(b"logs = '.oasis/logs'", b"logs = 'code/shop/mylogs'"))
+        self.assertEqual(self.new.read_bytes(), original.replace(b"logs = '.oasis/logs/19.0'",
+                                                                 b"logs = 'code/shop/mylogs'"))
         self.assertEqual(self.new.stat().st_mode & 0o777, 0o600)
         self.assertFalse(self.old.exists())
         self.assertFalse((self.checkout / '.oasis').exists())
         self.assertNotIn('oasis', self.exclude.read_text())
         values = self.values()
-        self.assertEqual(values['ODOO_CONFIG'], str(self.project / '.oasis/config/odoo.conf'))
+        self.assertEqual(values['ODOO_CONFIG'], str(self.project / '.oasis/config/19.0/odoo.conf'))
         self.assertEqual(values['LOGS_DIR'], str(self.checkout / 'mylogs'))
-        self.assertTrue((self.project / '.oasis/config/odoo.conf').is_file())
+        self.assertTrue((self.project / '.oasis/config/19.0/odoo.conf').is_file())
         # Moved: a second run plans nothing but the logs directory the rewritten path names.
         result = self.setup_cmd()
         self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
         self.assertIn(f'workspace: {self.new} (existing)\n', result.stdout)
-        self.assertIn(f'kept the locks in {self.project / ".oasis/config/requirements"}: current\n', result.stdout)
+        self.assertIn(test_setup.missing_environment(self.project / '.oasis/venv/19.0', self.checkout) + '\n',
+                      result.stdout)
+
+    def test_the_move_comes_before_a_new_series_section(self):
+        # A checkout of a series the file has no section for: --workspace plans the move, a plain run the section.
+        (self.checkout / 'oasis-checkout.toml').write_text("odoo_version = '15.0'\n")
+        before = self.tree()
+        result = self.setup_cmd('--workspace', str(self.project))
+        self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
+        self.assertIn(f'workspace: {self.old} (existing; to move to {self.project})\n', result.stdout)
+        self.assertIn(f'move {self.old} to {self.new} (mode 0600)\n', result.stdout)
+        self.assertNotIn('open question', result.stdout)
+        result = self.setup_cmd()
+        self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
+        self.assertIn('\nopen question community: Odoo Community source for 15.0 (absolute path). Answer with '
+                      '--community <dir> (no recommended answer).\n', result.stdout)
+        self.assertEqual(self.tree(), before)
 
     @unittest.skipIf(os.geteuid() == 0, 'root writes any file')
     def test_a_failed_move_undoes_every_change(self):
@@ -282,7 +302,7 @@ class MoveWorkspaceTests(unittest.TestCase):
 
     def test_a_path_through_the_layout_folder_is_rewritten_like_any_outside_path(self):
         # .oasis/../mylogs names <clone>/mylogs: normalized first, it is not in .oasis/, which moves along.
-        self.old.write_text(self.old.read_text().replace("logs = '.oasis/logs'", "logs = '.oasis/../mylogs'"))
+        self.old.write_text(self.old.read_text().replace("logs = '.oasis/logs/19.0'", "logs = '.oasis/../mylogs'"))
         result = self.setup_cmd('--workspace', str(self.project))
         self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
         self.assertIn(f'move {self.old} to {self.new} (mode 0600), its relative paths rewritten: logs .oasis/../mylogs '

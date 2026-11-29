@@ -4,8 +4,9 @@
 One `PASS|WARN|FAIL <check>[=<value>]` line per check on stdout, then `doctor_failures=<n>`;
 exit 1 when n > 0, else 0 (a WARN does not count). Every FAIL line is followed by
 `  fix: <command or action>`, what fixes it (v0.14.0 S1). After the configuration lines, one
-`PASS <value>_from=<origin>` line per layered value says where it came from (`machine:<file>`,
-`workspace:<file>`, `checkout:<file>` or `derived`; S2). A workspace_version 2 checkout also gets
+`PASS <value>_from=<origin>` line per layered value says where it came from (`workspace:<file>`,
+`checkout:<file>` or `derived`; S2; the machine file of earlier releases is read only by setup's conversion,
+v0.22.0 T8). A workspace_version 3 checkout also gets
 `PASS series=<x.y> from=<origin>`, its series exceptions and the isolation of the workspace's
 series (v0.15.0 S3, S4). Doctor never starts a service and never
 prints file contents: files are tested for existence or parsed for the one fact a check needs (the
@@ -15,18 +16,15 @@ series-style version, S11). Its one connection is postgres_connection (v0.16.0
 S2): the environment's Python logs in with Odoo's account to the PostgreSQL odoo.conf names
 (tools/db_account.py probe) and reports one word, never a value. The only external programs it runs
 are `git --version`, `docker compose version` and the environment's Python (its version and that
-probe, and the compile of the checkout's code, code_python, v0.20.0 S3); tools are found on PATH, like `command -v`,
-never through a tool manager.
+probe); tools are found on PATH, like `command -v`, never through a tool manager.
+
+The environment is the user's (v0.22.0 S5): oasis never creates it nor chooses its Python, so an environment of
+any Python passes (Odoo itself checks the Python it runs on); a missing one is a FAIL whose fix says to create it
+with the user's own tool.
 
 A check that needs another one is left out when that one failed: every configuration check
 when the configuration does not load, `docker_compose` without docker, `http_port` when the
-odoo.conf cannot be read, `postgres_connection` when python, odoo_conf or env_file failed,
-`code_python` when python failed.
-
-`code_python` (v0.20.0 S3), after `python`: the environment's Python compiles every .py file of the checkout
-(tools/code_python.py check; none of the code runs, no .pyc is written). A file it cannot load is a FAIL with that file,
-the message and the lowest Python the code needs (best-effort); a file oasis' own Python rejects too is a
-syntax error in the code, a WARN that does not blame the environment.
+odoo.conf cannot be read, `postgres_connection` when python, odoo_conf or env_file failed.
 """
 import ast
 import importlib.util
@@ -126,51 +124,18 @@ def check_docker(report: Report):
     return report.check('docker_compose', '.'.join(map(str, found)) if found else '')
 
 
-def check_python(report: Report, values: dict, versions, program: str):
-    python, expected = values['PYTHON'], values['PYTHON_VERSION']
+def check_python(report: Report, values: dict, program: str):
+    """The environment's Python is there and answers; any version passes (v0.22.0 S5). The user creates or
+    repairs the environment with their own tool: oasis never does."""
+    python, environment = values['PYTHON'], values['PROJECT_ENVIRONMENT']
     if not os.path.lexists(python):
-        return report.fail('python', 'missing', f'{program} bootstrap --apply')
-    # bootstrap refuses an existing environment with another Python: it must be moved away first.
-    recreate = f'move {values["PROJECT_ENVIRONMENT"]} away, then {program} bootstrap --apply'
-    output = probe([python, '-c', PYTHON_PROBE])
-    found = (output or '').strip()
+        return report.fail('python', 'missing', f'create the environment {environment} with your own tool (uv or '
+                                                f'pip), then run {program} doctor')
+    found = (probe([python, '-c', PYTHON_PROBE]) or '').strip()
     if not found:
-        return report.fail('python', 'unavailable', recreate)
-    if found != expected or not versions.python_supported(values['ODOO_VERSION'], found):
-        return report.fail('python', f'{found} expected={expected}', recreate)
+        return report.fail('python', 'unavailable', f'repair the environment {environment} with your own tool (uv '
+                                                    f'or pip) so that {python} runs, then run {program} doctor')
     return report.check('python', found)
-
-
-def check_code_python(report: Report, values: dict, program: str, timeout=None):
-    """The environment's Python compiles the checkout's code (v0.20.0 S3, tools/code_python.py check): PASS with the
-    number of files; FAIL naming the first file it cannot load, the lowest Python the code needs (best-effort) and
-    the fix; WARN for a syntax error in the code (oasis' own Python rejects the file too), a compile that timed out
-    or an interpreter that did not answer. timeout: seconds, by default scaled with the files."""
-    python = values['PYTHON_VERSION']
-    result = sibling('code_python').check(values['PYTHON'], values['PROJECT_ROOT'], int(python.split('.')[1]),
-                                          environment=values['PROJECT_ENVIRONMENT'], timeout=timeout)
-    status = result['status']
-    if status == 'ok':
-        return report.check('code_python', f'{python} files={result["files"]}')
-    if status == 'timeout':
-        return report.warn('code_python', f'timeout files={result["files"]} seconds={result["seconds"]:g}')
-    if status == 'unchecked':
-        return report.warn('code_python', 'unchecked')
-    where = f'{result["path"]}' + (f':{result["line"]}' if result['line'] is not None else '')
-    if status == 'syntax_error':
-        report.warn('code_python', f'syntax_error {where}: {result["message"]}')
-        print(f"  fix: correct {result['path']}: it does not compile with oasis' own Python either, so it is a "
-              "syntax error in the code, not a limit of the environment's Python")
-        return True
-    needs = result['needs']
-    hint = f'needs Python {needs} or newer (best-effort)' if needs else 'the lowest Python it needs is unknown'
-    workspace = Path(values['WORKSPACE_ROOT']) / sibling('config').WORKSPACE_NAME
-    return report.fail('code_python', f'{python} {where}: {result["message"]}; {hint}',
-                       'use an environment whose Python can load the code'
-                       + (f' (Python {needs} or newer)' if needs else '')
-                       + f': set that Python for the environment in {workspace} (docs/workspace-file.md), move '
-                       f'{values["PROJECT_ENVIRONMENT"]} away, then {program} bootstrap --apply; where setup plans '
-                       'an environment, --environment <dir> or --python <x.y> chooses it')
 
 
 def declared_release(path: Path) -> str | None:
@@ -256,9 +221,9 @@ def isolation_fix(check: str, group: list[str], facts: dict, workspace: Path) ->
 
 
 def check_series_isolation(report: Report, values: dict, config):
-    """A version 2 workspace with several series: one FAIL per group of series that share what ISOLATION
-    names, else `PASS series_isolation=<series>`; no line for one series or version 1."""
-    if values.get('WORKSPACE_VERSION') != '2':
+    """A workspace with series sections (version 2 or 3) and several series: one FAIL per group of series that
+    share what ISOLATION names, else `PASS series_isolation=<series>`; no line for one series or version 1."""
+    if not config.sectioned(values):
         return True
     workspace = Path(values['WORKSPACE_ROOT']) / config.WORKSPACE_NAME
     try:
@@ -288,8 +253,9 @@ def check_series_isolation(report: Report, values: dict, config):
 
 
 def show_series(report: Report, values: dict, found: dict, config):
-    """A version 2 checkout: its series and where it came from, its exceptions and the isolation."""
-    if values.get('WORKSPACE_VERSION') != '2':
+    """A checkout of a workspace with series sections (version 2 or 3): its series and where it came from, its
+    exceptions and the isolation."""
+    if not config.sectioned(values):
         return
     report.check('series', f'{values["ODOO_VERSION"]} from={found.get("ODOO_VERSION_FROM", "")}')
     if values['SERIES_EXCEPTIONS']:
@@ -373,7 +339,7 @@ def check_env_file(report: Report, values: dict, program: str):
     the variable names are ever printed, never a value or a line of the file."""
     path = values['ENV_FILE']
     if not os.path.exists(path):
-        return report.fail('env_file', 'missing', f'{program} setup --apply')
+        return report.fail('env_file', 'missing', sibling('db_account').edit_fix(path, ACCOUNT_VARIABLES, program, True))
     try:
         text = Path(path).read_bytes().decode('utf-8', errors='replace')
     except OSError:
@@ -391,8 +357,9 @@ def check_env_file(report: Report, values: dict, program: str):
         return True
     names = [name for name in ACCOUNT_VARIABLES if empty.get(name)]
     if names:
-        # setup --apply generates the empty ones in place, every other byte kept (v0.16.0 S2).
-        return report.fail('env_file', 'empty ' + ','.join(names), f'{program} setup --apply')
+        # The user sets them, else setup --apply generates them in place, every other byte kept (v0.16.0 S2,
+        # v0.22.0 S3).
+        return report.fail('env_file', 'empty ' + ','.join(names), sibling('db_account').edit_fix(path, names, program))
     account = sibling('db_account')
     try:
         names = account.unsupported(values['ODOO_CONFIG'], path)
@@ -493,49 +460,42 @@ def usage() -> str:
 HELP = '''
 Checks the environment contract of this checkout, read-only: the configuration (the workspace
 file), its agent_destructive setting and where
-its layered values came from (machine, workspace or checkout file, or derived), git 2.31 or newer,
-docker and `docker compose version`, flock, /proc, the environment's Python, that it compiles the
-checkout's .py files (code_python: a file it cannot load is a FAIL naming the file, the message and
-the lowest Python the code needs, best-effort; a file oasis' own Python rejects too is a WARN, a
-syntax error in the code), the Odoo source release, the series of the module manifests, odoo.conf,
+its layered values came from (workspace or checkout file, or derived), git 2.31 or newer,
+docker and `docker compose version`, flock, /proc, the environment's Python (there and answering:
+any version passes; oasis never creates the environment, you do with your own tool), the Odoo source
+release, the series of the module manifests, odoo.conf,
 the compose file's top-level name, the env file (exists, and the database account's variables are not empty and are written as oasis reads them),
 whether odoo.conf holds a db_password (a WARN naming setup --apply, which moves it to the env file), the
 logs and data directories,
 and the HTTP port, and that Odoo's database account logs in to the PostgreSQL odoo.conf names (a refused
-account names its fix; a service that does not answer is a WARN whose fix is setup-postgres). With workspace_version 2: the checkout's series and where it came from, its
+account names its fix; a service that does not answer is a WARN whose fix is setup-postgres). With workspace_version 2 or 3: the checkout's series and where it came from, its
 series exceptions, and that the workspace's series share no database port, prefixes, compose
 project or env file.
 Prints PASS|WARN|FAIL <check>[=<value>] per check, `  fix: <command or action>` after each FAIL,
-and doctor_failures=<n>; exit 1 when n > 0. A module of another series names first, when setup would
-propose it, `setup --answer series_exceptions=add --apply`.
+and doctor_failures=<n>; exit 1 when n > 0.
 Never starts services or prints file contents or values; it connects only to check that account.
 
---environment runs the environment checks instead (v0.16.0 S5): does the environment match its locks?
---quick (the default) checks the requirement files and lock.sha256, the environment's Python, the
-virtualenv, uv, the Odoo version and compose config; --full also checks the installed packages against
-the locks, audits the dependencies and logs in to PostgreSQL with Odoo's account (the database service
-running; when it is not, the fix is setup-postgres). Package names are compared normalized (PEP 503:
-zope.event satisfies zope-event). Installed packages that do not match the locks are FAIL
-locked_environment=drifted for an environment oasis created (bootstrap --apply or setup --apply; it
-carries <environment>/.oasis-created), and WARN locked_environment=drifted, not counted as a failure, for an
-adopted one (setup --environment, or any other): its fix line names oasis --project <checkout>
-bootstrap --apply, the one command that changes it. bootstrap --apply ends with these --full checks.
-Prints PASS|WARN|FAIL|SKIP <check>=<value> per check, then environment_mode=<quick|full> and
-environment_failures=<n>; exit 1 when n > 0, 2 when the environment's Python is not the declared one.
+--environment runs the environment checks instead (v0.16.0 S5): --quick (the default) checks that the
+environment is there (its pyvenv.cfg and Python; a missing one is yours to create with your own tool),
+its Python version (any one passes), what Odoo's odoo-bin --version reports, the dependencies the environment
+is missing, by name (Odoo's requirements.txt, the requirement files of the requirements directory and the
+modules' external_dependencies, read the way the series' Odoo reads them; nothing is installed, the fix names
+an install command for you to run) and the compose config;
+--full also checks that the database service runs (when it does not, the fix is setup-postgres) and
+logs in to PostgreSQL with Odoo's account. Prints PASS|FAIL|SKIP <check>=<value> per check, then
+environment_mode=<quick|full> and environment_failures=<n>; exit 1 when n > 0.
 '''
 
 
 def configuration_fix(config, root: Path, message: str, error: Exception | None = None) -> str:
-    """What fixes a configuration that does not load: setup for a missing workspace file, series
-    section or source, else the setting the error names."""
+    """What fixes a configuration that does not load: setup for a missing workspace file or series
+    section, the plan of its conversion for a workspace_version 1 or 2 file, else the setting the error
+    names."""
     program = config.program_name()
+    if isinstance(error, config.ConvertedVersion):
+        # v0.22.0 T8: the conversion of a workspace_version 1 or 2 file is setup's plan for it.
+        return f'{program} --project {root} setup --plan'
     if config.workspace_file(root) is None or isinstance(error, config.MissingSeries):
-        return f'{program} setup --apply'
-    try:
-        refusal = config.layered_configuration(root)[5]
-    except ValueError:
-        refusal = None
-    if refusal is not None and message == ' '.join(refusal.split()):
         return f'{program} setup --apply'
     return f'correct the setting the error names, then run {program} doctor again'
 
@@ -552,8 +512,7 @@ def show_origins(report: Report, config, root: Path, values: dict, found: dict) 
     """One PASS line per layered value with its origin (read_origins, S2); the origins."""
     if not found:
         return {}
-    places = {'machine': f'machine:{found["MACHINE_FILE"]}',
-              'workspace': f'workspace:{Path(values["WORKSPACE_ROOT"]) / config.WORKSPACE_NAME}',
+    places = {'workspace': f'workspace:{Path(values["WORKSPACE_ROOT"]) / config.WORKSPACE_NAME}',
               'checkout': f'checkout:{root / config.CHECKOUT_NAME}', 'derived': 'derived'}
     for key in ('ODOO_SOURCE_FROM', 'ENTERPRISE_SOURCE_FROM', 'PROJECT_ENVIRONMENT_FROM', 'CHECKOUT_SLUG_FROM'):
         if found.get(key):
@@ -561,14 +520,11 @@ def show_origins(report: Report, config, root: Path, values: dict, found: dict) 
     return found
 
 
-def source_fix(values: dict, found: dict, config) -> str:
-    """Where to set the community source of the series: the file it came from."""
+def source_fix(values: dict, config) -> str:
+    """Where to set the community source of the series: a key of its own section (v0.22.0 L3)."""
     series = values['ODOO_VERSION']
-    if found.get('ODOO_SOURCE_FROM') == 'machine':
-        return (f'set community under [series."{series}"] in {found["MACHINE_FILE"]} to an Odoo {series} '
-                'source')
-    return (f'set [tooling].community in {Path(values["WORKSPACE_ROOT"]) / config.WORKSPACE_NAME} to an Odoo '
-            f'{series} source')
+    workspace = Path(values['WORKSPACE_ROOT']) / config.WORKSPACE_NAME
+    return f'set community under [series."{series}"] in {workspace} to an Odoo {series} source'
 
 
 def main(arguments: list[str]) -> int:
@@ -617,10 +573,8 @@ def main(arguments: list[str]) -> int:
         report.warn('proc', 'missing')
     if values is not None:
         conf_reader = sibling('odoo_addons_path')
-        python_ok = check_python(report, values, config.versions(), program)
-        if python_ok:
-            check_code_python(report, values, program)
-        check_release(report, values, source_fix(values, found, config))
+        python_ok = check_python(report, values, program)
+        check_release(report, values, source_fix(values, config))
         check_module_series(report, values, config)
         conf_ok = check_conf(report, values, conf_reader, program)
         if conf_ok:

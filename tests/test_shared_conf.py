@@ -110,11 +110,14 @@ class SharedConfTests(unittest.TestCase):
         self.commands.unlink()
         return lines
 
-    def odoo_call(self, *args, shell=False, conf=None, addons=None):
+    def odoo_call(self, *args, shell=False, conf=None, addons=None, root=None):
+        """An Odoo argv line of a run in root (the main checkout by default): its workspace file's data_dir, data
+        next to it, is --data-dir (a linked worktree reads its own checked-out copy)."""
         words = ['odoo', str(self.source / 'odoo-bin'), *(['shell'] if shell else []),
                  '-c', str(conf or self.conf)]
         if addons is not None:
             words.append('--addons-path=' + addons)
+        words.append(f'--data-dir={(root or self.main) / "data"}')
         return ' '.join([*words, *args])
 
     def run_all(self, root, slug=''):
@@ -157,7 +160,7 @@ class SharedConfTests(unittest.TestCase):
         addons = f'{self.enterprise},{self.linked},{self.odoo_addons}'
         # A linked worktree takes the first free ports after the conf's http_port and gevent_port.
         ports = (f'--http-port={self.http_port + 1}', f'--gevent-port={self.gevent_port + 1}')
-        self.assertEqual(lines, self.expected(dev, test, ports, addons=addons))
+        self.assertEqual(lines, self.expected(dev, test, ports, addons=addons, root=self.linked))
 
     def test_main_checkout_command_lines_are_unchanged(self):
         lines, dev, test = self.run_all(self.main)
@@ -167,15 +170,15 @@ class SharedConfTests(unittest.TestCase):
         addons = f'{self.enterprise},{self.linked},{self.odoo_addons}'
         test = 'cc_test_wt_coffee_r<run>'
         tests = self.odoo_call('--http-port=<free>', '--gevent-port=<free>', '-d', test, '-i', 'coffee', '--without-demo', '--test-tags',
-                               '/coffee', '--stop-after-init', addons=addons)
+                               '/coffee', '--stop-after-init', addons=addons, root=self.linked)
         result = self.invoke(self.linked, 'test-module', '--compact', 'coffee')
         self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
         self.assertEqual(self.odoo_lines(), [tests])
         update = test + '_update'
         verify = [tests,
                   self.odoo_call('-d', update, '-i', 'coffee', '--without-demo', '--stop-after-init',
-                                 addons=addons),
-                  self.odoo_call('-d', update, '-u', 'coffee', '--stop-after-init', addons=addons)]
+                                 addons=addons, root=self.linked),
+                  self.odoo_call('-d', update, '-u', 'coffee', '--stop-after-init', addons=addons, root=self.linked)]
         for args in ((), ('--compact',)):
             with self.subTest(args=args):
                 result = self.invoke(self.linked, 'verify-module', *args, 'coffee')
@@ -190,7 +193,7 @@ class SharedConfTests(unittest.TestCase):
         addons = f'{self.linked}/vendor,{self.main}-other/addons,/srv/oca,{self.linked}'
         self.assertEqual(self.odoo_lines(), [self.odoo_call(
             '-d', 'cc_dev_wt_coffee', '-i', 'coffee', '--without-demo', '--stop-after-init',
-            addons=addons)])
+            addons=addons, root=self.linked)])
 
     def test_no_main_checkout_item_adds_no_flag(self):
         self.conf.write_text(f'[options]\naddons_path = {self.enterprise},/srv/oca\n')
@@ -198,7 +201,7 @@ class SharedConfTests(unittest.TestCase):
         result = self.invoke(self.linked, 'install-module', 'coffee')
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, '', ''))
         self.assertEqual(self.odoo_lines(), [self.odoo_call(
-            '-d', 'cc_dev_wt_coffee', '-i', 'coffee', '--without-demo', '--stop-after-init')])
+            '-d', 'cc_dev_wt_coffee', '-i', 'coffee', '--without-demo', '--stop-after-init', root=self.linked)])
 
     def test_no_addons_path_gets_the_composed_one_instead_of_a_rewrite(self):
         # A conf without an [options] addons_path is path-free: oasis composes the option
@@ -211,7 +214,7 @@ class SharedConfTests(unittest.TestCase):
                 self.assertEqual((result.returncode, result.stdout, result.stderr), (0, '', ''))
                 self.assertEqual(self.odoo_lines(), [self.odoo_call(
                     '-d', 'cc_dev_wt_coffee', '-i', 'coffee', '--without-demo', '--stop-after-init',
-                    addons=f'{self.linked},{self.odoo_addons}')])
+                    addons=f'{self.linked},{self.odoo_addons}', root=self.linked)])
 
     def test_linked_worktree_with_its_own_conf_adds_no_flag(self):
         profile = self.linked / 'oasis-workspace.toml'
@@ -223,7 +226,8 @@ class SharedConfTests(unittest.TestCase):
         result = self.invoke(self.linked, 'install-module', 'coffee')
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, '', ''))
         self.assertEqual(self.odoo_lines(), [self.odoo_call(
-            '-d', 'cc_dev_wt_coffee', '-i', 'coffee', '--without-demo', '--stop-after-init', conf=own)])
+            '-d', 'cc_dev_wt_coffee', '-i', 'coffee', '--without-demo', '--stop-after-init', conf=own,
+            root=self.linked)])
 
     MALFORMED = (f'addons_path = {{main}}\nadmin_passwd = {SECRET}\n',
                  f'[options]\naddons_path = {{main}}\naddons_path = {SECRET}\n',
@@ -274,7 +278,7 @@ class SharedConfTests(unittest.TestCase):
                                         env=self.env, capture_output=True)
                 self.assertEqual((result.returncode, result.stdout, result.stderr), (0, '', ''))
                 self.assertEqual(self.odoo_lines(), [self.odoo_call(
-                    '-d', 'cc_dev_x', '--stop-after-init', addons=addons)])
+                    '-d', 'cc_dev_x', '--stop-after-init', addons=addons, root=root)])
 
     def break_git_with_checkout_slug(self):
         """git fails in the linked worktree, whose oasis-checkout.toml sets checkout_slug (main
@@ -307,7 +311,8 @@ class SharedConfTests(unittest.TestCase):
         result = self.invoke(self.linked, 'install-module', 'coffee')
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, '', ''))
         self.assertEqual(self.odoo_lines(), [self.odoo_call(
-            '-d', 'cc_dev_wt_coffee', '-i', 'coffee', '--without-demo', '--stop-after-init', conf=own)])
+            '-d', 'cc_dev_wt_coffee', '-i', 'coffee', '--without-demo', '--stop-after-init', conf=own,
+            root=self.linked)])
 
     def test_malformed_conf_leaves_the_main_checkout_unchanged(self):
         self.conf.write_text(f'addons_path = {self.main}\n')
@@ -413,9 +418,10 @@ class SharedConfDevelopmentTests(unittest.TestCase):
     def test_linked_worktree_initializes_with_its_own_addons(self):
         parsed, installs = self.initialize(self.linked, 'cc_dev_wt_coffee')
         flag = f'--addons-path={self.enterprise},{self.linked},{self.odoo_addons}'
-        self.assertEqual(parsed, ['-c', str(self.conf), flag, '--no-http', '--without-demo',
+        data = f'--data-dir={self.linked / "data"}'
+        self.assertEqual(parsed, ['-c', str(self.conf), flag, data, '--no-http', '--without-demo',
                                   '--log-level=critical'])
-        self.assertEqual(installs, [[str(self.source / 'odoo-bin'), '-c', str(self.conf), flag,
+        self.assertEqual(installs, [[str(self.source / 'odoo-bin'), '-c', str(self.conf), flag, data,
                                      '-d', 'cc_dev_wt_coffee', '-i', 'coffee', '--without-demo',
                                      '--stop-after-init', '--no-http', '--log-level=critical']])
 
@@ -446,9 +452,10 @@ class SharedConfDevelopmentTests(unittest.TestCase):
 
     def test_main_checkout_initializes_unchanged(self):
         parsed, installs = self.initialize(self.main, 'cc_dev_coffee')
-        self.assertEqual(parsed, ['-c', str(self.conf), '--no-http', '--without-demo',
+        data = f'--data-dir={self.main / "data"}'
+        self.assertEqual(parsed, ['-c', str(self.conf), data, '--no-http', '--without-demo',
                                   '--log-level=critical'])
-        self.assertEqual(installs, [[str(self.source / 'odoo-bin'), '-c', str(self.conf),
+        self.assertEqual(installs, [[str(self.source / 'odoo-bin'), '-c', str(self.conf), data,
                                      '-d', 'cc_dev_coffee', '-i', 'coffee', '--without-demo',
                                      '--stop-after-init', '--no-http', '--log-level=critical']])
 

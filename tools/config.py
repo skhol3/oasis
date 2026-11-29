@@ -4,9 +4,9 @@
 The caller must supply the project (checkout) root; this module never discovers it from its
 own (global installation) location. A checkout reads the nearest `oasis-workspace.toml` at or
 above it (a linked worktree without one, the file its main checkout reads, found through git), with
-its own optional `oasis-checkout.toml`, over the optional machine file
-(`$XDG_CONFIG_HOME/oasis/config.toml`, else `~/.config/oasis/config.toml`), whose per-series
-source paths are defaults the workspace overrides. A checkout whose module manifests declare
+its own optional `oasis-checkout.toml`. The machine file of earlier releases
+(`$XDG_CONFIG_HOME/oasis/config.toml`, else `~/.config/oasis/config.toml`, machine_series) is read only by
+setup's conversion of a workspace_version 1 or 2 file (v0.22.0 L3, T8). A checkout whose module manifests declare
 another Odoo series than its odoo_version is refused (load, series_mismatch). Path declarations do
 not grant access consent.
 
@@ -14,6 +14,12 @@ workspace_version 2 (v0.15.0 S3, S4) holds several series: a checkout's series i
 oasis-checkout.toml odoo_version, else the series of its module manifests (checkout_series), else
 the workspace odoo_version; its [series."<x.y>"] section overrides [tooling], whose paths may use
 `{series}` (series_tooling). Every assignment then follows that series, so the tools do too.
+
+workspace_version 3 (v0.22.0 S1, S2) has no top-level series: [tooling] holds only agent_destructive and
+each series is a [series."<x.y>"] section with every key of that series, its paths required (SERIES_REQUIRED,
+no silent default; requirements is optional, v0.22.0 T8) and used as written (no {series}). A checkout's series is
+its oasis-checkout.toml odoo_version, else the series of its module manifests, else the one section; several
+sections without an answer are refused.
 """
 import ast
 import functools
@@ -80,8 +86,15 @@ PATHS = {
 WORKSPACE_NAME = 'oasis-workspace.toml'
 CHECKOUT_NAME = 'oasis-checkout.toml'
 WORKSPACE_VERSION = 1
-# The workspace_version values read: 1 (one series) and 2 (series sections, v0.15.0 S3).
-WORKSPACE_VERSIONS = (1, 2)
+# The workspace_version values read: 1 (one series), 2 (series sections, v0.15.0 S3) and 3 (one section per series,
+# nothing series-specific at the top level, v0.22.0 S1).
+WORKSPACE_VERSIONS = (1, 2, 3)
+# The versions with [series."<x.y>"] sections (a checkout's series, its exceptions, doctor's isolation) and the one
+# with nothing series-specific at the top level. Checked by membership, so a future version matches neither.
+SECTION_VERSIONS = (2, 3)
+SECTIONS_ONLY_VERSION = 3
+# The versions oasis setup converts to SECTIONS_ONLY_VERSION, the only one it writes (v0.22.0 S4, T8).
+CONVERTED_VERSIONS = (1, 2)
 # What a workspace_version 2 [series."<x.y>"] section may set over [tooling] (S3), and the modules the
 # series guard and the series detection leave out for that series (series_exceptions, S4). python
 # (v0.15.0 S7) is the Python of the environment the section or [tooling] gives the series (an adopted
@@ -91,6 +104,18 @@ SERIES_KEYS = ('community', 'enterprise', 'environment', 'python', 'config', 'en
 # The path values in which workspace_version 2 replaces SERIES_PLACEHOLDER with the checkout's series.
 SERIES_PLACEHOLDER = '{series}'
 SERIES_PATHS = (*PATHS, 'logs', 'data_dir', 'lint_rcfile')
+# workspace_version 3: what a [series."<x.y>"] section may set (every key of its series; no python, S5) and must
+# set (every path of the series, S2; environment unless named [environments] give it; requirements, which only
+# doctor's dependency check reads, is optional since T8: REQUIREMENTS_DIR is empty without it), what [tooling] may
+# set, and the only key of a named environment.
+SERIES_KEYS_V3 = ('community', 'enterprise', 'environment', 'config', 'env_file', 'compose', 'requirements',
+                  'addons_paths', 'db_service', 'dev_prefix', 'test_prefix', 'test_database', 'logs', 'data_dir',
+                  'lint_rcfile', 'series_exceptions')
+SERIES_REQUIRED = ('community', 'environment', 'config', 'env_file', 'compose', 'addons_paths', 'db_service',
+                   'dev_prefix', 'test_prefix', 'logs', 'data_dir')
+SERIES_REQUIRED_SHOWN = ', '.join('environment (unless [environments] gives it)' if key == 'environment' else key
+                                  for key in SERIES_REQUIRED)
+TOOLING_KEYS_V3 = ('agent_destructive',)
 MODULE_NAME = re.compile(r'[A-Za-z0-9_]+')
 DEFAULT_ENVIRONMENT = 'default'
 MISSING = object()
@@ -102,6 +127,19 @@ class InvalidConfig(ValueError):
 
 class MissingSeries(InvalidConfig):
     """A checkout of a series its workspace file has no section for: oasis setup adds it."""
+
+
+class ConvertedVersion(InvalidConfig):
+    """A workspace_version 1 or 2 file (CONVERTED_VERSIONS): oasis reads only version 3, and setup converts it
+    (v0.22.0 T8). setup reads the file itself (checked_workspace), never through the readers that refuse it."""
+
+
+def converted_refusal(workspace: Path, version: int, root: Path | None = None) -> ConvertedVersion:
+    """The refusal of a workspace_version 1 or 2 file, naming the plan of its conversion (of root's when given)."""
+    plan = (f'run {program_name()} --project {root} setup --plan' if root is not None
+            else f'run {program_name()} setup --plan in a checkout that reads it')
+    return ConvertedVersion(f'{workspace} is workspace_version {version}; oasis reads only workspace_version '
+                            f'{SECTIONS_ONLY_VERSION}: {plan} to see its conversion, then setup --apply.')
 
 
 def missing_configuration(root: Path) -> str:
@@ -321,8 +359,8 @@ def machine_series(series: str) -> tuple[Path | None, dict[str, str]]:
 
 
 def missing_source(series: str, machine: Path | None, workspace: Path) -> str:
-    """The refusal of a workspace without [tooling].community when the machine file (machine,
-    None when absent) gives none for the series: the machine file is the default place for it."""
+    """The refusal of setup's conversion (converted_section) of a version 1 or 2 file without [tooling].community
+    when the machine file (machine, None when absent) gives none for the series either."""
     table = f'[series.{json.dumps(series)}]'
     if machine is None:
         location = machine_file()
@@ -348,13 +386,22 @@ def read_toml(path: Path) -> dict:
 
 def workspace_document(workspace: Path, selected=None, series=None) -> tuple[dict, str]:
     """The workspace document, trusted and versions checked, with the derived [tooling] keys of series
-    (None: the workspace odoo_version), and the name of its environment (empty without named
-    [environments]).
+    (None: the workspace odoo_version; version 3: its one section, several refused, S1), and the name of its
+    environment (empty without named [environments]).
 
-    selected is the checkout's environment name (None: the default one).
+    selected is the checkout's environment name (None: the default one). A version 1 or 2 file is refused
+    (converted_refusal).
     """
     document = checked_workspace(workspace)
-    return series_document(document, workspace, selected, document['odoo_version'] if series is None else series)
+    if document['workspace_version'] in CONVERTED_VERSIONS:
+        raise converted_refusal(workspace, document['workspace_version'])
+    if series is None:
+        names = declared_series(document, workspace)
+        if document['workspace_version'] == SECTIONS_ONLY_VERSION and len(names) > 1:
+            raise InvalidConfig(f'{workspace} configures several Odoo series: {", ".join(names)}; name the series '
+                                f'of the checkout (odoo_version in its {CHECKOUT_NAME}).')
+        series = names[0]
+    return series_document(document, workspace, selected, series)
 
 
 def checked_workspace(workspace: Path) -> dict:
@@ -368,6 +415,8 @@ def checked_document(document: dict, workspace: Path) -> dict:
     version = document.get('workspace_version', MISSING)
     if type(version) is not int or version not in WORKSPACE_VERSIONS:
         raise InvalidConfig(f'Unsupported workspace_version {shown(version)} in {workspace}.')
+    if version == SECTIONS_ONLY_VERSION:
+        return checked_version3(document, workspace)
     odoo = document.get('odoo_version', MISSING)
     if not isinstance(odoo, str) or odoo not in versions().CAPABILITIES:
         raise InvalidConfig(f'Unsupported odoo_version {shown(odoo)} in {workspace}; '
@@ -389,12 +438,61 @@ def checked_document(document: dict, workspace: Path) -> dict:
     return document
 
 
+def checked_version3(document: dict, workspace: Path) -> dict:
+    """checked_document for workspace_version 3: no odoo_version nor series key at the top level, [tooling]
+    (optional) with TOOLING_KEYS_V3 only, named environments with only a path, and at least one checked
+    series section."""
+    tooling = document.get('tooling', {})
+    if not isinstance(tooling, dict):
+        raise InvalidConfig('Invalid tooling configuration.')
+    if 'checkout_slug' in tooling:
+        raise InvalidConfig("[tooling].checkout_slug belongs in a checkout's oasis-checkout.toml, "
+                            f'not in {workspace}.')
+    for key in tooling:
+        if key in TOOLING_KEYS_V3:
+            continue
+        if key in SERIES_KEYS_V3:
+            raise InvalidConfig(f'[tooling].{key} belongs in a [series."<version>"] section of {workspace}; '
+                                'with workspace_version 3 [tooling] holds only agent_destructive.')
+        raise InvalidConfig(f'Unknown key tooling.{key} in {workspace}; with workspace_version 3 [tooling] holds only '
+                            'agent_destructive.')
+    if 'odoo_version' in document:
+        raise InvalidConfig(f'Unknown key odoo_version in {workspace}; with workspace_version 3 each series has its '
+                            'own [series."<version>"] section (a checkout chooses one with odoo_version in its '
+                            f'{CHECKOUT_NAME}).')
+    for key, value in document.items():
+        # A table keeps its meaning (the advisory [environment], say); a value is a series key out of place.
+        if key in SERIES_KEYS_V3 and not isinstance(value, dict):
+            raise InvalidConfig(f'Unknown key {key} in {workspace}; with workspace_version 3 it belongs in a '
+                                '[series."<version>"] section.')
+    environments = document.get('environments', {})
+    if not isinstance(environments, dict):
+        raise InvalidConfig(f'Invalid [environments] in {workspace}.')
+    for name, environment in environments.items():
+        if not isinstance(environment, dict):
+            raise InvalidConfig(f'Invalid environment {shown(name)} in {workspace}.')
+        for key in environment:
+            if key != 'path':
+                raise InvalidConfig(f'Unknown key environments.{shown(name)}.{key} in {workspace}; a '
+                                    'workspace_version 3 named environment sets only path.')
+        if 'path' not in environment:
+            raise InvalidConfig(f'Missing key environments.{shown(name)}.path in {workspace}; a workspace_version 3 '
+                                'named environment sets path.')
+    if not series_sections(document, workspace):
+        raise InvalidConfig(f'No [series."<version>"] section in {workspace}; with workspace_version 3 each '
+                            'series has its own.')
+    return document
+
+
 def series_sections(document: dict, workspace: Path) -> dict[str, dict]:
-    """The checked [series."<x.y>"] sections of a version 2 document, in file order ({} for version 1,
-    which does not read them): supported series only, SERIES_KEYS only, series_exceptions a list of
-    module names. Their values keep the [tooling] rules (resolve checks them once merged)."""
-    if document['workspace_version'] == 1:
+    """The checked [series."<x.y>"] sections of a version 2 or 3 document, in file order ({} for version 1,
+    which does not read them): supported series only, SERIES_KEYS (version 3: SERIES_KEYS_V3, with every
+    SERIES_REQUIRED key, addons_paths as resolve takes it) only, series_exceptions a list of module names. Their
+    values keep the [tooling] rules (resolve checks them once merged)."""
+    if document['workspace_version'] not in SECTION_VERSIONS:
         return {}
+    version3 = document['workspace_version'] == SECTIONS_ONLY_VERSION
+    allowed = SERIES_KEYS_V3 if version3 else SERIES_KEYS
     tables = document.get('series', {})
     if not isinstance(tables, dict):
         raise InvalidConfig(f'Invalid [series] in {workspace}.')
@@ -405,9 +503,10 @@ def series_sections(document: dict, workspace: Path) -> dict[str, dict]:
         if not isinstance(table, dict):
             raise InvalidConfig(f'Invalid [series.{shown(name)}] in {workspace}.')
         for key in table:
-            if key not in SERIES_KEYS:
+            if key not in allowed:
                 raise InvalidConfig(f'Unknown key series.{shown(name)}.{key} in {workspace}; '
-                                    f'a series section may set: {", ".join(SERIES_KEYS)}.')
+                                    f'a {"workspace_version 3 " if version3 else ""}series section may set: '
+                                    f'{", ".join(allowed)}.')
         exceptions = table.get('series_exceptions', [])
         if not isinstance(exceptions, list) or not all(isinstance(module, str) and MODULE_NAME.fullmatch(module)
                                                        for module in exceptions):
@@ -417,11 +516,27 @@ def series_sections(document: dict, workspace: Path) -> dict[str, dict]:
             low, high = versions().capability(name, 'python')
             raise InvalidConfig(f'Unsupported python {shown(table["python"])} for [series.{shown(name)}] in '
                                 f'{workspace}; Odoo {name} supports {low} to {high}.')
+        for key in SERIES_REQUIRED if version3 else ():
+            if key not in table and not (key == 'environment' and 'environments' in document):
+                raise InvalidConfig(f'Missing key series.{shown(name)}.{key} in {workspace}; a workspace_version 3 '
+                                    f'series section sets: {SERIES_REQUIRED_SHOWN}.')
+        # Every section's addons paths find the checkout's series (detected_series), whichever it uses.
+        if version3 and not valid_addons_paths(table['addons_paths']):
+            raise InvalidConfig(f'Invalid series.{shown(name)}.addons_paths in {workspace}: use a list of paths.')
     return tables
 
 
+def valid_addons_paths(addons) -> bool:
+    """addons_paths as resolve takes it: a non-empty list of non-empty paths without NUL or newline."""
+    return isinstance(addons, list) and bool(addons) and all(
+        isinstance(path, str) and path and '\x00' not in path and '\n' not in path for path in addons)
+
+
 def declared_series(document: dict, workspace: Path) -> list[str]:
-    """Every series a checked document configures: odoo_version first, then its sections in file order."""
+    """Every series a checked document configures: odoo_version first, then its sections in file order
+    (version 3: its sections)."""
+    if document['workspace_version'] == SECTIONS_ONLY_VERSION:
+        return list(series_sections(document, workspace))
     default = document['odoo_version']
     return [default, *(name for name in series_sections(document, workspace) if name != default)]
 
@@ -436,11 +551,13 @@ def series_tooling(document: dict, workspace: Path, series: str) -> dict:
     version 1 as written; version 2 with its [series."<series>"] values over it, SERIES_PLACEHOLDER
     replaced in SERIES_PATHS and series_exceptions (empty without one). Doctor reads every series of
     the workspace with it (series isolation)."""
-    tooling = dict(document['tooling'])
-    if document['workspace_version'] == 1:
+    tooling = dict(document.get('tooling', {}))
+    if document['workspace_version'] not in SECTION_VERSIONS:
         return tooling
     tooling.update(series_sections(document, workspace).get(series, {}))
     tooling.setdefault('series_exceptions', [])
+    if document['workspace_version'] == SECTIONS_ONLY_VERSION:
+        return tooling
     return {key: placed(value, series) if key in SERIES_PATHS else value for key, value in tooling.items()}
 
 
@@ -472,7 +589,7 @@ def named_environment(document: dict, workspace: Path, odoo: str, selected) -> t
     environments = document.get('environments', {})
     if not isinstance(environments, dict):
         raise InvalidConfig(f'Invalid [environments] in {workspace}.')
-    if environments and 'environment' in document['tooling']:
+    if environments and 'environment' in document.get('tooling', {}):
         raise InvalidConfig(f'Set either [tooling].environment or [environments] in {workspace}, not both.')
     name = DEFAULT_ENVIRONMENT if selected is None else selected
     if not isinstance(name, str) or name not in environments:
@@ -481,7 +598,12 @@ def named_environment(document: dict, workspace: Path, odoo: str, selected) -> t
     environment = environments[name]
     if not isinstance(environment, dict):
         raise InvalidConfig(f'Invalid environment {shown(name)} in {workspace}.')
-    python = environment.get('python', MISSING)
+    if document['workspace_version'] == SECTIONS_ONLY_VERSION:
+        # Version 3 refuses python (checked_version3): the series' default, as for a section's environment.
+        return name, environment.get('path', MISSING), versions().capability(odoo, 'python_default')
+    # v0.22.0 S5: a named environment needs only its path (the series' default Python); a python written by an older
+    # setup is still read, so a workspace that has one keeps its PYTHON_VERSION.
+    python = environment.get('python', versions().capability(odoo, 'python_default'))
     if not versions().python_supported(odoo, python):
         low, high = versions().capability(odoo, 'python')
         raise InvalidConfig(f'Unsupported python {shown(python)} for environment {shown(name)} in '
@@ -525,8 +647,10 @@ def checkout_series(root: Path, document: dict, workspace: Path, declared) -> tu
     """The series of the checkout root and where it came from: `checkout` (declared, its
     oasis-checkout.toml odoo_version; MISSING when absent), `manifests` (version 2: detected_series)
     or `workspace` (the workspace odoo_version). A series other than the workspace odoo_version needs
-    its section (MissingSeries, which names oasis setup)."""
-    default = document['odoo_version']
+    its section (MissingSeries, which names oasis setup). Version 3 has no workspace odoo_version: without
+    an answer, its one section (`workspace`); several sections are refused."""
+    version3 = document['workspace_version'] == SECTIONS_ONLY_VERSION
+    default = None if version3 else document['odoo_version']
     if declared is not MISSING:
         path = root / CHECKOUT_NAME
         if not isinstance(declared, str) or declared not in versions().CAPABILITIES:
@@ -534,9 +658,16 @@ def checkout_series(root: Path, document: dict, workspace: Path, declared) -> tu
                                 f'supported: {", ".join(versions().supported())}.')
         series, origin, reason = declared, 'checkout', f'odoo_version in {path}'
     else:
-        detected = detected_series(root, document, workspace) if document['workspace_version'] == 2 else None
+        detected = (detected_series(root, document, workspace) if document['workspace_version'] in SECTION_VERSIONS
+                    else None)
+        sections = list(series_sections(document, workspace)) if version3 else []
+        if version3 and not detected and len(sections) > 1:
+            path = root / CHECKOUT_NAME
+            raise InvalidConfig(f'{root} declares no Odoo series (no odoo_version in {path}, no module manifest of a '
+                                f'configured series) and {workspace} configures several: {", ".join(sections)}; '
+                                f'set odoo_version in {path}.')
         series, origin, reason = ((detected, 'manifests', 'the series of its module manifests') if detected
-                                  else (default, 'workspace', ''))
+                                  else (sections[0] if version3 else default, 'workspace', ''))
     if series != default and series not in series_sections(document, workspace):
         raise MissingSeries(f'{root} is an Odoo {series} checkout ({reason}), but {workspace} has no '
                             f'[series.{json.dumps(series)}] section: run {program_name()} setup to add it.')
@@ -547,18 +678,22 @@ def detected_series(root: Path, document: dict, workspace: Path, also_ignored=()
     """The one supported series the module manifests of root's addons paths declare (manifest_series),
     the series_exceptions of every section left out (and the modules also_ignored: oasis setup's
     --exception); None without any (or with invalid addons paths, which resolve refuses). Several
-    series are refused, naming each with its first module."""
-    addons = document['tooling'].get('addons_paths')
-    if not isinstance(addons, list) or not all(isinstance(path, str) and path and '\x00' not in path
-                                               and '\n' not in path for path in addons):
+    series are refused, naming each with its first module. Version 3 reads the addons paths of every section."""
+    tables = series_sections(document, workspace)
+    if document['workspace_version'] == SECTIONS_ONLY_VERSION:
+        # series_sections has checked every section's addons_paths.
+        addons = list(dict.fromkeys(path for table in tables.values() for path in table['addons_paths']))
+    else:
+        addons = document['tooling'].get('addons_paths')
+    if not valid_addons_paths(addons):
         return None
-    ignored = {module for table in series_sections(document, workspace).values()
+    ignored = {module for table in tables.values()
                for module in table.get('series_exceptions', [])} | set(also_ignored)
     found = {}
     for manifest in addon_manifests(str((root / path).resolve()) for path in addons):
         if manifest.parent.name in ignored:
             continue
-        declared = manifest_series(manifest, document['odoo_version'])
+        declared = manifest_series(manifest, document.get('odoo_version'))
         if declared is not None and declared[0] in versions().CAPABILITIES:
             found.setdefault(declared[0], manifest.parent.name)
     if len(found) > 1:
@@ -584,18 +719,15 @@ def configuration(root: Path) -> tuple[dict, Path, Path]:
 
 def workspace_configuration(root: Path) -> tuple[dict, Path, Path, str]:
     """configuration() plus the selected environment name."""
-    document, base, workspace, name, _origins, _refusal = layered_configuration(root)
+    document, base, workspace, name, _origins = layered_configuration(root)
     return document, base, workspace, name
 
 
 def layered_configuration(root: Path, planned: dict | None = None,
-                          checkout: dict | None = None) -> tuple[dict, Path, Path, str, dict[str, str], str]:
-    """workspace_configuration() plus where its layered values came from (see origins) and the
-    refusal resolve() gives when neither the workspace nor the machine file sets the community
-    source (missing_source).
+                          checkout: dict | None = None) -> tuple[dict, Path, Path, str, dict[str, str]]:
+    """workspace_configuration() plus where its layered values came from (see origins). No machine file is read
+    (v0.22.0 T8: only setup's conversion reads it, machine_series).
 
-    The machine file's series values fill only the source keys the workspace does not set;
-    `enterprise = false` in the workspace means no Enterprise, whatever the machine file says.
     planned, when given, is the checked document oasis setup is about to write to the workspace file,
     read in its place (it is changed); checkout, when given, is the checkout file it is about to write.
     """
@@ -607,33 +739,29 @@ def layered_configuration(root: Path, planned: dict | None = None,
     # The checkout's environment is a name of [environments], not the [tooling] path.
     selected = overrides.pop('environment', None)
     document = checked_workspace(workspace) if planned is None else planned
+    # oasis reads only workspace_version 3 (v0.22.0 T8): setup converts an older file, reading it itself (a planned
+    # document is setup's own).
+    if planned is None and document['workspace_version'] in CONVERTED_VERSIONS:
+        raise converted_refusal(workspace, document['workspace_version'], root)
     series, series_from = checkout_series(root, document, workspace, checkout.get('odoo_version', MISSING))
     document, name = series_document(document, workspace, selected, series)
     document['tooling'].update(overrides)
     tooling = document['tooling']
-    machine, defaults = machine_series(tooling['version'])
-    origins = {'MACHINE_FILE': str(machine) if machine is not None else '',
-               'MACHINE_ENVIRONMENTS_DIR': defaults.get('environments', '')}
-    for key, variable in (('community', 'ODOO_SOURCE'), ('enterprise', 'ENTERPRISE_SOURCE')):
-        if key not in tooling and key in defaults:
-            tooling[key] = defaults[key]
-            origins[f'{variable}_FROM'] = 'machine'
-        else:
-            origins[f'{variable}_FROM'] = 'workspace' if tooling.get(key) not in (None, False) else ''
+    origins = {f'{variable}_FROM': 'workspace' if tooling.get(key) not in (None, False) else ''
+               for key, variable in (('community', 'ODOO_SOURCE'), ('enterprise', 'ENTERPRISE_SOURCE'))}
     origins['PROJECT_ENVIRONMENT_FROM'] = 'checkout' if selected is not None else 'workspace'
     origins['CHECKOUT_SLUG_FROM'] = 'checkout' if 'checkout_slug' in overrides else ''
-    if document['workspace_version'] == 2:
+    if document['workspace_version'] in SECTION_VERSIONS:
         origins['ODOO_VERSION_FROM'] = series_from
-    refusal = missing_source(tooling['version'], machine, workspace)
-    return document, workspace.parent, workspace, name, origins, refusal
+    return document, workspace.parent, workspace, name, origins
 
 
 def load(root: Path, *, series_guard: bool = True) -> dict[str, str]:
     """Validated assignments for root (see configuration), refused when a module of its addons paths
     declares another Odoo series (series_mismatch; v0.14.0 S11). Only doctor reads them without the
     guard (series_guard=False), to report it as one check."""
-    document, base, workspace, name, _origins, refusal = layered_configuration(root)
-    values = assignments(document, root, base, workspace, name, missing_source=refusal)
+    document, base, workspace, name, _origins = layered_configuration(root)
+    values = assignments(document, root, base, workspace, name)
     if series_guard:
         mismatch = series_mismatch(values)
         if mismatch is not None:
@@ -716,40 +844,12 @@ def series_mismatch(values: dict[str, str]) -> dict | None:
     return None
 
 
-def setup_proposes_exceptions(values: dict[str, str]) -> bool:
-    """Whether `oasis setup` in the checkout of values asks the question series_exceptions for its modules of
-    another series (tools/setup.py section_target and with_exceptions; v0.16.0 S6): its workspace file reads and
-    has no [series."<ODOO_VERSION>"] table (setup never edits one, nor adds a second one to a version 1 file, which
-    does not read it), and setup keeps the checkout's series: the
-    checkout file's odoo_version, else the one supported series its manifests declare, is one the workspace
-    configures, or the manifests declare several (or none). Otherwise setup adds a series section instead."""
-    root, workspace = Path(values['PROJECT_ROOT']), Path(values['WORKSPACE_ROOT']) / WORKSPACE_NAME
-    try:
-        document = checked_workspace(workspace)
-        tables = document.get('series')
-        if values['ODOO_VERSION'] in series_sections(document, workspace) or (
-                isinstance(tables, dict) and values['ODOO_VERSION'] in tables):
-            return False
-        series = checkout_file(root).get('odoo_version', MISSING)
-        if series is MISSING:
-            try:
-                series = detected_series(root, document, workspace)
-            except InvalidConfig:
-                return True
-        configured = (declared_series(document, workspace) if document['workspace_version'] == 2
-                      else [document['odoo_version']])
-    except (InvalidConfig, OSError):
-        return False
-    return series is None or series in configured
-
-
-def series_fix(mismatch: dict, expected: str, values: dict[str, str] | None = None, propose: bool = True) -> str:
-    """How to fix a series mismatch (doctor's fix line and the end of series_refusal). With the
-    assignments of a checkout (values) whose setup proposes the exception (setup_proposes_exceptions), the fix
-    first names that oasis action, `setup --answer series_exceptions=add --apply` (v0.16.0 S6), unless propose
-    is False (setup's own refusal after the answer no). With the assignments of a version 2 checkout, the fix
-    also names series_exceptions. For a supported series it ends with the series model (S3): the checkout
-    file's odoo_version when the workspace configures that series, else oasis setup to add its section."""
+def series_fix(mismatch: dict, expected: str, values: dict[str, str] | None = None) -> str:
+    """How to fix a series mismatch (doctor's fix line and the end of series_refusal). With the assignments of a
+    version 2 or 3 checkout (values), the fix also names series_exceptions. For a supported series it ends with the
+    series model (S3): the checkout file's odoo_version when the workspace configures that series, else oasis setup to
+    add its section. Since v0.22.0 T8 it never names setup --answer series_exceptions=add: setup adds no section to
+    an existing workspace_version 3 series, and converts a version 1 or 2 file first."""
     program, module, found = program_name(), mismatch['module'], mismatch['series']
     fix = (f'run {program} in a checkout of an Odoo {expected} branch, or set the version of {module} to '
            f'{expected}.x.y.z if it is an Odoo {expected} module')
@@ -757,12 +857,7 @@ def series_fix(mismatch: dict, expected: str, values: dict[str, str] | None = No
         workspace, configured = None, []
     else:
         workspace = Path(values['WORKSPACE_ROOT']) / WORKSPACE_NAME
-        configured = workspace_series(workspace) if values.get('WORKSPACE_VERSION') == '2' else []
-        if propose and setup_proposes_exceptions(values):
-            setup = shlex.join([program, '--project', values['PROJECT_ROOT'], 'setup', '--answer',
-                                'series_exceptions=add', '--apply'])
-            fix = (f'{setup} lists {module} in series_exceptions under [series.{json.dumps(expected)}] in {workspace} '
-                   f'(setup proposes the exception), or {fix}')
+        configured = workspace_series(workspace) if sectioned(values) else []
     if configured:
         fix += f', or list {module} in series_exceptions under [series.{json.dumps(expected)}] in {workspace}'
     if found not in versions().CAPABILITIES:
@@ -775,44 +870,46 @@ def series_fix(mismatch: dict, expected: str, values: dict[str, str] | None = No
 
 
 def workspace_series(workspace: Path) -> list[str]:
-    """declared_series of a version 2 workspace file, [] when it cannot be read (a message only)."""
+    """declared_series of a version 2 or 3 workspace file, [] when it cannot be read (a message only)."""
     try:
         document = checked_workspace(workspace)
     except InvalidConfig:
         return []
-    return declared_series(document, workspace) if document['workspace_version'] == 2 else []
+    return declared_series(document, workspace) if document['workspace_version'] in SECTION_VERSIONS else []
 
 
-def series_refusal(mismatch: dict, values: dict[str, str], propose: bool = True) -> str:
-    """The refusal of a checkout with a module of another series: the module, both series, the fix (series_fix;
-    propose False leaves out the setup action, as setup's own refusal after the answer no does)."""
+def sectioned(values: dict[str, str]) -> bool:
+    """Whether the assignments of a checkout (WORKSPACE_VERSION) come from a workspace with series sections."""
+    return values.get('WORKSPACE_VERSION') in {str(version) for version in SECTION_VERSIONS}
+
+
+def series_refusal(mismatch: dict, values: dict[str, str]) -> str:
+    """The refusal of a checkout with a module of another series: the module, both series, the fix (series_fix)."""
     expected = values['ODOO_VERSION']
     workspace = Path(values['WORKSPACE_ROOT']) / WORKSPACE_NAME
     return (f'The module {mismatch["module"]} declares Odoo {mismatch["series"]} (version {mismatch["version"]} '
             f'in {mismatch["manifest"]}), but {values["PROJECT_ROOT"]} is configured for Odoo {expected} by '
-            f'{workspace}: {series_fix(mismatch, expected, values, propose)}.')
+            f'{workspace}: {series_fix(mismatch, expected, values)}.')
 
 
 def origins(root: Path) -> dict[str, str]:
     """Where root's layered values came from, once its whole configuration is valid (as load):
-    MACHINE_FILE (the machine file read, empty without one), MACHINE_ENVIRONMENTS_DIR (its
-    environments default for the series, empty when absent), then ODOO_SOURCE_FROM and
-    ENTERPRISE_SOURCE_FROM (`machine` or `workspace`; empty without Enterprise),
+    ODOO_SOURCE_FROM and ENTERPRISE_SOURCE_FROM (`workspace`; empty without Enterprise),
     PROJECT_ENVIRONMENT_FROM (`checkout` when oasis-checkout.toml selects the named environment,
     else `workspace`) and CHECKOUT_SLUG_FROM (`checkout`, `derived` from a linked worktree's
-    directory name, empty without a slug); version 2 adds ODOO_VERSION_FROM (checkout_series)."""
-    document, base, workspace, name, found, refusal = layered_configuration(root)
-    values = assignments(document, root, base, workspace, name, missing_source=refusal)
+    directory name, empty without a slug), then ODOO_VERSION_FROM (checkout_series). v0.22.0 T8 removed
+    MACHINE_FILE and MACHINE_ENVIRONMENTS_DIR: no reader but setup's conversion reads the machine file."""
+    document, base, workspace, name, found = layered_configuration(root)
+    values = assignments(document, root, base, workspace, name)
     if values['CHECKOUT_SLUG'] and not found['CHECKOUT_SLUG_FROM']:
         found['CHECKOUT_SLUG_FROM'] = 'derived'
     return found
 
 
-def assignments(document: dict, root: Path, base: Path, workspace: Path, name: str, *,
-                missing_source: str = '') -> dict[str, str]:
+def assignments(document: dict, root: Path, base: Path, workspace: Path, name: str) -> dict[str, str]:
     """The assignments of a configuration document whose [tooling] carries version and
-    python_version. missing_source: see resolve."""
-    output = resolve(document, root, base, missing_source=missing_source)
+    python_version."""
+    output = resolve(document, root, base)
     # Appended last, so the previous assignments stay unchanged.
     output['WORKSPACE_ROOT'] = str(workspace.parent)
     # Appended after it: the Odoo series and the options that differ between series, which
@@ -828,10 +925,10 @@ def assignments(document: dict, root: Path, base: Path, workspace: Path, name: s
     output['DATA_DIR'] = optional_path(document['tooling'], 'data_dir', base)
     # Appended after them: what the Gentle Shell layer does with the agent's destructive commands.
     output['AGENT_DESTRUCTIVE'] = agent_destructive(document['tooling'])
-    # Appended last, only for workspace_version 2 (version 1 output is unchanged): the version and the
+    # Appended last, only for workspace_version 2 and 3 (version 1 output is unchanged): the version and the
     # checkout series' exceptions (newline-separated module names), which series_mismatch leaves out.
-    if document.get('workspace_version') == 2:
-        output['WORKSPACE_VERSION'] = '2'
+    if document.get('workspace_version') in SECTION_VERSIONS:
+        output['WORKSPACE_VERSION'] = str(document['workspace_version'])
         output['SERIES_EXCEPTIONS'] = '\n'.join(document['tooling'].get('series_exceptions', []))
     return output
 
@@ -870,13 +967,11 @@ def optional_path(tooling: dict, key: str, base: Path) -> str:
     return str((base / value).resolve())
 
 
-def resolve(document: dict, root: Path, base: Path, *, missing_source: str = '') -> dict[str, str]:
+def resolve(document: dict, root: Path, base: Path) -> dict[str, str]:
     """Validated assignments for the checkout root.
 
     Paths resolve from base (the workspace directory), except addons_paths, which always
     resolve from the checkout root. workspace_document has checked the version and Python.
-    missing_source, when given, is the error of an absent community (the machine file gives
-    none either); a declared but invalid one stays `Invalid tooling path: community.`
     """
     try:
         tooling = document['tooling']
@@ -917,11 +1012,13 @@ def resolve(document: dict, root: Path, base: Path, *, missing_source: str = '')
         output['TEST_DATABASE'] = database
     for key, variable in PATHS.items():
         value = tooling.get(key)
-        # Absent, or false (no Enterprise even when the machine file gives one): not emitted.
+        # Absent, or false (no Enterprise): not emitted.
         if key == 'enterprise' and (value is None or value is False):
             continue
-        if key == 'community' and key not in tooling and missing_source:
-            raise InvalidConfig(missing_source)
+        # Optional in a version 3 section (T8): emitted empty, so doctor's dependency check reads no project files.
+        if key == 'requirements' and key not in tooling and document.get('workspace_version') == SECTIONS_ONLY_VERSION:
+            output[variable] = ''
+            continue
         if not isinstance(value, str) or not value or '\x00' in value or '\n' in value:
             raise InvalidConfig(f'Invalid tooling path: {key}.')
         output[variable] = str((base / value).resolve())
@@ -930,9 +1027,7 @@ def resolve(document: dict, root: Path, base: Path, *, missing_source: str = '')
     logs_dir = optional_path(tooling, 'logs', base) or str((base / default_logs(document, tooling)).resolve())
     environment_target(Path(output['PROJECT_ENVIRONMENT']), root, Path(output['ODOO_SOURCE']))
     addons = tooling.get('addons_paths')
-    if not isinstance(addons, list) or not addons or any(
-            not isinstance(path, str) or not path or '\x00' in path or '\n' in path
-            for path in addons):
+    if not valid_addons_paths(addons):
         raise InvalidConfig('Invalid tooling addon roots.')
     # A newline-separated path list is safe because paths with newlines are rejected.
     output['ADDON_ROOTS'] = '\n'.join(str((root / path).resolve()) for path in addons)
