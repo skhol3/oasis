@@ -107,6 +107,20 @@ python = '3.13'
 '''
 
 
+# What a version 1 or 2 file gave a checkout before v0.22.0 T8: config.py's layered_configuration of the checked file,
+# as setup reads it (a planned document is not refused), and its assignments.
+OLD_READER = '''import importlib.util, shlex, sys
+spec = importlib.util.spec_from_file_location('oasis_old_reader', sys.argv[1])
+config = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(config)
+root = config.Path(sys.argv[2]).resolve()
+planned = config.checked_workspace(config.workspace_file(root))
+document, base, workspace, name, _origins, refusal = config.layered_configuration(root, planned=planned)
+for key, value in config.assignments(document, root, base, workspace, name, missing_source=refusal).items():
+    print(f'{key}={shlex.quote(value)}')
+'''
+
+
 def manifest(version):
     return f"{{'name': 'A module', 'version': {version!r}, 'depends': ['base']}}\n"
 
@@ -148,8 +162,13 @@ class ConvertTests(unittest.TestCase):
                               capture_output=True, text=True, env=self.env, stdin=subprocess.DEVNULL, cwd=self.scratch)
 
     def values(self, root):
-        result = subprocess.run([sys.executable, '-B', str(READER), str(root)], capture_output=True, text=True,
-                                env=self.env)
+        """root's assignments; of a version 1 or 2 file (which every reader refuses since v0.22.0 T8), the ones it
+        gave before, read as setup reads it for the conversion (OLD_READER)."""
+        workspace = self.workspace.read_text()
+        old = 'workspace_version = 1' in workspace or 'workspace_version = 2' in workspace
+        command = ([sys.executable, '-B', '-c', OLD_READER, str(READER), str(root)] if old
+                   else [sys.executable, '-B', str(READER), str(root)])
+        result = subprocess.run(command, capture_output=True, text=True, env=self.env)
         self.assertEqual((result.returncode, result.stderr), (0, ''), result.stderr)
         return dict(line.split('=', 1) for line in shlex.split(result.stdout))
 
@@ -379,6 +398,41 @@ class ConvertTests(unittest.TestCase):
         self.assertIn(CONVERT.format(workspace=self.workspace, version=1) + '\n', result.stdout)
         self.assertTrue(result.stdout.endswith(DRY_RUN + '\n'), result.stdout)
 
+    def option_refused(self, option, root, version):
+        return (f'{option}: {self.workspace} is workspace_version {version}, and setup only converts it, with no option '
+                f'but --apply, --plan or --json: run oasis --project {root} setup --plan to see its conversion.')
+
+    def test_the_data_directory_an_odoo_conf_names_is_read_as_odoo_reads_it(self):
+        # The T8 part 1 verifier's regression (v0.22.0 L21): conf_data_dir, the data_dir of a kept odoo.conf that the
+        # conversion writes: ~ and a relative value made absolute (from the directory setup runs in, Odoo's working
+        # directory), several lines refused naming only the file, an odoo.conf Odoo cannot read leaves Odoo's default.
+        self.write(self.machine, "[series.\"19.0\"]\ncommunity = '/m/odoo'\n")
+        self.write(self.workspace, VERSION1)
+        root = self.checkout('main', ('acme_sale', '19.0.1.0.0'))
+        conf = self.project / 'config/odoo.conf'
+        default = self.scratch / 'share' / 'Odoo'
+        for value, data in (('~/filestore', self.scratch / 'home/filestore'), ('rel/data', self.scratch / 'rel/data'),
+                            ('/srv/filestore', Path('/srv/filestore'))):
+            with self.subTest(value=value):
+                self.write(conf, f'[options]\ndata_dir = {value}\n')
+                result = self.setup_cmd(root)
+                self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
+                self.assertIn(f'series."19.0".data_dir: {data} (data_dir from {conf})\n', result.stdout)
+                self.assertIn(f"  data_dir = '{data}'\n", result.stdout)
+        for text in ('[options]\ndata_dir = /a\n  /b\n', '[options]\ndata_dir = /a\x00b\n'):
+            with self.subTest(text=text):
+                self.write(conf, text)
+                result = self.setup_cmd(root)
+                self.assertEqual((result.returncode, result.stdout, result.stderr),
+                                 (2, '', f'ERROR: Invalid data_dir in {conf}: it must be one directory path.\n'))
+        for text in ('[options]\ndata_dir = /a\ndata_dir = /b\n', 'data_dir = /a\n', '[options]\ndata_dir =\n'):
+            with self.subTest(text=text):
+                self.write(conf, text)
+                result = self.setup_cmd(root)
+                self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
+                self.assertIn(f"series.\"19.0\".data_dir: {default} (Odoo's default data directory: neither "
+                              f'{self.workspace} nor {conf} sets data_dir)\n', result.stdout)
+
     def test_what_cannot_be_converted_is_refused_and_changes_nothing(self):
         self.write(self.workspace, VERSION2.replace("environment = 'environments/acme-{series}'\n", '')
                    + "\n[environments.default]\npath = 'environments/acme-{series}'\npython = '3.12'\n")
@@ -391,8 +445,9 @@ class ConvertTests(unittest.TestCase):
                               'workspace_version 3 does not replace (its named environments are shared by every '
                               'section); edit the file yourself.'),
             ((root, '--answer', 'workspace_version=2'), 'Invalid answer 2 for workspace_version: answer 3.'),
-            ((root, *ANSWER, '--name', 'acme'), f'--name: {root} is already configured by {self.workspace}; setup '
-                                                'only fills what is missing.')]
+            ((root, *ANSWER, '--name', 'acme'), self.option_refused('--name', root, 2)),
+            # v0.22.0 L21: an option the conversion does not take names the conversion, without the answer too.
+            ((root, '--workspace', str(self.project)), self.option_refused('--workspace', root, 2))]
         for args, message in cases:
             with self.subTest(args=args[1:]):
                 result = self.setup_cmd(*args)

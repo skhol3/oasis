@@ -393,11 +393,13 @@ class GlobalCliTests(unittest.TestCase):
             shutil.copyfile(ROOT / 'tools' / name, self.bundle / 'tools' / name)
         workspace = self.project / 'oasis-workspace.toml'
         for text, error in (
-                ('workspace_version = 1\nodoo_version = "18.0"\n[tooling]\n',
-                 f'ERROR: Unsupported odoo_version "18.0" in {workspace}; supported: 19.0, 15.0.\n'),
+                ('workspace_version = 3\n[series."18.0"]\n',
+                 f'ERROR: Unknown series "18.0" in {workspace}; supported: 19.0, 15.0.\n'),
+                # v0.22.0 T8: a version 1 or 2 file is refused, naming its conversion.
                 ('workspace_version = 1\nodoo_version = "19.0"\n[tooling]\n'
                  'dev_prefix = "unsafe"\ntest_prefix = "unsafe"\n',
-                 'ERROR: Unsafe tooling database prefixes.\n')):
+                 f'ERROR: {workspace} is workspace_version 1; oasis reads only workspace_version 3: run oasis '
+                 f'--project {self.project} setup --plan to see its conversion, then setup --apply.\n')):
             workspace.write_text(text)
             self.assert_no_calls(self.invoke('--project', str(self.project), 'status'), error)
 

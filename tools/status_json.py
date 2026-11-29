@@ -8,7 +8,8 @@ without --json is unchanged. No locks (v0.22.0 S5: oasis never manages the Pytho
 
 The checks, in order, each {"ready": bool, "detail": ...}: workspace, environment, database_service, databases,
 server; `next` is the command of the first one that is not ready (null when all are), shell-quoted:
-  workspace         setup --plan --json (no workspace file), doctor (a configuration that does not load)
+  workspace         setup --plan --json (no workspace file, or a workspace_version 1 or 2 file: its conversion),
+                    doctor (a configuration that does not load)
   environment       doctor, whose fix says to create it with the user's own tool (oasis never creates one)
   database_service  setup-postgres, which starts it (stopped or starting) and names no env file (an agent harness
                     may refuse a command that does; list-databases would start it too, but the policy says it only
@@ -107,6 +108,10 @@ def report(root: Path) -> dict:
         return done(command('setup', '--plan', '--json'))
     try:
         values = config.load(root)
+    except config.ConvertedVersion as exc:
+        # A workspace_version 1 or 2 file: its conversion is setup's plan (v0.22.0 T8).
+        checks['workspace']['detail'] = str(exc)
+        return done(command('setup', '--plan', '--json'))
     except config.InvalidConfig as exc:
         checks['workspace']['detail'] = str(exc)
         return done(command('doctor'))

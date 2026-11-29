@@ -1191,8 +1191,14 @@ def convert_plan(root: Path, workspace: Path, options: dict, questions: Question
     file has no section for (section_target) is not loaded: the plan says the next setup run adds its section, and
     --apply verifies the new file reads (new_series)."""
     lines = questions.lines
+    version = file_version(workspace)
     for option in options:
         if option not in PLAN_OPTIONS:
+            if version in config.CONVERTED_VERSIONS:
+                # v0.22.0 L21: the conversion is the plan; name it rather than the configuration it replaces.
+                raise Refused(f'{option}: {workspace} is workspace_version {version}, and setup only converts it, '
+                              f'with no option but {", ".join(PLAN_OPTIONS[:-1])} or {PLAN_OPTIONS[-1]}: run '
+                              f'{config.program_name()} --project {root} setup --plan to see its conversion.')
             raise Refused(f'{option}: {root} is already configured by {workspace}; setup only fills what is '
                           'missing.')
     version3_answer(questions, f'Convert {workspace} to workspace_version 3?',

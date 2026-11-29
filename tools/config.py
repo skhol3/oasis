@@ -129,6 +129,19 @@ class MissingSeries(InvalidConfig):
     """A checkout of a series its workspace file has no section for: oasis setup adds it."""
 
 
+class ConvertedVersion(InvalidConfig):
+    """A workspace_version 1 or 2 file (CONVERTED_VERSIONS): oasis reads only version 3, and setup converts it
+    (v0.22.0 T8). setup reads the file itself (checked_workspace), never through the readers that refuse it."""
+
+
+def converted_refusal(workspace: Path, version: int, root: Path | None = None) -> ConvertedVersion:
+    """The refusal of a workspace_version 1 or 2 file, naming the plan of its conversion (of root's when given)."""
+    plan = (f'run {program_name()} --project {root} setup --plan' if root is not None
+            else f'run {program_name()} setup --plan in a checkout that reads it')
+    return ConvertedVersion(f'{workspace} is workspace_version {version}; oasis reads only workspace_version '
+                            f'{SECTIONS_ONLY_VERSION}: {plan} to see its conversion, then setup --apply.')
+
+
 def missing_configuration(root: Path) -> str:
     """The error of a checkout without a workspace file at or above it."""
     return f'Missing tooling configuration: no {WORKSPACE_NAME} at or above {root}.'
@@ -376,9 +389,12 @@ def workspace_document(workspace: Path, selected=None, series=None) -> tuple[dic
     (None: the workspace odoo_version; version 3: its one section, several refused, S1), and the name of its
     environment (empty without named [environments]).
 
-    selected is the checkout's environment name (None: the default one).
+    selected is the checkout's environment name (None: the default one). A version 1 or 2 file is refused
+    (converted_refusal).
     """
     document = checked_workspace(workspace)
+    if document['workspace_version'] in CONVERTED_VERSIONS:
+        raise converted_refusal(workspace, document['workspace_version'])
     if series is None:
         names = declared_series(document, workspace)
         if document['workspace_version'] == SECTIONS_ONLY_VERSION and len(names) > 1:
@@ -726,6 +742,10 @@ def layered_configuration(root: Path, planned: dict | None = None,
     # The checkout's environment is a name of [environments], not the [tooling] path.
     selected = overrides.pop('environment', None)
     document = checked_workspace(workspace) if planned is None else planned
+    # oasis reads only workspace_version 3 (v0.22.0 T8): setup converts an older file, reading it itself (a planned
+    # document is setup's own).
+    if planned is None and document['workspace_version'] in CONVERTED_VERSIONS:
+        raise converted_refusal(workspace, document['workspace_version'], root)
     series, series_from = checkout_series(root, document, workspace, checkout.get('odoo_version', MISSING))
     document, name = series_document(document, workspace, selected, series)
     document['tooling'].update(overrides)

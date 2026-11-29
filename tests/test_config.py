@@ -8,12 +8,13 @@ import sys
 import tempfile
 import unittest
 
-READER = Path(__file__).resolve().parents[1] / 'tools' / 'config.py'
-# A workspace file in the checkout itself: every path resolves from the checkout, as before.
-WORKSPACE = '''workspace_version = 1
-odoo_version = "19.0"
+from test_lifecycle import merged
 
-[tooling]
+READER = Path(__file__).resolve().parents[1] / 'tools' / 'config.py'
+# A workspace_version 3 file in the checkout itself: every path resolves from the checkout.
+WORKSPACE = '''workspace_version = 3
+
+[series."19.0"]
 community = "../../source/odoo"
 enterprise = "../../source/enterprise"
 environment = "../../environments/corpus cafe"
@@ -25,11 +26,27 @@ addons_paths = ["."]
 db_service = "db"
 dev_prefix = "cc_dev_"
 test_prefix = "cc_test_"
+logs = "logs"
+data_dir = "data"
 '''
-# Appended after WORKSPACE_ROOT: the Odoo 19.0 options, no named environment, then DATA_DIR
-# (empty without [tooling].data_dir) and AGENT_DESTRUCTIVE (ask without [tooling].agent_destructive).
-APPENDED = ['ODOO_VERSION=19.0', 'ODOO_SECOND_PORT_OPTION=--gevent-port', 'ODOO_DEMO_OFF_ARGS=--without-demo',
-            "ENVIRONMENT_NAME=''", 'PYTHON_VERSION=3.12', "DATA_DIR=''", 'AGENT_DESTRUCTIVE=ask']
+
+
+def appended(root, agent_destructive='ask'):
+    """What follows WORKSPACE_ROOT: the Odoo 19.0 options, no named environment, DATA_DIR (the section's data_dir),
+    AGENT_DESTRUCTIVE (ask without [tooling].agent_destructive) and the version 3 tail."""
+    return ['ODOO_VERSION=19.0', 'ODOO_SECOND_PORT_OPTION=--gevent-port', 'ODOO_DEMO_OFF_ARGS=--without-demo',
+            "ENVIRONMENT_NAME=''", 'PYTHON_VERSION=3.12', f'DATA_DIR={shlex.quote(str(root / "data"))}',
+            f'AGENT_DESTRUCTIVE={agent_destructive}', 'WORKSPACE_VERSION=3', "SERIES_EXCEPTIONS=''"]
+
+
+def with_keys(extra):
+    """WORKSPACE with the section keys of extra set (an appended key replaces the fixture's)."""
+    return merged(WORKSPACE + extra)
+
+
+def with_agent_destructive(value):
+    """WORKSPACE with [tooling].agent_destructive (version 3: [tooling] holds only it, before the section)."""
+    return WORKSPACE.replace('workspace_version = 3\n', f'workspace_version = 3\n\n[tooling]\nagent_destructive = {value}\n')
 
 
 class ConfigCliTests(unittest.TestCase):
@@ -87,11 +104,21 @@ class ConfigCliTests(unittest.TestCase):
                                         env=self.env)
                 self.assertEqual((result.returncode, result.stdout, result.stderr), expected)
 
-    def test_wrong_version_rejected_without_emitting_assignments(self):
-        self.workspace.write_text(WORKSPACE.replace('odoo_version = "19.0"', 'odoo_version = "18.0"'))
+    def test_wrong_series_rejected_without_emitting_assignments(self):
+        self.workspace.write_text(WORKSPACE.replace('[series."19.0"]', '[series."18.0"]'))
         result = self.run_reader()
         self.assertEqual((result.returncode, result.stdout, result.stderr),
-                         (2, '', f'ERROR: Unsupported odoo_version "18.0" in {self.workspace}; supported: 19.0, 15.0.\n'))
+                         (2, '', f'ERROR: Unknown series "18.0" in {self.workspace}; supported: 19.0, 15.0.\n'))
+
+    def test_origins_usage_needs_an_absolute_root(self):
+        usage = ('ERROR: Usage: config.py <absolute-project-root>\n'
+                 '       config.py --origins <absolute-project-root>\n'
+                 '       config.py --release <release.py> <series>\n')
+        for args in (('--origins',), ('--origins', 'relative'), ('--origins', str(self.root), 'extra')):
+            with self.subTest(args=args):
+                result = subprocess.run([sys.executable, '-B', str(READER), *args], capture_output=True, text=True,
+                                        env=self.env)
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (2, '', usage))
 
     def test_unsafe_prefix_rejected_without_emitting_assignments(self):
         self.workspace.write_text(WORKSPACE.replace('cc_test_', 'cc_test_; echo bad'))
@@ -145,22 +172,22 @@ class ConfigCliTests(unittest.TestCase):
         self.assertIn("PROJECT_ENVIRONMENT='" + str((self.root / '../../environments/corpus cafe').resolve()) + "'\n", result.stdout)
 
     def test_logs_path_is_resolved_from_the_checkout_and_emitted_before_the_workspace(self):
-        self.workspace.write_text(WORKSPACE + "logs = '../shared logs'\n")
+        self.workspace.write_text(with_keys("logs = '../shared logs'\n"))
         result = self.run_reader()
         self.assertEqual((result.returncode, result.stderr), (0, ''))
-        self.assertEqual(result.stdout.splitlines()[-8:], [f'WORKSPACE_ROOT={shlex.quote(str(self.root))}', *APPENDED])
-        self.assertEqual(result.stdout.splitlines()[-9],
+        tail = [f'WORKSPACE_ROOT={shlex.quote(str(self.root))}', *appended(self.root)]
+        self.assertEqual(result.stdout.splitlines()[-len(tail):], tail)
+        self.assertEqual(result.stdout.splitlines()[-len(tail) - 1],
                          "LOGS_DIR='" + str((self.root / '../shared logs').resolve()) + "'")
         self.assertEqual(result.stdout.count('LOGS_DIR='), 1)
 
-    def test_absent_logs_key_emits_the_logs_next_to_the_workspace_file(self):
-        # v0.17.0: without [tooling].logs, `logs` next to oasis-workspace.toml, as setup writes it (no dev/logs/odoo19).
+    def test_the_logs_key_of_the_section_is_emitted(self):
         self.workspace.write_text(WORKSPACE)
         result = self.run_reader()
         self.assertEqual((result.returncode, result.stderr), (0, ''))
-        self.assertEqual(result.stdout.splitlines()[-9:],
-                         [f'LOGS_DIR={shlex.quote(str(self.root / "logs"))}', f'WORKSPACE_ROOT={shlex.quote(str(self.root))}',
-                          *APPENDED])
+        tail = [f'LOGS_DIR={shlex.quote(str(self.root / "logs"))}', f'WORKSPACE_ROOT={shlex.quote(str(self.root))}',
+                *appended(self.root)]
+        self.assertEqual(result.stdout.splitlines()[-len(tail):], tail)
 
     def test_output_keeps_every_previous_assignment_and_appends_the_series_options(self):
         self.workspace.write_text(WORKSPACE)
@@ -173,18 +200,20 @@ class ConfigCliTests(unittest.TestCase):
             'REQUIREMENTS_DIR', 'ADDON_ROOTS', 'DB_SERVICE', 'PYTHON', 'ODOO_BIN', 'ENVIRONMENTS_DIR',
             'CHECKOUT_KIND', 'CHECKOUT_SLUG', 'CHECKOUT_MAIN_ROOT', 'LOGS_DIR', 'WORKSPACE_ROOT',
             'ODOO_VERSION', 'ODOO_SECOND_PORT_OPTION', 'ODOO_DEMO_OFF_ARGS', 'ENVIRONMENT_NAME',
-            'PYTHON_VERSION', 'DATA_DIR', 'AGENT_DESTRUCTIVE'])
-        self.assertEqual(lines[-7:], APPENDED)
-        # The Python is derived (the series' default for [tooling].environment), never set.
+            'PYTHON_VERSION', 'DATA_DIR', 'AGENT_DESTRUCTIVE', 'WORKSPACE_VERSION', 'SERIES_EXCEPTIONS'])
+        self.assertEqual(lines[-9:], appended(self.root))
+        # The Python is derived (the series' default), never set: a section has no such key.
         self.workspace.write_text(WORKSPACE + 'python_version = "3.13"\n')
         result = self.run_reader()
-        self.assertEqual((result.returncode, result.stdout, result.stderr), (2, '', (
-            f'ERROR: [tooling].python_version is derived in a workspace; remove it from {self.workspace}.\n')))
+        self.assertEqual((result.returncode, result.stdout), (2, ''))
+        self.assertTrue(result.stderr.startswith(
+            f'ERROR: Unknown key series."19.0".python_version in {self.workspace}; a workspace_version 3 series '
+            'section may set: '), result.stderr)
 
     def test_invalid_logs_path_is_rejected_without_emitting_assignments(self):
         for value in ('""', '7', '["logs"]', '"a\\nb"', '"a\\u0000b"'):
             with self.subTest(value=value):
-                self.workspace.write_text(WORKSPACE + f'logs = {value}\n')
+                self.workspace.write_text(with_keys(f'logs = {value}\n'))
                 result = self.run_reader()
                 self.assertEqual((result.returncode, result.stdout, result.stderr),
                                  (2, '', 'ERROR: Invalid tooling path: logs.\n'))
@@ -192,19 +221,19 @@ class ConfigCliTests(unittest.TestCase):
     def test_agent_destructive_is_emitted_last_and_defaults_to_ask(self):
         for value in ('ask', 'deny', 'allow'):
             with self.subTest(value=value):
-                self.workspace.write_text(WORKSPACE + f'agent_destructive = "{value}"\n')
+                self.workspace.write_text(with_agent_destructive(f'"{value}"'))
                 result = self.run_reader()
                 self.assertEqual((result.returncode, result.stderr), (0, ''))
-                self.assertEqual(result.stdout.splitlines()[-2:], ["DATA_DIR=''", f'AGENT_DESTRUCTIVE={value}'])
+                self.assertEqual(result.stdout.splitlines()[-4:], appended(self.root, value)[-4:])
         self.workspace.write_text(WORKSPACE)
         result = self.run_reader()
         self.assertEqual((result.returncode, result.stderr), (0, ''))
-        self.assertEqual(result.stdout.splitlines()[-1], 'AGENT_DESTRUCTIVE=ask')
+        self.assertEqual(result.stdout.splitlines()[-3], 'AGENT_DESTRUCTIVE=ask')
 
     def test_invalid_agent_destructive_is_rejected_without_emitting_assignments(self):
         for value in ('""', '"never"', '"Ask"', '"allow "', 'true', '1', '["ask"]'):
             with self.subTest(value=value):
-                self.workspace.write_text(WORKSPACE + f'agent_destructive = {value}\n')
+                self.workspace.write_text(with_agent_destructive(value))
                 result = self.run_reader()
                 self.assertEqual((result.returncode, result.stdout, result.stderr),
                                  (2, '', 'ERROR: Invalid tooling agent_destructive: use ask, deny or allow.\n'))

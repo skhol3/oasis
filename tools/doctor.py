@@ -488,8 +488,12 @@ environment_mode=<quick|full> and environment_failures=<n>; exit 1 when n > 0.
 
 def configuration_fix(config, root: Path, message: str, error: Exception | None = None) -> str:
     """What fixes a configuration that does not load: setup for a missing workspace file, series
-    section or source, else the setting the error names."""
+    section or source, the plan of its conversion for a workspace_version 1 or 2 file, else the setting the error
+    names."""
     program = config.program_name()
+    if isinstance(error, config.ConvertedVersion):
+        # v0.22.0 T8: the conversion of a workspace_version 1 or 2 file is setup's plan for it.
+        return f'{program} --project {root} setup --plan'
     if config.workspace_file(root) is None or isinstance(error, config.MissingSeries):
         return f'{program} setup --apply'
     try:

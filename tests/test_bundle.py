@@ -102,22 +102,21 @@ def broken_links(files, root):
 
 
 WORKSPACE = ROOT / 'odoo-environment/assets/oasis-workspace.example.toml'
-# The Odoo source is the machine file's (v0.14.0 S10): the example sets no community or enterprise.
+# workspace_version 3 (v0.22.0 T8): one section per series with every key of it, its Odoo source included.
 WORKSPACE_TOOLING = {
-    'environment': str, 'config': str, 'env_file': str, 'compose': str,
-    'requirements': str, 'addons_paths': list, 'db_service': str, 'dev_prefix': str, 'test_prefix': str,
+    'community': str, 'environment': str, 'config': str, 'env_file': str, 'compose': str, 'addons_paths': list,
+    'db_service': str, 'dev_prefix': str, 'test_prefix': str, 'logs': str, 'data_dir': str,
 }
 
 
 def check_workspace_example(raw):
-    """Static roles of the shipped workspace example: versions on top, [tooling] without derived keys."""
+    """Static roles of the shipped workspace example: version 3 on top, one 19.0 section without derived keys."""
     data = tomllib.loads(raw)
-    if set(data) != {'workspace_version', 'odoo_version', 'tooling'}:
+    if set(data) != {'workspace_version', 'series'} or set(data['series']) != {'19.0'}:
         raise ValueError('sections')
-    if (type(data['workspace_version']) is not int or data['workspace_version'] != 1
-            or data['odoo_version'] != '19.0'):
+    if type(data['workspace_version']) is not int or data['workspace_version'] != 3:
         raise ValueError('versions')
-    tooling = data['tooling']
+    tooling = data['series']['19.0']
     if set(tooling) != set(WORKSPACE_TOOLING) or any(
         not isinstance(tooling[key], kind) or not tooling[key] for key, kind in WORKSPACE_TOOLING.items()
     ):
@@ -238,7 +237,7 @@ class BundleTests(unittest.TestCase):
 
     def test_checkout_slug_is_documented_but_not_set_in_the_workspace_example(self):
         raw = WORKSPACE.read_text(encoding='utf-8')
-        self.assertNotIn('checkout_slug', tomllib.loads(raw)['tooling'])
+        self.assertNotIn('checkout_slug', tomllib.loads(raw)['series']['19.0'])
         documented = re.findall(r"^#\s+checkout_slug = '([^']*)'$", raw, re.MULTILINE)
         self.assertEqual(len(documented), 1)
         self.assertRegex(documented[0], r'^[a-z0-9][a-z0-9_]{0,19}$')
@@ -246,31 +245,31 @@ class BundleTests(unittest.TestCase):
         for phrase in ('`checkout_slug`', '`CHECKOUT_KIND`', '`CHECKOUT_SLUG`'):
             self.assertIn(phrase, contract)
 
-    def test_logs_is_documented_but_not_set_in_the_workspace_example(self):
+    def test_logs_is_set_in_the_section_of_the_workspace_example(self):
+        # v0.22.0 S2: every path of a series is set in its section, logs included.
         raw = WORKSPACE.read_text(encoding='utf-8')
-        self.assertNotIn('logs', tomllib.loads(raw)['tooling'])
-        self.assertEqual(re.findall(r"^# logs = '([^']*)'$", raw, re.MULTILINE), ['logs'])
+        self.assertEqual(tomllib.loads(raw)['series']['19.0']['logs'], 'logs/19.0')
         contract = (ROOT / 'odoo-environment/references/project-contract.md').read_text(encoding='utf-8')
         for phrase in ('`logs`', '`LOGS_DIR`', '`<logs>/<slug, or main for the main checkout>/run-*`'):
             self.assertIn(phrase, contract)
 
     def test_agent_destructive_is_documented_but_not_set_in_the_workspace_example(self):
         raw = WORKSPACE.read_text(encoding='utf-8')
-        self.assertNotIn('agent_destructive', tomllib.loads(raw)['tooling'])
+        self.assertNotIn('tooling', tomllib.loads(raw))
         self.assertEqual(re.findall(r"^# agent_destructive = '([^']*)'$", raw, re.MULTILINE), ['ask'])
+        self.assertIn('\n# [tooling]\n# agent_destructive = ', raw)
         comment = raw[:raw.index("# agent_destructive = 'ask'")].rsplit('\n\n', 1)[-1]
         for value in ("'ask'", "'deny'", "'allow'"):
             self.assertIn(value, comment)
 
-    def test_the_workspace_example_leaves_the_source_to_the_machine_file(self):
-        # S10: the machine file is the default place for the source; a project sets it only to override.
+    def test_the_workspace_example_sets_the_source_in_its_section(self):
+        # v0.22.0 L3: no machine file; the section sets community, and enterprise is optional.
         raw = WORKSPACE.read_text(encoding='utf-8')
-        tooling = tomllib.loads(raw)['tooling']
-        self.assertNotIn('community', tooling)
-        self.assertNotIn('enterprise', tooling)
-        self.assertEqual(re.findall(r"^# (community|enterprise) = ", raw, re.MULTILINE), ['community', 'enterprise'])
-        for phrase in ('~/.config/oasis/config.toml', '$XDG_CONFIG_HOME', '[series."19.0"]', 'override'):
-            self.assertIn(phrase, raw)
+        section = tomllib.loads(raw)['series']['19.0']
+        self.assertEqual(section['community'], 'source/odoo')
+        self.assertNotIn('enterprise', section)
+        self.assertEqual(re.findall(r"^# (enterprise) = ", raw, re.MULTILINE), ['enterprise'])
+        self.assertNotIn('config.toml', raw)
 
     def test_every_test_module_isolates_the_machine_file_first(self):
         # AGENTS.md: tests never read the real configuration. oasis_test_env points XDG_CONFIG_HOME
@@ -288,13 +287,13 @@ class BundleTests(unittest.TestCase):
     def test_workspace_example_schema_and_negative_examples(self):
         raw = WORKSPACE.read_text(encoding='utf-8')
         data = check_workspace_example(raw)
-        self.assertEqual(data['tooling']['addons_paths'][0], '.')
-        self.assertTrue(data['tooling']['dev_prefix'].startswith('acme_'))
-        for broken in (raw.replace('workspace_version = 1', 'workspace_version = 2'),
-                       raw.replace("odoo_version = '19.0'", "odoo_version = '18.0'"),
-                       raw.replace("[tooling]", "[tooling]\nversion = '19.0'"),
-                       raw.replace("[tooling]", "[tooling]\ncheckout_slug = 'acme_07_1'"),
-                       raw.replace("config = 'config/odoo.conf'", "config = '/etc/odoo.conf'"),
+        self.assertEqual(data['series']['19.0']['addons_paths'][0], '.')
+        self.assertTrue(data['series']['19.0']['dev_prefix'].startswith('acme_'))
+        for broken in (raw.replace('workspace_version = 3', 'workspace_version = 2'),
+                       raw.replace('[series."19.0"]', '[series."18.0"]'),
+                       raw.replace('[series."19.0"]', '[series."19.0"]\nversion = \'19.0\''),
+                       raw.replace('[series."19.0"]', '[series."19.0"]\ncheckout_slug = \'acme_07_1\''),
+                       raw.replace("config = 'config/19.0/odoo.conf'", "config = '/etc/odoo.conf'"),
                        raw.replace("environment = 'environments/acme'", ''),
                        raw + "\n[database_extra]\npassword = 'example'\n"):
             with self.assertRaises(ValueError):

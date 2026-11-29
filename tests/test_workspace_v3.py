@@ -473,6 +473,92 @@ class DoctorVersion3Tests(unittest.TestCase):
                       f'  fix: set dev_prefix and test_prefix under [series."15.0"] in {self.workspace} to a pair '
                       'of its own\nPASS agent_destructive=deny\n', report)
 
+    # Moved from the version 2 tests (v0.22.0 T8): the isolation checks of the sections.
+
+    def test_doctor_fails_sections_that_share_a_port_prefixes_a_compose_project_or_an_env_file(self):
+        self.workspace.write_text(TWO.replace("'acme15_dev_'", "'acme_dev_'").replace("'acme15_test_", "'acme_test_")
+                                  .replace("env_file = 'config/15.0/.env'", "env_file = 'config/19.0/.env'"))
+        compose = self.project / 'config/15.0/compose.yml'
+        compose.write_text("name: acme5419\nservices:\n  db:\n    ports:\n      - '127.0.0.1:5419:5432'\n")
+        (self.project / 'config/15.0/odoo.conf').write_text('[options]\ndb_port = 5419\n')
+        cafe = self.checkout('cafe', ('cafe_sale', '15.0.1.0.0'))
+        code, report = self.doctor(cafe)
+        self.assertIn(
+            'PASS series_exceptions=report_xlsx\n'
+            'FAIL series_isolation=db_port series=19.0,15.0\n'
+            f'  fix: publish another port to 5432 in {compose} and set db_port in '
+            f'{self.project / "config/15.0/odoo.conf"} to it\n'
+            'FAIL series_isolation=compose_project series=19.0,15.0\n'
+            f'  fix: set another top-level name: in {compose}\n'
+            'FAIL series_isolation=prefixes series=19.0,15.0\n'
+            f'  fix: set dev_prefix and test_prefix under [series."15.0"] in {self.workspace} to a pair of its own\n'
+            'FAIL series_isolation=env_file series=19.0,15.0\n'
+            f'  fix: set env_file under [series."15.0"] in {self.workspace} to a file of its own\n'
+            'PASS agent_destructive=deny\n', report)
+        self.assertEqual(code, 1)
+        # One compose file for both: the fix is a compose file of its own.
+        self.workspace.write_text(TWO.replace("compose = 'config/15.0/compose.yml'", "compose = 'config/19.0/compose.yml'"))
+        code, report = self.doctor(cafe)
+        own = f'  fix: set compose under [series."15.0"] in {self.workspace} to a compose file of its own\n'
+        self.assertIn('PASS series_exceptions=report_xlsx\n'
+                      f'FAIL series_isolation=db_port series=19.0,15.0\n{own}'
+                      f'FAIL series_isolation=compose_project series=19.0,15.0\n{own}'
+                      'PASS agent_destructive=deny\n', report)
+
+    def test_a_section_whose_compose_file_is_missing_or_unreadable_has_unknown_facts(self):
+        """Isolation skips what cannot be read; the checkout of that series gets its normal compose FAIL."""
+        compose = self.project / 'config/15.0/compose.yml'
+        compose.unlink()
+        shop = self.checkout('shop', checkout_file="odoo_version = '19.0'\n")
+        cafe = self.checkout('cafe', ('cafe_sale', '15.0.1.0.0'))
+        own = 'FAIL compose=missing\n  fix: oasis setup --apply\n'
+        for state in ('missing', 'unreadable'):
+            with self.subTest(state=state):
+                if state == 'unreadable':
+                    compose.mkdir()  # exists, but cannot be read as a file
+                    own = f'FAIL compose=unreadable\n  fix: make {compose} readable by you\n'
+                code, report = self.doctor(shop)
+                self.assertIn('PASS series=19.0 from=checkout\nPASS series_isolation=19.0,15.0\n'
+                              'PASS agent_destructive=deny\n', report)
+                self.assertTrue(report.endswith('\ndoctor_failures=%d\n' % report.count('\nFAIL ')), report)
+                code, report = self.doctor(cafe)
+                self.assertIn('PASS series=15.0 from=manifests\nPASS series_exceptions=report_xlsx\n'
+                              'PASS series_isolation=19.0,15.0\nPASS agent_destructive=deny\n', report)
+                self.assertIn(own, report)
+                self.assertIn('PASS env_file\n', report)  # doctor keeps going after the compose FAIL
+                self.assertEqual(code, 1)
+        # A shared value of the readable facts is still reported when the compose facts are unknown.
+        self.workspace.write_text(TWO.replace("'acme15_dev_'", "'acme_dev_'").replace("'acme15_test_", "'acme_test_"))
+        code, report = self.doctor(shop)
+        self.assertIn('PASS series=19.0 from=checkout\nFAIL series_isolation=prefixes series=19.0,15.0\n'
+                      f'  fix: set dev_prefix and test_prefix under [series."15.0"] in {self.workspace} to a pair '
+                      'of its own\nPASS agent_destructive=deny\n', report)
+
+    def test_isolation_reads_a_compose_port_it_cannot_read_as_unknown(self):
+        """series_facts keeps going when the port reader raises (it does not rely on its guard)."""
+        spec = importlib.util.spec_from_file_location('oasis_v3_doctor', ROOT / 'tools' / 'doctor.py')
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        document = self.config.checked_workspace(self.workspace)
+        for error in (PermissionError(13, 'Permission denied'),
+                      UnicodeDecodeError('utf-8', b'\xff', 0, 1, 'invalid start byte')):
+            with self.subTest(error=type(error).__name__):
+                def raising(path, error=error):
+                    raise error
+                facts = module.series_facts(self.config, document, self.workspace, '15.0', raising)
+                self.assertEqual((facts['db_port'], facts['compose_project'], facts['dev_prefix']),
+                                 (None, 'acme5415', 'acme15_dev_'))
+
+    def test_doctor_names_setup_for_a_series_without_a_section(self):
+        self.workspace.write_text(ONE)
+        cafe = self.checkout('cafe', ('cafe_sale', '15.0.1.0.0'))
+        code, report = self.doctor(cafe)
+        self.assertEqual(code, 1)
+        self.assertTrue(report.startswith(
+            f'FAIL configuration={cafe} is an Odoo 15.0 checkout (the series of its module manifests), but '
+            f'{self.workspace} has no [series."15.0"] section: run oasis setup to add it.\n'
+            '  fix: oasis setup --apply\nPASS git=2.47.1\n'), report)
+
 
 if __name__ == '__main__':
     unittest.main()
