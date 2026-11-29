@@ -2,7 +2,7 @@
 
 ## Tool-manager side effects
 
-Before diagnostics, account for executable shims managed by tools such as mise. A version probe such as `uv --version` can trigger a tool-manager download/install before uv starts; `UV_OFFLINE=1` does not constrain mise. Do not call such a probe as strictly read-only unless the underlying executable is already available without automatic installation, or the exact tool-manager action has separate human authorization. The project cleanup verification encountered mise installing uv 0.13.7 this way; no automatic rollback was attempted. This also applies to `doctor --environment --quick` through the global entry point.
+Before diagnostics, account for executable shims managed by tools such as mise. A version probe such as `uv --version` can trigger a tool-manager download/install before uv starts; `UV_OFFLINE=1` does not constrain mise. Do not call such a probe as strictly read-only unless the underlying executable is already available without automatic installation, or the exact tool-manager action has separate human authorization. The project cleanup verification encountered mise installing uv 0.13.7 this way; no automatic rollback was attempted. Since v0.22.0 no oasis command runs uv; `doctor` and `doctor --environment` still run `git --version`, `docker compose` and the environment's Python found on PATH, so a shim among them can still install on first use, and so can the uv or pip you run to create the environment.
 
 ## Headless Chromium aborts in browser tests
 

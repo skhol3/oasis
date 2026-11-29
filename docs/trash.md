@@ -34,7 +34,7 @@ trash=cc_dev_coffee_trash_20261123_142501
 - `size` is `pg_database_size` (B, kB, MB, GB, TB in steps of 1024; `unknown` when the server
   did not answer a number). `sessions` counts the open sessions of the database.
 - `filestore` is `<data_dir>/filestore/<name>` when that directory exists, else `none`.
-  `<data_dir>` is `[tooling].data_dir` when it is set, otherwise the `data_dir` of `odoo.conf`;
+  `<data_dir>` is the series section's `data_dir` (since v0.22.0 the `data_dir` of `odoo.conf` is not read);
   without an absolute `data_dir`, Odoo's default data directory is not guessed (`none`), as for
   disposable test databases.
 - With open sessions it stops after the plan with today's refusal (`Refusing to drop database

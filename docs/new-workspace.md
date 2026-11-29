@@ -93,9 +93,10 @@ an agent runs `setup --apply` alone (it creates only what is missing). Inside th
    It creates only the `create` pieces (an existing file is never replaced), checks that the
    checkout loads its configuration and prints the next steps with your paths: steps 4 to 6 below,
    after creating the Python environment with your own tool (uv or pip) when it does not exist
-   (setup never creates one). The database account is generated in the environment file, which the
-   service and Odoo both read (see [The database account](setup.md#the-database-account)): nothing to fill
-   in, and no step needs a password read, copied or typed. Never commit that file.
+   (setup never creates one). The database account is in the environment file, which the service and
+   Odoo both read: set `ODOO_DB_USER` and `ODOO_DB_PASSWORD` there before `--apply` to choose it, or else setup
+   generates it (see [The database account](setup.md#the-database-account)). No step needs a password read,
+   copied or typed, and none is printed. Never commit that file.
 
 4. Start the database service. `setup-postgres` runs `docker compose up -d --wait` of the
    service with the compose file and the environment file of the configuration, as every database

@@ -30,8 +30,7 @@ oasis [--project <checkout>] setup [--series <x.y>] [--community <dir>] [--enter
 - [Writing workspace_version 3](#writing-workspace_version-3): a new workspace or series with every path asked, the
   only format setup writes (v0.22.0).
 - [The database account](#the-database-account): the generated account, one file, read by the service and Odoo.
-- [Next steps](#next-steps): what is left for you.
-- [setup or bootstrap](#setup-or-bootstrap): which one to run when.
+- [Next steps](#next-steps): what is left for you, the environment included (setup never creates it).
 - [oasis setup and /oasis setup](#oasis-setup-and-oasis-setup): two different commands.
 
 ## Plan and apply
@@ -140,7 +139,7 @@ question has an id that `--answer <id>=<value>` (repeatable) or `--answers <file
   `ERROR: open question <id>: ...` line per open question, then `ERROR: nothing changed: answer the open
   questions, then run oasis setup --apply again.` (exit 2).
 - v0.22.0 removed the answers `environment=create`, `python` and its flag `--python`, `python_ldap`,
-  `requirement:<name>` and `requirements` (T8: setup neither asks nor writes the requirements key), and the flag
+  `requirement:<name>` and `requirements` (setup neither asks nor writes the requirements key), and the flag
   `--config-dir` (it adopted a series folder of a version 1 or 2 file, which setup now converts first): an unknown
   question, `--python` or `--config-dir` is refused (exit 2), and `environment=create`
   gets `Invalid answer create for environment: setup never creates an environment (v0.22.0); answer the path
@@ -191,15 +190,6 @@ An example, formatted:
 | `questions` | Every question the plan met: `id`, `text`, `options` (`value`, `label`), `recommended` (or `null`), `flag` (what answers it), and `answer` with its `origin` (`from --answer`, `from --answers`, `from --environment` or `from --answer environment` for the environment, `answered` on a terminal, `recommended (no terminal)` for `workspace` and `development`), both `null` while it is open. |
 | `open` | The ids of the open questions. |
 | `lines` | The human plan, line by line (without the open questions, which are in `questions`). |
-
-## Old source archives
-
-uv 0.13 and later refuse some old source archives (V7 tar headers, such as `PyPDF2==1.26.0` of Odoo
-15.0) with `invalid tar identity`. Every uv command of `bootstrap --apply`, and its compile
-(`tools/locks.py`), gets `UV_LEGACY_TAR_BACKEND=1` when `uv --version` reports 0.13 or later and the
-variable is not set (a value you set, even empty, is kept). When a compile still fails with that message,
-the error names the remedy instead of the package index: set `UV_LEGACY_TAR_BACKEND=1`, or, when it was
-set, pin a version of that package that has a wheel in `overrides.txt`.
 
 ## What it creates and what it keeps
 
@@ -406,10 +396,15 @@ The 19.0 checkouts keep `config/odoo.conf`, `cc_dev_` and their environment; `do
 
 ### Odoo 15.0 requirements
 
-- The default Python of 15.0 is 3.9, the one Odoo builds its official 15.0 Debian package on
+- Odoo 15.0 runs on Python 3.7 to 3.12; 3.9 is the one Odoo builds its official 15.0 Debian package on
   (`setup/package.dfdebian` of the 15.0 source: `FROM debian:bullseye`; 19.0's is `ubuntu:noble`, Python
-  3.12). Older Odoo 15 pins, such as `reportlab` 3.5.59 and `gevent` 21.8.0, have no wheels for later
-  Pythons and their sources may not build with a current compiler.
+  3.12), and the series' `python_default` in `tools/odoo_versions.py`. Older Odoo 15 pins, such as `reportlab`
+  3.5.59 and `gevent` 21.8.0, have no wheels for later Pythons and their sources may not build with a current
+  compiler. You choose the Python when you create the environment; oasis never does (v0.22.0).
+- uv 0.13 and later refuse some old source archives (V7 tar headers, such as `PyPDF2==1.26.0` of Odoo 15.0)
+  with `invalid tar identity`. Set `UV_LEGACY_TAR_BACKEND=1` for the uv command that installs them, or install a
+  version of that package that has a wheel. Since v0.22.0 oasis runs no uv command, so it no longer sets the
+  variable itself.
 - Odoo 15 imports `pkg_resources` without listing `setuptools`, which provides it: an environment uv
   creates has no `setuptools`, so Odoo stops with `No module named 'pkg_resources'`. Install
   `setuptools<81` in the environment yourself (setuptools advises `<81` to keep `pkg_resources`); setup
@@ -466,8 +461,9 @@ path you answer ([above](#an-existing-environment)).
 
 ### The Python of the environment and the code
 
-Removed from setup in v0.22.0 (setup reads no Python): [`oasis doctor`](checking-environment.md#the-environments-python-and-the-code)
-compiles the code with the environment's own Python.
+Removed in v0.22.0: setup reads no Python, and `doctor` no longer compiles the code with the environment's Python
+(its `code_python` check is gone: [Removed in v0.22.0](checking-environment.md#removed-in-v0220)). Odoo itself
+refuses a Python it does not support when it starts.
 
 ## Converting to workspace_version 3
 
@@ -611,7 +607,7 @@ report](checking-environment.md#the-doctor-report)).
   `POSTGRES_PASSWORD`, which PostgreSQL uses when it initializes a new volume, and the database commands
   run `psql`, `createdb` and `dropdb` in the service with it. Docker compose also reads a file named
   `.env` in the compose file's directory on its own, for `${...}` interpolation only; oasis still passes
-  `--env-file` because `[tooling].env_file` may name another file or another directory, so the account
+  `--env-file` because the section's `env_file` may name another file or another directory, so the account
   never depends on where the file sits. With the default layout (`config/.env` next to
   `config/compose.yml`) both name the same file and the result is the same.
 - Odoo reads the same file: `odoo.conf` stays path-free and password-free, and every command that starts
@@ -687,7 +683,8 @@ next steps:
 
 The first step is there only when the environment does not exist ([The environment](#an-existing-environment)).
 
-Nothing asks for an account: setup generated it ([The database account](#the-database-account)).
+Nothing asks for an account: setup generated it, unless you set it in the environment file first
+([The database account](#the-database-account)).
 `setup-postgres` starts the service as every database command does and names no environment file, so an
 agent harness that refuses a command naming one runs it. A workspace without a `[development]` table (an
 existing one, or the answer `none`) gets a step before `create-database` that names the exact lines. The
@@ -703,19 +700,6 @@ command ([The plan of a new database](dev-database.md#the-plan-of-a-new-database
 
 Then follow
 [Development database](dev-database.md) and [Tests and test databases](testing.md).
-
-## setup or bootstrap
-
-Two commands touch a checkout's configuration or environment. Neither does what the other does, so neither is an alias of the other
-(v0.16.0 S5); each keeps its name:
-
-| Situation | Run | What it changes |
-| --- | --- | --- |
-| A clone without `oasis-workspace.toml` at or above it; a file of the configuration missing; a checkout of a series the workspace file has no section for; a workspace setup created in the clone, to move above it | `oasis setup`, then `oasis setup --apply` (Tier A) | Creates only what is missing of the configuration; never creates, syncs or changes the environment and compiles no lock (v0.22.0) |
-| The configuration exists and the environment must match the locks: `runtime.in` or `dev.in` changed, the locks are stale, the environment drifted or was moved away, an [adopted environment](#an-existing-environment) | `oasis bootstrap` (`--preview`, the default), then `oasis bootstrap --apply` (Tier A) | Compiles missing or stale locks, creates a missing environment, syncs it to `dev.txt` every time (`uv pip sync`, saving `bootstrap-before.txt` first) and ends with `doctor --environment --full`; never writes the configuration, and needs a workspace file |
-
-A new clone: `setup --apply`. After a pull that changed the requirements: `bootstrap --apply`. `doctor` names
-the one that fixes each failure (its `fix:` lines).
 
 ## oasis setup and /oasis setup
 

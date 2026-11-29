@@ -1,7 +1,7 @@
 # Tests and test databases
 
 `test-module` and `verify-module` run a module's tests on a test database. Which database a run
-uses, and whether it is kept, depends on the arguments and on `[tooling].test_database`:
+uses, and whether it is kept, depends on the arguments and on the series section's `test_database`:
 
 ```mermaid
 flowchart TD
@@ -28,7 +28,7 @@ flowchart TD
 
 ## Reusable test destinations and compact evidence
 
-Keep manual development data in a persistent development database. For sequential automated checks, optionally declare one reusable destination in the project's existing `[tooling]` table:
+Keep manual development data in a persistent development database. For sequential automated checks, optionally declare one reusable destination in the series section (`[series."<x.y>"]`) of the workspace file:
 
 ```toml
 # Example only: use the project's actual test namespace.
@@ -55,7 +55,7 @@ After obtaining authorization to reset the exact destinations:
 | --- | --- |
 | `test-module` | Resets the configured destination (or the explicit one), installs the module and runs its tests. Without either, it runs on a new disposable database. |
 | `verify-module` | Uses that test destination and a separate `<destination>_update` for a fresh install followed by current-code update. With an explicit test destination and a configured one, its `_update` sibling is used; with only an explicit one, `<test_prefix><module>_update`; an explicit third argument overrides it. Without either, both are disposable: the run's database and its `_update` sibling. This does not prove historical migration. |
-| `--compact` | Opt-in summaries preserve phase status and stdout/stderr log paths. Full streams remain in unique private directories under `<logs>/<main|slug>/`: `[tooling].logs`, else `logs` next to the workspace file (before 0.17.0, each checkout's `dev/logs/odoo19/`; see [Preparing a linked worktree](checkouts-and-worktrees.md#preparing-a-linked-worktree)); without it, output remains unchanged. Inspect relevant failing log excerpts, not all successful logs. |
+| `--compact` | Opt-in summaries preserve phase status and stdout/stderr log paths. Full streams remain in unique private directories under `<logs>/<main|slug>/`: the series section's `logs` (before 0.17.0, each checkout's `dev/logs/odoo19/`; see [Preparing a linked worktree](checkouts-and-worktrees.md#preparing-a-linked-worktree)); without it, output remains unchanged. Inspect relevant failing log excerpts, not all successful logs. |
 
 ### Ports, temporary directory and browser evidence
 
@@ -69,7 +69,7 @@ This does not change Odoo's skip classification: a successful exit can still inc
 
 ### Sequential runs and consent
 
-Both commands support `--help`. Ensure the logs directory (`logs/` next to the workspace file, or `[tooling].logs`) is ignored by project version control when it is inside a checkout. Logs can contain application data; do not publish them or collect credentials. Run shared destinations (an explicit or configured database) **sequentially**: there is no execution scheduler or lock for them. Existing active sessions block reset, but that check is not a concurrency lock. Disposable databases are private to their run, so default runs may run in parallel. Use explicitly approved separate targets for retained baseline scenarios; do not invent explicit database names for every edit. Preserve failed-run evidence until investigation is complete: a disposable database is dropped at the end of its run, and a later reset overwrites a shared destination, even though prior logs remain.
+Both commands support `--help`. Ensure the logs directory (the section's `logs`) is ignored by project version control when it is inside a checkout. Logs can contain application data; do not publish them or collect credentials. Run shared destinations (an explicit or configured database) **sequentially**: there is no execution scheduler or lock for them. Existing active sessions block reset, but that check is not a concurrency lock. Disposable databases are private to their run, so default runs may run in parallel. Use explicitly approved separate targets for retained baseline scenarios; do not invent explicit database names for every edit. Preserve failed-run evidence until investigation is complete: a disposable database is dropped at the end of its run, and a later reset overwrites a shared destination, even though prior logs remain.
 
 The setting is **not reset consent** and does not create a database when read. Never reset the manual development database, infer approval from the namespace, or terminate sessions of a shared destination automatically; only a run's own disposable databases and `gc --apply` close sessions and drop databases. Existing databases are left untouched by installing this change. Template or workspace file changes require the normal authorization.
 
@@ -81,7 +81,7 @@ The setting is **not reset consent** and does not create a database when read. N
 
 Installing a module in a new database usually takes far longer than its tests. `test-module --reuse` keeps a working test database between runs:
 
-- Name: the explicit `test_database` argument, else `tooling.test_database`, else `<test_prefix><module>` (`<test_prefix><slug>_<module>` in a checkout with a slug). The same name rules apply as for any explicit test database.
+- Name: the explicit `test_database` argument, else the section's `test_database`, else `<test_prefix><module>` (`<test_prefix><slug>_<module>` in a checkout with a slug). The same name rules apply as for any explicit test database.
 - When the database exists and the module is installed in it, the run updates the module (`-u <module>`) and runs the tests. Otherwise the database is reset and the module installed, exactly as without `--reuse`.
 - Nothing is dropped at the end, and `gc` does not touch it: move it to the [trash](trash.md) with `drop-database` when you are done. Run reuse targets sequentially.
 - With `--compact`, the line after `phase=tests ...` is `database_lifecycle=reused mode=<install|update>`.

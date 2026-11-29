@@ -110,6 +110,7 @@ OPERATIONS = (
     ('create a branch', 'B', 'action', "adds a branch to the person's repository", None),
     ('edit a setting file', 'B', 'action',
      'the files that hold [tooling].agent_destructive, a checkout\'s oasis-checkout.toml and the machine file '
+     '(setup copies its Odoo source paths into a converted workspace file) '
      "change the agent's own permission, a database namespace or the Odoo source",
      None),
     ('type a password', 'C', 'action', 'only when the person wants their own; no oasis workflow needs one', None),

@@ -60,7 +60,7 @@ which would create it, and so do `start` and `restart` for the database they wou
 alias); the `create-database <name>` of earlier versions, which created an empty PostgreSQL database, is gone
 (README). The
 disposable databases of `test-module` and `verify-module`, and their kept test database (`--reuse`,
-`[tooling].test_database`), stay Tier A: they are part of testing.
+the section's `test_database`), stay Tier A: they are part of testing.
 
 Decision (v0.16.0): `stop --database` stays Tier B. It stops the database service every checkout
 shares, which ends the sessions of a running server on that database (the command already refuses
@@ -111,7 +111,7 @@ while another checkout's server runs). It takes no `--confirm`: the Gentle Shell
 | `dropdb` | C | in an Odoo project it bypasses the database prefix guards: use drop-database |  |
 | `psql` | C | in an Odoo project it bypasses the database prefix guards: use the oasis commands |  |
 | create a branch | B | adds a branch to the person's repository |  |
-| edit a setting file | B | the files that hold [tooling].agent_destructive, a checkout's oasis-checkout.toml and the machine file change the agent's own permission, a database namespace or the Odoo source |  |
+| edit a setting file | B | the files that hold [tooling].agent_destructive, a checkout's oasis-checkout.toml and the machine file (setup copies its Odoo source paths into a converted workspace file) change the agent's own permission, a database namespace or the Odoo source |  |
 | type a password | C | only when the person wants their own; no oasis workflow needs one |  |
 
 ## Harnesses

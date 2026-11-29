@@ -1,6 +1,6 @@
 ---
 name: odoo-environment
-description: "Trigger: Odoo 15.0 or 19.0 environment, dependencies, requirements lock, bootstrap, diagnostics, missing package. Discover local capabilities safely."
+description: "Trigger: Odoo 15.0 or 19.0 environment, dependencies, requirements, diagnostics, missing package. Discover local capabilities safely."
 license: Apache-2.0
 metadata:
   author: openalliance
@@ -17,7 +17,7 @@ Common to every series. Also read [15.0](references/15.0.md) or [19.0](reference
 
 ## Hard Rules
 
-- Treat `[odoo]`, `[environment]`, `[database]`, `[commands]` in `oasis-workspace.toml` as advisory. Only installed `~/.agents/skills/oasis/tools` consume optional `[tooling]`; it is path/guard input, never access consent or automatic setup.
+- Treat `[odoo]`, `[environment]`, `[database]`, `[commands]` in `oasis-workspace.toml` as advisory. Only installed `~/.agents/skills/oasis/tools` consume the `[series."<x.y>"]` sections; they are path/guard input, never access consent or automatic setup.
 - Use only an isolated project environment; never modify shared virtualenvs or global packages.
 - No oasis workflow requires reading, copying or typing a password. Never print, log or template secrets.
 - Paths outside the workspace require exact per-target human consent before access, even when configured.
@@ -32,15 +32,15 @@ Common to every series. Also read [15.0](references/15.0.md) or [19.0](reference
 | Precondition unmet (target, namespace, existing resource, human interaction) | Never delete or replace resources without explicit authorization; explain the gap first |
 | Before module lifecycle work | Confirm the series with matching `release.py` and permitted runtime checks |
 | No `oasis` on PATH | Use the installed `~/.agents/skills/oasis/oasis` entry point; with no guarded interface, report unavailable |
-| Environment mutation | Preview first, then seek explicit authorization for the exact isolated target and operation |
+| Environment creation or installs | oasis never does them: report what `doctor --environment` lists as missing, then seek explicit authorization for the exact isolated target and operation |
 
 Apply the full [operation selection rules](references/operation-selection.md).
 
 ## Execution Steps
 
-1. Read project instructions and the capability contract; identify authorized paths, wrappers or the explicit global entry point (`~/.agents/skills/oasis/oasis --project /absolute/project doctor --environment --quick`). Run the read-only `doctor` first. A quick check is not strictly read-only: a shimmed uv version probe can trigger mise installation.
+1. Read project instructions and the capability contract; identify authorized paths, wrappers or the explicit global entry point (`~/.agents/skills/oasis/oasis --project /absolute/project doctor --environment --quick`). Run the read-only `doctor` first. A shimmed tool on PATH can still install on first use.
 2. Inspect permitted dependency declarations without printing credentials or runtime configuration.
-3. Run only authorized diagnostics; report drift, missing capabilities, and actions not taken.
+3. Run only authorized diagnostics; report the missing dependencies by name, missing capabilities, and actions not taken.
 
 ## Output Contract
 

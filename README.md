@@ -45,7 +45,7 @@ Then `/reload` open sessions. To move the package to another release, remove the
 and install the new one ([Install or update](docs/install.md#moving-the-package-to-another-release)).
 Releases are listed in the [changelog](CHANGELOG.md).
 
-CI: `.github/workflows/tests.yml` runs `node --test pi/tests/*.test.ts` and `python3 -B -m unittest discover -s tests` on Python 3.12 for every pull request and push to `main`, plus a short job that runs the tests of what executes inside Odoo 15 environments (`tools/audit_dependencies.py`, `tools/dev_users_runtime.py`, `tools/check_environment.py`) with Python 3.8 and 3.9, both installed in that job, which fails when one of those tests skips.
+CI: `.github/workflows/tests.yml` runs `node --test pi/tests/*.test.ts` and `python3 -B -m unittest discover -s tests` on Python 3.12 for every pull request and push to `main`, plus a short job that runs the tests of what executes inside Odoo 15 environments (`tools/dev_users_runtime.py`, `tools/dependencies.py`) with Python 3.8 and 3.9, both installed in that job, which fails when one of those tests skips.
 
 The suites (`tests/`, `pi/tests/`) are in this repository only: `install.sh` does not install them. They use
 synthetic projects and fake tools under `tests/fixturesroot`, removed after each test, and need no project
@@ -56,9 +56,11 @@ checkout, database or install; passing them does not authorize an operation on a
 ## Five-minute start
 
 1. In a clone of the project, read the plan of `oasis setup`, then apply it yourself. It infers
-   the series and the source, asks only what it cannot infer, keeps what exists and creates the
-   rest: the workspace file, a path-free `odoo.conf`, a PostgreSQL compose file, the locks and the
-   environment ([Setting up a new workspace](docs/new-workspace.md)):
+   the series, asks every path of the series (the Odoo source, the environment, `odoo.conf`, the env
+   file, the compose file, logs, data), each with a recommended answer, keeps what exists and creates
+   the rest: the workspace file (`workspace_version = 3`), a path-free `odoo.conf`, a PostgreSQL compose
+   file and the env file with the database account. The Python environment is yours: setup only asks its
+   path; create it there with uv or pip ([Setting up a new workspace](docs/new-workspace.md)):
 
    ```bash
    cd /absolute/checkout
@@ -67,8 +69,9 @@ checkout, database or install; passing them does not authorize an operation on a
    ```
 
 2. Start the database service and run `doctor` until `doctor_failures=0` (each `FAIL` says how to
-   fix it). setup generated the database account in the environment file, which the service and
-   Odoo both read; no step needs a password read, copied or typed
+   fix it); `doctor --environment` lists, by name, the dependencies the environment is missing. The
+   database account is in the environment file, which the service and Odoo both read: set it there before
+   `--apply`, or else setup generates it; no step needs a password read, copied or typed
    ([The database account](docs/setup.md#the-database-account)). `setup-postgres` starts the
    service the way every database command does and names no environment file, so an agent harness
    that refuses commands naming one runs it too:
@@ -76,6 +79,7 @@ checkout, database or install; passing them does not authorize an operation on a
    ```bash
    ~/.agents/skills/oasis/oasis setup-postgres
    ~/.agents/skills/oasis/oasis doctor
+   ~/.agents/skills/oasis/oasis doctor --environment
    ```
 
 3. Run a module's tests on a disposable database, with a compact summary:
@@ -127,10 +131,10 @@ only when the env file holds the same values (otherwise it warns and changes not
 
 No command needs a terminal: `oasis setup --plan --json` prints the plan as one JSON object (what it
 inferred and from where, the changes, the questions with their options, the recommended answer and the
-flag that answers each), `--answer <id>=<value>` or `--answers <file.json>` answers them, and the plan
-asks in advance about what would fail later (python-ldap 3.4.0 against OpenLDAP 2.6, module
-requirements missing or conflicting with Odoo's pins; uv 0.13 gets `UV_LEGACY_TAR_BACKEND=1`). Without a
-terminal an unanswered question is listed in the plan and `--apply` refuses, naming its flag.
+flag that answers each), and `--answer <id>=<value>` or `--answers <file.json>` answers them; every path of
+a series is a question whose id is its key (`config`, `env_file`, `compose`, `addons_paths`, `logs`,
+`data_dir`, `environment`, `community`, `enterprise`). Without a terminal an unanswered question is listed in
+the plan and `--apply` refuses, naming its flag.
 `oasis status --json` says what is ready, what is missing and the next oasis command to run
 (`setup-postgres` for a stopped database service). A new workspace gets the `[development]` table
 `create-database` needs (the question `development`, recommended `add`: `administrator_login =
@@ -161,10 +165,10 @@ of a checkout and runs them by hand. [Docs →](docs/action-menu.md)
 
 ### Environment and workspace file
 
-[`oasis setup`](docs/setup.md) configures a clone, `bootstrap` syncs its environment to the locks
-([which one when](docs/setup.md#setup-or-bootstrap)), `doctor` and `doctor --environment` check the
-environment; one [`oasis-workspace.toml`](docs/workspace-file.md) configures every checkout, and
-the machine file gives the Odoo source of each series.
+[`oasis setup`](docs/setup.md) configures a clone; one [`oasis-workspace.toml`](docs/workspace-file.md)
+configures every checkout, with one `[series."<x.y>"]` section per series that holds every path of it, its Odoo
+source and environment included. The Python environment is yours (create and repair it with uv or pip): `doctor`
+and `doctor --environment` check it and list, by name, the dependencies it is missing, never installing them.
 [Docs →](docs/checking-environment.md)
 
 Contract change in v0.12.0: the legacy per-checkout profile `.odoo19-agent.toml` is no longer
@@ -180,8 +184,7 @@ project wrappers and the tool script, with the same lines, exit codes and usage 
 `oasis`, `doctor --help` and the policy table (both Tier A) say so, and the `oasis_check_environment` tool runs
 `doctor --environment`. `doctor`'s usage line now names the option: `Usage: <program> doctor
 [--environment [--quick|--full]]`. setup, bootstrap and migrate stay three commands (none would be an
-identical alias): [which one when](docs/setup.md#setup-or-bootstrap). v0.21.0 removed
-`check-environment` (see below).
+identical alias). v0.21.0 removed `check-environment` and `migrate`, v0.22.0 `bootstrap` (see below).
 
 Contract change in v0.17.0: the `odoo19` name is gone, with no transition. `./install.sh` installs into
 `~/.agents/skills/oasis` and moves a previous install out of `~/.agents/skills/odoo19` into its backups (only when
@@ -208,8 +211,7 @@ PostgreSQL not running yet), whose failures it prints as doctor results followed
 `doctor=failed exit=<n>: ...` and the command to run next. Non-zero, as before: a failure of its own work (a refusal
 or a failed compile, exit 2; `uv venv` or `uv pip sync`, their code) and the doctor's `FAIL locked_environment=drifted`
 for the environment it just synced (exit 1, nothing added). A script that read exit 1 from `bootstrap --apply` as
-any failed check runs `doctor --environment --full` after it instead.
-[The exit code of bootstrap](docs/checking-environment.md#the-exit-code-of-bootstrap).
+any failed check runs `doctor --environment --full` after it instead. v0.22.0 removed `bootstrap` (see below).
 
 Contract change in v0.20.0: without a terminal, `oasis setup` no longer chooses the Python environment it would
 create (a new workspace or a new series section) and its Python. Both are open questions, `environment` and
@@ -219,8 +221,8 @@ nothing changed) until answered: `--answer environment=create` or `--environment
 (which answers both: a Python only makes sense for a new environment). A script or agent that ran `setup --apply`
 without a terminal adds `--answer environment=create --python <x.y>`, the recommended answers its plan lists. On a
 terminal setup asks them as before. A new series section next to an adopted `[tooling]` environment gets one named
-after the project (`<name><major>`), no longer `<that environment>-<x.y>`.
-[A new environment and its Python](docs/setup.md#a-new-environment-and-its-python).
+after the project (`<name><major>`), no longer `<that environment>-<x.y>`. v0.22.0 removed the question `python`,
+`--python` and `environment=create`: setup never creates an environment (see below).
 
 Contract change in v0.20.0: `create-database` (named `init-dev-database` until this version) is the one oasis command that creates a database, through
 Odoo's own database creation (what the database manager form uses), and only with `--confirm <database>`
@@ -252,7 +254,7 @@ compiles the checkout's `.py` files (none of the code runs, no `.pyc` is written
 <file>:<line>: <message>; needs Python <a.b> or newer (best-effort)` with its fix; a file oasis' own Python
 rejects too is `WARN code_python=syntax_error`; a timeout or no answer is a `WARN`. `oasis setup` warns in its
 plan when the Python of an environment it adopts or creates may not parse the code; it never blocks
-`--apply`.
+`--apply`. v0.22.0 removed the check (see below).
 
 Contract change in v0.21.0 (S6): the transition from earlier versions is gone. `.odoo19-agent.toml` is no longer
 read nor refused: a checkout with only that file gets the ordinary `Missing tooling configuration: no
@@ -275,7 +277,8 @@ from an earlier version runs:
 - An install before 0.17.0 still in `~/.agents/skills/odoo19`: move it out of `~/.agents/skills` yourself.
 - A `lock.sha256` relative to the checkout: in the requirements directory run `sha256sum runtime.in runtime.txt
   dev.in dev.txt > lock.sha256` (`overrides.txt` last when it exists), which writes the same digests relative to
-  its own directory; `bootstrap --apply` would compile the locks again instead.
+  its own directory; `bootstrap --apply` would compile the locks again instead (since v0.22.0 nothing reads
+  `lock.sha256`).
 - A `<database>.logins` next to the env file holds the passwords versions before 0.20.0 generated: delete it once
   you no longer need them.
 
@@ -299,6 +302,75 @@ it, and the bash guard treats them as plain programs, as before. Call `oasis --p
 instead (the same tool, its lines and exit codes; a usage line names the entry point instead of the copy), and
 delete the copies from `dev/scripts/` when convenient.
 
+Contract change in v0.22.0 (S1-S4): the workspace file is `workspace_version = 3`, one `[series."<x.y>"]` section
+per series with every path of that series written in it (`community`, optional `enterprise`, `environment`,
+`config`, `env_file`, `compose`, `addons_paths`, `db_service`, `dev_prefix`, `test_prefix`, `logs`, `data_dir`, and
+the optional `requirements`, `test_database`, `lint_rcfile`, `series_exceptions`); nothing is derived from where a
+file is nor defaulted, and `{series}` is not replaced. The top level keeps only `workspace_version`, `[tooling]` with
+only `agent_destructive`, `[development]`, named `[environments]` (only `path`) and the advisory tables. A
+`workspace_version` 1 or 2 file stops every command but setup with exit 2: `<file> is workspace_version <v>; oasis
+reads only workspace_version 3: run oasis --project <checkout> setup --plan to see its conversion, then setup
+--apply.` (`doctor` reports it as `FAIL configuration` with `fix: oasis --project <checkout> setup --plan`; `status
+--json` names `setup --plan --json`). No command reads the machine file `~/.config/oasis/config.toml` any more (nor
+`--origins` names it) but setup's conversion; setup never writes it. setup writes only version 3, asks every path of
+a new section as a question whose id is its key (recommended: `config/<x.y>/odoo.conf`, `config/<x.y>/.env`,
+`config/<x.y>/compose.yml`, `logs/<x.y>`, `data/<x.y>`, `venv/<x.y>`, under `.oasis/` in the clone), and the
+`--config-dir` option is gone (a usage error), with the v1/v2-only flows it served (adopting a series folder,
+adding a section to or filling a version 1 or 2 file). What a project configured before v0.22.0 runs, once, from
+any of its checkouts:
+
+- `oasis --project <checkout> setup --plan`, then `oasis --project <checkout> setup --apply`: the plan is the
+  conversion of the workspace file, shown whole, and `--apply` rewrites that file only (its comments are not kept).
+  Nothing on disk moves: the environments, PostgreSQL volumes and compose projects, logs and filestores stay, and
+  every path the checkouts use today is written in its section, the machine file's `community` and `enterprise`
+  copied into each section that set none, the old `logs` default and the `data_dir` Odoo uses today written out.
+  The `python` keys are dropped and listed. Once no old workspace file is left to convert, the machine file can be
+  removed (the Gentle Shell guard keeps asking before an agent edits it until then).
+- A checkout of a series the file has no section for: after the conversion, `oasis --project <checkout> setup
+  --plan` (then `--apply`) adds that section. A version 2 checkout that relied on the default series sets
+  `odoo_version` in its `oasis-checkout.toml` first (the plan says so).
+- Then `oasis --project <checkout> doctor` and `doctor --environment`.
+
+Contract change in v0.22.0 (S5, S6): oasis no longer manages the Python environment. The environment is yours:
+create it, sync it and repair it with uv or pip; oasis never creates, syncs or changes it, never chooses its Python
+and keeps no locks. Any Python passes `doctor`, `start` and `lint-module` (Odoo checks the Python it runs on).
+
+- Removed commands: `oasis bootstrap` and `oasis audit-dependencies` exit 2 with `ERROR: Unsupported oasis command:
+  <name>`, and their policy rows are gone. Instead of `bootstrap --apply`, create or sync the environment yourself
+  (for example `uv venv --python <x.y> <environment>` and `uv pip install --python <environment>/bin/python -r
+  <community>/requirements.txt`, or `uv pip sync` of locks you keep); instead of `audit-dependencies`, run `oasis
+  --project <checkout> doctor --environment`, whose `FAIL missing_dependencies=<n>` lists by name what Odoo's
+  `requirements.txt`, the modules' `external_dependencies` and the `runtime.in` and `dev.in` of a `requirements`
+  directory need, with an example install command (`PASS dependencies` when nothing is missing).
+- setup: `--python` and the answers `python`, `python_ldap`, `requirement:<name>` and `requirements` are refused as
+  unknown, and `--answer environment=create` is refused (`setup never creates an environment`). The question
+  `environment` takes a path, relative to the workspace or absolute: an existing environment (a `pyvenv.cfg`) or
+  where you will create one (the plan says `not created: the environment <dir> (setup never creates one): ...` and
+  the first next step names it); `~` and `{series}` are refused. setup writes no `runtime.in`, `dev.in`,
+  `overrides.txt`, lock or `lock.sha256` and no `.oasis-created` mark (existing ones are left alone), no
+  `requirements` key, and runs no uv. `--plan --json`: `inferred.python` is gone, `inferred.environment.origin`
+  is `from --environment`, `from --answer environment`, `answered` or `open` (`existing` or `missing` for an
+  existing configuration), `changes` never hold `compile` nor `environment`, and the new kind `convert` is the
+  conversion. A script that passed `--answer environment=create --python <x.y>` passes `--environment <path>`.
+- doctor: the `code_python` check and its lines are gone, `python` passes any version (`FAIL python=<found>
+  expected=<x.y>` is gone; `missing` and `unavailable` now say to create or repair the environment with your own
+  tool), and the `*_from` lines no longer show `machine:<file>`. `doctor --environment` no longer stops on another
+  Python than the declared one and no longer prints `file:`/`missing_file:` of the requirement files and locks,
+  `dependency_locks`, `virtualenv`, `virtualenv_prefix_mismatch`, `uv`, `package_compatibility`,
+  `locked_environment` (with `locked_packages`, `missing_package`, `version_mismatch`), `dependency_audit` nor
+  their `SKIP` lines; it prints `environment=<dir>|missing|incomplete`, `python_version=<x.y>|unavailable`,
+  `dependencies` and, for each missing runtime file (odoo-bin, odoo.conf, compose, env file), `FAIL
+  missing_file=<path>`. A script that read those lines reads `environment_failures=<n>` and these.
+- `status --json` has no `locks` check (`ready`, `missing` and `checks` never name it), and a missing environment's
+  `next` is `doctor`, no longer `bootstrap --apply`.
+- [Checking the environment](docs/checking-environment.md#removed-in-v0220) lists every removed line.
+
+Contract change in v0.22.0 (S7): `oasis start --help` (or `-h`) alone prints oasis's usage and help instead of
+odoo-bin's (with other options, such as `--version`, they still reach odoo-bin); `restart` without `--dev` keeps the running server's `--dev`
+features; setup skips a port that any container docker knows publishes, running or stopped, and asks `db_port`
+(`--answer db_port=<port>`) when docker cannot tell (it never starts docker); `doctor` names `recreate-postgres-volume`
+only when a running container of the checkout's compose project publishes the port `odoo.conf` connects to.
+
 ## Documentation
 
 | Documentation | Purpose |
@@ -312,7 +384,7 @@ delete the copies from `dev/scripts/` when convenient.
 | [Setting up a new workspace](docs/new-workspace.md) | From a clone to `doctor` and a database with `oasis setup`; where each value lives, an example tree, the steps by hand |
 | [Setting up a checkout with oasis setup](docs/setup.md) | `oasis setup`: the plan, then `--apply` creates only what is missing |
 | [New project setup](docs/project-setup.md) | Workspace file and the entry point |
-| [Checking the environment](docs/checking-environment.md) | `doctor`, `doctor --environment`, `lock.sha256` and the installed packages (a drifted adopted environment is a WARN) |
+| [Checking the environment](docs/checking-environment.md) | `doctor` and `doctor --environment`: the environment and the dependencies it is missing, by name |
 | [Workspace file](docs/workspace-file.md) | One `oasis-workspace.toml` for every checkout |
 | [Path-free odoo.conf](docs/path-free-odoo-conf.md) | What oasis passes on the Odoo command line |
 | [Checkouts and worktrees](docs/checkouts-and-worktrees.md) | Checkout identity, databases per checkout, `worktree-init` |

@@ -21,7 +21,7 @@ Each checkout controls only its own Odoo server; the PostgreSQL service is one a
 - The database selector and Odoo's database manager (`/web/database/manager`) stay available by the user's choice (v0.20.0 L23): tests and quick checks use them without restarting the server with a database. oasis writes neither `list_db` nor `admin_passwd`, so the manager asks Odoo's default master password, and a database created there is outside oasis: no plan, no guard and no confirmation of `create-database` covers it.
 - A server started without `-d`/`--database` (or an abbreviation) whose `odoo.conf` names a `db_name` prints `WARNING: no database given (-d); Odoo will use odoo.conf's db_name (<name>).` to stderr before Odoo starts (with or without `--detach`, and through `restart` when no database is kept); the exit status and everything else are unchanged. A conf without `db_name`, or with `db_name = False` (as Odoo writes none), prints nothing. Batch runs (`--stop-after-init`) and informational options are not warned.
 - Before Odoo starts, `start` prints `oasis start: http://localhost:<port> (pid <pid>)` to stderr. `start --help` or `-h` alone prints oasis's help for `start` (`Usage: <entry point> start [--print-command] [--detach] [odoo options]`, v0.22.0); `--version`, and `--help` or `-h` with other options, go straight to Odoo: no port check, no record. There is no other way through `start` to odoo-bin's own help (`start -- --help` starts a server: nothing after `--` is an option).
-- `start --detach [odoo options]` starts the same server in the background: in a session of its own, stdin from `/dev/null`, stdout and stderr appended to the checkout's `server.log` (0600) in the compact log directory (`<logs>/<slug or main>/server.log`: `[tooling].logs`, else `logs` next to the workspace file; before 0.17.0, `dev/logs/odoo19/server.log`). It prints `pid=<pid> port=<port> log=<path>` and exits 0 once the server accepts connections on its HTTP interface: the address of `--http-interface` when given, else the `http_interface` of `odoo.conf`, and `127.0.0.1` when that is absent, empty, `0.0.0.0` or `::`. The record, the port rules, the one-server check and `stop` are the same. When the server exits meanwhile, its record is removed and `start` exits 1 with `Odoo exited at once with status <n>; the end of <log>:` followed by its last 20 lines. When nothing listens there within 30 s, the server is stopped (SIGTERM to its session, then SIGKILL 5 s later to every process of the server still running: the server first, then the members of its session and process group, and their descendants, scanned again for new ones as `stop --force` does, so a member that ignores SIGTERM or outlives the server does not stay), its record is removed and `start` exits 1 with `Odoo did not listen on <address>:<port> within 30 s and was stopped; the end of <log>:` followed by the same lines. `--detach` must be the first argument; it cannot be combined with `--stop-after-init` (exit 2). Without `--detach`, `start` is unchanged.
+- `start --detach [odoo options]` starts the same server in the background: in a session of its own, stdin from `/dev/null`, stdout and stderr appended to the checkout's `server.log` (0600) in the compact log directory (`<logs>/<slug or main>/server.log`: the series section's `logs`; before 0.17.0, `dev/logs/odoo19/server.log`). It prints `pid=<pid> port=<port> log=<path>` and exits 0 once the server accepts connections on its HTTP interface: the address of `--http-interface` when given, else the `http_interface` of `odoo.conf`, and `127.0.0.1` when that is absent, empty, `0.0.0.0` or `::`. The record, the port rules, the one-server check and `stop` are the same. When the server exits meanwhile, its record is removed and `start` exits 1 with `Odoo exited at once with status <n>; the end of <log>:` followed by its last 20 lines. When nothing listens there within 30 s, the server is stopped (SIGTERM to its session, then SIGKILL 5 s later to every process of the server still running: the server first, then the members of its session and process group, and their descendants, scanned again for new ones as `stop --force` does, so a member that ignores SIGTERM or outlives the server does not stay), its record is removed and `start` exits 1 with `Odoo did not listen on <address>:<port> within 30 s and was stopped; the end of <log>:` followed by the same lines. `--detach` must be the first argument; it cannot be combined with `--stop-after-init` (exit 2). Without `--detach`, `start` is unchanged.
 - `start ... --stop-after-init` (for example `start --stop-after-init -u <module> -d <database>`) is a batch run that serves nothing: no running-server or port check, no record, no banner, and like test runs a free `--http-port=<port>` and a distinct free second port (`--gevent-port=<port>` on 19.0, `--longpolling-port=<port>` on 15.0); an explicit port of either kind is passed as given, unchecked, and the other one is still added. It runs while this checkout's server serves; the database guards still apply.
 
 ## Restarting a server
@@ -46,19 +46,19 @@ Each checkout controls only its own Odoo server; the PostgreSQL service is one a
 ### Status as JSON
 
 `oasis status --json` (v0.16.0) prints one JSON object on one line: what is ready, what is missing and the
-next command to run. It only reads (the configuration, the environment's `pyvenv.cfg`, the locks,
+next command to run. It only reads (the configuration, the environment's `pyvenv.cfg` and Python,
 `docker compose ps` of the database service, this checkout's databases while the service runs, and the
 server record); it never starts the service, and it also runs in a checkout without a workspace file.
-A step it cannot read (a configuration or lock file it may not open, a worktree whose slug cannot be read)
+A step it cannot read (a configuration file it may not open, a worktree whose slug cannot be read)
 is not ready with the `detail` `unknown (<reason>)`, and the output is still one JSON object (exit 0).
-`status` without `--json` is unchanged.
+`status` without `--json` is unchanged. Since v0.22.0 it has no `locks` check (oasis keeps no locks): `ready`
+and `missing` never list it and `checks` has no `locks` key.
 
 ```json
-{"project": "/w/shop", "ready": ["workspace", "environment", "locks"],
+{"project": "/w/shop", "ready": ["workspace", "environment"],
  "missing": ["database_service", "databases", "server"],
  "checks": {"workspace": {"ready": true, "detail": "/w/shop/oasis-workspace.toml"},
-            "environment": {"ready": true, "detail": "/w/shop/.oasis/venv"},
-            "locks": {"ready": true, "detail": "current"},
+            "environment": {"ready": true, "detail": "/w/shop/.oasis/venv/19.0"},
             "database_service": {"ready": false, "detail": "stopped"},
             "databases": {"ready": false, "detail": "unknown while the database service is stopped"},
             "server": {"ready": false, "detail": "stopped"}},
@@ -67,9 +67,8 @@ is not ready with the `detail` `unknown (<reason>)`, and the output is still one
 
 | Check | Ready when | `next` when it is the first one missing |
 | --- | --- | --- |
-| `workspace` | the configuration loads (`detail`: the workspace file, or why not) | `setup --plan --json` without a workspace file, `doctor` when it does not load |
-| `environment` | the environment has a `pyvenv.cfg` and its Python | `bootstrap --apply` |
-| `locks` | `lock.sha256` matches (`detail`: `current`, `missing`, `stale`, `edited`, `unknown (<reason>)`) | `bootstrap --apply` (`doctor` for `edited` and `unknown`) |
+| `workspace` | the configuration loads (`detail`: the workspace file, or why not) | `setup --plan --json` without a workspace file and for a `workspace_version` 1 or 2 file (the plan of its [conversion](setup.md#converting-to-workspace_version-3), v0.22.0), `doctor` when it does not load |
+| `environment` | the environment has a `pyvenv.cfg` and an executable Python (`detail`: its directory) | `doctor`, whose fix says to create it with your own tool (uv or pip): oasis never creates one (v0.22.0; before, `bootstrap --apply`) |
 | `database_service` | `docker compose ps` shows it running, and healthy when it has a health check (`detail`: `running`, `starting`, `unhealthy`, `stopped`, `unknown (<reason>)`) | `setup-postgres`, which starts it (and waits until it is healthy), for `stopped` and `starting`; `doctor` for `unhealthy` and `unknown` |
 | `databases` | a development database of this checkout exists (`detail`: this checkout's managed databases, or `unknown (<reason>)`) | `create-database --plan --json`, the plan of the one command that creates a database: creating a database is the user's decision, its name included, so `next` is the plan that asks it ([The plan of a new database](dev-database.md#the-plan-of-a-new-database); before v0.20.0 it named `create-database <module> <dev_prefix>manual`, `install-module <module>` or an empty PostgreSQL database `<dev_prefix>manual`); `doctor` when they cannot be read |
 | `server` | this checkout's server runs (`detail`: `running pid <pid> port <port>`) | `start` |

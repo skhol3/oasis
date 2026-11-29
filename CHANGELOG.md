@@ -9,6 +9,118 @@ names) may still change in a minor release; every such change is listed here und
 
 ## [Unreleased]
 
+### Added
+
+- `workspace_version = 3`: one `[series."<x.y>"]` section per series with every key and path of that series in it
+  (`community`, optional `enterprise`, `environment`, `config`, `env_file`, `compose`, `addons_paths`,
+  `db_service`, `dev_prefix`, `test_prefix`, `logs`, `data_dir`; optional `requirements`, `test_database`,
+  `lint_rcfile`, `series_exceptions`). No series lives at the top level, no path is derived from where a file is or
+  defaulted, `{series}` is not replaced, and several sections without the checkout's series (no `odoo_version` in
+  `oasis-checkout.toml`, no module manifest of a configured series) are refused, naming `odoo_version`.
+- `setup` converts a `workspace_version` 1 or 2 file to version 3: the plan shows the whole new file (`convert
+  <file> from workspace_version <v> to workspace_version 3 ...`, JSON change kind `convert`), and `--apply` rewrites
+  that file only, after checking that every series and named environment resolves as before. Nothing is moved; the
+  machine file's `community` and `enterprise`, the old `logs` default and the `data_dir` Odoo uses today are written
+  out, and the dropped `python` keys are listed. It is the only plan setup offers for such a file.
+- `setup` asks every path of a new section as a question whose id is its key: `config`, `env_file`, `compose`,
+  `addons_paths`, `logs` and `data_dir` (`--answer <id>=<path>`, relative to the workspace or absolute),
+  recommended at `config/<x.y>/odoo.conf`, `config/<x.y>/.env`, `config/<x.y>/compose.yml`, `logs/<x.y>`,
+  `data/<x.y>` (under `.oasis/` in the clone), with `community` and `enterprise` (no recommended Enterprise) and
+  `environment` (`venv/<x.y>`). New question `db_port` (`--answer db_port=<port>`), asked only when docker cannot
+  tell which ports its containers publish.
+- `doctor --environment` lists the dependencies the environment is missing, by distribution name, never installing
+  them: Odoo's `requirements.txt` (markers evaluated for the environment's Python), the `runtime.in` and `dev.in` of
+  a section's `requirements` directory, and each module's `external_dependencies` (`python` and `bin`), read the way
+  the series' Odoo reads them (`manifest_names`, `manifest_python_markers` in `tools/odoo_versions.py`). New lines:
+  `PASS dependencies`, `FAIL missing_dependencies=<n>` with `missing:`, `missing_bin:` and `fix:` lines (an example
+  `uv pip install --python ...` and `python -m pip install ...` command), `FAIL dependencies=unchecked`, `SKIP
+  dependencies=no_environment`; `tools/dependencies.py` runs with the environment's Python (3.7 and later).
+- `doctor --environment` prints `PASS environment=<dir>` or `FAIL environment=missing|incomplete`, and `FAIL
+  missing_file=<path>` for each missing runtime file (`odoo-bin`, `odoo.conf`, the compose file, the env file),
+  each with its `fix:` line.
+
+### Changed
+
+- Contract change: every command but `setup` refuses a `workspace_version` 1 or 2 file (exit 2) with `<file> is
+  workspace_version <v>; oasis reads only workspace_version 3: run oasis --project <checkout> setup --plan to see
+  its conversion, then setup --apply.`; `doctor` reports it as `FAIL configuration` with `fix: oasis --project
+  <checkout> setup --plan`, `status --json` names `setup --plan --json`, and `policy` still runs. The README says
+  what a project configured before v0.22.0 runs.
+- Contract change: `setup` writes only `workspace_version = 3` and neither reads nor writes the machine file; the
+  answer `workspace_version=3` (opt-in during this release's development) is taken and changes nothing, and on a
+  version 3 file with no section to add it is refused (`<file> is already workspace_version 3: setup converts only
+  versions 1 and 2.`).
+- Contract change: the machine file (`$XDG_CONFIG_HOME/oasis/config.toml`, else `~/.config/oasis/config.toml`) is
+  read only by setup's conversion. `tools/config.py --origins` no longer prints `MACHINE_FILE` nor
+  `MACHINE_ENVIRONMENTS_DIR` (the origins are `workspace`, `checkout` or `derived`), and doctor's `*_from` lines no
+  longer show `machine:<file>`. The Gentle Shell guard still asks before an agent edits it, with the dialog note
+  `(the machine file: setup copies its Odoo source paths into a converted workspace file)`; the policy row *edit a
+  setting file* says why.
+- Contract change: the environment is the user's. The question `environment` takes a path, relative to the
+  workspace or absolute: an existing environment (a `pyvenv.cfg`, never run) or where the user will create one
+  (`not created: the environment <dir> (setup never creates one): create it with your own tool (uv or pip), then
+  run oasis --project <checkout> doctor`, also the first next step); an answer that starts with `~` or holds
+  `{series}` is refused. Named environments hold only `path`. `setup --apply` on an existing file no longer creates
+  a missing environment. `--plan --json`: `inferred.python` is gone and `inferred.environment.origin` is `from
+  --environment`, `from --answer environment`, `answered` or `open` (`existing` or `missing` for an existing
+  configuration).
+- Contract change: any Python passes. `doctor`'s `python` check passes any version (`FAIL python=missing` and
+  `FAIL python=unavailable` say to create or repair the environment with your own tool), `doctor --environment`
+  prints `PASS python_version=<x.y>` for any version instead of stopping with exit 2 on another one than the
+  declared one, `start` and the other Odoo commands no longer refuse it (`Python <x.y> is required; found <a.b>.`),
+  and `lint-module` targets the environment's own Python (`--py-version`) instead of requiring the declared one.
+- Contract change: `status --json` has no `locks` check, and a missing environment's `next` is `doctor` (it was
+  `bootstrap --apply`).
+- `setup` and `doctor` say who sets the database account: the plan's env file line ends with `unless <env file> is
+  created first with ODOO_DB_USER and ODOO_DB_PASSWORD set (setup then keeps them)` or says the account is kept, and
+  doctor's `env_file=missing` and `env_file=empty` fixes name the file and the variables to set, else `oasis setup
+  --apply`; no value is asked or printed.
+- `setup` no longer asks nor writes the `requirements` key (a section may set it: `doctor --environment` reads its
+  `runtime.in` and `dev.in`), and an existing section is never edited: doctor's `module_series` fix no longer names
+  `setup --answer series_exceptions=add --apply`.
+- Disposable runs, `gc --apply` and the trash take a filestore only from the section's `data_dir`; the `data_dir`
+  of `odoo.conf` is no longer read for it.
+- The policy reasons of `setup --apply` (`creates only the missing configuration; rebuildable`) and `doctor
+  --environment` (`checks the environment, the Odoo runtime and the database service; ...`).
+- CI's Odoo 15 job runs the tests of `tools/dev_users_runtime.py` and `tools/dependencies.py` with Python 3.8 and 3.9.
+
+### Removed
+
+- Contract change: `oasis bootstrap` and `oasis audit-dependencies`, their tool scripts and their policy rows
+  `bootstrap` and `audit-dependencies`: each exits 2 with `ERROR: Unsupported oasis command: <name>`. Create and sync
+  the environment with your own tool; `doctor --environment` names what it is missing.
+- Contract change: `setup --python`, `--config-dir` (a usage error) and the answer ids `python`, `python_ldap`,
+  `requirement:<name>` and `requirements` (refused as unknown); `--answer environment=create` is refused (`Invalid
+  answer create for environment: setup never creates an environment (v0.22.0); ...`). setup no longer creates an
+  environment (`uv venv`, `uv pip sync`), compiles locks, writes `runtime.in`, `dev.in`, `overrides.txt`, the locks,
+  `lock.sha256` or the `.oasis-created` mark, proposes python-ldap or module requirement overrides, warns about the
+  code's Python, sets `UV_LEGACY_TAR_BACKEND`, nor adopts a series folder, adds a section to, fills or writes a
+  version 1 or 2 file or the machine file. Files that exist are left alone. Its JSON `changes` never hold `compile`
+  nor `environment`.
+- Contract change: `doctor`'s `code_python` check (every `code_python` line) and `FAIL python=<found>
+  expected=<version>`.
+- Contract change: `doctor --environment`'s lines `file:<path>` and `missing_file:<path>` of the requirement files
+  and locks, `dependency_locks`, `virtualenv`, `virtualenv_prefix_mismatch`, `uv`, `package_compatibility`,
+  `locked_environment` (with `locked_packages`, `missing_package`, `version_mismatch`, `missing_packages`,
+  `version_mismatches`), `dependency_audit`, and `SKIP locked_environment=use_--full` and `SKIP
+  dependency_audit=use_--full`.
+- `tools/locks.py`, `tools/known_problems.py`, `tools/code_python.py`, `tools/check_environment.py`,
+  `tools/audit_dependencies.py`, `tools/environment_origin.py` and the `ldap_override` key of `tools/odoo_versions.py`.
+
+### Fixed
+
+- `setup` no longer proposes a port that a stopped container, or one docker restarts later, publishes (`docker ps
+  -aq` and `docker inspect` of their port bindings); it never starts docker, and when docker's socket would start
+  it on demand, or docker does not answer, the plan says the port is unchecked and asks `db_port` (v0.21.0 field
+  run).
+- `doctor` proposes `recreate-postgres-volume` only when a running container of the checkout's compose project
+  publishes the port `odoo.conf` connects to; when another container or process holds it, the fix names it and
+  the port to change (v0.21.0 field run).
+- `restart` dropped the running server's `--dev` features: without `--dev` it now keeps them (other options are
+  passed only when given; v0.21.0 field run).
+- `oasis start --help` (or `-h`) alone printed odoo-bin's help; it prints oasis's usage and help (with other
+  options, such as `--version`, they still reach odoo-bin).
+
 ## [0.21.0] - 2026-11-28
 
 ### Removed

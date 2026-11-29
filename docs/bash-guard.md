@@ -183,11 +183,14 @@ the database namespace, and the environment)`. An `oasis-checkout.toml` below a 
 (`addons/x/oasis-checkout.toml`) or outside any Odoo project is never read and does not ask; a bash
 write whose target the text does not tell (`> "$ROOT"/oasis-checkout.toml`) counts by its name.
 
-The [machine file](workspace-file.md#machine-file) is in the same tier, because it holds the Odoo
-source paths every project on the machine uses: `$XDG_CONFIG_HOME/oasis/config.toml` (when that
-variable is absolute) and `~/.config/oasis/config.toml` in any case, from any session directory.
-Its dialog says `(the machine file: it holds the Odoo source paths)`; a bash write whose target the
-text does not tell counts when it ends in `oasis/config.toml`.
+The [machine file](workspace-file.md#machine-file) is in the same tier. Since v0.22.0 no command reads
+it but `oasis setup`, whose conversion of a `workspace_version` 1 or 2 file copies its Odoo source paths
+into the new workspace file: an edit the user did not ask for would steer the source every converted
+project then uses, so it stays a setting file while an old workspace file may still be converted.
+It counts at `$XDG_CONFIG_HOME/oasis/config.toml` (when that variable is absolute) and
+`~/.config/oasis/config.toml` in any case, from any session directory. Its dialog says `(the machine
+file: setup copies its Odoo source paths into a converted workspace file)`; a bash write whose target
+the text does not tell counts when it ends in `oasis/config.toml`.
 
 These edits always reach the dialog: `allow` does not cover them, so an agent cannot change its own
 permission, a checkout's database namespace or the Odoo source without the user, and without a UI

@@ -50,6 +50,6 @@ export const POLICY: readonly PolicyEntry[] = [
   {"operation": "dropdb", "tier": "C", "kind": "program", "reason": "in an Odoo project it bypasses the database prefix guards: use drop-database", "example": "dropdb x", "confirm": null},
   {"operation": "psql", "tier": "C", "kind": "program", "reason": "in an Odoo project it bypasses the database prefix guards: use the oasis commands", "example": "psql -l", "confirm": null},
   {"operation": "create a branch", "tier": "B", "kind": "action", "reason": "adds a branch to the person's repository", "example": null, "confirm": null},
-  {"operation": "edit a setting file", "tier": "B", "kind": "action", "reason": "the files that hold [tooling].agent_destructive, a checkout's oasis-checkout.toml and the machine file change the agent's own permission, a database namespace or the Odoo source", "example": null, "confirm": null},
+  {"operation": "edit a setting file", "tier": "B", "kind": "action", "reason": "the files that hold [tooling].agent_destructive, a checkout's oasis-checkout.toml and the machine file (setup copies its Odoo source paths into a converted workspace file) change the agent's own permission, a database namespace or the Odoo source", "example": null, "confirm": null},
   {"operation": "type a password", "tier": "C", "kind": "action", "reason": "only when the person wants their own; no oasis workflow needs one", "example": null, "confirm": null},
 ];
