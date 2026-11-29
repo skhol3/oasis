@@ -160,7 +160,7 @@ touched.
 │   │   ├── .env                   the generated database account: ODOO_DB_USER, ODOO_DB_PASSWORD (0600)
 │   │   ├── odoo.conf              path-free and password-free: db_user and db_password empty (0600)
 │   │   ├── compose.yml            PostgreSQL 17 on 127.0.0.1, the port odoo.conf connects to
-│   │   └── requirements/          runtime.in, dev.in, runtime.txt, dev.txt, lock.sha256
+│   │   └── requirements/          named by the workspace file only: setup creates nothing there (v0.22.0)
 │   ├── data/                      Odoo data directory (filestores)
 │   ├── logs/                      compact runs: main/, then one folder per worktree slug
 │   └── venv/                      the Python 3.12 environment
@@ -283,7 +283,7 @@ steps write [the example tree](#the-example-tree); any other folders work the sa
 | Odoo source of the series | Asks once, writes the machine file | [Step 1](#steps) |
 | Workspace file | Writes it without a source; excludes it from git in the clone | [Step 2](#steps) |
 | `odoo.conf`, compose file, environment file | Path-free, one free port for both, names only | [Step 3](#steps) |
-| Requirement inputs and locks | `runtime.in`, `dev.in`; no lock compiled (v0.22.0) | [Step 4](#steps) |
+| Requirement inputs and locks | Nothing (v0.22.0): it writes the `requirements` key only, no `runtime.in`, `dev.in`, `overrides.txt` or lock, and leaves existing ones alone | [Step 4](#steps) |
 | Python environment | Asks its path only; you create it (v0.22.0) | [Step 5](#steps) |
 
 ### Steps
@@ -406,7 +406,9 @@ create a development database.
   `path` of a named environment) and used as written. An absolute addon root is the same folder
   for every checkout.
 - `~` and `$HOME` are not expanded: TOML values are taken literally, so `'~/odoo/19.0/source/odoo'`
-  is a folder named `~` inside the workspace directory. Write the full path.
+  is a folder named `~` inside the workspace directory. Write the full path. For the same reason
+  `setup` refuses an environment answer that starts with `~` or holds `{series}` and names the path to
+  answer instead ([An existing environment](setup.md#an-existing-environment)).
 - An empty value, or one that is not a string, is refused with `Invalid tooling path: <key>.`
 
 The example tree's paths, written the other way round (the same folders):

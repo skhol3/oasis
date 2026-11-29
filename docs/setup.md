@@ -200,8 +200,7 @@ set, pin a version of that package that has a wheel in `overrides.txt`.
 | `odoo.conf` | Path-free (no `addons_path`, no `data_dir`; see [Path-free odoo.conf](path-free-odoo-conf.md)): `db_host = 127.0.0.1`, the `db_port` of the compose file, `db_user` and `db_password` empty: Odoo gets the [database account](#the-database-account) of the environment file. Mode 0600. |
 | Compose file | `name: oasis-<name>-<6 hex of the workspace directory>` and the PostgreSQL service (`postgres:<postgres_default>` of the series in `tools/odoo_versions.py`: `postgres:17` on 19.0) with the variables oasis uses, published on `127.0.0.1` on the [port](#one-port-for-odooconf-and-the-compose-file) `odoo.conf` connects to. |
 | Environment file | The [database account](#the-database-account): `ODOO_DB_USER=oasis_<name>` and a random `ODOO_DB_PASSWORD`, or the `db_user` and `db_password` a kept `odoo.conf` sets; mode 0600. The password is never printed. A kept environment file gets the account in the variables it leaves empty, every other byte kept; a kept `odoo.conf` whose account it holds loses those two lines ([The database account](#the-database-account)). |
-| `runtime.in`, `dev.in` | `-r <community>/requirements.txt`, then what the series needs that those requirements do not list (`runtime_requirements` in `tools/odoo_versions.py`: nothing on 19.0, `setuptools<81` on 15.0, [below](#odoo-150-requirements)); `-c runtime.txt` and `-r runtime.in`, to which you add your development tools. With an adopted series folder that holds `requirements-extra.txt`, `runtime.in` also includes it ([Another Odoo series](#the-projects-requirement-files)). |
-| `overrides.txt` | With an adopted series folder that holds `requirements-overrides.txt`: `-r <that file>`, given to `uv pip compile` as `--override` ([Another Odoo series](#the-projects-requirement-files)). |
+| Requirements directory | Nothing (v0.22.0): the workspace file names it (the `requirements` key), and setup creates neither the directory nor a file in it. Nothing reads `runtime.in`, `dev.in` or `overrides.txt` since v0.22.0, so setup no longer writes them; the ones that exist are left as they are, with no plan line. |
 | Locks | Nothing (v0.22.0): setup compiles no lock. |
 | Environment | Nothing (v0.22.0): the configuration names the [environment you give](#an-existing-environment), which you create with your own tool when it does not exist; setup never creates, syncs or changes it. |
 | `logs`, `data_dir` | The directories (mode 0700). |
@@ -354,8 +353,8 @@ that series' files, next to the other series and without touching them:
   files: <folder>, <folder>; pass --config-dir <dir>.`).
 - The missing files as for any checkout ([What it creates](#what-it-creates-and-what-it-keeps)), with
   the series' values: the compose file with its `postgres_default` (`postgres:14` on 15.0) on a free port
-  that no other series of the workspace uses, its own compose project (`oasis-<name><major>-...`), the
-  requirement inputs of its source (on 15.0 with `setuptools<81`, [below](#odoo-150-requirements)).
+  that no other series of the workspace uses, its own compose project (`oasis-<name><major>-...`); no
+  requirement file (v0.22.0).
 - A kept `odoo.conf` or compose file of the series that uses a port another series of the workspace
   uses (its `odoo.conf`'s `db_port`, 5432 without one, or the port its compose file publishes) is
   refused before anything is written, since setup never edits a kept file and `doctor` fails two
@@ -367,7 +366,7 @@ that series' files, next to the other series and without touching them:
 - Named `[environments]` need only a `path` (v0.22.0; a `python` an older setup wrote is still read):
   a `default` path with `{series}` gives the series its own environment, and the section sets no
   `environment`; a path without `{series}` recommends `<path>-<x.y>`.
-- The project's requirement files: see [below](#the-projects-requirement-files).
+- The project's requirement files are left alone: see [below](#the-projects-requirement-files).
 - The workspace file and the machine file are edited first. A failed verification gives them back their
   bytes (their modes are kept) and removes every file and directory setup created.
 
@@ -426,7 +425,7 @@ adopt <corpus-cafe>/config/odoo-15 (found): odoo.conf, compose.yml, .env
 kept <corpus-cafe>/config/odoo-15/odoo.conf
 kept <corpus-cafe>/config/odoo-15/compose.yml
 kept <corpus-cafe>/config/odoo-15/.env
-create <corpus-cafe>/config/odoo-15/requirements/runtime.in: -r <15.0 source>/requirements.txt, setuptools<81
+create <corpus-cafe>/logs/15.0/
 ...
 not created: the environment <corpus-cafe>/environments/corpus-cafe-15.0 (setup never creates one): create it with your own tool (uv or pip), then run oasis --project <checkout> doctor
 ```
@@ -441,43 +440,21 @@ The 19.0 checkouts keep `config/odoo.conf`, `cc_dev_` and their environment; `do
   3.12). Older Odoo 15 pins, such as `reportlab` 3.5.59 and `gevent` 21.8.0, have no wheels for later
   Pythons and their sources may not build with a current compiler.
 - Odoo 15 imports `pkg_resources` without listing `setuptools`, which provides it: an environment uv
-  creates has no `setuptools`, and `uv pip sync` removes it from an environment that has it, so Odoo stops
-  with `No module named 'pkg_resources'`. A new 15.0 `runtime.in` therefore requires it, with a comment,
-  after the Odoo requirements:
-
-  ```text
-  # Odoo 15.0 imports pkg_resources without listing setuptools, which provides it: an environment uv creates has none and uv pip sync would remove it; setuptools advises <81 to keep pkg_resources.
-  setuptools<81
-  ```
-
-  The plan line says `create <requirements>/runtime.in: -r <source>/requirements.txt, setuptools<81`. A
-  kept `runtime.in` is not changed: add the two lines yourself, then `bootstrap --apply` compiles the
-  locks again (they are stale once `runtime.in` changes).
+  creates has no `setuptools`, so Odoo stops with `No module named 'pkg_resources'`. Install
+  `setuptools<81` in the environment yourself (setuptools advises `<81` to keep `pkg_resources`); setup
+  writes no `runtime.in` for it since v0.22.0.
 - On a machine with OpenLDAP 2.6, the `python-ldap==3.4.0` that Odoo 15 pins does not build from source:
   it links `-lldap_r`, a library OpenLDAP 2.6 no longer has. Install `python-ldap==3.4.4` in the
   environment instead (setup asks nothing about it since v0.22.0).
 
 ### The project's requirement files
 
-An adopted series folder (found, or `--config-dir`) may hold the project's own requirement files, which
-setup references and never copies or edits:
-
-- `requirements-extra.txt`, the packages the project's modules need besides Odoo's: a new `runtime.in`
-  includes it after the Odoo requirements, with `-r <path>` relative to the requirements directory
-  (`-r ../requirements-extra.txt` for `<folder>/requirements/`; absolute when either is outside the
-  workspace directory).
-- `requirements-overrides.txt`, pins that replace Odoo's (an older `cryptography` for an older Python, for
-  example): setup creates `<requirements>/overrides.txt` with `-r ../requirements-overrides.txt`, and
-  every compile of that directory by `bootstrap` passes it to `uv pip compile` as `--override
-  overrides.txt` (uv reads the nested `-r`). `lock.sha256` records `overrides.txt`, so adding, changing or
-  removing it makes the locks stale ([Dependency locks](checking-environment.md#dependency-locks)).
-
-The plan names them in the `adopt` line, then `create <requirements>/runtime.in: -r <source>/requirements.txt,
--r ../requirements-extra.txt` (on 15.0 `-r <source>/requirements.txt, setuptools<81, -r ../requirements-extra.txt`)
-and `create <requirements>/overrides.txt: -r ../requirements-overrides.txt (uv pip
-compile --override)`. A `runtime.in` or `overrides.txt` that exists is kept as it is. `lock.sha256` records
-`runtime.in` and `overrides.txt`, not the files they include: after you change `requirements-extra.txt` or
-`requirements-overrides.txt`, move `lock.sha256` away and run `bootstrap --apply` to compile the locks again.
+An adopted series folder (found, or `--config-dir`) may hold the project's own requirement files, such as
+`requirements-extra.txt` (the packages the project's modules need besides Odoo's) and
+`requirements-overrides.txt` (pins that replace Odoo's, an older `cryptography` for an older Python, for
+example). Since v0.22.0 setup neither names nor references them: it writes no `runtime.in` or `overrides.txt`
+that would include them, and the `adopt` line lists only the series' own files. Install what they list in
+the environment with your own tool; setup never copies, edits or reads them.
 
 For example, the corpus-cafe 15.0 runtime above is an environment the user built before oasis,
 `billing-o15` (Python 3.8), with `config/odoo-15/requirements-extra.txt` (the packages of its
@@ -505,19 +482,17 @@ add [series."15.0"] to <corpus-cafe>/oasis-workspace.toml:
   logs = 'logs/15.0'
   data_dir = 'data/15.0'
   series_exceptions = ['report_xlsx']
-adopt <corpus-cafe>/config/odoo-15 (found): odoo.conf, compose.yml, .env, requirements-extra.txt, requirements-overrides.txt
+adopt <corpus-cafe>/config/odoo-15 (found): odoo.conf, compose.yml, .env
 kept <corpus-cafe>/config/odoo-15/odoo.conf
 kept <corpus-cafe>/config/odoo-15/compose.yml
 kept <corpus-cafe>/config/odoo-15/.env
-create <corpus-cafe>/config/odoo-15/requirements/runtime.in: -r <15.0 source>/requirements.txt, setuptools<81, -r ../requirements-extra.txt
-create <corpus-cafe>/config/odoo-15/requirements/dev.in: -c runtime.txt, -r runtime.in
-create <corpus-cafe>/config/odoo-15/requirements/overrides.txt: -r ../requirements-overrides.txt (uv pip compile --override)
 create <corpus-cafe>/logs/15.0/
 create <corpus-cafe>/data/15.0/
 kept the environment <environments>/billing-o15
 ```
 
-The environment is used as it is: setup writes no `python` for it and never runs it.
+The environment is used as it is: setup writes no `python` for it and never runs it. The project's two
+requirement files stay as they are, named nowhere.
 
 ### An existing environment
 
@@ -532,6 +507,11 @@ what is missing.`):
   recommended at its place in the layout: `.oasis/venv` in the clone, `venv` elsewhere, `<environments>/<name>`
   with the machine file's `environments`, `<environment>-<x.y>` for a new series section, `venv/<x.y>`
   (`.oasis/venv/<x.y>`) for [workspace_version 3](#writing-workspace_version-3).
+- The path is written as given and nothing expands `~` or replaces `{series}` in it (TOML values are taken
+  literally), so an answer that starts with `~` or holds `{series}` is refused, naming the path to answer:
+  `Invalid answer ~/venv for environment: setup writes the path as given and nothing expands ~: answer
+  /home/you/venv, or a path relative to <workspace directory>.` and `Invalid answer envs/{series} for
+  environment: setup writes the path as given and nothing replaces {series}: answer envs/19.0.`
 - An existing path must be a Python environment, a directory with a `pyvenv.cfg` (`The environment <dir> is
   not a Python environment (no pyvenv.cfg): answer an existing environment, or a path where none exists
   yet.`); whatever its Python, it is written as a path only (no `python` key, no named environment). The plan

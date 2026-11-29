@@ -16,7 +16,8 @@ HELP = USAGE + '''
 
 Lint one whole module from the configured project addon roots.
 Requires tooling.lint_rcfile and the configured isolated Python environment
-with pylint and pylint-odoo supporting the declared Odoo version.
+with pylint and pylint-odoo supporting the declared Odoo version; pylint
+targets the environment's own Python, whatever its version (--py-version).
 The rcfile and plugins must be trusted and their paths authorized.
 Odoo/Python targets and no-persistence override rcfile settings; rules do not.
 No package installs, service/database operations or automatic fixes.
@@ -104,10 +105,10 @@ def main():
             installed = json.loads(probe.stdout)
         except (ValueError, TypeError):
             return fail('Unable to inspect project lint dependencies.')
-        if not isinstance(installed, dict):
+        # v0.22.0 S5: the environment's Python is the user's choice, never compared with a declared one.
+        if not isinstance(installed, dict) or not isinstance(installed.get('python'), str) or not re.fullmatch(
+                r'[0-9]+\.[0-9]+', installed['python']):
             return fail('Unable to inspect project lint dependencies.')
-        if installed.get('python') != tooling['python_version']:
-            return fail('Lint requires the declared Python 3.12.')
         prefix = installed.get('prefix')
         if (not isinstance(prefix, str) or Path(prefix).resolve() != Path(values['PROJECT_ENVIRONMENT'])
                 or prefix == installed.get('base_prefix')):
@@ -119,7 +120,7 @@ def main():
             return fail(f"Installed pylint-odoo does not support Odoo {tooling['version']}.")
         argv = [python, '-I', '-B', '-m', 'pylint', '--rcfile=' + str(rcfile),
                 '--valid-odoo-versions=' + tooling['version'],
-                '--py-version=' + tooling['python_version'], '--persistent=no', '--', str(module)]
+                '--py-version=' + installed['python'], '--persistent=no', '--', str(module)]
         os.chdir(root)
         os.execve(python, argv, env)
     except config.InvalidConfig as exc:

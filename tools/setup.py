@@ -30,12 +30,10 @@ v0.22.0 S5: setup only asks which environment a series uses (the question enviro
 environment_question): a path relative to the workspace directory or absolute, recommended at its place in the
 layout; an existing path must be a Python environment (a directory with pyvenv.cfg, never run), a path where none
 exists yet is written as given and the plan says to create it with the user's own tool. setup never creates,
-syncs or changes an environment, never chooses a Python and compiles no lock. The project's own requirement
-files in an adopted series folder (requirements-extra.txt, requirements-overrides.txt) are referenced, never
-copied or edited: runtime.in includes the first with -r after Odoo's requirements, and
-<requirements>/overrides.txt includes the second. A new runtime.in also requires what the series needs that its
-source's requirements do not list (v0.15.0 S9: odoo_versions.py runtime_requirements, setuptools<81 on 15.0),
-before the project's own.
+syncs or changes an environment, never chooses a Python and compiles no lock. An answer that starts with ~ or holds
+{series} is refused: setup writes the path as given and nothing expands either. It writes the requirements key and
+no file under it: runtime.in, dev.in and overrides.txt, which nothing reads since v0.22.0 T6, are no longer
+created, and the ones that exist are left alone.
 
 Without a terminal the environment is an open question with a recommended answer until answered (v0.20.0 S1: the
 field run saw an agent's plan choose it silently). Every question comes before any change: end of input refuses
@@ -78,10 +76,6 @@ SOURCE_OPTIONS = ('--community', '--enterprise', '--no-enterprise')
 # option accepted then.
 SECTION_OPTIONS = ('--exception', '--config-dir')
 SERIES_PLAN_OPTIONS = (*PLAN_OPTIONS, '--environment', *SOURCE_OPTIONS, *SECTION_OPTIONS)
-# The project's own requirement files that an adopted series folder may hold (S7): its extra requirements
-# (runtime.in includes them with -r) and its pins that replace Odoo's (overrides.txt includes them).
-PROJECT_REQUIREMENTS = ('requirements-extra.txt', 'requirements-overrides.txt')
-OVERRIDES = 'overrides.txt'
 # The environment of a series (v0.22.0 S5): setup never creates one; the plan and the next steps say who does.
 ENVIRONMENT_MISSING = ('not created: the environment {environment} (setup never creates one): create it with your own '
                        'tool (uv or pip), then run {program} --project {root} doctor')
@@ -196,17 +190,6 @@ services:
 volumes:
   db:
 '''
-RUNTIME_IN = '# Written by oasis setup: the requirements of the Odoo source.\n-r {source}/requirements.txt\n'
-DEV_IN = ('# Written by oasis setup: the runtime requirements within their lock; add development tools '
-          'below.\n-c runtime.txt\n-r runtime.in\n'
-          '# HttpCase browser tests (tours) need it: without it Odoo skips them and the run still passes.\n'
-          'websocket-client\n')
-# What the series needs that its source's requirements do not list (odoo_versions.py runtime_requirements,
-# v0.15.0 S9): each below a comment with its reason.
-RUNTIME_SERIES = '# {reason}\n{requirement}\n'
-RUNTIME_EXTRA = "# The project's own requirements (oasis setup found them in the series folder).\n-r {extra}\n"
-OVERRIDES_TXT = ("# Written by oasis setup: the project's pins that replace Odoo's, given to uv pip compile as "
-                 '--override for runtime.txt and dev.txt.\n-r {overrides}\n')
 HELP = '''
 Sets up the checkout (--project, else the git top level of the current directory) for oasis.
 Without --apply it prints the plan and changes nothing; --plan asks for that plan explicitly and
@@ -226,14 +209,15 @@ can never apply. With --apply it creates only what is missing and keeps everythi
   - a path-free, password-free odoo.conf, a compose file with the PostgreSQL service, the environment
     file with the generated account (ODOO_DB_USER oasis_<name> and a random ODOO_DB_PASSWORD, or the
     db_user and db_password a kept odoo.conf sets; mode 0600, never printed), which the service and
-    every Odoo command read, runtime.in (the source's requirements, and what the series needs besides
-    them: setuptools<81 on 15.0) and dev.in; a kept environment file gets the account in the variables it
+    every Odoo command read; a kept environment file gets the account in the variables it
     assigns an empty value, every other byte kept, mode 0600 (one that assigns neither is left unchanged,
     with a WARN line);
   - the move of a kept odoo.conf's db_user and db_password to the environment file: removed from odoo.conf
     (those lines only) when the environment file holds the same values; otherwise a WARN line, and both
     files are kept.
-It never creates, syncs or changes the Python environment and compiles no lock.
+It never creates, syncs or changes the Python environment and compiles no lock. It writes the
+requirements key and creates nothing under it (no runtime.in, dev.in or overrides.txt; existing ones are
+left alone).
 The series comes from the module manifests (<series>.x.y.z), else from the machine file's single series,
 else --series. It ends with the next steps; the database service step is setup-postgres, which names
 no env file (an agent harness may refuse a command that names one).
@@ -247,16 +231,15 @@ which is adopted: the data_dir its kept odoo.conf sets becomes the section's dat
 logs/<folder name> next to the folder's parent (logs/odoo-15 for config/odoo-15) its logs; otherwise
 they go to <data_dir>/<x.y> and <logs>/<x.y>. --exception (repeatable) writes series_exceptions. A
 kept odoo.conf or compose file on a port another series of the workspace uses is refused; a failed verification then
-undoes every change, the workspace file's included. When that folder holds requirements-extra.txt or
-requirements-overrides.txt, a new runtime.in includes the first after the Odoo requirements and a new
-requirements/overrides.txt includes the second; those files are never copied or edited.
+undoes every change, the workspace file's included.
 
 The Python environment of a new workspace or a new series section is the question environment,
 --environment <path> (or --answer environment=<path>): a path relative to the workspace directory or
 absolute, recommended at its place in the layout (<layout>venv, <environments>/<name> with the machine
 file's environments, <environment>-<x.y> for a new series section, <layout>venv/<x.y> for workspace_version 3).
 An existing path must be a Python environment (a directory with pyvenv.cfg; never run, whatever its Python);
-another one is refused. A path where nothing exists yet is written as given: the plan and the next steps say
+another one is refused, and so is an answer that starts with ~ or holds {series} (the path is written as given
+and nothing expands either). A path where nothing exists yet is written as given: the plan and the next steps say
 to create the environment with your own tool (uv or pip), then run doctor. Without a terminal and without an
 answer it is an open question; on one Enter takes the recommended path. End of input or Ctrl-C at a question
 changes nothing (exit 2 or 130).
@@ -659,17 +642,26 @@ def suggested_source(root: Path, series: str) -> Path | None:
     return None
 
 
-def environment_answer(answer: str, directory: Path) -> str:
+def environment_answer(answer: str, directory: Path, series: str) -> str:
     """The environment of a series as the workspace file writes it (v0.22.0 S5): one path, relative to the workspace
     directory directory as given, or absolute (written relative when it is below directory). An existing path must
     be a Python environment, a directory with pyvenv.cfg (read for nothing, never run: any Python is the user's
     choice); a path where nothing exists yet is the one the user will create. create, the answer that made setup
-    create one before v0.22.0, is refused."""
+    create one before v0.22.0, is refused, and so are ~ and {series}: the path is written as given and nothing expands
+    them (config.py), so the plan names the path the user means."""
     if answer == 'create':
         raise Refused(ENVIRONMENT_CREATE)
     if not answer or '\x00' in answer or '\n' in answer:
         raise Refused(f'Invalid answer {answer} for environment: answer one path (relative to {directory}, or '
                       'absolute).')
+    refused = f'Invalid answer {answer} for environment: setup writes the path as given and nothing '
+    if answer.startswith('~'):
+        home = os.path.expanduser(answer)
+        raise Refused(refused + f'expands ~: answer {home if home != answer else "an absolute path"}, or a path '
+                                f'relative to {directory}.')
+    if config.SERIES_PLACEHOLDER in answer:
+        raise Refused(refused + f'replaces {config.SERIES_PLACEHOLDER}: answer '
+                                f'{answer.replace(config.SERIES_PLACEHOLDER, series)}.')
     path = Path(os.path.normpath(directory / answer))
     if os.path.lexists(path) and not (path / 'pyvenv.cfg').is_file():
         raise Refused(f'The environment {path} is not a Python environment (no pyvenv.cfg): answer an existing '
@@ -689,10 +681,11 @@ def environment_question(options: dict, questions: 'Questions', series: str, dir
                 'options': [{'value': recommended, 'label': 'the recommended layout'}], 'recommended': recommended,
                 'flag': '--environment <path>'}
     if '--environment' in options:
-        value, origin = environment_answer(options['--environment'], directory), questions.flag_origin('--environment')
+        value = environment_answer(options['--environment'], directory, series)
+        origin = questions.flag_origin('--environment')
         questions.met(question, options['--environment'], origin)
         return value, origin
-    return questions.path(question, lambda answer: environment_answer(answer, directory))
+    return questions.path(question, lambda answer: environment_answer(answer, directory, series))
 
 
 def development_choice(questions: Questions, workspace: Path) -> bool:
@@ -1583,8 +1576,7 @@ def series_section(document, workspace, series, exceptions, sources, environment
         files['compose'] = compose
         held = [(key, item) for key, item in files.items()
                 if ((adopted / item).is_dir() if key == 'requirements' else (adopted / item).is_file())]
-        listed = [*(item + ('/' if key == 'requirements' else '') for key, item in held),
-                  *(name for name in PROJECT_REQUIREMENTS if (adopted / name).is_file())]
+        listed = [item + ('/' if key == 'requirements' else '') for key, item in held]
         lines.append(f'adopt {adopted} ({origin}): ' + (', '.join(listed) or 'no files yet'))
         for key, item in files.items():
             if key in dict(held) or not varies(key):
@@ -1778,11 +1770,11 @@ def section_sources(questions: Questions, workspace: Path, target, sources, orig
 
 
 def section_plan(root: Path, workspace: Path, document: dict, base: Path, values: dict, actions: list,
-                 questions: Questions, environment_origin: str, folder=None) -> dict:
+                 questions: Questions, environment_origin: str) -> dict:
     """The plan of a new series section appended to workspace (document its checked contents), the guard checked."""
     guarded(values)
     plan = {'root': root, 'workspace': workspace, 'values': values, 'lines': questions.lines, 'actions': actions,
-            'created': set(), 'new': False, 'taken': series_ports(document, workspace), 'project_requirements': folder,
+            'created': set(), 'new': False, 'taken': series_ports(document, workspace),
             'questions': questions, 'environment_origin': environment_origin}
     gaps(plan, base, set())
     return plan
@@ -1801,7 +1793,7 @@ def series_plan(root, kind, options, questions, workspace, machine, target, line
     community, enterprise, source_origin, machine_lines, machine_actions, environments = choose_sources(
         root, series, options, machine, questions)
     section_sources(questions, workspace, target, (community, enterprise), source_origin, machine_lines)
-    section, adoption, folder, recommended, shared = series_section(document, workspace, series, exceptions,
+    section, adoption, _adopted, recommended, shared = series_section(document, workspace, series, exceptions,
                                                                     (community, enterprise), environments, options)
     environment, environment_origin = environment_question(options, questions, series, workspace.parent, recommended)
     # An environment the series gets anyway (the default series', or its {series} path) is left out of the section.
@@ -1822,7 +1814,7 @@ def series_plan(root, kind, options, questions, workspace, machine, target, line
         raise Refused(str(exc)) from exc
     lines += [*workspace_lines, *adoption]
     return section_plan(root, workspace, document, base, values, [*machine_actions, ('extend', workspace, raw, new)],
-                        questions, environment_origin, folder)
+                        questions, environment_origin)
 
 
 def section_exceptions(questions: Questions, root: Path, series: str, workspace: Path, addons, exceptions) -> list[str]:
@@ -2280,36 +2272,8 @@ def gaps(plan: dict, directory: Path, planned: set):
         if moved is not None:
             lines.extend(moved[0])
             actions.extend(moved[1])
-    requirements = Path(values['REQUIREMENTS_DIR'])
-    source = Path(values['ODOO_SOURCE'])
-    if not (requirements / 'runtime.in').exists() and not (source / 'requirements.txt').is_file():
-        raise Refused(f'Cannot write {requirements / "runtime.in"}: {source / "requirements.txt"} does not exist.')
-    # The project's own requirement files in an adopted series folder (S7), referenced from the
-    # requirements directory: relative when both are in the workspace directory, else absolute.
-    folder = plan.get('project_requirements')
-    extra, overrides = (folder / name if folder is not None and (folder / name).is_file() else None
-                        for name in PROJECT_REQUIREMENTS)
-
-    def included(path: Path) -> str:
-        inside = path.is_relative_to(directory) and requirements.is_relative_to(directory)
-        return os.path.relpath(path, requirements) if inside else str(path)
-    needed = config.versions().capability(series, 'runtime_requirements')
-    target = requirements / OVERRIDES
-    create(requirements / 'runtime.in',
-           RUNTIME_IN.format(source=source)
-           + ''.join(RUNTIME_SERIES.format(requirement=requirement, reason=reason) for requirement, reason in needed)
-           + (RUNTIME_EXTRA.format(extra=included(extra)) if extra else ''),
-           0o644,
-           f'create {requirements / "runtime.in"}: -r {source}/requirements.txt'
-           + ''.join(f', {requirement}' for requirement, _reason in needed)
-           + (f', -r {included(extra)}' if extra else ''), 'inputs')
-    create(requirements / 'dev.in', DEV_IN, 0o644,
-           f'create {requirements / "dev.in"}: -c runtime.txt, -r runtime.in', 'inputs')
-    if overrides is not None:
-        create(target, OVERRIDES_TXT.format(overrides=included(overrides)), 0o644,
-               f'create {target}: -r {included(overrides)} (uv pip compile --override)', 'inputs')
-    elif os.path.lexists(target):
-        lines.append(f'kept {target}')
+    # The requirements directory is the user's (v0.22.0 T6: nothing reads runtime.in, dev.in or overrides.txt): its
+    # key is written, nothing is created under it and what it holds is left alone.
     for key in ('LOGS_DIR', 'DATA_DIR'):
         if values[key] and (key != 'LOGS_DIR' or plan.get('logs_set', True)):
             path = Path(values[key])

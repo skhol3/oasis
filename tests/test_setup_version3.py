@@ -98,8 +98,7 @@ class Version3SetupTests(unittest.TestCase):
     def plan_lines(self, port, directory, paths, environment):
         """The plan of a new version 3 workspace in directory with the paths answered."""
         workspace = directory / 'oasis-workspace.toml'
-        conf, compose, env, requirements = (directory / paths[key] for key in ('config', 'compose', 'env_file',
-                                                                               'requirements'))
+        conf, compose, env = (directory / paths[key] for key in ('config', 'compose', 'env_file'))
         lines = [f'checkout: {self.checkout} (main)', 'series: 19.0 (from the module manifests)',
                  f'community: {self.source} (from --community)', 'enterprise: none (from --no-enterprise)',
                  f'workspace: {directory} (new)', f'create {workspace} (mode 0600):',
@@ -112,8 +111,6 @@ class Version3SetupTests(unittest.TestCase):
                   f'create {compose}: PostgreSQL 17 (postgres:17) as service db on 127.0.0.1:{port}, compose project '
                   f'{self.compose_name(directory)}',
                   test_setup.generated_account(env),
-                  f'create {requirements / "runtime.in"}: -r {self.source}/requirements.txt',
-                  f'create {requirements / "dev.in"}: -c runtime.txt, -r runtime.in',
                   f'create {(directory / paths["logs"]).resolve()}/', f'create {(directory / paths["data_dir"]).resolve()}/',
                   test_setup.missing_environment(directory / environment, self.checkout)]
         return '\n'.join(lines) + '\n'

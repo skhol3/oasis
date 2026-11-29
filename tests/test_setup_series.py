@@ -100,11 +100,6 @@ def table():
 
 PYTHON_15 = table().capability('15.0', 'python_default')
 POSTGRES_15 = table().capability('15.0', 'postgres_default')
-# What a 15.0 runtime.in requires besides the Odoo source's requirements (v0.15.0 S9): Odoo 15 imports
-# pkg_resources without listing setuptools.
-SETUPTOOLS_15 = ('# Odoo 15.0 imports pkg_resources without listing setuptools, which provides it: an environment '
-                 'uv creates has none and uv pip sync would remove it; setuptools advises <81 to keep '
-                 'pkg_resources.\nsetuptools<81\n')
 
 # The recommended answer of the environment question of a new 15.0 section of V1 (v0.22.0 S5), as an agent relays
 # it; V2_ENVIRONMENT is V2's, which the series gets from [tooling] already (no environment in its section).
@@ -246,8 +241,6 @@ class SeriesSetupTests(unittest.TestCase):
             f'create {series / "compose.yml"}: PostgreSQL {POSTGRES_15} (postgres:{POSTGRES_15}) as service db on '
             f'127.0.0.1:{port}, compose project {self.compose_name("cc15")}',
             generated_account(series / '.env', 'oasis_cc15'),
-            f'create {series / "requirements/runtime.in"}: -r {self.source15}/requirements.txt, setuptools<81',
-            f'create {series / "requirements/dev.in"}: -c runtime.txt, -r runtime.in',
             f'create {project / "logs/15.0"}/', f'create {project / "data/15.0"}/',
             missing_environment(project / 'environments/cc-15.0', self.checkout)]) + '\n'
 
@@ -343,11 +336,8 @@ class SeriesSetupTests(unittest.TestCase):
         self.assertEqual(account[0], 'ODOO_DB_USER=oasis_cc15')
         self.assertRegex(account[1], r'\AODOO_DB_PASSWORD=[A-Za-z0-9_-]{32}\Z')
         self.assertNotIn(account[1].split('=', 1)[1], result.stdout)
-        self.assertEqual((requirements / 'runtime.in').read_text(),
-                         '# Written by oasis setup: the requirements of the Odoo source.\n'
-                         f'-r {self.source15}/requirements.txt\n' + SETUPTOOLS_15)
-        # v0.22.0 S5: no lock compiled, no environment created, uv never run.
-        self.assertFalse(self.log.exists() or environment.exists() or (requirements / 'lock.sha256').exists())
+        # v0.22.0 S5: no requirement input written (T6), no environment created, uv never run.
+        self.assertFalse(self.log.exists() or environment.exists() or os.path.lexists(requirements))
         self.assertNotIn(MARKER, result.stdout)
         # The 15.0 checkout loads with its section; the 19.0 checkout is unchanged but the version 2 tail.
         values = self.reader(self.checkout)
@@ -388,7 +378,6 @@ class SeriesSetupTests(unittest.TestCase):
             f'add [series."15.0"] to {self.workspace}:', *self.indented(ADOPTED),
             f'adopt {folder} (found): odoo.conf, compose.yml, .env, requirements/',
             f'kept {folder / "odoo.conf"}', f'kept {folder / "compose.yml"}', f'kept {folder / ".env"}',
-            f'kept {folder / "requirements/runtime.in"}', f'kept {folder / "requirements/dev.in"}',
             f'create {project / "logs/15.0"}/', f'create {project / "data/15.0"}/',
             missing_environment(project / 'environments/corpus-cafe-15.0', self.checkout)]) + '\n'
         before = self.tree()
@@ -844,7 +833,7 @@ class SeriesSetupTests(unittest.TestCase):
                                                 'home = /usr/bin\nimplementation = CPython\nversion = 3.8.20\n')
         return folder, environment
 
-    def test_an_existing_environment_is_used_as_it_is_and_the_project_requirement_files_are_referenced(self):
+    def test_an_existing_environment_is_used_as_it_is_and_the_project_requirement_files_are_left_alone(self):
         folder, environment = self.billing_o15()
         requirements = folder / 'requirements'
         held = {path: data for path, data in self.tree().items()
@@ -869,13 +858,8 @@ series_exceptions = ['report_xlsx']
             f'kept {self.machine}: [series."15.0"] gives the Odoo source',
             f'change workspace_version = 1 to workspace_version = 2 in {self.workspace} (that line only)',
             f'add [series."15.0"] to {self.workspace}:', *self.indented(section),
-            f'adopt {folder} (found): odoo.conf, compose.yml, .env, requirements-extra.txt, '
-            'requirements-overrides.txt',
+            f'adopt {folder} (found): odoo.conf, compose.yml, .env',
             f'kept {folder / "odoo.conf"}', f'kept {folder / "compose.yml"}', f'kept {folder / ".env"}',
-            f'create {requirements / "runtime.in"}: -r {self.source15}/requirements.txt, setuptools<81, '
-            '-r ../requirements-extra.txt',
-            f'create {requirements / "dev.in"}: -c runtime.txt, -r runtime.in',
-            f'create {requirements / "overrides.txt"}: -r ../requirements-overrides.txt (uv pip compile --override)',
             f'create {self.project / "logs/15.0"}/', f'create {self.project / "data/15.0"}/',
             f'kept the environment {environment}']) + '\n'
         before = self.tree()
@@ -894,21 +878,11 @@ series_exceptions = ['report_xlsx']
             f'  4. oasis --project {self.checkout} create-database --plan']) + '\n')
         self.assertEqual(self.workspace.read_text(),
                          V1.replace('workspace_version = 1', 'workspace_version = 2') + '\n' + section)
-        # No compile, no uv venv, no uv pip sync (v0.22.0 S5).
-        self.assertFalse(self.log.exists())
-        self.assertEqual((requirements / 'runtime.in').read_text(), (
-            '# Written by oasis setup: the requirements of the Odoo source.\n'
-            f'-r {self.source15}/requirements.txt\n' + SETUPTOOLS_15 +
-            "# The project's own requirements (oasis setup found them in the series folder).\n"
-            '-r ../requirements-extra.txt\n'))
-        self.assertEqual((requirements / 'overrides.txt').read_text(), (
-            "# Written by oasis setup: the project's pins that replace Odoo's, given to uv pip compile as "
-            '--override for runtime.txt and dev.txt.\n-r ../requirements-overrides.txt\n'))
+        # No compile, no uv venv, no uv pip sync (v0.22.0 S5), no requirement input written (T6).
+        self.assertFalse(self.log.exists() or os.path.lexists(requirements))
         # The project's files and the environment are as they were; its Python never ran.
         self.assertEqual({path: data for path, data in self.tree().items()
-                          if path.startswith(('corpus-cafe/config/odoo-15', 'environments'))
-                          and not path.startswith('corpus-cafe/config/odoo-15/requirements/')
-                          and path != 'corpus-cafe/config/odoo-15/requirements'}, held)
+                          if path.startswith(('corpus-cafe/config/odoo-15', 'environments'))}, held)
         self.assertFalse((self.scratch / 'python-ran').exists())
         values = self.reader(self.checkout)
         self.assertEqual((values.returncode, values.stderr), (0, ''))
@@ -918,7 +892,6 @@ series_exceptions = ['report_xlsx']
         before = self.tree()
         again = self.setup_cmd('--apply')
         self.assertEqual((again.returncode, again.stderr), (0, ''))
-        self.assertIn(f'kept {requirements / "overrides.txt"}\n', again.stdout)
         self.assertTrue(again.stdout.endswith(f'kept the environment {environment}\n'
                                               f'nothing to set up: run oasis --project {self.checkout} doctor\n'),
                         again.stdout)
@@ -949,10 +922,7 @@ series_exceptions = ['report_xlsx']
         self.assertEqual((result.returncode, result.stderr), (0, ''))
         self.assertIn("  [series.\"15.0\"]\n  environment = 'environments/cc15-own'\n  config = 'config/15.0/odoo.conf'\n",
                       result.stdout)
-        # Without the project's requirement files: runtime.in from Odoo's only, no overrides.txt.
-        self.assertIn(f'create {self.project / "config/15.0/requirements/runtime.in"}: -r '
-                      f'{self.source15}/requirements.txt, setuptools<81\n', result.stdout)
-        self.assertNotIn('overrides', result.stdout)
+        self.assertNotIn('requirements/', result.stdout)
         self.assertTrue(result.stdout.endswith(f'kept the environment {environment}\n' + DRY_RUN), result.stdout)
         self.assertEqual(self.tree(), before)
         self.assertFalse(self.log.exists())

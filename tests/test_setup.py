@@ -214,8 +214,6 @@ class SetupTests(unittest.TestCase):
             f'create {config / "compose.yml"}: PostgreSQL 17 (postgres:17) as service db on 127.0.0.1:{port}, '
             f'compose project {self.compose_name(directory)}',
             generated_account(config / '.env'),
-            f'create {config / "requirements/runtime.in"}: -r {self.source}/requirements.txt',
-            f'create {config / "requirements/dev.in"}: -c runtime.txt, -r runtime.in',
             f'create {prefix / "logs"}/', f'create {prefix / "data"}/',
             missing_environment(environment, self.checkout)]
         return '\n'.join(lines) + '\n'
@@ -302,18 +300,12 @@ class SetupTests(unittest.TestCase):
                      f"      - '127.0.0.1:{port}:5432'\n", '      POSTGRES_USER: ${ODOO_DB_USER}\n',
                      '      ODOO_DB_PASSWORD: ${ODOO_DB_PASSWORD}\n', '      POSTGRES_DB: postgres\n'):
             self.assertIn(line, compose)
-        # 19.0 needs nothing besides the source's requirements (v0.15.0 S9: only 15.0 adds setuptools<81).
-        self.assertEqual((requirements / 'runtime.in').read_text(), '# Written by oasis setup: the requirements of the '
-                         f'Odoo source.\n-r {self.source}/requirements.txt\n')
-        # v0.18.0: HttpCase tours need websocket-client (Odoo skips them without it and the run passes).
-        self.assertEqual((requirements / 'dev.in').read_text().splitlines()[1:], [
-            '-c runtime.txt', '-r runtime.in',
-            '# HttpCase browser tests (tours) need it: without it Odoo skips them and the run still passes.',
-            'websocket-client'])
+        # Nothing reads requirement inputs since v0.22.0 T6: the requirements key is written, nothing under it.
+        self.assertFalse(os.path.lexists(requirements))
         self.assertTrue((self.checkout / '.oasis/logs').is_dir() and (self.checkout / '.oasis/data').is_dir())
         # v0.22.0 S5: no lock compiled, no environment created, uv never run.
         self.assertFalse(self.log.exists())
-        self.assertFalse((requirements / 'lock.sha256').exists() or environment.exists())
+        self.assertFalse(environment.exists())
         # git: the new files are excluded locally, never through the tracked .gitignore.
         self.assertEqual(self.git(self.checkout, 'status', '--porcelain', '--untracked-files=all'), '')
         self.assertFalse((self.checkout / '.gitignore').exists())
@@ -333,7 +325,7 @@ class SetupTests(unittest.TestCase):
             f'checkout: {self.checkout} (main)', f'workspace: {workspace} (existing)',
             f'kept {self.machine}: [series."19.0"] gives the Odoo source',
             f'kept {config / "odoo.conf"}', f'kept {config / "compose.yml"}', f'kept {config / ".env"}',
-            kept_account(config / '.env'), f'kept {requirements / "runtime.in"}', f'kept {requirements / "dev.in"}',
+            kept_account(config / '.env'),
             f'kept {self.checkout / ".oasis/logs"}/', f'kept {self.checkout / ".oasis/data"}/',
             missing_environment(environment, self.checkout),
             f'nothing to set up: run oasis --project {self.checkout} doctor']) + '\n')
@@ -484,17 +476,14 @@ class SetupTests(unittest.TestCase):
             f"workspace_version = 1\nodoo_version = '19.0'\n\n[tooling]\ncommunity = '{self.source}'\n"
             "environment = 'envs/shop'\nconfig = 'config/odoo.conf'\nenv_file = 'config/runtime-env'\n"
             "compose = 'config/compose.yml'\nrequirements = 'config/requirements'\naddons_paths = ['.']\n"
-            "db_service = 'pg'\ndev_prefix = 'shop_dev_'\ntest_prefix = 'shop_test_'\n")
-        requirements = project / 'config/requirements'
+            "db_service = 'pg'\ndev_prefix = 'shop_dev_'\ntest_prefix = 'shop_test_'\nlogs = 'logs'\n")
         before = self.tree()
         result = self.setup_cmd()
         self.assertEqual((result.returncode, result.stderr), (0, ''))
         self.assertEqual(result.stdout, '\n'.join([
             f'checkout: {self.checkout} (main)', f'workspace: {project / "oasis-workspace.toml"} (existing)',
             f'kept {conf}', f'kept {project / "config/compose.yml"}', f'kept {env_file}',
-            f'create {requirements / "runtime.in"}: -r {self.source}/requirements.txt',
-            f'create {requirements / "dev.in"}: -c runtime.txt, -r runtime.in',
-            missing_environment(project / 'envs/shop', self.checkout)]) + '\n' + DRY_RUN)
+            f'create {project / "logs"}/', missing_environment(project / 'envs/shop', self.checkout)]) + '\n' + DRY_RUN)
         self.assertEqual(self.tree(), before)
         for flag in (('--community', str(self.source)), ('--name', 'other'), ('--series', '19.0'),
                      ('--exception', 'shop_sale'), ('--config-dir', str(project / 'config'))):

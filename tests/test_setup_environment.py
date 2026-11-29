@@ -14,6 +14,7 @@ XDG_CONFIG_HOME and HOME, git without configuration); the terminal one runs on a
 """
 import oasis_test_env  # noqa: F401  first: XDG_CONFIG_HOME is scratch (tests/oasis_test_env.py)
 import json
+import os
 import shlex
 import shutil
 import subprocess
@@ -33,6 +34,21 @@ def environment_text(series, directory):
 
 
 missing_line = test_setup.missing_environment
+# A version 2 file whose series is 15.0: the 19.0 checkout gets a new section.
+VERSION2 = '''workspace_version = 2
+odoo_version = '15.0'
+
+[tooling]
+environment = 'envs/{series}'
+config = 'config/{series}/odoo.conf'
+env_file = 'config/{series}/.env'
+compose = 'config/{series}/compose.yml'
+requirements = 'config/{series}/requirements'
+addons_paths = ['.']
+db_service = 'db'
+dev_prefix = 'shop_dev_'
+test_prefix = 'shop_test_'
+'''
 
 
 @unittest.skipUnless(shutil.which('git'), 'git is required')
@@ -162,8 +178,98 @@ class EnvironmentQuestionTests(unittest.TestCase):
         self.assertEqual((plan['ready_to_apply'], plan['open']), (True, []))
         self.assertEqual([question['id'] for question in plan['questions']], ['environment', 'development'])
         self.assertNotIn('WARN', '\n'.join(plan['lines']))
+        self.assertNotIn('runtime.in', '\n'.join(plan['lines']))
+
+    def test_relative_absolute_and_dotted_answers_resolve_to_the_same_environment(self):
+        # The T5 verifier's regression (v0.22.0 L14): one environment however its path is written.
+        workspace = self.checkout / 'oasis-workspace.toml'
+        environment = self.checkout / 'envs/shop'
+        for answer, written in (('envs/shop', 'envs/shop'), (str(environment), 'envs/shop'),
+                                ('./envs/../envs/shop', './envs/../envs/shop')):
+            with self.subTest(answer=answer):
+                workspace.unlink(missing_ok=True)
+                result = self.setup_cmd('--apply', *self.flags(), '--environment', answer)
+                self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
+                self.assertIn(f"\nenvironment = '{written}'\n", workspace.read_text())
+                self.assertEqual(self.reader()['PROJECT_ENVIRONMENT'], str(environment))
+        self.assertFalse(environment.exists())
+        self.assertFalse(self.log.exists())
+
+    def test_a_plain_file_and_a_dangling_symlink_are_not_environments(self):
+        plain = self.scratch / 'plain'
+        plain.write_text('')
+        dangling = self.scratch / 'dangling'
+        dangling.symlink_to(self.scratch / 'absent', target_is_directory=True)
+        before = self.tree()
+        for path in (plain, dangling):
+            for args in (('--environment', str(path)), ('--answer', f'environment={path}')):
+                with self.subTest(args=args):
+                    self.assert_refused(self.setup_cmd(*self.flags(), *args),
+                                        f'The environment {path} is not a Python environment (no pyvenv.cfg): answer '
+                                        'an existing environment, or a path where none exists yet.', before)
+
+    def test_a_home_or_series_placeholder_in_the_answer_is_refused(self):
+        # setup writes the path as given and nothing expands ~ or replaces {series} in it (config.py).
+        before = self.tree()
+        for answer, message in (
+                ('~/venv', f'nothing expands ~: answer {self.scratch / "home/venv"}, or a path relative to '
+                           f'{self.checkout}.'),
+                ('~', f'nothing expands ~: answer {self.scratch / "home"}, or a path relative to {self.checkout}.'),
+                ('envs/{series}', 'nothing replaces {series}: answer envs/19.0.'),
+                (f'{self.scratch}/venv-{{series}}', f'nothing replaces {{series}}: answer {self.scratch}/venv-19.0.')):
+            for args in (('--environment', answer), ('--answer', f'environment={answer}'),
+                         ('--answer', 'workspace_version=3', '--environment', answer)):
+                with self.subTest(args=args):
+                    self.assert_refused(self.setup_cmd(*self.flags(), *args),
+                                        f'Invalid answer {answer} for environment: setup writes the path as given and '
+                                        + message, before)
+
+    def test_no_plan_of_any_workspace_version_lists_a_compile_or_an_environment_change_nor_a_python(self):
+        # The T5 verifier's regression (v0.22.0 L14): a new version 1 workspace, a new series section of a version 2
+        # file, a new version 3 workspace.
+        def checked(plan):
+            self.assertTrue(plan['complete'], plan)
+            self.assertTrue(plan['changes'], plan)
+            self.assertEqual([change for change in plan['changes'] if change['kind'] in ('compile', 'environment')],
+                             [])
+            self.assertNotIn('python', plan['inferred'])
+            self.assertNotIn('python', [question['id'] for question in plan['questions']])
+        checked(json.loads(self.setup_cmd('--plan', '--json', *self.flags(), '--environment', 'envs/shop').stdout))
+        checked(json.loads(self.setup_cmd('--plan', '--json', *self.flags(), '--answer',
+                                          'workspace_version=3').stdout))
+        workspace = self.checkout / 'oasis-workspace.toml'
+        workspace.write_text(VERSION2)
+        workspace.chmod(0o600)
+        before = self.tree()
+        plan = json.loads(self.setup_cmd('--plan', '--json', *self.flags(), '--environment', 'envs/19.0').stdout)
+        self.assertIn({'kind': 'extend', 'path': str(workspace),
+                       'summary': f'add [series."19.0"] to {workspace}'}, plan['changes'])
+        checked(plan)
+        self.assertEqual(self.tree(), before)
+        self.assertFalse(self.log.exists())
+
+    def test_setup_writes_no_requirement_input_and_leaves_the_existing_ones_alone(self):
+        # Nothing reads runtime.in, dev.in or overrides.txt since v0.22.0 T6: setup writes the requirements key only.
+        workspace = self.checkout / 'oasis-workspace.toml'
         requirements = self.checkout / '.oasis/config/requirements'
-        self.assertIn(f'create {requirements / "runtime.in"}: -r {self.source}/requirements.txt', plan['lines'])
+        result = self.setup_cmd('--apply', *self.flags(), '--environment', 'envs/shop')
+        self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
+        self.assertIn("\nrequirements = '.oasis/config/requirements'\n", workspace.read_text())
+        self.assertFalse(os.path.lexists(requirements))
+        for name in ('runtime.in', 'dev.in', 'overrides.txt', 'requirements/'):
+            self.assertNotIn(name, result.stdout)
+        self.assertEqual(self.reader()['REQUIREMENTS_DIR'], str(requirements))
+        workspace.unlink()
+        requirements.mkdir()
+        mine = {name: f'# mine: {name}\n' for name in ('runtime.in', 'dev.in', 'overrides.txt', 'runtime.txt')}
+        for name, text in mine.items():
+            (requirements / name).write_text(text)
+        result = self.setup_cmd('--apply', *self.flags(), '--environment', 'envs/shop')
+        self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
+        for name in mine:
+            self.assertNotIn(name, result.stdout)
+        self.assertEqual({path.name: path.read_text() for path in requirements.iterdir()}, mine)
+        self.assertFalse(self.log.exists())
 
     def test_on_a_terminal_enter_takes_the_recommended_environment(self):
         status, stdout, written = on_terminal(
