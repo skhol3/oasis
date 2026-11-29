@@ -479,6 +479,10 @@ class AuthenticationFixTests(unittest.TestCase):
         path = self.env['PATH']
         self.env.update(PATH=f'{race}:{path}', FAKE_CONTAINERS=ours)
         self.assertIn(recreated, self.fix(ports))
+        # Any other failure after a partial listing still counts as no answer: a missed container could own the port.
+        (race / 'docker').write_text((race / 'docker').read_text().replace('No such object: gone',
+                                                                         'Error response from daemon: busy'))
+        self.assertEqual(self.fix(ports), self.unasked('docker did not answer'))
         # docker not on PATH (no systemctl either): unasked.
         self.env['PATH'] = str(self.scratch / 'race-empty')
         self.assertEqual(self.fix(ports), self.unasked('docker is not on PATH'))

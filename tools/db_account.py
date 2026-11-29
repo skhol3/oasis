@@ -107,16 +107,19 @@ def docker_waiting() -> bool:
 
 
 def docker(arguments, partial=False) -> str:
-    """What docker prints; with partial, also when it fails after printing something (an inspect of several ids, one
-    of them removed meanwhile, prints the others and exits 1)."""
+    """What docker prints; with partial, also when it fails after printing something only because an id it was given
+    is gone (an inspect of several ids, one of them removed meanwhile, prints the others and exits 1). Any other
+    failure is no answer: a container it could not read might publish the port."""
     try:
-        result = subprocess.run(['docker', *arguments], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        result = subprocess.run(['docker', *arguments], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                 stdin=subprocess.DEVNULL, universal_newlines=True, timeout=DOCKER_TIMEOUT)
     except FileNotFoundError:
         raise DockerUnavailable('docker is not on PATH') from None
     except (OSError, subprocess.SubprocessError):
         raise DockerUnavailable('docker did not answer') from None
-    if result.returncode != 0 and not (partial and result.stdout.strip()):
+    errors = [line for line in result.stderr.splitlines() if line.strip()]
+    vanished = errors and all('No such object' in line or 'No such container' in line for line in errors)
+    if result.returncode != 0 and not (partial and result.stdout.strip() and vanished):
         raise DockerUnavailable('docker did not answer')
     return result.stdout
 
