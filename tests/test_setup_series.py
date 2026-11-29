@@ -23,8 +23,7 @@ import sys
 import tempfile
 import unittest
 
-from test_setup import ADD_DEVELOPMENT, GIT, UV, generated_account
-import test_code_python
+from test_setup import ADD_DEVELOPMENT, GIT, UV, environment_step, generated_account, missing_environment
 
 ROOT = Path(__file__).resolve().parents[1]
 CLI = ROOT / 'oasis'
@@ -107,9 +106,10 @@ SETUPTOOLS_15 = ('# Odoo 15.0 imports pkg_resources without listing setuptools, 
                  'uv creates has none and uv pip sync would remove it; setuptools advises <81 to keep '
                  'pkg_resources.\nsetuptools<81\n')
 
-# The recommended answers of the environment questions of a new 15.0 section (v0.20.0 S1), as an agent relays
-# them.
-CREATE = ('--answer', 'environment=create', '--answer', f'python={PYTHON_15}')
+# The recommended answer of the environment question of a new 15.0 section of V1 (v0.22.0 S5), as an agent relays
+# it; V2_ENVIRONMENT is V2's, which the series gets from [tooling] already (no environment in its section).
+CREATE = ('--environment', 'environments/cc-15.0')
+V2_ENVIRONMENT = ('--environment', 'environments/corpus-cafe-15.0')
 
 def first_free_port():
     for port in range(5432, 5532):
@@ -249,10 +249,7 @@ class SeriesSetupTests(unittest.TestCase):
             f'create {series / "requirements/runtime.in"}: -r {self.source15}/requirements.txt, setuptools<81',
             f'create {series / "requirements/dev.in"}: -c runtime.txt, -r runtime.in',
             f'create {project / "logs/15.0"}/', f'create {project / "data/15.0"}/',
-            f'compile {series / "requirements"}/runtime.txt, dev.txt and lock.sha256 with Python {PYTHON_15} '
-            '(uv pip compile)',
-            f'create the environment {project / "environments/cc-15.0"} with Python {PYTHON_15} (uv venv) and sync '
-            'dev.txt (uv pip sync)']) + '\n'
+            missing_environment(project / 'environments/cc-15.0', self.checkout)]) + '\n'
 
     # -- a version 1 workspace ------------------------------------------------------------------
 
@@ -287,29 +284,24 @@ class SeriesSetupTests(unittest.TestCase):
             'community': {'value': str(self.source15), 'origin': 'from --community'},
             'enterprise': {'value': None, 'origin': 'from --no-enterprise'},
             'db_port': {'value': port, 'origin': 'a free port'},
-            'environment': {'value': str(environment), 'origin': 'new'},
-            'python': {'value': PYTHON_15, 'origin': 'the default of Odoo 15.0'}})
-        # v0.20.0 S1: the environment and its Python are open questions with a recommended answer until answered.
-        self.assertEqual((plan['complete'], plan['ready_to_apply'], plan['open']),
-                         (True, False, ['environment', 'python']))
+            'environment': {'value': str(environment), 'origin': 'open'}})
+        # v0.22.0 S5: the environment is an open question with a recommended answer until answered; no Python.
+        self.assertEqual((plan['complete'], plan['ready_to_apply'], plan['open']), (True, False, ['environment']))
         self.assertEqual(plan['lines'], self.new_plan(port).splitlines())
         self.assertEqual([(question['id'], question['recommended'], question['answer'], question['origin'])
                           for question in plan['questions']],
-                         [('environment', 'create', None, None), ('python', PYTHON_15, None, None)])
-        answered = json.loads(self.setup_cmd(*arguments, '--answer', 'environment=create', '--answer',
-                                             f'python={PYTHON_15}').stdout)
+                         [('environment', 'environments/cc-15.0', None, None)])
+        answered = json.loads(self.setup_cmd(*arguments, '--answer', 'environment=environments/cc-15.0').stdout)
         self.assertEqual((answered['ready_to_apply'], answered['open']), (True, []))
         self.assertEqual([(question['id'], question['answer'], question['origin'])
                           for question in answered['questions']],
-                         [('environment', 'create', 'from --answer'), ('python', PYTHON_15, 'from --answer python')])
+                         [('environment', 'environments/cc-15.0', 'from --answer environment')])
+        self.assertEqual(answered['inferred']['environment'],
+                         {'value': str(environment), 'origin': 'from --answer environment'})
         self.assertEqual(plan['changes'][:2], [
             {'kind': 'extend', 'path': str(self.machine), 'summary': f'add [series."15.0"] to {self.machine}'},
             {'kind': 'extend', 'path': str(self.workspace),
              'summary': f'change workspace_version = 1 to workspace_version = 2 in {self.workspace} (that line only)'}])
-        # --python gives the new environment's Python, and says so.
-        chosen = json.loads(self.setup_cmd(*arguments, '--python', '3.8').stdout)
-        self.assertEqual((chosen['inferred']['python'], chosen['inferred']['environment']['origin']),
-                         ({'value': '3.8', 'origin': 'from --python'}, 'new'))
         self.assertEqual(self.tree(), before)
         self.assertFalse(self.log.exists())
 
@@ -328,13 +320,12 @@ class SeriesSetupTests(unittest.TestCase):
         self.assertTrue(result.stdout.startswith(self.new_plan(port)), result.stdout)
         self.assertEqual(result.stdout[len(self.new_plan(port)):], '\n'.join([
             f'verified: {self.checkout} loads its configuration from {self.workspace}',
-            f'compiled {requirements}/runtime.txt, dev.txt and lock.sha256',
-            f'created the environment {environment}',
             'next steps:',
-            f'  1. oasis --project {self.checkout} setup-postgres',
-            f'  2. oasis --project {self.checkout} doctor',
-            f'  3. {ADD_DEVELOPMENT.format(workspace=self.workspace)}',
-            f'  4. oasis --project {self.checkout} create-database --plan']) + '\n')
+            f'  1. {environment_step(environment)}',
+            f'  2. oasis --project {self.checkout} setup-postgres',
+            f'  3. oasis --project {self.checkout} doctor',
+            f'  4. {ADD_DEVELOPMENT.format(workspace=self.workspace)}',
+            f'  5. oasis --project {self.checkout} create-database --plan']) + '\n')
         # Only the version line changed; the section is appended; the mode is kept.
         self.assertEqual(self.workspace.read_text(),
                          V1.replace('workspace_version = 1', 'workspace_version = 2') + '\n' + SECTION)
@@ -355,11 +346,8 @@ class SeriesSetupTests(unittest.TestCase):
         self.assertEqual((requirements / 'runtime.in').read_text(),
                          '# Written by oasis setup: the requirements of the Odoo source.\n'
                          f'-r {self.source15}/requirements.txt\n' + SETUPTOOLS_15)
-        self.assertEqual([line.split(' (in ')[0] for line in self.log.read_text().splitlines()], [
-            f'uv pip compile --python-version {PYTHON_15} runtime.in -o runtime.txt',
-            f'uv pip compile --python-version {PYTHON_15} dev.in -o dev.txt',
-            f'uv venv --python {PYTHON_15} {environment}',
-            f'uv pip sync --python {environment}/bin/python {requirements}/dev.txt'])
+        # v0.22.0 S5: no lock compiled, no environment created, uv never run.
+        self.assertFalse(self.log.exists() or environment.exists() or (requirements / 'lock.sha256').exists())
         self.assertNotIn(MARKER, result.stdout)
         # The 15.0 checkout loads with its section; the 19.0 checkout is unchanged but the version 2 tail.
         values = self.reader(self.checkout)
@@ -373,11 +361,10 @@ class SeriesSetupTests(unittest.TestCase):
         self.assertEqual(after19.stdout, before19.stdout + "WORKSPACE_VERSION=2\nSERIES_EXCEPTIONS=''\n")
         # A second run adopts the section and every file it wrote.
         before = self.tree()
-        self.log.unlink()
         again = self.setup_cmd('--apply')
         self.assertEqual((again.returncode, again.stderr), (0, ''))
         self.assertIn(f'kept {self.machine}: [series."15.0"] gives the Odoo source\n', again.stdout)
-        self.assertTrue(again.stdout.endswith(f'kept the environment {environment}\n'
+        self.assertTrue(again.stdout.endswith(missing_environment(environment, self.checkout) + '\n'
                                               f'nothing to set up: run oasis --project {self.checkout} doctor\n'),
                         again.stdout)
         self.assertEqual(self.tree(), before)
@@ -403,14 +390,12 @@ class SeriesSetupTests(unittest.TestCase):
             f'kept {folder / "odoo.conf"}', f'kept {folder / "compose.yml"}', f'kept {folder / ".env"}',
             f'kept {folder / "requirements/runtime.in"}', f'kept {folder / "requirements/dev.in"}',
             f'create {project / "logs/15.0"}/', f'create {project / "data/15.0"}/',
-            f'kept the locks in {folder / "requirements"}: current',
-            f'create the environment {project / "environments/corpus-cafe-15.0"} with Python {PYTHON_15} (uv venv) '
-            'and sync dev.txt (uv pip sync)']) + '\n'
+            missing_environment(project / 'environments/corpus-cafe-15.0', self.checkout)]) + '\n'
         before = self.tree()
-        result = self.setup_cmd('--exception', 'report_xlsx', *CREATE)
+        result = self.setup_cmd('--exception', 'report_xlsx', *V2_ENVIRONMENT)
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, plan + DRY_RUN, ''))
         self.assertEqual(self.tree(), before)
-        applied = self.setup_cmd('--apply', '--exception', 'report_xlsx', *CREATE)
+        applied = self.setup_cmd('--apply', '--exception', 'report_xlsx', *V2_ENVIRONMENT)
         self.assertEqual((applied.returncode, applied.stderr), (0, ''), applied.stdout)
         self.assertTrue(applied.stdout.startswith(plan), applied.stdout)
         self.assertNotIn(MARKER, applied.stdout)
@@ -436,8 +421,8 @@ class SeriesSetupTests(unittest.TestCase):
         result = self.setup_cmd('--community', str(self.source15), '--no-enterprise', '--exception', 'report_xlsx')
         self.assertEqual((result.returncode, result.stderr), (0, ''))
         self.assertIn(documented + '\n', result.stdout)
-        self.assertIn(f'create the environment {self.project / "environments/corpus-cafe-15.0"} with Python '
-                      f'{PYTHON_15} (uv venv)', result.stdout)
+        self.assertIn(missing_environment(self.project / 'environments/corpus-cafe-15.0', self.checkout),
+                      result.stdout)
 
     # -- the adopted odoo.conf's data_dir and the folder's logs (L18) ---------------------------
 
@@ -623,7 +608,7 @@ class SeriesSetupTests(unittest.TestCase):
         self.assertEqual((result.returncode, result.stderr), (0, ''))
         self.assertIn("  [series.\"15.0\"]\n  environment = '/srv/envs15/cc15'\n  config = 'config/15.0/odoo.conf'\n",
                       result.stdout)
-        self.assertIn('create the environment /srv/envs15/cc15 with Python', result.stdout)
+        self.assertIn(missing_environment('/srv/envs15/cc15', self.checkout), result.stdout)
 
     def test_several_folders_that_hold_series_files_need_config_dir(self):
         self.workspace.write_text(V1)
@@ -736,20 +721,23 @@ class SeriesSetupTests(unittest.TestCase):
 
     # -- named environments ---------------------------------------------------------------------
 
-    def named(self, text, path, python):
+    def named(self, text, path, python=None):
         return (text.replace(re.search(r"environment = '[^']*'\n", text).group(0), '')
-                + f"\n[environments.default]\npath = '{path}'\npython = '{python}'\n")
+                + f"\n[environments.default]\npath = '{path}'\n" + (f"python = '{python}'\n" if python else ''))
 
-    def apply_named(self, text, python=PYTHON_15):
-        """Apply the 15.0 setup to a workspace with named environments, the environment questions answered with
-        their recommended answers (python: the recommended Python); the section written, and the 15.0 and 19.0
-        checkouts' values before and after."""
+    def apply_named(self, text, environment):
+        """Apply the 15.0 setup to a workspace with named environments, the environment question answered with its
+        recommended answer environment; the section written, and the 15.0 and 19.0 checkouts' values before and
+        after."""
         self.workspace.write_text(text)
         before19 = self.reader(self.checkout19)
         self.assertEqual((before19.returncode, before19.stderr), (0, ''))
+        plan = json.loads(self.setup_cmd('--plan', '--json', '--community', str(self.source15), '--no-enterprise',
+                                         '--exception', 'report_xlsx').stdout)
+        self.assertEqual([(question['id'], question['recommended']) for question in plan['questions']],
+                         [('environment', environment)])
         result = self.setup_cmd('--apply', '--community', str(self.source15), '--no-enterprise',
-                                '--exception', 'report_xlsx', '--answer', 'environment=create',
-                                '--answer', f'python={python}')
+                                '--exception', 'report_xlsx', '--environment', environment)
         self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
         section = self.workspace.read_text()[len(text):]
         values, after19 = self.reader(self.checkout), self.reader(self.checkout19)
@@ -759,72 +747,48 @@ class SeriesSetupTests(unittest.TestCase):
         return result.stdout, section, values.stdout
 
     def test_named_environments_whose_path_uses_series_give_the_series_its_own_environment(self):
-        stdout, section, values = self.apply_named(self.named(V2, 'environments/cc-{series}', '3.12'), python='3.12')
+        stdout, section, values = self.apply_named(self.named(V2, 'environments/cc-{series}', '3.12'),
+                                                   'environments/cc-15.0')
         environment = self.project / 'environments/cc-15.0'
         self.assertNotIn('environment', section.split('[series."15.0"]')[1])
-        self.assertIn(f'create the environment {environment} with Python 3.12 (uv venv)', stdout)
+        self.assertIn(missing_environment(environment, self.checkout), stdout)
+        # The named environment's python, written by an older setup, is still read (v0.22.0 S5: never written now).
         for line in (f'PROJECT_ENVIRONMENT={environment}', 'ENVIRONMENT_NAME=default', 'PYTHON_VERSION=3.12',
                      'DEV_PREFIX=cc15_dev_'):
             self.assertIn(line + '\n', values)
 
     def test_named_environments_of_a_version_1_file_give_the_series_an_environment_next_to_the_default(self):
-        stdout, section, values = self.apply_named(self.named(V1, 'environments/cc', '3.12'))
+        stdout, section, values = self.apply_named(self.named(V1, 'environments/cc'), 'environments/cc-15.0')
         environment = self.project / 'environments/cc-15.0'
         self.assertIn("[series.\"15.0\"]\nenvironment = 'environments/cc-15.0'\n", section)
-        self.assertIn(f'create the environment {environment} with Python {PYTHON_15} (uv venv)', stdout)
+        self.assertIn(missing_environment(environment, self.checkout), stdout)
         for line in (f'PROJECT_ENVIRONMENT={environment}', "ENVIRONMENT_NAME=''", f'PYTHON_VERSION={PYTHON_15}'):
             self.assertIn(line + '\n', values)
 
-    def test_a_named_environment_whose_python_the_series_does_not_support_gives_the_series_its_own(self):
-        # 3.13 is a 19.0 Python but not a 15.0 one: the section sets the 15.0 path, with the 15.0 default.
-        stdout, section, values = self.apply_named(self.named(V2, 'environments/cc-{series}', '3.13'))
-        environment = self.project / 'environments/cc-15.0'
-        self.assertIn("[series.\"15.0\"]\nenvironment = 'environments/cc-15.0'\n", section)
-        self.assertIn(f'create the environment {environment} with Python {PYTHON_15} (uv venv)', stdout)
-        for line in (f'PROJECT_ENVIRONMENT={environment}', "ENVIRONMENT_NAME=''", f'PYTHON_VERSION={PYTHON_15}'):
-            self.assertIn(line + '\n', values)
-
-    def test_an_unsupported_named_python_with_machine_environments_places_the_series_environment_there(self):
-        self.workspace.write_text(self.named(V2, 'environments/cc-{series}', '3.13'))
+    def test_the_machine_file_environments_place_the_series_environment_over_a_named_one(self):
+        self.workspace.write_text(self.named(V1, 'environments/cc'))
         self.write_machine(f"[series.\"19.0\"]\ncommunity = '{self.source19}'\n"
                            f"[series.\"15.0\"]\ncommunity = '{self.source15}'\nenvironments = '/srv/envs15'\n")
-        result = self.setup_cmd('--exception', 'report_xlsx')
+        result = self.setup_cmd('--exception', 'report_xlsx', '--environment', '/srv/envs15/cc15')
         self.assertEqual((result.returncode, result.stderr), (0, ''))
         self.assertIn("  [series.\"15.0\"]\n  environment = '/srv/envs15/cc15'\n", result.stdout)
-        self.assertIn(f'create the environment /srv/envs15/cc15 with Python {PYTHON_15} (uv venv)', result.stdout)
+        self.assertIn(missing_environment('/srv/envs15/cc15', self.checkout), result.stdout)
 
-    # -- a new series' environment is named after the project (v0.20.0 S2) ----------------------
+    # -- a new series' environment is recommended next to the default one -----------------------
 
-    def test_a_new_series_environment_is_named_after_the_project_never_after_an_adopted_one(self):
-        # The v0.17.0 field run: [tooling].environment was another project's adopted environment (corpus-cafe), and
-        # the new series' environment was proposed as corpus-cafe-15.0. It takes the project's name, cc15, as its
-        # prefixes do: next to the adopted one when that one is in the workspace directory, else in the workspace.
-        flags = ('--community', str(self.source15), '--no-enterprise', '--exception', 'report_xlsx', '--python',
-                 PYTHON_15)
-        cfg = 'home = /usr/bin\nversion = 3.12.3\n'
-        outside = self.existing_environment(self.scratch / 'elsewhere/billing', cfg)
-        self.existing_environment(self.project / 'environments/billing', cfg)
-        layout = V1.replace("config = 'config/odoo.conf'", "config = '.oasis/config/odoo.conf'")
-        for text, written, created in ((V1, str(outside), self.project / 'cc15'),
-                                       (layout, str(outside), self.project / '.oasis/cc15'),
-                                       (V1, 'environments/billing', self.project / 'environments/cc15')):
-            with self.subTest(adopted=written, config=text.split('config = ')[1].split('\n')[0]):
-                self.workspace.write_text(text.replace("environment = 'environments/cc'", f"environment = '{written}'"))
-                before = self.tree()
-                result = self.setup_cmd(*flags)
-                self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
-                self.assertIn(f"  [series.\"15.0\"]\n  environment = '{created.relative_to(self.project)}'\n",
-                              result.stdout)
-                self.assertIn(f'create the environment {created} with Python {PYTHON_15} (uv venv)', result.stdout)
-                self.assertNotIn('billing-15.0', result.stdout)
-                self.assertEqual(self.tree(), before)
-        # An environment oasis created (its .oasis-created mark), or one not created yet, keeps its own name.
-        own = self.existing_environment(self.project / 'environments/cc', 'home = /usr/bin\nversion = 3.12.3\n')
-        (own / '.oasis-created').write_text('created by oasis setup --apply (uv venv)\n')
-        self.workspace.write_text(V1)
-        result = self.setup_cmd(*flags)
+    def test_a_new_series_environment_is_recommended_next_to_the_default_one_and_any_answer_is_written(self):
+        # The recommended answer is only a proposal (v0.22.0 S5): whatever the default series' environment is, the
+        # user answers which one the new series uses.
+        outside = self.existing_environment(self.scratch / 'elsewhere/billing', 'home = /usr/bin\nversion = 3.12.3\n')
+        flags = ('--community', str(self.source15), '--no-enterprise', '--exception', 'report_xlsx')
+        self.workspace.write_text(V1.replace("environment = 'environments/cc'", f"environment = '{outside}'"))
+        plan = json.loads(self.setup_cmd('--plan', '--json', *flags).stdout)
+        self.assertEqual(plan['questions'][0]['recommended'], f'{outside}-15.0')
+        before = self.tree()
+        result = self.setup_cmd(*flags, '--environment', 'environments/cc15')
         self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
-        self.assertIn("  [series.\"15.0\"]\n  environment = 'environments/cc-15.0'\n", result.stdout)
+        self.assertIn("  [series.\"15.0\"]\n  environment = 'environments/cc15'\n", result.stdout)
+        self.assertEqual(self.tree(), before)
         self.assertFalse(self.log.exists())
 
     # -- a failure after the workspace edit -----------------------------------------------------
@@ -854,45 +818,7 @@ class SeriesSetupTests(unittest.TestCase):
         self.assertEqual(self.workspace.stat().st_mode & 0o777, 0o640)
         self.assertFalse(self.log.exists())
 
-    def test_a_failed_compile_after_the_workspace_edit_undoes_every_change(self):
-        self.workspace.write_text(V1)
-        self.workspace.chmod(0o640)
-        requirements = self.project / 'config/15.0/requirements'
-        before = self.tree()
-        self.env['FAKE_COMPILE_FAIL'] = '1'
-        result = self.setup_cmd('--apply', '--community', str(self.source15), '--no-enterprise',
-                                '--exception', 'report_xlsx', *CREATE)
-        self.assert_undone(result, (
-            'error: No solution found\nuv pip compile of runtime.in failed (exit 1); lock.sha256 was left as it was.\n'
-            f'Fix {requirements / "runtime.in"} or its access to the package index, then run oasis setup --apply '
-            'again.\nERROR: uv pip compile failed; every change was undone.\n'), before)
-        self.assertIn(f'verified: {self.checkout} loads its configuration from {self.workspace}\n', result.stdout)
-        # Run again without the failure: the same plan applies.
-        del self.env['FAKE_COMPILE_FAIL']
-        again = self.setup_cmd('--apply', '--community', str(self.source15), '--no-enterprise',
-                               '--exception', 'report_xlsx', *CREATE)
-        self.assertEqual((again.returncode, again.stderr), (0, ''), again.stdout)
-        self.assertEqual(self.workspace.read_text(),
-                         V1.replace('workspace_version = 1', 'workspace_version = 2') + '\n' + SECTION)
-
-    def test_a_failed_uv_venv_after_the_workspace_edit_undoes_every_change_and_restores_the_locks(self):
-        # An adopted folder with stale locks: the compile rewrites them before uv venv fails.
-        self.workspace.write_text(V1)
-        folder = self.project / 'config/odoo-15'
-        self.series_files(folder, 5415, 'corpus-cafe-15', requirements=True)
-        (folder / 'requirements/runtime.in').write_text('# runtime.in, changed\n')
-        (folder / 'requirements/runtime.txt').chmod(0o600)
-        before = self.tree()
-        self.env['FAKE_VENV_FAIL'] = '1'
-        result = self.setup_cmd('--apply', '--community', str(self.source15), '--no-enterprise',
-                                '--exception', 'report_xlsx', *CREATE)
-        self.assert_undone(result, (
-            'error: no interpreter\nERROR: uv venv failed (exit 3); every change was undone: fix it, then run oasis '
-            'setup --apply again.\n'), before)
-        self.assertIn(f'compiled {folder / "requirements"}/runtime.txt, dev.txt and lock.sha256\n', result.stdout)
-        self.assertFalse((self.project / 'environments').exists())
-
-    # -- an adopted environment and the project's requirement files (S7) ------------------------
+    # -- an existing environment and the project's requirement files (S7) ------------------------
 
     def existing_environment(self, path, cfg):
         """An environment that setup may adopt: its pyvenv.cfg, and a bin/python that leaves a mark when run."""
@@ -918,7 +844,7 @@ class SeriesSetupTests(unittest.TestCase):
                                                 'home = /usr/bin\nimplementation = CPython\nversion = 3.8.20\n')
         return folder, environment
 
-    def test_an_adopted_environment_and_the_project_requirement_files_set_up_the_series_locks(self):
+    def test_an_existing_environment_is_used_as_it_is_and_the_project_requirement_files_are_referenced(self):
         folder, environment = self.billing_o15()
         requirements = folder / 'requirements'
         held = {path: data for path, data in self.tree().items()
@@ -926,7 +852,6 @@ class SeriesSetupTests(unittest.TestCase):
         section = SECTION_COMMENT + f'''
 [series."15.0"]
 environment = '{environment}'
-python = '3.8'
 config = 'config/odoo-15/odoo.conf'
 env_file = 'config/odoo-15/.env'
 compose = 'config/odoo-15/compose.yml'
@@ -952,9 +877,7 @@ series_exceptions = ['report_xlsx']
             f'create {requirements / "dev.in"}: -c runtime.txt, -r runtime.in',
             f'create {requirements / "overrides.txt"}: -r ../requirements-overrides.txt (uv pip compile --override)',
             f'create {self.project / "logs/15.0"}/', f'create {self.project / "data/15.0"}/',
-            f'compile {requirements}/runtime.txt, dev.txt and lock.sha256 with Python 3.8 (uv pip compile)',
-            f'adopt the environment {environment} (from --environment): Python 3.8 (its pyvenv.cfg); setup never '
-            'creates, syncs or deletes it']) + '\n'
+            f'kept the environment {environment}']) + '\n'
         before = self.tree()
         result = self.setup_cmd('--environment', str(environment), '--exception', 'report_xlsx')
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, plan + DRY_RUN, ''))
@@ -964,21 +887,15 @@ series_exceptions = ['report_xlsx']
         self.assertEqual((applied.returncode, applied.stderr), (0, ''), applied.stdout)
         self.assertEqual(applied.stdout, plan + '\n'.join([
             f'verified: {self.checkout} loads its configuration from {self.workspace}',
-            f'compiled {requirements}/runtime.txt, dev.txt and lock.sha256',
             'next steps:',
-            f'  1. the locks in {requirements} describe runtime.in, dev.in and overrides.txt: oasis --project '
-            f'{self.checkout} bootstrap --apply syncs the adopted environment {environment} to them (it changes '
-            'the packages installed there)',
-            f'  2. oasis --project {self.checkout} setup-postgres',
-            f'  3. oasis --project {self.checkout} doctor',
-            f'  4. {ADD_DEVELOPMENT.format(workspace=self.workspace)}',
-            f'  5. oasis --project {self.checkout} create-database --plan']) + '\n')
+            f'  1. oasis --project {self.checkout} setup-postgres',
+            f'  2. oasis --project {self.checkout} doctor',
+            f'  3. {ADD_DEVELOPMENT.format(workspace=self.workspace)}',
+            f'  4. oasis --project {self.checkout} create-database --plan']) + '\n')
         self.assertEqual(self.workspace.read_text(),
                          V1.replace('workspace_version = 1', 'workspace_version = 2') + '\n' + section)
-        # Both compiles with the overrides, with the environment's Python; no uv venv, no uv pip sync.
-        self.assertEqual(self.log.read_text().splitlines(), [
-            f'uv pip compile --python-version 3.8 --override overrides.txt runtime.in -o runtime.txt (in {requirements})',
-            f'uv pip compile --python-version 3.8 --override overrides.txt dev.in -o dev.txt (in {requirements})'])
+        # No compile, no uv venv, no uv pip sync (v0.22.0 S5).
+        self.assertFalse(self.log.exists())
         self.assertEqual((requirements / 'runtime.in').read_text(), (
             '# Written by oasis setup: the requirements of the Odoo source.\n'
             f'-r {self.source15}/requirements.txt\n' + SETUPTOOLS_15 +
@@ -987,9 +904,6 @@ series_exceptions = ['report_xlsx']
         self.assertEqual((requirements / 'overrides.txt').read_text(), (
             "# Written by oasis setup: the project's pins that replace Odoo's, given to uv pip compile as "
             '--override for runtime.txt and dev.txt.\n-r ../requirements-overrides.txt\n'))
-        self.assertEqual((requirements / 'lock.sha256').read_text(), ''.join(
-            f'{hashlib.sha256((requirements / name).read_bytes()).hexdigest()}  {name}\n'
-            for name in ('runtime.in', 'runtime.txt', 'dev.in', 'dev.txt', 'overrides.txt')))
         # The project's files and the environment are as they were; its Python never ran.
         self.assertEqual({path: data for path, data in self.tree().items()
                           if path.startswith(('corpus-cafe/config/odoo-15', 'environments'))
@@ -998,41 +912,19 @@ series_exceptions = ['report_xlsx']
         self.assertFalse((self.scratch / 'python-ran').exists())
         values = self.reader(self.checkout)
         self.assertEqual((values.returncode, values.stderr), (0, ''))
-        for line in (f'PROJECT_ENVIRONMENT={environment}', 'PYTHON_VERSION=3.8', f'REQUIREMENTS_DIR={requirements}'):
+        for line in (f'PROJECT_ENVIRONMENT={environment}', f'REQUIREMENTS_DIR={requirements}'):
             self.assertIn(line + '\n', values.stdout)
         # A second run keeps everything; --environment is then an option that does not apply.
         before = self.tree()
-        self.log.unlink()
         again = self.setup_cmd('--apply')
         self.assertEqual((again.returncode, again.stderr), (0, ''))
         self.assertIn(f'kept {requirements / "overrides.txt"}\n', again.stdout)
-        self.assertTrue(again.stdout.endswith(f'kept the locks in {requirements}: current\n'
-                                              f'kept the environment {environment}\n'
+        self.assertTrue(again.stdout.endswith(f'kept the environment {environment}\n'
                                               f'nothing to set up: run oasis --project {self.checkout} doctor\n'),
                         again.stdout)
         self.assert_refused(self.setup_cmd('--environment', str(environment)),
                             f'--environment: {self.checkout} is already configured by {self.workspace}; setup only '
                             'fills what is missing.', before)
-
-    def test_an_adopted_python_3_8_that_cannot_load_match_is_a_warn_of_the_plan(self):
-        # The field run (v0.20.0 S3): billing-o15, Python 3.8, adopted for a 15.0 checkout whose code uses match.
-        _folder, environment = self.billing_o15()
-        models = self.checkout / 'cafe_sale/models.py'
-        models.write_text(test_code_python.MATCH)
-        error = test_code_python.feature_error(test_code_python.MATCH, models, 8)
-        adopt = (f'adopt the environment {environment} (from --environment): Python 3.8 (its pyvenv.cfg); setup never '
-                 'creates, syncs or deletes it\n')
-        warning = (f'WARN: Python 3.8 of the adopted environment {environment} cannot load the code (best-effort: '
-                   f'parsed with its grammar): {models}:{error.lineno}: {error.msg}; the code needs Python 3.10 or '
-                   'newer: use --environment <dir> with an environment whose Python can load it, or --python <x.y> '
-                   "for a new one; oasis doctor compiles the code with the environment's own Python\n")
-        result = self.setup_cmd('--environment', str(environment), '--exception', 'report_xlsx')
-        self.assertEqual((result.returncode, result.stderr), (0, ''))
-        self.assertTrue(result.stdout.endswith(adopt + warning + DRY_RUN), result.stdout)
-        applied = self.setup_cmd('--apply', '--environment', str(environment), '--exception', 'report_xlsx')
-        self.assertEqual((applied.returncode, applied.stderr), (0, ''), applied.stdout)
-        self.assertIn(adopt + warning + f'verified: {self.checkout} loads', applied.stdout)
-        self.assertFalse((self.scratch / 'python-ran').exists())
 
     def test_the_documented_billing_o15_example_plans_the_documented_lines(self):
         _folder, environment = self.billing_o15()
@@ -1047,7 +939,7 @@ series_exceptions = ['report_xlsx']
         self.assertEqual((result.returncode, result.stderr), (0, ''))
         self.assertTrue(result.stdout.endswith(documented + DRY_RUN), result.stdout)
 
-    def test_an_environment_under_the_workspace_is_written_relative_and_its_default_python_is_not(self):
+    def test_an_environment_under_the_workspace_is_written_relative(self):
         self.workspace.write_text(V1)
         environment = self.existing_environment(self.project / 'environments/cc15-own',
                                                 f'home = /usr/bin\nuv = 0.13.10\nversion_info = {PYTHON_15}.12\n')
@@ -1061,44 +953,28 @@ series_exceptions = ['report_xlsx']
         self.assertIn(f'create {self.project / "config/15.0/requirements/runtime.in"}: -r '
                       f'{self.source15}/requirements.txt, setuptools<81\n', result.stdout)
         self.assertNotIn('overrides', result.stdout)
-        self.assertTrue(result.stdout.endswith(
-            f'adopt the environment {environment} (from --environment): Python {PYTHON_15} (its pyvenv.cfg); setup '
-            'never creates, syncs or deletes it\n' + DRY_RUN), result.stdout)
+        self.assertTrue(result.stdout.endswith(f'kept the environment {environment}\n' + DRY_RUN), result.stdout)
         self.assertEqual(self.tree(), before)
         self.assertFalse(self.log.exists())
 
-    def test_an_environment_setup_cannot_adopt_is_refused(self):
+    def test_an_existing_path_that_is_not_an_environment_is_refused_and_any_python_is_used(self):
         self.workspace.write_text(V1)
-        before = self.tree()
-        self.assert_refused(self.setup_cmd('--environment', 'environments/billing-o15'),
-                            '--environment requires an absolute existing directory.', before)
         plain = self.scratch / 'plain'
         plain.mkdir()
         before = self.tree()
-        self.assert_refused(self.setup_cmd('--environment', str(plain), '--exception', 'report_xlsx'),
-                            f'--environment {plain} is not a Python environment (no pyvenv.cfg).', before)
-        low, high = table().capability('15.0', 'python')
-        for name, cfg, message in (
-                ('unknown', 'home = /usr/bin\n', 'has no Python version in its pyvenv.cfg (version or version_info)'),
-                ('old', 'version = 3.6.15\n', f'has Python 3.6, which Odoo 15.0 does not support ({low} to {high})'),
-                ('new', 'version_info = 3.13.1\n',
-                 f'has Python 3.13, which Odoo 15.0 does not support ({low} to {high})')):
+        self.assert_refused(self.setup_cmd('--environment', str(plain), '--community', str(self.source15),
+                                           '--no-enterprise', '--exception', 'report_xlsx'),
+                            f'The environment {plain} is not a Python environment (no pyvenv.cfg): answer an existing '
+                            'environment, or a path where none exists yet.', before)
+        # setup reads no Python from the environment (v0.22.0 S5): any one is the user's choice, never run.
+        for name, cfg in (('unknown', 'home = /usr/bin\n'), ('old', 'version = 3.6.15\n'),
+                          ('new', 'version_info = 3.13.1\n')):
             with self.subTest(name=name):
                 environment = self.existing_environment(self.scratch / name, cfg)
-                before = self.tree()
-                self.assert_refused(self.setup_cmd('--environment', str(environment), '--community',
-                                                   str(self.source15), '--no-enterprise', '--exception', 'report_xlsx'),
-                                    f'--environment {environment} {message}.', before)
-        self.assertFalse((self.scratch / 'python-ran').exists())
-
-    def test_a_failed_compile_with_an_adopted_environment_undoes_every_change_and_leaves_it_alone(self):
-        _folder, environment = self.billing_o15()
-        before = self.tree()
-        self.env['FAKE_COMPILE_FAIL'] = '1'
-        result = self.setup_cmd('--apply', '--environment', str(environment), '--exception', 'report_xlsx')
-        self.assertEqual((result.returncode, result.stderr.splitlines()[-1]),
-                         (2, 'ERROR: uv pip compile failed; every change was undone.'), result.stdout)
-        self.assertEqual(self.tree(), before)
+                result = self.setup_cmd('--environment', str(environment), '--community', str(self.source15),
+                                        '--no-enterprise', '--exception', 'report_xlsx')
+                self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
+                self.assertIn(f"  environment = '{environment}'\n", result.stdout)
         self.assertFalse((self.scratch / 'python-ran').exists())
 
     # -- files setup cannot extend safely -------------------------------------------------------

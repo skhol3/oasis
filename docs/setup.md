@@ -16,7 +16,7 @@ cd /absolute/checkout
 ```text
 oasis [--project <checkout>] setup [--series <x.y>] [--community <dir>] [--enterprise <dir> | --no-enterprise]
                                    [--workspace <dir>] [--name <name>] [--exception <module>]...
-                                   [--config-dir <dir>] [--environment <dir> | --python <x.y>]
+                                   [--config-dir <dir>] [--environment <path>]
                                    [--answer <id>=<value>]... [--answers <file.json>] [--apply | --plan [--json]]
 ```
 
@@ -24,7 +24,6 @@ oasis [--project <checkout>] setup [--series <x.y>] [--community <dir>] [--enter
 - [What it infers and what it asks](#what-it-infers-and-what-it-asks): the checkout, the series, the source.
 - [Questions and answers](#questions-and-answers): flags, `--answer`, `--answers <file.json>`, open questions.
 - [The plan as JSON](#the-plan-as-json): `--plan --json` for an agent.
-- [Anticipated problems](#anticipated-problems): python-ldap, module requirements, old source archives.
 - [What it creates and what it keeps](#what-it-creates-and-what-it-keeps): every file and directory.
 - [Another Odoo series](#another-odoo-series): a checkout of a series the workspace file has no section for.
 - [Converting to workspace_version 3](#converting-to-workspace_version-3): a version 1 or 2 file rewritten, nothing moved.
@@ -49,19 +48,11 @@ oasis [--project <checkout>] setup [--series <x.y>] [--community <dir>] [--enter
   ODOO_DB_USER and ODOO_DB_PASSWORD set (setup then keeps them)`; [The database account](#the-database-account)).
 - With `--apply` it prints the same plan, creates the files (each one exclusively, so an existing
   file is never replaced), checks that the checkout loads its configuration
-  (`verified: <checkout> loads its configuration from <workspace file>`), compiles the locks, creates
-  the environment and prints the [next steps](#next-steps). When the configuration does not load,
-  every file it wrote is removed again and it exits 1 with `ERROR: Verification failed (...); every
-  change was undone.`
-- A failed `uv pip compile`, `uv venv` or `uv pip sync` stops with exit 2 and keeps the files
-  already written. After a failed compile or `uv venv`, fix the cause and run `oasis setup --apply`
-  again, which keeps them and continues. When setup adds a section to an existing workspace file
-  ([Another Odoo series](#another-odoo-series)), a failed compile or `uv venv` undoes every change
-  instead (`ERROR: uv pip compile failed; every change was undone.`, `ERROR: uv venv failed (exit <n>);
-  every change was undone: fix it, then run oasis setup --apply again.`). After a failed `uv pip sync`
-  the environment exists, and a second setup run would keep it without syncing it, so the error names
-  the command that completes it: `ERROR: uv pip sync failed (exit <n>); the files above and the environment <environment> are
-  kept: fix it, then run oasis --project <checkout> bootstrap --apply to sync it.`
+  (`verified: <checkout> loads its configuration from <workspace file>`) and prints the
+  [next steps](#next-steps). When the configuration does not load, every file it wrote is removed again
+  and it exits 1 with `ERROR: Verification failed (...); every change was undone.`
+- It never creates, syncs or changes the Python environment, never chooses a Python and compiles no lock
+  (v0.22.0): the environment is the user's ([The environment](#an-existing-environment)).
 - When nothing is missing it prints the `kept` lines and `nothing to set up: run oasis --project
   <checkout> doctor` (exit 0). Refusals exit 2 with `ERROR: <reason>` and change nothing.
 - `setup` and `setup --apply` are Tier A in the [agent contract](agent-contract.md): an agent runs
@@ -88,12 +79,10 @@ oasis [--project <checkout>] setup [--series <x.y>] [--community <dir>] [--enter
 - The project name, which gives the database prefixes `<name>_dev_` and `<name>_test_` and the compose
   project: the checkout's directory name, lower-cased, or `--name` (2 to 20 lowercase letters,
   digits or underscores, starting with a letter).
-- The Python environment, when setup would create one (a new workspace, or a new
-  [series section](#another-odoo-series)) and neither `--environment` nor `--python` is given: on a
-  terminal it asks whether to create it or to use an existing one, and the Python of a new one
-  ([A new environment and its Python](#a-new-environment-and-its-python)). Without a terminal (v0.20.0)
-  both are open questions, `environment` and `python`, with their recommended answers (create, the
-  configuration's Python) until answered: setup never chooses them for you.
+- The Python environment of a new workspace or a new [series section](#another-odoo-series): the question
+  `environment` (`--environment <path>`), a path recommended at its place in the layout
+  ([The environment](#an-existing-environment)). Without a terminal it is an open question until answered
+  (v0.20.0): setup never chooses it for you.
 - The `[development]` table of a new workspace (v0.16.0), which `create-database` needs: the question
   `development`, `create-database needs a [development] table in <workspace file>: add one with
   administrator_login = 'admin' (its password: Odoo's default, or ODOO_ADMIN_PASSWORD of the env file)?`,
@@ -120,19 +109,16 @@ question has an id that `--answer <id>=<value>` (repeatable) or `--answers <file
 | `series` | `<x.y>` | `--series <x.y>` |
 | `community` | an absolute directory | `--community <dir>` |
 | `enterprise` | an absolute directory, or `none` | `--enterprise <dir>`, `--no-enterprise` |
-| `environment` | `create`, or the absolute directory of an existing environment | `--environment <dir>` (`--python <x.y>` answers `create`) |
-| `python` | `<x.y>` | `--python <x.y>` |
+| `environment` | a path, relative to the workspace directory or absolute: an existing environment, or where you will create one | `--environment <path>` ([The environment](#an-existing-environment)) |
 | `workspace` | the project folder or the clone (the options it lists) | `--workspace <dir>` ([Where the files go](#where-the-files-go)) |
 | `series_exceptions` | `add` or `no` | [Modules of another series](#modules-of-another-series) |
-| `python_ldap` | `yes` or `no` | [python-ldap and OpenLDAP 2.6](#python-ldap-and-openldap-26) |
 | `development` | `add` or `none` | [What it infers and what it asks](#what-it-infers-and-what-it-asks) (a new workspace) |
 | `workspace_version` | `3` | [Converting to workspace_version 3](#converting-to-workspace_version-3) (a version 1 or 2 file), [Writing workspace_version 3](#writing-workspace_version-3) (a new workspace or series) |
 | `config`, `env_file`, `compose`, `requirements`, `logs`, `data_dir` | a path, relative to the workspace directory or absolute | [Writing workspace_version 3](#writing-workspace_version-3) |
 | `addons_paths` | paths relative to each checkout, separated by commas | [Writing workspace_version 3](#writing-workspace_version-3) |
-| `requirement:<name>` | `add`, `override` or `skip` (the options it lists) | [Module requirements](#module-requirements) |
 
 ```json
-{"community": "/srv/odoo/19.0/community", "enterprise": "none", "python_ldap": "yes"}
+{"community": "/srv/odoo/19.0/community", "enterprise": "none", "environment": "/srv/envs/shop-19"}
 ```
 
 - The file is one JSON object of ids and text answers; anything else, an unknown id, or an answer given
@@ -140,17 +126,19 @@ question has an id that `--answer <id>=<value>` (repeatable) or `--answers <file
   does not arise is not used.
 - Without a terminal and without an answer, setup uses the recommended answer only for `workspace` and
   for `development` (a new workspace gets its `[development]` table, v0.16.0). Every other question is
-  open, `environment` and `python` too (v0.20.0: an agent relays them instead of setup choosing them): the plan
+  open, `environment` too (v0.20.0: an agent relays it instead of setup choosing it): the plan
   prints the lines it has, then `open question <id>: <what it needs and the flag that answers it>` and
   `nothing changed: answer the open questions above (docs/setup.md#questions-and-answers), then run with
   --apply to set up` (exit 0). A question setup cannot go on without (the series, the source) ends the
-  plan there, and `--apply` refuses with the message it always had. The questions `environment` and
-  `python`, and those of an [anticipated problem](#anticipated-problems), do not stop the plan (it shows
-  what their recommended answers would create); `--apply` refuses with one
+  plan there, and `--apply` refuses with the message it always had. The question `environment` and the
+  paths of a version 3 section do not stop the plan (it shows what their recommended answers would create);
+  `--apply` refuses with one
   `ERROR: open question <id>: ...` line per open question, then `ERROR: nothing changed: answer the open
   questions, then run oasis setup --apply again.` (exit 2).
-- On a terminal, a question of an anticipated problem is asked like the others: Enter takes the
-  recommended answer (a question without one asks again); an answer that is not an option is asked again.
+- v0.22.0 removed the answers `environment=create`, `python` and its flag `--python`, `python_ldap` and
+  `requirement:<name>`: an unknown question, or `--python`, is refused (exit 2), and `environment=create`
+  gets `Invalid answer create for environment: setup never creates an environment (v0.22.0); answer the path
+  of an existing environment, or of the one you will create with your own tool.`
 - `create-database` needs no terminal either: on one it asks each password with the echo off (Enter
   generates one), otherwise it generates them ([Development database](dev-database.md)).
 
@@ -170,25 +158,15 @@ An example, formatted:
               "enterprise": {"value": null, "origin": "from the machine file"},
               "name": {"value": "shop", "origin": "from the checkout name"},
               "db_port": {"value": 5433, "origin": "a free port"},
-              "environment": {"value": "/w/shop/.oasis/venv", "origin": "new"},
-              "python": {"value": "3.9", "origin": "the default of Odoo 15.0"}},
+              "environment": {"value": "/w/shop/.oasis/venv", "origin": "open"}},
  "changes": [{"kind": "mkdir", "path": "/w/shop/.oasis", "summary": "create the directory /w/shop/.oasis/"},
              {"kind": "create", "path": "/w/shop/.oasis/config/odoo.conf",
-              "summary": "create /w/shop/.oasis/config/odoo.conf (mode 0600): path-free; db_port 5433; db_user and db_password empty"},
-             {"kind": "compile", "path": "/w/shop/.oasis/config/requirements",
-              "summary": "compile /w/shop/.oasis/config/requirements/runtime.txt, dev.txt and lock.sha256 with Python 3.9 (uv pip compile)"}],
- "questions": [{"id": "environment", "text": "Python environment for Odoo 15.0: create /w/shop/.oasis/venv, or use an existing environment",
-                "options": [{"value": "create", "label": "create /w/shop/.oasis/venv"}], "recommended": "create",
-                "flag": "--answer environment=create | --environment <dir>", "answer": null, "origin": null},
-               {"id": "python", "text": "Python of the new environment /w/shop/.oasis/venv",
-                "options": [{"value": "3.7", "label": "Python 3.7"}, "...", {"value": "3.12", "label": "Python 3.12"}],
-                "recommended": "3.9", "flag": "--python <x.y>", "answer": null, "origin": null},
-               {"id": "python_ldap",
-                "text": "Odoo 15.0 pins python-ldap==3.4.0, which does not build against this machine's OpenLDAP 2.6.8 (no libldap_r): pin python-ldap==3.4.4 in /w/shop/.oasis/config/requirements/overrides.txt?",
-                "options": [{"value": "yes", "label": "pin python-ldap==3.4.4 (uv pip compile --override)"},
-                            {"value": "no", "label": "keep Odoo's pin: its build may fail"}],
-                "recommended": "yes", "flag": "--answer python_ldap=<yes|no>", "answer": null, "origin": null}],
- "open": ["environment", "python", "python_ldap"],
+              "summary": "create /w/shop/.oasis/config/odoo.conf (mode 0600): path-free; db_port 5433; db_user and db_password empty"}],
+ "questions": [{"id": "environment",
+                "text": "The Python environment of Odoo 15.0: an existing one (a directory with pyvenv.cfg) or where you will create it; a path relative to /w/shop, or absolute",
+                "options": [{"value": ".oasis/venv", "label": "the recommended layout"}], "recommended": ".oasis/venv",
+                "flag": "--environment <path>", "answer": null, "origin": null}],
+ "open": ["environment"],
  "lines": ["checkout: /w/shop (main)", "series: 15.0 (from the module manifests)", "..."]}
 ```
 
@@ -198,56 +176,17 @@ An example, formatted:
 | `checkout` | The checkout setup plans for. |
 | `complete` | `false` when the plan stopped at a question it cannot go on without; `changes` is then empty. |
 | `ready_to_apply` | `complete` and no open question: `--apply` with the same flags and answers would run. |
-| `inferred` | Each value setup found, with its `origin`: `checkout` (`main`, `linked`, `outside git`), `workspace` (its directory; `new` or `existing`), `series`, `community`, `enterprise` (`null`: none), `name` (a new workspace), `db_port` (`a free port`, `from <odoo.conf>`, `from <compose file>`), `environment` (`new`, `existing`, `from --environment`, `answered`) and `python`. A plan that stopped lists what it found before. |
-| `changes` | Every change `--apply` would make, in order: `kind` (`mkdir`, `create`, `extend` (appended), `fill` (account variables filled in), `edit` (lines removed), `convert` (the workspace file rewritten as version 3), `compile`, `environment`), `path`, and `summary` (its plan line). Never a value of the account. |
-| `questions` | Every question the plan met: `id`, `text`, `options` (`value`, `label`), `recommended` (or `null`), `flag` (what answers it), and `answer` with its `origin` (`from --answer`, `from --answers`, `from --python` or `from --answer python` for both environment questions when `--python` or `--answer python=<x.y>` answers them, `answered` on a terminal, `recommended (no terminal)` for `workspace` and `development`), both `null` while it is open. |
+| `inferred` | Each value setup found, with its `origin`: `checkout` (`main`, `linked`, `outside git`), `workspace` (its directory; `new` or `existing`), `series`, `community`, `enterprise` (`null`: none), `name` (a new workspace), `db_port` (`a free port`, `from <odoo.conf>`, `from <compose file>`) and `environment` (a new workspace or series section: `from --environment`, `from --answer environment`, `answered`, `open`; an existing configuration: `existing` or `missing`); `python` is no longer listed (v0.22.0). A plan that stopped lists what it found before. |
+| `changes` | Every change `--apply` would make, in order: `kind` (`mkdir`, `create`, `extend` (appended), `fill` (account variables filled in), `edit` (lines removed), `convert` (the workspace file rewritten as version 3); since v0.22.0 never `compile` nor `environment`), `path`, and `summary` (its plan line). Never a value of the account. |
+| `questions` | Every question the plan met: `id`, `text`, `options` (`value`, `label`), `recommended` (or `null`), `flag` (what answers it), and `answer` with its `origin` (`from --answer`, `from --answers`, `from --environment` or `from --answer environment` for the environment, `answered` on a terminal, `recommended (no terminal)` for `workspace` and `development`), both `null` while it is open. |
 | `open` | The ids of the open questions. |
 | `lines` | The human plan, line by line (without the open questions, which are in `questions`). |
 
-## Anticipated problems
-
-When setup writes a new `runtime.in` (a new workspace, or a new [series section](#another-odoo-series)),
-it looks for what would make the compile or the sync fail later and asks about it in the plan, before any
-change (`tools/known_problems.py`). A kept `overrides.txt` is never edited: setup then asks nothing that
-would pin there (python-ldap gets a `WARN` line naming the pin to add yourself).
-
-### python-ldap and OpenLDAP 2.6
-
-Odoo 15.0 pins `python-ldap==3.4.0` (`ldap_override` in `tools/odoo_versions.py`), which links
-`libldap_r`, removed in OpenLDAP 2.6. When the source's `requirements.txt` has that pin and this machine
-has OpenLDAP 2.6 or later without `libldap_r` (`pkg-config --modversion ldap`, else the libldap names
-`ldconfig -p` lists; neither program, no question), the question `python_ldap` (recommended `yes`) pins
-`python-ldap==3.4.4` in a new `overrides.txt`, which builds against both:
-
-```text
-# Odoo 15.0's python-ldap==3.4.0 does not build against OpenLDAP 2.6 (no libldap_r).
-python-ldap==3.4.4
-```
-
-### Module requirements
-
-Each `external_dependencies` `python` entry of the checkout's module manifests is compared with the
-requirements a new `runtime.in` gives (the source's, the series' and the project's
-`requirements-extra.txt`, with `requirements-overrides.txt` replacing what it names), for the
-environment's Python on Linux. Import names of another distribution are translated (`ldap` is
-`python-ldap`, `dateutil` `python-dateutil`, ...) and standard library modules skipped.
-
-- Missing (no requirement names it): `requirement:<name>`, `add` (recommended: below a comment in the new
-  `runtime.in`; setup never edits the project's `requirements-extra.txt`) or `skip`. A name setup does not
-  know as the name of its distribution (not translated, not one of the common names `tools/known_problems.py`
-  lists, and without a `-`) may be only the module it imports, such as `cv2` (`opencv-python`): its question
-  has no recommended answer (`(no recommended answer)`, `"recommended": null`; on a terminal Enter is not an
-  answer). `add` writes it as written; `skip` leaves it out, and the distribution that provides it is yours
-  to add to the project's requirements.
-- Conflicting (an exact pin that does not satisfy it, such as `cryptography>=3.3.1` against Odoo 15.0's
-  `cryptography==2.6.1`): `requirement:<name>`, `override` (recommended: the lowest version it accepts,
-  `cryptography==3.3.1`, in a new `overrides.txt`) or `skip`.
-
-### Old source archives
+## Old source archives
 
 uv 0.13 and later refuse some old source archives (V7 tar headers, such as `PyPDF2==1.26.0` of Odoo
-15.0) with `invalid tar identity`. Every uv command of setup and `bootstrap --apply`, and the compile both
-run (`tools/locks.py`), gets `UV_LEGACY_TAR_BACKEND=1` when `uv --version` reports 0.13 or later and the
+15.0) with `invalid tar identity`. Every uv command of `bootstrap --apply`, and its compile
+(`tools/locks.py`), gets `UV_LEGACY_TAR_BACKEND=1` when `uv --version` reports 0.13 or later and the
 variable is not set (a value you set, even empty, is kept). When a compile still fails with that message,
 the error names the remedy instead of the package index: set `UV_LEGACY_TAR_BACKEND=1`, or, when it was
 set, pin a version of that package that has a wheel in `overrides.txt`.
@@ -262,9 +201,9 @@ set, pin a version of that package that has a wheel in `overrides.txt`.
 | Compose file | `name: oasis-<name>-<6 hex of the workspace directory>` and the PostgreSQL service (`postgres:<postgres_default>` of the series in `tools/odoo_versions.py`: `postgres:17` on 19.0) with the variables oasis uses, published on `127.0.0.1` on the [port](#one-port-for-odooconf-and-the-compose-file) `odoo.conf` connects to. |
 | Environment file | The [database account](#the-database-account): `ODOO_DB_USER=oasis_<name>` and a random `ODOO_DB_PASSWORD`, or the `db_user` and `db_password` a kept `odoo.conf` sets; mode 0600. The password is never printed. A kept environment file gets the account in the variables it leaves empty, every other byte kept; a kept `odoo.conf` whose account it holds loses those two lines ([The database account](#the-database-account)). |
 | `runtime.in`, `dev.in` | `-r <community>/requirements.txt`, then what the series needs that those requirements do not list (`runtime_requirements` in `tools/odoo_versions.py`: nothing on 19.0, `setuptools<81` on 15.0, [below](#odoo-150-requirements)); `-c runtime.txt` and `-r runtime.in`, to which you add your development tools. With an adopted series folder that holds `requirements-extra.txt`, `runtime.in` also includes it ([Another Odoo series](#the-projects-requirement-files)). |
-| `overrides.txt` | With an adopted series folder that holds `requirements-overrides.txt`: `-r <that file>`, given to `uv pip compile` as `--override` ([Another Odoo series](#the-projects-requirement-files)); and the pins of the [anticipated problems](#anticipated-problems) answered `yes` or `override`. |
-| Locks | `runtime.txt`, `dev.txt` and `lock.sha256`, compiled with the series' Python by the same code as `bootstrap --apply` when they are missing or stale; current locks are kept, and a lock changed by hand is kept and leaves the environment uncreated. |
-| Environment | `uv venv --python <python>` and `uv pip sync` of `dev.txt`, with the series' default Python, `--python <x.y>` or the [answered one](#a-new-environment-and-its-python), then marked `<environment>/.oasis-created` (its drift from the locks is a `FAIL`, an [adopted one's](#an-existing-environment) a `WARN`). An existing environment is kept and not synced (run `bootstrap --apply` for that); `--environment <dir>` (or an answered path) [adopts one](#an-existing-environment) instead of creating it. |
+| `overrides.txt` | With an adopted series folder that holds `requirements-overrides.txt`: `-r <that file>`, given to `uv pip compile` as `--override` ([Another Odoo series](#the-projects-requirement-files)). |
+| Locks | Nothing (v0.22.0): setup compiles no lock. |
+| Environment | Nothing (v0.22.0): the configuration names the [environment you give](#an-existing-environment), which you create with your own tool when it does not exist; setup never creates, syncs or changes it. |
 | `logs`, `data_dir` | The directories (mode 0700). |
 
 ### One port for odoo.conf and the compose file
@@ -293,7 +232,7 @@ set, pin a version of that package that has a wheel in `overrides.txt`.
 - A clone at `<project>/code/<repo>` or `<project>/codigo/<repo>`, whose `<project>` holds none of
   `.git`, `oasis-checkout.toml`, `__manifest__.py` or `odoo-bin` (and is yours), is
   different: the question `workspace` recommends `<project>` and offers the clone. Without a terminal the
-  recommended answer applies (as for the environment), so the workspace file and `config/`, `data/`,
+  recommended answer applies, so the workspace file and `config/`, `data/`,
   `logs/` and `venv/` go to `<project>`, and nothing is excluded in the clone; the plan says so
   (`workspace: <project> (new; the project folder above code/; --workspace <clone> keeps it in the
   clone)`). On a terminal Enter takes `<project>`, and typing the clone's path keeps the default.
@@ -382,16 +321,12 @@ that series' files, next to the other series and without touching them:
   run oasis setup again.`
 - The section sets only what `[tooling]` would otherwise share with the default series (a path that
   already uses `{series}` is left to `[tooling]`): `config`, `env_file`, `compose` and `requirements` in
-  `<folder of [tooling].config>/<x.y>/` (`config/15.0/`), the environment next to `[tooling]`'s
+  `<folder of [tooling].config>/<x.y>/` (`config/15.0/`), the environment you answer to the question
+  `environment` ([The environment](#an-existing-environment)), recommended next to `[tooling]`'s
   (`environments/acme` gives `environments/acme-15.0`; with the machine file's `environments` for the
-  series, `<environments>/<name><major>`). When `[tooling]`'s environment is an adopted one (it exists
-  without the `.oasis-created` mark of an environment oasis created), it may be another project's, so
-  the new one is named after the project, `<name><major>` as the prefixes (v0.20.0): in the adopted one's
-  folder when that folder is in the workspace directory (`environments/billing` gives
-  `environments/cc15`), else in the workspace directory (`.oasis/cc15` when `[tooling].config` is in
-  `.oasis/`, else `cc15`). An environment oasis created before 0.17.0 has no mark either, so it counts as
-  adopted here and the new one is named after the project too (create the mark by hand to keep
-  `<environment>-<x.y>`). `logs` and `data_dir` in `<logs>/<x.y>` and `<data_dir>/<x.y>`
+  series, `<environments>/<name><major>`; a path with `{series}`, or a default named environment's, gives
+  the one the series gets already, and then the section sets no `environment`), `logs` and `data_dir` in
+  `<logs>/<x.y>` and `<data_dir>/<x.y>`
   (an adopted folder's own, below),
   the prefixes `<name><major>_dev_` and `<name><major>_test_` (`cc_dev_` gives `cc15_dev_`), the source
   when `[tooling]` sets one, and `series_exceptions` from `--exception`.
@@ -420,9 +355,7 @@ that series' files, next to the other series and without touching them:
 - The missing files as for any checkout ([What it creates](#what-it-creates-and-what-it-keeps)), with
   the series' values: the compose file with its `postgres_default` (`postgres:14` on 15.0) on a free port
   that no other series of the workspace uses, its own compose project (`oasis-<name><major>-...`), the
-  requirement inputs of its source (on 15.0 with `setuptools<81`, [below](#odoo-150-requirements)), and the
-  locks and environment with its `python_default` (3.9 on 15.0), or the Python of `--python` or of the
-  [answer](#a-new-environment-and-its-python).
+  requirement inputs of its source (on 15.0 with `setuptools<81`, [below](#odoo-150-requirements)).
 - A kept `odoo.conf` or compose file of the series that uses a port another series of the workspace
   uses (its `odoo.conf`'s `db_port`, 5432 without one, or the port its compose file publishes) is
   refused before anything is written, since setup never edits a kept file and `doctor` fails two
@@ -431,18 +364,12 @@ that series' files, next to the other series and without touching them:
   <odoo.conf> to a port no other series uses, then run oasis setup again.` (with a kept compose file,
   `... and publish the same port to 5432 in <compose file>`; with only a compose file, `(<compose file>
   publishes it) ... publish a port no other series uses to 5432 in <compose file>`).
-- Named `[environments]`: a `default` path with `{series}` gives the series its own environment with
-  that environment's `python`, and the section sets no `environment`; a path without `{series}` gives
-  the section `environment = '<path>-<x.y>'` with the series' `python_default`. When the series does
-  not support the `default` environment's `python` (`3.13` on 15.0), the section sets the path with
-  `{series}` replaced (or `<environments>/<name><major>` with the machine file's `environments`), so the
-  series uses its `python_default`.
-- The project's requirement files: see [below](#the-projects-requirement-files); `--environment <dir>`
-  adopts an [existing environment](#an-existing-environment) for the series.
-- The workspace file and the machine file are edited first. A failed verification, `uv pip compile`
-  or `uv venv` gives them back their bytes (their modes are kept), restores the locks the compile
-  rewrote and removes every file and directory setup created; a failed `uv pip sync` keeps
-  everything, as for any checkout.
+- Named `[environments]` need only a `path` (v0.22.0; a `python` an older setup wrote is still read):
+  a `default` path with `{series}` gives the series its own environment, and the section sets no
+  `environment`; a path without `{series}` recommends `<path>-<x.y>`.
+- The project's requirement files: see [below](#the-projects-requirement-files).
+- The workspace file and the machine file are edited first. A failed verification gives them back their
+  bytes (their modes are kept) and removes every file and directory setup created.
 
 After `--apply` the next run in that checkout finds the section and only prints `kept` lines; the
 checkouts of the other series read the file as before. Agents may run the plan; `setup --apply` stays
@@ -501,7 +428,7 @@ kept <corpus-cafe>/config/odoo-15/compose.yml
 kept <corpus-cafe>/config/odoo-15/.env
 create <corpus-cafe>/config/odoo-15/requirements/runtime.in: -r <15.0 source>/requirements.txt, setuptools<81
 ...
-create the environment <corpus-cafe>/environments/corpus-cafe-15.0 with Python 3.9 (uv venv) and sync dev.txt (uv pip sync)
+not created: the environment <corpus-cafe>/environments/corpus-cafe-15.0 (setup never creates one): create it with your own tool (uv or pip), then run oasis --project <checkout> doctor
 ```
 
 The 19.0 checkouts keep `config/odoo.conf`, `cc_dev_` and their environment; `doctor` in either shows
@@ -527,9 +454,8 @@ The 19.0 checkouts keep `config/odoo.conf`, `cc_dev_` and their environment; `do
   kept `runtime.in` is not changed: add the two lines yourself, then `bootstrap --apply` compiles the
   locks again (they are stale once `runtime.in` changes).
 - On a machine with OpenLDAP 2.6, the `python-ldap==3.4.0` that Odoo 15 pins does not build from source:
-  it links `-lldap_r`, a library OpenLDAP 2.6 no longer has. Put `python-ldap==3.4.4` in the project's
-  `requirements-overrides.txt` ([below](#the-projects-requirement-files)); setup and `bootstrap` give it to
-  `uv pip compile` as an override.
+  it links `-lldap_r`, a library OpenLDAP 2.6 no longer has. Install `python-ldap==3.4.4` in the
+  environment instead (setup asks nothing about it since v0.22.0).
 
 ### The project's requirement files
 
@@ -542,7 +468,7 @@ setup references and never copies or edits:
   workspace directory).
 - `requirements-overrides.txt`, pins that replace Odoo's (an older `cryptography` for an older Python, for
   example): setup creates `<requirements>/overrides.txt` with `-r ../requirements-overrides.txt`, and
-  every compile of that directory, by setup or `bootstrap`, passes it to `uv pip compile` as `--override
+  every compile of that directory by `bootstrap` passes it to `uv pip compile` as `--override
   overrides.txt` (uv reads the nested `-r`). `lock.sha256` records `overrides.txt`, so adding, changing or
   removing it makes the locks stale ([Dependency locks](checking-environment.md#dependency-locks)).
 
@@ -570,7 +496,6 @@ add [series."15.0"] to <corpus-cafe>/oasis-workspace.toml:
   # Added by oasis setup: what differs for the Odoo 15.0 checkouts (docs/setup.md#another-odoo-series).
   [series."15.0"]
   environment = '<environments>/billing-o15'
-  python = '3.8'
   config = 'config/odoo-15/odoo.conf'
   env_file = 'config/odoo-15/.env'
   compose = 'config/odoo-15/compose.yml'
@@ -589,121 +514,47 @@ create <corpus-cafe>/config/odoo-15/requirements/dev.in: -c runtime.txt, -r runt
 create <corpus-cafe>/config/odoo-15/requirements/overrides.txt: -r ../requirements-overrides.txt (uv pip compile --override)
 create <corpus-cafe>/logs/15.0/
 create <corpus-cafe>/data/15.0/
-compile <corpus-cafe>/config/odoo-15/requirements/runtime.txt, dev.txt and lock.sha256 with Python 3.8 (uv pip compile)
-adopt the environment <environments>/billing-o15 (from --environment): Python 3.8 (its pyvenv.cfg); setup never creates, syncs or deletes it
+kept the environment <environments>/billing-o15
 ```
 
-After `--apply` the next steps start with `the locks in <corpus-cafe>/config/odoo-15/requirements describe
-runtime.in, dev.in and overrides.txt: oasis --project <checkout> bootstrap --apply syncs the adopted
-environment <environments>/billing-o15 to them (it changes the packages installed there)`.
+The environment is used as it is: setup writes no `python` for it and never runs it.
 
 ### An existing environment
 
-`--environment <dir>` uses an environment you already have instead of creating one, in a new workspace
-or in a new [series section](#another-odoo-series) (an existing configuration refuses it, like the other
-options: `--environment: <checkout> is already configured by <file>; setup only fills what is missing.`):
+The environment of a new workspace or a new [series section](#another-odoo-series) is the question
+`environment` (v0.22.0): setup only asks which one the series uses. You create and manage it with your own
+tool (uv or pip); oasis never creates, syncs, changes or runs it and never chooses its Python.
+`--environment <path>` or `--answer environment=<path>` answers it (an existing configuration refuses the
+flag, like the other options: `--environment: <checkout> is already configured by <file>; setup only fills
+what is missing.`):
 
-- `<dir>` is an absolute existing directory (`--environment requires an absolute existing directory.`)
-  with a `pyvenv.cfg` (`--environment <dir> is not a Python environment (no pyvenv.cfg).`). Its Python is
-  read from the `version` line of `pyvenv.cfg` (`version_info` as uv and virtualenv write it), never by
-  running it, and must be one the series supports: `--environment <dir> has no Python version in its
-  pyvenv.cfg (version or version_info).`, `--environment <dir> has Python 3.6, which Odoo 15.0 does not
-  support (3.7 to 3.12).`
-- The path is written relative to the workspace file's directory when it is below it, else absolute. In a
-  series section it is that section's `environment`, with `python = '<3.minor>'` when its Python is not the
-  series' default ([Workspace file](workspace-file.md#several-series-workspace_version-2)); in a new
-  workspace it is `[tooling].environment`, or, for another Python, the `[environments.default]` table with
-  its `path` and `python`.
-- The plan says `adopt the environment <dir> (from --environment): Python <x.y> (its pyvenv.cfg); setup
-  never creates, syncs or deletes it`. The locks are compiled with that Python; no `uv venv`, no `uv pip
-  sync`, and a rollback after a failed compile never touches the environment.
-- The next steps say that the locks describe the inputs and that `oasis --project <checkout> bootstrap
-  --apply` syncs the adopted environment to them, which changes the packages installed there: read
-  `bootstrap --preview` (its `uv pip sync --dry-run`) first.
-- oasis never marks, syncs or otherwise changes an adopted environment; only an explicit `bootstrap --apply`
-  does. Until then, `doctor --environment --full` (and bootstrap's final checks) reports packages that do not
-  match the locks as `WARN locked_environment=drifted` with the fix `oasis --project <checkout> bootstrap
-  --apply`, never as a failure; an environment setup or bootstrap creates carries the mark
-  `<environment>/.oasis-created`, and its drift is a `FAIL` ([The installed
-  packages](checking-environment.md#the-installed-packages)).
-- On a terminal, the path can also be the answer to the environment question
-  ([below](#a-new-environment-and-its-python)): it is checked and adopted exactly as `--environment`, with
-  the same refusals, and the plan line says `(answered)` instead of `(from --environment)`.
-- When its Python may not load the checkout's code, the plan says so after the `adopt` line
-  ([The Python of the environment and the code](#the-python-of-the-environment-and-the-code)).
+- The path is relative to the workspace directory, or absolute (written relative when it is below it). It is
+  recommended at its place in the layout: `.oasis/venv` in the clone, `venv` elsewhere, `<environments>/<name>`
+  with the machine file's `environments`, `<environment>-<x.y>` for a new series section, `venv/<x.y>`
+  (`.oasis/venv/<x.y>`) for [workspace_version 3](#writing-workspace_version-3).
+- An existing path must be a Python environment, a directory with a `pyvenv.cfg` (`The environment <dir> is
+  not a Python environment (no pyvenv.cfg): answer an existing environment, or a path where none exists
+  yet.`); whatever its Python, it is written as a path only (no `python` key, no named environment). The plan
+  says `kept the environment <dir>`.
+- A path where nothing exists yet is written as given, and the plan says `not created: the environment <dir>
+  (setup never creates one): create it with your own tool (uv or pip), then run oasis --project <checkout>
+  doctor`; after `--apply` the first [next step](#next-steps) says the same.
+- Without a terminal (`--plan --json` included) it is an [open question](#questions-and-answers) until
+  answered: `open question environment: The Python environment of Odoo 19.0: an existing one (a directory with
+  pyvenv.cfg) or where you will create it; a path relative to <workspace directory>, or absolute. Answer with
+  --environment <path> (recommended: .oasis/venv).`; the plan shows what the recommended answer would write, and
+  `--apply` refuses. On a terminal Enter takes the recommended path; a path that is refused is asked again.
 
 ### A new environment and its Python
 
-When setup would create the environment (a new workspace, or a new series section; not when the
-environment's directory already has a `pyvenv.cfg`, which is kept) and neither `--environment` nor
-`--python` is given, it asks two questions, `environment` and `python`, in the plan and with `--apply`
-alike. On a terminal:
-
-```text
-Python environment for Odoo 15.0: Enter creates <corpus-cafe>/environments/corpus-cafe-15.0, or type the absolute path of an existing environment to use instead:
-Python of the new environment <corpus-cafe>/environments/corpus-cafe-15.0, one of 3.7, 3.8, 3.9, 3.10, 3.11, 3.12 [Enter: 3.9]:
-```
-
-- A path [adopts that environment](#an-existing-environment), as `--environment` does; Enter creates the
-  new one and asks its Python.
-- The Pythons offered are every one the series supports (`python` in `tools/odoo_versions.py`); Enter takes
-  the marked one, the Python the environment would get without the question (the series' `python_default`,
-  or the `python` of a default named environment the series uses). Any other answer is asked again:
-  `3.13 is not a Python Odoo 15.0 supports; answer one of 3.7, 3.8, 3.9, 3.10, 3.11, 3.12, or Enter for
-  3.9.`
-- Enter twice gives the same plan as `--answer environment=create` with the recommended `--python`.
-- Without a terminal (`--plan --json` included) both are [open questions](#questions-and-answers) until
-  answered (v0.20.0; in the v0.17.0 field run an agent's plan chose them silently): `open question
-  environment: Python environment for Odoo 15.0: create <dir>, or use an existing environment. Answer with
-  --answer environment=create | --environment <dir> (recommended: create).` and `open question python:
-  Python of the new environment <dir>, one of 3.7, 3.8, 3.9, 3.10, 3.11, 3.12. Answer with --python <x.y>
-  (recommended: 3.9).`. The plan shows what the recommended answers would create; `--apply` refuses them.
-  `--answer environment=create` answers the first, `--environment <dir>` (or `--answer environment=<dir>`)
-  answers it with an existing environment, whose Python is then its own (no `python` question).
-- The question shows where a new environment goes, the path setup proposes; the answer is to create it
-  there or to use an existing environment. Another folder for a new environment is not an answer.
-
-`--python <x.y>` gives that Python without asking, also without a terminal, and answers `environment` with
-`create`: a Python only makes sense for a new environment, so it means a new environment of that Python.
-Given as `--answer python=<x.y>`, its origin in the [JSON plan](#the-plan-as-json) is `from --answer python`.
-It is refused (exit 2, nothing
-changed) when the series does not support it (`--python 3.13 is not a Python Odoo 15.0 supports (3.7 to
-3.12).`), with `--environment` (`--python cannot be combined with --environment: an adopted environment
-keeps the Python of its pyvenv.cfg.`), when the environment already exists (`--python 3.8: the environment
-<dir> exists and is kept; setup creates no environment, so drop --python.`), and in a checkout that is
-already configured, like the other options (`--python: <checkout> is already configured by <file>; setup
-only fills what is missing.`).
-
-The chosen Python is the one of the plan's `compile ... with Python <x.y>` and `create the environment
-<dir> with Python <x.y>` lines, of the locks and of `uv venv --python <x.y>`. When it is not the series'
-default it is written to the configuration: in a series section as `python = '<x.y>'` (a series that
-would use a default named environment of another Python also gets that environment's path as the
-section's `environment`, so the section's `python` applies); in a new workspace as the
-`[environments.default]` table with the environment's `path` and that `python`, instead of
-`[tooling].environment`.
+Removed in v0.22.0: setup no longer creates an environment nor asks its Python (`--python`, the question
+`python` and the answer `environment=create` are refused). Create the environment with your own tool at the
+path you answer ([above](#an-existing-environment)).
 
 ### The Python of the environment and the code
 
-A Python the series supports may still not load the checkout's code (v0.20.0; in the v0.17.0 field run an
-environment of Python 3.8 was adopted for a 15.0 checkout whose code uses `match`, which needs 3.10). When setup
-adopts an environment or plans a new one, it parses the checkout's `.py` files with the grammar of that Python
-(the version of the adopted environment's `pyvenv.cfg`, or the Python of the new one), skipping `.git`,
-`node_modules`, `__pycache__` and directories holding a `pyvenv.cfg`. When a file does not parse, the plan says so
-after the `adopt` or `create the environment` line:
-
-```text
-adopt the environment <environments>/billing-o15 (from --environment): Python 3.8 (its pyvenv.cfg); setup never creates, syncs or deletes it
-WARN: Python 3.8 of the adopted environment <environments>/billing-o15 cannot load the code (best-effort: parsed with its grammar): <checkout>/cafe_sale/models.py:3: Pattern matching is only supported in Python 3.10 and greater; the code needs Python 3.10 or newer: use --environment <dir> with an environment whose Python can load it, or --python <x.y> for a new one; oasis doctor compiles the code with the environment's own Python
-```
-
-For a new environment the line says `of the new environment <dir>`. A file that oasis' own Python does not
-compile either is a syntax error in the code, not a limit of that Python: `WARN: syntax error in the code:
-<file>:<line>: <message> (oasis' own Python rejects it too, so no environment loads it): correct it`. The line is
-a warning, also in the `lines` of the [JSON plan](#the-plan-as-json): it never blocks `--apply`, and a plan
-whose code parses has no line. The check is best-effort, since setup never runs the adopted environment's Python:
-the grammar of a Python knows `match`, `except*` and type parameters, not every change.
-[`oasis doctor`](checking-environment.md#the-environments-python-and-the-code) compiles the code with the
-environment's own Python (`code_python`).
+Removed from setup in v0.22.0 (setup reads no Python): [`oasis doctor`](checking-environment.md#the-environments-python-and-the-code)
+compiles the code with the environment's own Python.
 
 ## Converting to workspace_version 3
 
@@ -777,11 +628,8 @@ layout, a folder that holds `oasis-workspace.toml` and one subfolder per series 
   answer ends the plan once every question is listed. On a terminal Enter takes the recommended answer; an
   invalid one (`Invalid answer ., for addons_paths: answer paths relative to each checkout, separated by
   commas.`) is asked again, and refused from `--answer`.
-- The machine file is neither read nor written. The environment question stays as
-  [above](#a-new-environment-and-its-python), with the new environment at `venv/<x.y>` (`.oasis/venv/<x.y>`):
-  version 3 records no Python, so it gets the series' default, `python` is not asked, and another one is refused
-  (`--python 3.13: workspace_version 3 reads no Python, so setup creates the environment of Odoo 19.0 only with its
-  default Python, 3.12: drop --python, or use an existing environment with --environment <dir>.`).
+- The machine file is neither read nor written. The environment is the question
+  [above](#an-existing-environment), recommended at `venv/<x.y>` (`.oasis/venv/<x.y>`).
 - Every file is created as [below](#what-it-creates-and-what-it-keeps) at the answered paths; an env file that
   exists there keeps its values (the user's database account), and none is printed.
 - The new section's prefixes are `<name>_dev_` and `<name>_test_` (a new series: `<name><major>`, as
@@ -901,10 +749,13 @@ After `--apply`, setup prints what is left, numbered, for example:
 
 ```text
 next steps:
-  1. oasis --project <checkout> setup-postgres
-  2. oasis --project <checkout> doctor
-  3. oasis --project <checkout> create-database --plan
+  1. create the environment <environment> with your own tool (uv or pip); doctor then says what it is missing
+  2. oasis --project <checkout> setup-postgres
+  3. oasis --project <checkout> doctor
+  4. oasis --project <checkout> create-database --plan
 ```
+
+The first step is there only when the environment does not exist ([The environment](#an-existing-environment)).
 
 Nothing asks for an account: setup generated it ([The database account](#the-database-account)).
 `setup-postgres` starts the service as every database command does and names no environment file, so an
@@ -920,21 +771,17 @@ command ([The plan of a new database](dev-database.md#the-plan-of-a-new-database
        administrator_login = 'admin'
 ```
 
-`bootstrap --apply` is added when setup compiled the locks of an environment it kept. With an
-[adopted environment](#an-existing-environment) that step reads `the locks in <requirements> describe
-runtime.in and dev.in (or runtime.in, dev.in and overrides.txt): oasis --project <checkout> bootstrap --apply
-syncs the adopted environment <dir> to them (it changes the packages installed there)`. Then follow
+Then follow
 [Development database](dev-database.md) and [Tests and test databases](testing.md).
 
 ## setup or bootstrap
 
-Two commands touch a checkout's configuration or environment. They share code (the locks are compiled by
-`tools/locks.py` for both), but neither does what the other does, so neither is an alias of the other
+Two commands touch a checkout's configuration or environment. Neither does what the other does, so neither is an alias of the other
 (v0.16.0 S5); each keeps its name:
 
 | Situation | Run | What it changes |
 | --- | --- | --- |
-| A clone without `oasis-workspace.toml` at or above it; a file of the configuration missing; a checkout of a series the workspace file has no section for; a workspace setup created in the clone, to move above it | `oasis setup`, then `oasis setup --apply` (Tier A) | Creates only what is missing (configuration, locks, environment) and never syncs an existing environment |
+| A clone without `oasis-workspace.toml` at or above it; a file of the configuration missing; a checkout of a series the workspace file has no section for; a workspace setup created in the clone, to move above it | `oasis setup`, then `oasis setup --apply` (Tier A) | Creates only what is missing of the configuration; never creates, syncs or changes the environment and compiles no lock (v0.22.0) |
 | The configuration exists and the environment must match the locks: `runtime.in` or `dev.in` changed, the locks are stale, the environment drifted or was moved away, an [adopted environment](#an-existing-environment) | `oasis bootstrap` (`--preview`, the default), then `oasis bootstrap --apply` (Tier A) | Compiles missing or stale locks, creates a missing environment, syncs it to `dev.txt` every time (`uv pip sync`, saving `bootstrap-before.txt` first) and ends with `doctor --environment --full`; never writes the configuration, and needs a workspace file |
 
 A new clone: `setup --apply`. After a pull that changed the requirements: `bootstrap --apply`. `doctor` names

@@ -47,7 +47,7 @@ class ProjectFolderTests(unittest.TestCase):
         return self.project
 
     def json_plan(self, *args):
-        # The environment questions answered as an agent relays them (v0.20.0 S1).
+        # The environment question answered as an agent relays it (v0.22.0 S5).
         result = self.setup_cmd('--plan', '--json', '--community', str(self.source), '--no-enterprise', *CREATE, *args)
         self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
         return json.loads(result.stdout)
@@ -68,7 +68,8 @@ class ProjectFolderTests(unittest.TestCase):
                 self.assertEqual(plan['inferred']['workspace'], {'value': str(project), 'origin': 'new'})
                 self.assertEqual(plan['questions'][0], self.question(folder, str(project), 'recommended (no terminal)'))
                 self.assertTrue(plan['ready_to_apply'])
-                result = self.setup_cmd('--community', str(self.source), '--no-enterprise', *CREATE)
+                # In the project folder the recommended environment is venv (no .oasis/).
+                result = self.setup_cmd('--community', str(self.source), '--no-enterprise', '--environment', 'venv')
                 port = self.port_of(result.stdout)
                 expected = self.plan(port, base='', directory=project).replace(
                     f'workspace: {project} (new)\n',
@@ -84,7 +85,8 @@ class ProjectFolderTests(unittest.TestCase):
                                      (0, self.plan(port) + DRY_RUN, ''))
                     self.assertNotIn('workspace', [item['id'] for item in self.json_plan(*arguments)['questions']])
                 # Applied: the workspace file in the project folder, nothing excluded in the clone.
-                result = self.setup_cmd('--apply', '--community', str(self.source), '--no-enterprise', *CREATE)
+                result = self.setup_cmd('--apply', '--community', str(self.source), '--no-enterprise',
+                                        '--environment', 'venv')
                 self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
                 self.assertEqual((project / 'oasis-workspace.toml').read_text(), WORKSPACE.format(base=''))
                 self.assertFalse((self.checkout / 'oasis-workspace.toml').exists())
@@ -109,7 +111,7 @@ class ProjectFolderTests(unittest.TestCase):
         prompt = (f'Workspace directory: Enter puts it in {project} (the project folder above code/), or type '
                   f'{self.checkout} to keep it in the clone: ')
         arguments = ['--project', str(self.checkout), 'setup', '--community', str(self.source), '--no-enterprise',
-                     '--python', '3.12', '--answer', 'development=add']
+                     *CREATE, '--answer', 'development=add']
         code, stdout, written = on_terminal(arguments, self.env, self.scratch, [(prompt, b'\n')])
         self.assertEqual(code, 0, written)
         self.assertIn(f'workspace: {project} (new; the project folder above code/; ', stdout)
@@ -231,7 +233,6 @@ class MoveWorkspaceTests(unittest.TestCase):
         self.old = self.checkout / 'oasis-workspace.toml'
         self.new = self.project / 'oasis-workspace.toml'
         self.exclude = self.checkout / '.git/info/exclude'
-        self.log.unlink()
 
     def values(self):
         result = subprocess.run([sys.executable, '-B', str(READER), str(self.checkout)], capture_output=True,
@@ -267,7 +268,7 @@ class MoveWorkspaceTests(unittest.TestCase):
         result = self.setup_cmd()
         self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
         self.assertIn(f'workspace: {self.new} (existing)\n', result.stdout)
-        self.assertIn(f'kept the locks in {self.project / ".oasis/config/requirements"}: current\n', result.stdout)
+        self.assertIn(test_setup.missing_environment(self.project / '.oasis/venv', self.checkout) + '\n', result.stdout)
 
     def test_the_move_comes_before_a_new_series_section(self):
         # A checkout of a series the file has no section for: --workspace plans the move, a plain run the section.

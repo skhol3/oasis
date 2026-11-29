@@ -1,6 +1,7 @@
 """`oasis status --json`: what is ready, what is missing and the next oasis command (v0.16.0 S3).
 
-The checkout is tests/test_setup.py's fixture, configured with `oasis setup --apply` and its fake uv; docker is
+The checkout is tests/test_setup.py's fixture, configured with `oasis setup --apply`, then the environment and the
+locks the user makes since setup creates neither (v0.22.0 S5: user_environment, with the fake uv); docker is
 a fake that answers `compose ps` with FAKE_PS and the database query with FAKE_DATABASES, and records every call,
 so nothing reaches a real service.
 """
@@ -82,9 +83,23 @@ class StatusJsonTests(unittest.TestCase):
         self.assertEqual(json.loads(result.stdout)['project'], str(self.checkout))
         self.assertEqual(result.stdout, self.status('--json').stdout)
 
+    def user_environment(self):
+        """What the user makes after setup --apply (v0.22.0 S5: setup creates neither): the environment
+        (.oasis/venv, as the fake uv venv makes one) and the locks (tools/locks.py compile, with the fake uv)."""
+        environment = self.checkout / '.oasis/venv'
+        (environment / 'bin').mkdir(parents=True)
+        (environment / 'pyvenv.cfg').write_text('home = /usr/bin\n')
+        (environment / 'bin/python').write_text('#!/bin/sh\necho 3.12\n')
+        (environment / 'bin/python').chmod(0o755)
+        compiled = subprocess.run([sys.executable, '-B', str(ROOT / 'tools/locks.py'), 'compile',
+                                   str(self.checkout / '.oasis/config/requirements'), '3.12', 'oasis bootstrap --apply'],
+                                  capture_output=True, text=True, env=self.env)
+        self.assertEqual(compiled.returncode, 0, compiled.stderr)
+
     def test_a_configured_checkout_reports_each_step_and_the_next_command(self):
         applied = self.setup_cmd('--apply', '--community', str(self.source), '--no-enterprise', *test_setup.CREATE)
         self.assertEqual(applied.returncode, 0, applied.stderr)
+        self.user_environment()
         program = f'oasis --project {self.checkout}'
         status = self.status_json()
         self.assertEqual(status['ready'], ['workspace', 'environment', 'locks'])
@@ -136,6 +151,7 @@ class StatusJsonTests(unittest.TestCase):
         applied = self.setup_cmd('--apply', '--community', str(self.source), '--no-enterprise', *test_setup.CREATE,
                                  *answers)
         self.assertEqual(applied.returncode, 0, applied.stderr)
+        self.user_environment()
         return shlex.join(['oasis', '--project', str(self.checkout)])
 
     def test_each_state_of_the_database_service_and_its_next_command(self):

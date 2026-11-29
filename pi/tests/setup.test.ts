@@ -186,14 +186,14 @@ const PLAN = {
   inferred: {}, lines: [],
   changes: [
     { kind: "create", path: "/work/shop/config/odoo.conf", summary: "create /work/shop/config/odoo.conf (mode 0600)" },
-    { kind: "compile", path: "/work/shop/config/requirements", summary: "compile the locks (uv pip compile)" },
+    { kind: "mkdir", path: "/work/shop/logs", summary: "create the directory /work/shop/logs/" },
   ],
   questions: [
     { id: "workspace", text: "Workspace directory", flag: "--workspace <dir>", recommended: "/work/shop", answer: null },
-    { id: "requirement:cv2", text: "Add cv2 to runtime.in?", flag: "--answer requirement:cv2=<add|skip>",
+    { id: "enterprise", text: "Odoo Enterprise source for 19.0", flag: "--enterprise <dir> | --no-enterprise",
       recommended: null, answer: null },
   ],
-  open: ["workspace", "requirement:cv2"],
+  open: ["workspace", "enterprise"],
 };
 
 function json(value: unknown, code = 0): Result {
@@ -210,9 +210,9 @@ test("formatSetupReport: the status checks, the plan's changes and open question
     `  next: oasis --project ${CHECKOUT} bootstrap --apply`,
     "setup plan (oasis setup --plan --json): 2 changes, 2 open questions",
     "  - create /work/shop/config/odoo.conf (mode 0600)",
-    "  - compile the locks (uv pip compile)",
+    "  - create the directory /work/shop/logs/",
     "  open question workspace: Workspace directory (--workspace <dir>; recommended: /work/shop)",
-    "  open question requirement:cv2: Add cv2 to runtime.in? (--answer requirement:cv2=<add|skip>; no recommended answer)",
+    "  open question enterprise: Odoo Enterprise source for 19.0 (--enterprise <dir> | --no-enterprise; no recommended answer)",
     "  nothing applied: answer the open questions, then run oasis --project /work/shop/code/shop setup --apply",
     "subagent overlay: x",
   ].join("\n"));
@@ -230,7 +230,7 @@ test("formatSetupReport: a plan ready to apply, nothing to set up, a refusal and
     "  next: none",
     "setup plan (oasis setup --plan --json): 2 changes",
     "  - create /work/shop/config/odoo.conf (mode 0600)",
-    "  - compile the locks (uv pip compile)",
+    "  - create the directory /work/shop/logs/",
     `  nothing applied: oasis --project ${CHECKOUT} setup --apply applies it`,
     "subagent overlay: x",
   ].join("\n"));

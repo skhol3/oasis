@@ -6,7 +6,7 @@ on every Python an environment may have (the current one, and 3.9 and 3.8 when `
 exits 3 (DRIFT_EXIT), apart from a crash (a traceback exits 1) and an unreadable lock (2); a dist-info or egg-info
 without usable metadata (no name or version, or undecodable) is left out, never a crash.
 
-An environment oasis created (bootstrap --apply or setup --apply ran `uv venv`) carries the mark
+An environment oasis created (bootstrap --apply ran `uv venv`; setup creates none since v0.22.0) carries the mark
 `<environment>/.oasis-created`; any other environment is adopted. A drift from the locks is FAIL for the first
 and `WARN locked_environment=drifted` with the fix `oasis --project <checkout> bootstrap --apply` for an adopted
 one, in `doctor --environment --full` and bootstrap's final checks, never counted
@@ -301,28 +301,18 @@ class SetupMarkTests(unittest.TestCase):
     setup_cmd = test_setup.SetupTests.setup_cmd
     existing_environment = test_setup.SetupTests.existing_environment
 
-    def test_setup_marks_the_environment_it_creates(self):
-        result = self.setup_cmd('--apply', '--community', str(self.source), '--no-enterprise', *test_setup.CREATE)
-        self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
-        self.assertTrue((self.checkout / '.oasis/venv' / MARK).is_file())
-
-    def test_setup_warns_when_it_cannot_mark_the_environment_it_creates(self):
-        uv = self.bindir / 'uv'
-        uv.write_text(uv.read_text().replace('    chmod +x "$4/bin/python" ;;',
-                                             '    chmod +x "$4/bin/python"\n    mkdir "$4/.oasis-created" ;;'))
-        result = self.setup_cmd('--apply', '--community', str(self.source), '--no-enterprise', *test_setup.CREATE)
-        environment = self.checkout / '.oasis/venv'
-        self.assertEqual((result.returncode, result.stderr), (0, mark_warning(environment)), result.stdout)
-        self.assertIn(f'created the environment {environment}\n', result.stdout)
-        self.assertIn('uv pip sync', self.log.read_text())
-        self.assertEqual(list((environment / MARK).iterdir()), [])
-
-    def test_setup_never_marks_an_adopted_environment(self):
+    def test_setup_never_marks_an_environment_nor_creates_one(self):
+        # v0.22.0 S5: setup creates no environment, so it marks none; an existing one is left as it is.
         environment = self.existing_environment('shop', '3.12.3')
         result = self.setup_cmd('--apply', '--environment', str(environment), '--community', str(self.source),
                                 '--no-enterprise')
         self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
         self.assertFalse((environment / MARK).exists())
+        (self.checkout / 'oasis-workspace.toml').unlink()
+        result = self.setup_cmd('--apply', '--community', str(self.source), '--no-enterprise', *test_setup.CREATE)
+        self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
+        self.assertFalse((self.checkout / '.oasis/venv').exists())
+        self.assertFalse(self.log.exists())
 
 
 if __name__ == '__main__':

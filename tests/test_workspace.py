@@ -490,12 +490,14 @@ class WorkspaceTests(unittest.TestCase):
     def test_environment_python_must_be_in_the_odoo_range(self):
         main = self.layout(NAMED)
         for value, shown in (("'3.9'", '"3.9"'), ("'3.15'", '"3.15"'), ("'3.12.1'", '"3.12.1"'),
-                             ('3.12', '3.12'), (None, '(missing)')):
+                             ('3.12', '3.12')):
             with self.subTest(value=value):
-                line = f'python = {value}\n' if value is not None else ''
-                self.workspace.write_text(NAMED.replace("python = '3.12'\n", line))
+                self.workspace.write_text(NAMED.replace("python = '3.12'\n", f'python = {value}\n'))
                 self.assert_rejected(main, f'Unsupported python {shown} for environment "default" in '
                                            f'{self.workspace}; Odoo 19.0 supports 3.10 to 3.14.')
+        # v0.22.0 S5: a named environment needs only its path; without python it gets the series' default.
+        self.workspace.write_text(NAMED.replace("python = '3.12'\n", ''))
+        self.assertEqual(self.output(main), self.expected(main, 'main', '', 'default', '3.12'))
         for python in ('3.10', '3.14'):
             with self.subTest(python=python):
                 self.workspace.write_text(NAMED.replace("python = '3.12'", f"python = '{python}'"))

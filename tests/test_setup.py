@@ -2,8 +2,8 @@
 
 Every directory lives in a fresh system temp directory: git runs with an empty configuration and a
 ceiling at the scratch directory, the machine file is looked for under a scratch XDG_CONFIG_HOME
-(HOME is scratch too), and uv is a fake that records its calls, so nothing reads or writes a real
-project, the real ~/.config or a package index.
+(HOME is scratch too), and uv is a fake that records any call (setup makes none since v0.22.0 S5), so
+nothing reads or writes a real project, the real ~/.config or a package index.
 """
 import oasis_test_env  # noqa: F401  first: XDG_CONFIG_HOME is scratch (tests/oasis_test_env.py)
 import hashlib
@@ -19,8 +19,6 @@ import sys
 import tempfile
 import time
 import unittest
-
-import test_code_python
 
 ROOT = Path(__file__).resolve().parents[1]
 CLI = ROOT / 'oasis'
@@ -109,8 +107,21 @@ SECTION = ('# Added by oasis setup: what differs for the Odoo 19.0 checkouts (do
            '[series."19.0"]\nseries_exceptions = [{modules}]\n')
 OPEN_PLAN = ('nothing changed: answer the open questions above (docs/setup.md#questions-and-answers), then run '
              'with --apply to set up\n')
-# The recommended answers of the environment questions (v0.20.0 S1), as an agent relays them.
-CREATE = ('--answer', 'environment=create', '--answer', 'python=3.12')
+# The recommended answer of the environment question of a new workspace in the clone (v0.22.0 S5), as an agent
+# relays it.
+CREATE = ('--answer', 'environment=.oasis/venv')
+
+
+def missing_environment(environment, checkout):
+    """The plan line of an environment that does not exist (v0.22.0 S5): setup never creates one."""
+    return (f'not created: the environment {environment} (setup never creates one): create it with your own tool '
+            f'(uv or pip), then run oasis --project {checkout} doctor')
+
+
+def environment_step(environment):
+    """The first next step of setup --apply when the environment does not exist (v0.22.0 S5)."""
+    return (f'create the environment {environment} with your own tool (uv or pip); doctor then says what it is '
+            'missing')
 NOT_TTY_SERIES = ('ERROR: Cannot infer the Odoo series of {root}: no module manifest declares one and the '
                   'machine file has no single series; pass --series <x.y> (supported: 19.0, 15.0).\n')
 
@@ -206,9 +217,7 @@ class SetupTests(unittest.TestCase):
             f'create {config / "requirements/runtime.in"}: -r {self.source}/requirements.txt',
             f'create {config / "requirements/dev.in"}: -c runtime.txt, -r runtime.in',
             f'create {prefix / "logs"}/', f'create {prefix / "data"}/',
-            f'compile {config / "requirements"}/runtime.txt, dev.txt and lock.sha256 with Python 3.12 '
-            '(uv pip compile)',
-            f'create the environment {environment} with Python 3.12 (uv venv) and sync dev.txt (uv pip sync)']
+            missing_environment(environment, self.checkout)]
         return '\n'.join(lines) + '\n'
 
     def port_of(self, stdout):
@@ -243,7 +252,7 @@ class SetupTests(unittest.TestCase):
         before = self.tree()
         usage = (f'Usage: {CLI} setup [--series <x.y>] [--community <dir>] [--enterprise <dir> | --no-enterprise] '
                  '[--workspace <dir>] [--name <name>] [--exception <module>]... [--config-dir <dir>] '
-                 '[--environment <dir> | --python <x.y>] [--answer <id>=<value>]... [--answers <file.json>] '
+                 '[--environment <path>] [--answer <id>=<value>]... [--answers <file.json>] '
                  '[--apply | --plan [--json]]\n')
         for args in (('--apply', '--plan'), ('--plan', '--apply'), ('--enterprise', '/x', '--no-enterprise'),
                      ('--app',), ('--community',), ('--apply', '--apply'), ('extra',), ('--',), ('--a',),
@@ -268,12 +277,11 @@ class SetupTests(unittest.TestCase):
         environment = self.checkout / '.oasis/venv'
         workspace = self.checkout / 'oasis-workspace.toml'
         steps = (f'verified: {self.checkout} loads its configuration from {workspace}\n'
-                 f'compiled {requirements}/runtime.txt, dev.txt and lock.sha256\n'
-                 f'created the environment {environment}\n'
                  'next steps:\n'
-                 f'  1. oasis --project {self.checkout} setup-postgres\n'
-                 f'  2. oasis --project {self.checkout} doctor\n'
-                 f'  3. oasis --project {self.checkout} create-database --plan\n')
+                 f'  1. {environment_step(environment)}\n'
+                 f'  2. oasis --project {self.checkout} setup-postgres\n'
+                 f'  3. oasis --project {self.checkout} doctor\n'
+                 f'  4. oasis --project {self.checkout} create-database --plan\n')
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, self.plan(port) + steps, ''))
         # S10: the source goes to the machine file (0600), not to the workspace file.
         self.assertEqual(self.machine.read_text(), MACHINE_HEADER + f"[series.\"19.0\"]\ncommunity = '{self.source}'\n")
@@ -303,15 +311,9 @@ class SetupTests(unittest.TestCase):
             '# HttpCase browser tests (tours) need it: without it Odoo skips them and the run still passes.',
             'websocket-client'])
         self.assertTrue((self.checkout / '.oasis/logs').is_dir() and (self.checkout / '.oasis/data').is_dir())
-        # S9: the locks through the code bootstrap uses, then the environment.
-        self.assertEqual(self.log.read_text().splitlines(), [
-            f'uv pip compile --python-version 3.12 runtime.in -o runtime.txt (in {requirements})',
-            f'uv pip compile --python-version 3.12 dev.in -o dev.txt (in {requirements})',
-            f'uv venv --python 3.12 {environment} (in {self.scratch})',
-            f'uv pip sync --python {environment}/bin/python {requirements}/dev.txt (in {self.scratch})'])
-        check = subprocess.run(['sha256sum', '--check', '--strict', 'lock.sha256'], cwd=requirements,
-                               capture_output=True, text=True)
-        self.assertEqual(check.returncode, 0, check.stdout + check.stderr)
+        # v0.22.0 S5: no lock compiled, no environment created, uv never run.
+        self.assertFalse(self.log.exists())
+        self.assertFalse((requirements / 'lock.sha256').exists() or environment.exists())
         # git: the new files are excluded locally, never through the tracked .gitignore.
         self.assertEqual(self.git(self.checkout, 'status', '--porcelain', '--untracked-files=all'), '')
         self.assertFalse((self.checkout / '.gitignore').exists())
@@ -325,7 +327,6 @@ class SetupTests(unittest.TestCase):
         self.assertIn(f"ADDON_ROOTS={self.checkout}\n", values.stdout)
         # A second run adopts everything: kept, nothing to set up, nothing changed.
         before = self.tree()
-        self.log.unlink()
         again = self.setup_cmd('--apply')
         self.assertEqual((again.returncode, again.stderr), (0, ''))
         self.assertEqual(again.stdout, '\n'.join([
@@ -334,29 +335,16 @@ class SetupTests(unittest.TestCase):
             f'kept {config / "odoo.conf"}', f'kept {config / "compose.yml"}', f'kept {config / ".env"}',
             kept_account(config / '.env'), f'kept {requirements / "runtime.in"}', f'kept {requirements / "dev.in"}',
             f'kept {self.checkout / ".oasis/logs"}/', f'kept {self.checkout / ".oasis/data"}/',
-            f'kept the locks in {requirements}: current', f'kept the environment {environment}',
+            missing_environment(environment, self.checkout),
             f'nothing to set up: run oasis --project {self.checkout} doctor']) + '\n')
         self.assertEqual(self.tree(), before)
         self.assertFalse(self.log.exists())
-
-    def test_a_failed_compile_keeps_the_written_files_and_says_how_to_continue(self):
-        self.env['FAKE_COMPILE_FAIL'] = '1'
-        result = self.setup_cmd('--apply', '--community', str(self.source), '--no-enterprise', *CREATE)
-        requirements = self.checkout / '.oasis/config/requirements'
-        self.assertEqual(result.returncode, 2)
-        self.assertEqual(result.stderr, 'error: No solution found\n'
-                         'uv pip compile of runtime.in failed (exit 1); lock.sha256 was left as it was.\n'
-                         f'Fix {requirements / "runtime.in"} or its access to the package index, then run '
-                         'oasis setup --apply again.\n')
-        self.assertTrue((self.checkout / 'oasis-workspace.toml').is_file())
-        self.assertFalse((requirements / 'lock.sha256').exists())
-        self.assertFalse((self.checkout / '.oasis/venv').exists())
 
     def test_workspace_option_puts_the_layout_in_another_directory(self):
         directory = self.scratch / 'work'
         before = self.tree()
         result = self.setup_cmd('--workspace', str(directory), '--community', str(self.source), '--no-enterprise',
-                                *CREATE)
+                                '--environment', 'venv')
         port = self.port_of(result.stdout)
         self.assertEqual((result.returncode, result.stdout, result.stderr),
                          (0, self.plan(port, base='', directory=directory) + DRY_RUN, ''))
@@ -440,12 +428,10 @@ class SetupTests(unittest.TestCase):
         for expected, answer in ((f'Odoo Community source for 19.0 (absolute path) [Enter: {found}]: ', ''),
                                  ('Odoo Enterprise source for 19.0 (absolute path, empty for none): ',
                                   str(enterprise)),
-                                 # v0.15.0 S8: the environment setup would create, and its Python.
-                                 ('Python environment for Odoo 19.0: Enter creates '
-                                  f'{self.checkout / ".oasis/venv"}, or type the absolute path of an existing '
-                                  'environment to use instead: ', ''),
-                                 (f'Python of the new environment {self.checkout / ".oasis/venv"}, one of 3.10, '
-                                  '3.11, 3.12, 3.13, 3.14 [Enter: 3.12]: ', ''),
+                                 # v0.22.0 S5: the environment, a path (Enter: the recommended one).
+                                 ('The Python environment of Odoo 19.0: an existing one (a directory with pyvenv.cfg) '
+                                  f'or where you will create it; a path relative to {self.checkout}, or absolute '
+                                  '[Enter: .oasis/venv]: ', ''),
                                  # v0.16.0 S6: the [development] table of create-database.
                                  ('create-database needs a [development] table in '
                                   f'{self.checkout / "oasis-workspace.toml"}: add one with administrator_login = '
@@ -475,7 +461,6 @@ class SetupTests(unittest.TestCase):
         self.assertEqual(self.machine.stat().st_mode & 0o777, 0o600)
         # An existing entry: a flag that disagrees with it is refused, the file left alone.
         (self.checkout / 'oasis-workspace.toml').unlink()
-        self.log.unlink()
         other = self.odoo_source(self.scratch / 'other')
         before = self.tree()
         self.assert_refused(self.setup_cmd('--community', str(other), '--no-enterprise'),
@@ -509,9 +494,7 @@ class SetupTests(unittest.TestCase):
             f'kept {conf}', f'kept {project / "config/compose.yml"}', f'kept {env_file}',
             f'create {requirements / "runtime.in"}: -r {self.source}/requirements.txt',
             f'create {requirements / "dev.in"}: -c runtime.txt, -r runtime.in',
-            f'compile {requirements}/runtime.txt, dev.txt and lock.sha256 with Python 3.12 (uv pip compile)',
-            f'create the environment {project / "envs/shop"} with Python 3.12 (uv venv) and sync dev.txt '
-            '(uv pip sync)']) + '\n' + DRY_RUN)
+            missing_environment(project / 'envs/shop', self.checkout)]) + '\n' + DRY_RUN)
         self.assertEqual(self.tree(), before)
         for flag in (('--community', str(self.source)), ('--name', 'other'), ('--series', '19.0'),
                      ('--exception', 'shop_sale'), ('--config-dir', str(project / 'config'))):
@@ -526,7 +509,7 @@ class SetupTests(unittest.TestCase):
         self.assertEqual((project / 'config/compose.yml').read_text(), 'name: mine\n')
         self.assertFalse(self.machine.exists())
         self.assertNotIn('fill in', applied.stdout)
-        self.assertIn(f'  1. oasis --project {self.checkout} setup-postgres\n', applied.stdout)
+        self.assertIn(f'  2. oasis --project {self.checkout} setup-postgres\n', applied.stdout)
         self.assertNotIn(str(env_file), applied.stdout.split('next steps:')[1])
 
     def test_a_workspace_without_a_source_gets_the_machine_entry(self):
@@ -576,7 +559,7 @@ class SetupTests(unittest.TestCase):
                                     'adds a [series."<x.y>"] section to one.', before)
 
 
-    # -- an existing environment (v0.15.0 S7) ---------------------------------------------------
+    # -- an existing environment (v0.15.0 S7; used as it is since v0.22.0 S5) ---------------------
 
     def existing_environment(self, name, version):
         """An environment outside the checkout: pyvenv.cfg declares version; bin/python leaves a mark when run."""
@@ -586,197 +569,6 @@ class SetupTests(unittest.TestCase):
         (path / 'bin/python').write_text(f'#!/bin/sh\ntouch {self.scratch / "python-ran"}\n')
         (path / 'bin/python').chmod(0o755)
         return path
-
-    def test_environment_adopts_an_existing_environment_of_the_default_python_in_tooling(self):
-        environment = self.existing_environment('shop', '3.12.3')
-        workspace = self.checkout / 'oasis-workspace.toml'
-        config = self.checkout / '.oasis/config'
-        requirements = config / 'requirements'
-        result = self.setup_cmd('--apply', '--environment', str(environment), '--community', str(self.source),
-                                '--no-enterprise')
-        port = self.port_of(result.stdout)
-        plan = self.plan(port).replace(f"  environment = '.oasis/venv'", f"  environment = '{environment}'").replace(
-            f'create the environment {self.checkout / ".oasis/venv"} with Python 3.12 (uv venv) and sync dev.txt '
-            '(uv pip sync)',
-            f'adopt the environment {environment} (from --environment): Python 3.12 (its pyvenv.cfg); setup never '
-            'creates, syncs or deletes it')
-        self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
-        self.assertEqual(result.stdout, plan + (
-            f'verified: {self.checkout} loads its configuration from {workspace}\n'
-            f'compiled {requirements}/runtime.txt, dev.txt and lock.sha256\n'
-            'next steps:\n'
-            f'  1. the locks in {requirements} describe runtime.in and dev.in: oasis --project {self.checkout} '
-            f'bootstrap --apply syncs the adopted environment {environment} to them (it changes the packages '
-            'installed there)\n'
-            f'  2. oasis --project {self.checkout} setup-postgres\n'
-            f'  3. oasis --project {self.checkout} doctor\n'
-            f'  4. oasis --project {self.checkout} create-database --plan\n'))
-        self.assertEqual(workspace.read_text(), WORKSPACE.format(base='.oasis/').replace(
-            "environment = '.oasis/venv'", f"environment = '{environment}'"))
-        self.assertEqual(self.log.read_text().splitlines(), [
-            f'uv pip compile --python-version 3.12 runtime.in -o runtime.txt (in {requirements})',
-            f'uv pip compile --python-version 3.12 dev.in -o dev.txt (in {requirements})'])
-        self.assertEqual(sorted(path.name for path in environment.rglob('*')), ['bin', 'python', 'pyvenv.cfg'])
-        self.assertFalse((self.scratch / 'python-ran').exists())
-        self.assertFalse((self.checkout / '.oasis/venv').exists())
-
-    def test_environment_of_another_python_of_the_series_becomes_the_default_named_environment(self):
-        environment = self.existing_environment('shop-313', '3.13.1')
-        workspace = self.checkout / 'oasis-workspace.toml'
-        result = self.setup_cmd('--apply', '--environment', str(environment), '--community', str(self.source),
-                                '--no-enterprise')
-        self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
-        self.assertIn(f'adopt the environment {environment} (from --environment): Python 3.13 (its pyvenv.cfg)',
-                      result.stdout)
-        self.assertEqual(workspace.read_text(), WORKSPACE.format(base='.oasis/').replace(
-            "environment = '.oasis/venv'\n", '') + f"\n[environments.default]\npath = '{environment}'\npython = '3.13'\n")
-        self.assertIn('--python-version 3.13 runtime.in', self.log.read_text())
-        values = subprocess.run([sys.executable, '-B', str(READER), str(self.checkout)], capture_output=True,
-                                text=True, env=self.env)
-        self.assertEqual((values.returncode, values.stderr), (0, ''))
-        for line in (f'PROJECT_ENVIRONMENT={environment}', 'ENVIRONMENT_NAME=default', 'PYTHON_VERSION=3.13'):
-            self.assertIn(line + '\n', values.stdout)
-        self.assertFalse((self.scratch / 'python-ran').exists())
-        # Outside the series' range: refused before anything is written.
-        other = self.existing_environment('shop-39', '3.9.18')
-        self.checkout = self.scratch / 'work' / 'other'
-        self.module('other_sale', MANIFEST)
-        self.git(self.checkout, 'init', '-q')
-        self.log.unlink()
-        before = self.tree()
-        self.assert_refused(self.setup_cmd('--environment', str(other), '--community', str(self.source),
-                                           '--no-enterprise'),
-                            f'--environment {other} has Python 3.9, which Odoo 19.0 does not support (3.10 to 3.14).',
-                            before)
-
-    # -- the environment's Python and the code (v0.20.0 S3) -------------------------------------
-
-    def code_warning(self, python, which, environment, path, source, minor, needs):
-        """The plan's WARN line for a Python whose grammar does not parse source (best-effort)."""
-        error = test_code_python.feature_error(source, path, minor)
-        return (f'WARN: Python {python} of {which} {environment} cannot load the code (best-effort: parsed with its '
-                f'grammar): {path}:{error.lineno}: {error.msg}; the code needs Python {needs} or newer: use '
-                '--environment <dir> with an environment whose Python can load it, or --python <x.y> for a new one; '
-                "oasis doctor compiles the code with the environment's own Python\n")
-
-    def test_a_new_or_adopted_python_that_cannot_load_the_code_is_a_warn_of_the_plan_that_does_not_block(self):
-        source = 'type Amount = float\n'
-        types = self.checkout / 'shop_sale/types.py'
-        types.write_text(source)
-        flags = ('--community', str(self.source), '--no-enterprise')
-        venv = self.checkout / '.oasis/venv'
-        created = f'create the environment {venv} with Python {{python}} (uv venv) and sync dev.txt (uv pip sync)\n'
-        before = self.tree()
-        # A new environment of Python 3.11: PEP 695 needs 3.12.
-        result = self.setup_cmd(*flags, '--python', '3.11')
-        self.assertEqual((result.returncode, result.stderr), (0, ''))
-        self.assertTrue(result.stdout.endswith(created.format(python='3.11') + self.code_warning(
-            '3.11', 'the new environment', venv, types, source, 11, '3.12') + DRY_RUN), result.stdout)
-        # The recommended 3.12 loads it: no line.
-        result = self.setup_cmd(*flags, *CREATE)
-        self.assertEqual((result.returncode, result.stderr), (0, ''))
-        self.assertTrue(result.stdout.endswith(created.format(python='3.12') + DRY_RUN), result.stdout)
-        self.assertEqual(self.tree(), before)
-        # An adopted Python 3.11: the same WARN; the JSON plan holds it, and it does not block --apply.
-        environment = self.existing_environment('shop-311', '3.11.9')
-        adopt = (f'adopt the environment {environment} (from --environment): Python 3.11 (its pyvenv.cfg); setup never '
-                 'creates, syncs or deletes it\n')
-        warning = self.code_warning('3.11', 'the adopted environment', environment, types, source, 11, '3.12')
-        result = self.setup_cmd(*flags, '--environment', str(environment))
-        self.assertEqual((result.returncode, result.stderr), (0, ''))
-        self.assertTrue(result.stdout.endswith(adopt + warning + DRY_RUN), result.stdout)
-        plan = json.loads(self.setup_cmd('--plan', '--json', *flags, '--environment', str(environment)).stdout)
-        self.assertEqual((plan['ready_to_apply'], plan['lines'][-1]), (True, warning.rstrip('\n')))
-        self.assertFalse(self.log.exists())
-        applied = self.setup_cmd('--apply', *flags, '--environment', str(environment))
-        self.assertEqual((applied.returncode, applied.stderr), (0, ''), applied.stdout)
-        self.assertIn(adopt + warning + f'verified: {self.checkout} loads', applied.stdout)
-        # Setup reads the adopted environment's Python from its pyvenv.cfg and never runs it.
-        self.assertFalse((self.scratch / 'python-ran').exists())
-
-    def test_a_syntax_error_in_the_code_is_a_warn_that_does_not_blame_the_environment(self):
-        broken = self.checkout / 'shop_sale/broken.py'
-        broken.write_text('def broken(:\n')
-        error = test_code_python.host_error('def broken(:\n', broken)
-        result = self.setup_cmd('--community', str(self.source), '--no-enterprise', *CREATE)
-        venv = self.checkout / '.oasis/venv'
-        self.assertEqual((result.returncode, result.stderr), (0, ''))
-        self.assertTrue(result.stdout.endswith(
-            f'create the environment {venv} with Python 3.12 (uv venv) and sync dev.txt (uv pip sync)\n'
-            f'WARN: syntax error in the code: {broken}:{error.lineno}: {error.msg} (oasis\' own Python rejects it too, '
-            'so no environment loads it): correct it\n' + DRY_RUN), result.stdout)
-
-    # -- the environment and its Python, open until answered (v0.20.0 S1) -----------------------
-
-    def test_without_a_terminal_the_environment_and_its_python_are_open_questions_until_answered(self):
-        # The v0.17.0 field run: `setup --plan --json` (an agent: no terminal) listed no environment question and
-        # silently chose the environment and the series' default Python. They are open, with a recommended answer.
-        environment = self.checkout / '.oasis/venv'
-        flags = ('--community', str(self.source), '--no-enterprise')
-        environment_text = (f'Python environment for Odoo 19.0: create {environment}, or use an existing '
-                            'environment')
-        python_text = f'Python of the new environment {environment}'
-        refusals = (f'{environment_text}. Answer with --answer environment=create | --environment <dir> '
-                    '(recommended: create).',
-                    f'{python_text}, one of 3.10, 3.11, 3.12, 3.13, 3.14. Answer with --python <x.y> (recommended: '
-                    '3.12).')
-        before = self.tree()
-        result = self.setup_cmd('--plan', '--json', *flags)
-        self.assertEqual((result.returncode, result.stderr), (0, ''))
-        plan = json.loads(result.stdout)
-        self.assertEqual((plan['complete'], plan['ready_to_apply'], plan['open']),
-                         (True, False, ['environment', 'python']))
-        asked = {question['id']: question for question in plan['questions']}
-        self.assertEqual(asked['environment'], {
-            'id': 'environment', 'text': environment_text,
-            'options': [{'value': 'create', 'label': f'create {environment}'}], 'recommended': 'create',
-            'flag': '--answer environment=create | --environment <dir>', 'answer': None, 'origin': None})
-        self.assertEqual(asked['python'], {
-            'id': 'python', 'text': python_text,
-            'options': [{'value': python, 'label': f'Python {python}'} for python in ('3.10', '3.11', '3.12', '3.13',
-                                                                                      '3.14')],
-            'recommended': '3.12', 'flag': '--python <x.y>', 'answer': None, 'origin': None})
-        # The plan still shows what the recommended answers would create.
-        self.assertEqual(plan['inferred']['environment'], {'value': str(environment), 'origin': 'new'})
-        self.assertIn(f'create the environment {environment} with Python 3.12 (uv venv) and sync dev.txt '
-                      '(uv pip sync)', plan['lines'])
-        # The text plan lists them too, and --apply refuses them; nothing changes.
-        text = self.setup_cmd(*flags)
-        port = self.port_of(text.stdout)
-        self.assertEqual((text.returncode, text.stdout, text.stderr), (
-            0, self.plan(port) + f'open question environment: {refusals[0]}\nopen question python: {refusals[1]}\n'
-            + OPEN_PLAN, ''))
-        refused = self.setup_cmd('--apply', *flags)
-        self.assertEqual((refused.returncode, refused.stdout, refused.stderr), (2, '', (
-            f'ERROR: open question environment: {refusals[0]}\nERROR: open question python: {refusals[1]}\n'
-            'ERROR: nothing changed: answer the open questions, then run oasis setup --apply again.\n')))
-        self.assertEqual(self.tree(), before)
-        self.assertFalse(self.log.exists())
-        # Answered: the recommended answers an agent relays, or --python alone (a new environment of that Python).
-        for answers, expected in (
-                (('--answer', 'environment=create', '--answer', 'python=3.12'),
-                 [('environment', 'create', 'from --answer'), ('python', '3.12', 'from --answer python')]),
-                (('--python', '3.13'),
-                 [('environment', 'create', 'from --python'), ('python', '3.13', 'from --python')])):
-            with self.subTest(answers=answers):
-                plan = json.loads(self.setup_cmd('--plan', '--json', *flags, *answers).stdout)
-                self.assertEqual((plan['ready_to_apply'], plan['open']), (True, []))
-                self.assertEqual([(question['id'], question['answer'], question['origin'])
-                                  for question in plan['questions'] if question['id'] in ('environment', 'python')],
-                                 expected)
-                self.assertEqual(plan['inferred']['python'], {'value': expected[1][1], 'origin': expected[1][2]})
-        # --environment answers where the environment goes; its Python is the environment's: nothing is open.
-        adopted = self.existing_environment('shop', '3.12.3')
-        plan = json.loads(self.setup_cmd('--plan', '--json', *flags, '--environment', str(adopted)).stdout)
-        self.assertEqual((plan['ready_to_apply'], plan['open']), (True, []))
-        self.assertEqual(plan['inferred']['environment'], {'value': str(adopted), 'origin': 'from --environment'})
-        self.assertEqual(self.tree(), {**before, **{path: data for path, data in self.tree().items()
-                                                    if path.startswith('envs')}})
-        self.assertFalse(self.log.exists())
-        # Once answered, --apply sets up with those answers.
-        applied = self.setup_cmd('--apply', *flags, '--answer', 'environment=create', '--python', '3.13')
-        self.assertEqual((applied.returncode, applied.stderr), (0, ''), applied.stdout)
-        self.assertIn(f'uv venv --python 3.13 {environment}', self.log.read_text())
 
     # -- review follow-ups (review-f6708244dde86835) and the series guard (S11) ----------------
 
@@ -884,85 +676,12 @@ class SetupTests(unittest.TestCase):
         self.assertFalse((self.checkout / '.oasis').exists())
         self.assertFalse(self.log.exists())
 
-    def test_a_failed_uv_venv_or_sync_keeps_the_written_files(self):
-        environment = self.checkout / '.oasis/venv'
-        requirements = self.checkout / '.oasis/config/requirements'
-        self.env['FAKE_VENV_FAIL'] = '1'
-        result = self.setup_cmd('--apply', '--community', str(self.source), '--no-enterprise', *CREATE)
-        self.assertEqual((result.returncode, result.stderr), (2, (
-            'error: no interpreter\nERROR: uv venv failed (exit 3); the files above are kept: fix it, then run '
-            'oasis setup --apply again.\n')))
-        self.assertIn(f'compiled {requirements}/runtime.txt, dev.txt and lock.sha256\n', result.stdout)
-        self.assertNotIn('next steps', result.stdout)
-        for path in ('oasis-workspace.toml', '.oasis/config/odoo.conf', '.oasis/config/.env',
-                     '.oasis/config/compose.yml', '.oasis/config/requirements/lock.sha256'):
-            self.assertTrue((self.checkout / path).is_file(), path)
-        self.assertFalse(environment.exists())
-        # Run again: everything written is kept and the environment is created.
-        del self.env['FAKE_VENV_FAIL']
-        self.log.unlink()
-        again = self.setup_cmd('--apply')
-        self.assertEqual((again.returncode, again.stderr), (0, ''))
-        self.assertIn(f'kept the locks in {requirements}: current\n', again.stdout)
-        self.assertIn(f'created the environment {environment}\n', again.stdout)
-        self.assertEqual([line.split(' (in ')[0] for line in self.log.read_text().splitlines()], [
-            f'uv venv --python 3.12 {environment}',
-            f'uv pip sync --python {environment}/bin/python {requirements}/dev.txt'])
-        # A failed sync stops after the environment was created: a second setup run would keep that
-        # environment unsynced, so the error names bootstrap --apply, which syncs it.
-        (self.checkout / 'oasis-workspace.toml').unlink()
-        shutil.rmtree(self.checkout / '.oasis')
-        self.env['FAKE_SYNC_FAIL'] = '1'
-        failed = self.setup_cmd('--apply', '--community', str(self.source), '--no-enterprise', *CREATE)
-        self.assertEqual((failed.returncode, failed.stderr), (2, (
-            'error: no index\nERROR: uv pip sync failed (exit 4); the files above and the environment '
-            f'{environment} are kept: fix it, then run oasis --project {self.checkout} bootstrap --apply to '
-            'sync it.\n')))
-        self.assertNotIn('setup --apply', failed.stderr)
-        self.assertNotIn('next steps', failed.stdout)
-        self.assertTrue((environment / 'pyvenv.cfg').is_file())
-        self.assertTrue((self.checkout / 'oasis-workspace.toml').is_file())
-        # Indeed a second setup run keeps the environment without syncing it.
-        del self.env['FAKE_SYNC_FAIL']
-        self.log.unlink()
-        again = self.setup_cmd('--apply')
-        self.assertEqual((again.returncode, again.stderr), (0, ''))
-        self.assertIn(f'kept the environment {environment}\n', again.stdout)
-        self.assertFalse(self.log.exists())
-
-    def test_an_edited_lock_is_kept_and_leaves_the_environment_uncreated(self):
-        project = self.existing_workspace()
-        requirements = project / 'config/requirements'
-        requirements.mkdir()
-        for name in ('runtime.in', 'runtime.txt', 'dev.in', 'dev.txt'):
-            (requirements / name).write_text(f'# {name}\n')
-        (requirements / 'lock.sha256').write_text(''.join(
-            f'{hashlib.sha256((requirements / name).read_bytes()).hexdigest()}  {name}\n'
-            for name in ('runtime.in', 'runtime.txt', 'dev.in', 'dev.txt')))
-        (requirements / 'dev.txt').write_text('pylint==3.0.0\n')
-        for name, text in (('odoo.conf', '[options]\ndb_port = 6543\n'), ('.env', 'ODOO_DB_USER=mine\nODOO_DB_PASSWORD=mine\n'),
-                           ('compose.yml', "name: mine\nservices:\n  db:\n    ports:\n      - '6543:5432'\n")):
-            (project / 'config' / name).write_text(text)
-        before = self.tree()
-        result = self.setup_cmd('--apply')
-        self.assertEqual((result.returncode, result.stderr), (0, ''))
-        self.assertEqual(result.stdout, '\n'.join([
-            f'checkout: {self.checkout} (main)', f'workspace: {project / "oasis-workspace.toml"} (existing)',
-            f'kept {project / "config/odoo.conf"}', f'kept {project / "config/compose.yml"}',
-            f'kept {project / "config/.env"}', kept_account(project / 'config/.env'), f'kept {requirements / "runtime.in"}',
-            f'kept {requirements / "dev.in"}',
-            f'kept the locks in {requirements}: a lock was changed by hand; move it away or fingerprint it again '
-            '(see oasis bootstrap)',
-            f'not created: the environment {project / "envs/shop"}, until the locks match lock.sha256',
-            f'nothing to set up: run oasis --project {self.checkout} doctor']) + '\n')
-        self.assertEqual(self.tree(), before)
-        self.assertFalse(self.log.exists())
-
     def adopted_next_steps(self, project, add_development):
         """The next steps setup --apply prints for existing_workspace() with every other piece created."""
         config = project / 'config'
         workspace = project / 'oasis-workspace.toml'
-        steps = [f'oasis --project {self.checkout} setup-postgres', f'oasis --project {self.checkout} doctor']
+        steps = [environment_step(project / 'envs/shop'), f'oasis --project {self.checkout} setup-postgres',
+                 f'oasis --project {self.checkout} doctor']
         if add_development:
             steps.append(ADD_DEVELOPMENT.format(workspace=workspace))
         steps.append(f'oasis --project {self.checkout} create-database --plan')
@@ -974,29 +693,14 @@ class SetupTests(unittest.TestCase):
         workspace.write_text(workspace.read_text() + "\n[development]\nadministrator_login = 'local_admin'\n")
         result = self.setup_cmd('--apply')
         self.assertEqual((result.returncode, result.stderr), (0, ''))
-        self.assertIn(f'created the environment {project / "envs/shop"}\n', result.stdout)
         self.assertTrue(result.stdout.endswith(self.adopted_next_steps(project, add_development=False)), result.stdout)
         self.assertNotIn('add these lines', result.stdout)
         # Without the table the step is there and create-database comes after it.
         shutil.rmtree(project / 'config')
-        shutil.rmtree(project / 'envs')
         self.existing_workspace()
         result = self.setup_cmd('--apply')
         self.assertEqual((result.returncode, result.stderr), (0, ''))
         self.assertTrue(result.stdout.endswith(self.adopted_next_steps(project, add_development=True)), result.stdout)
-
-    def test_a_workspace_file_unreadable_after_the_verification_gets_no_step_to_add_a_development_table(self):
-        # The file is read again for the next steps: when that read fails, doctor reports it; setup
-        # does not advise editing a file that may be broken.
-        project = self.existing_workspace()
-        workspace = project / 'oasis-workspace.toml'
-        self.env['FAKE_SYNC_BREAK'] = str(workspace)
-        result = self.setup_cmd('--apply')
-        self.assertEqual((result.returncode, result.stderr), (0, ''))
-        self.assertEqual(workspace.read_text(), 'broken = [\n')
-        self.assertIn(f'verified: {self.checkout} loads its configuration from {workspace}\n', result.stdout)
-        self.assertTrue(result.stdout.endswith(self.adopted_next_steps(project, add_development=False)), result.stdout)
-        self.assertNotIn('add these lines', result.stdout)
 
     def test_a_new_workspace_gets_the_development_table_unless_the_answer_is_none(self):
         # v0.16.0 S6: create-database needs [development]; setup asks the question development (recommended add,
@@ -1008,14 +712,14 @@ class SetupTests(unittest.TestCase):
         self.assertEqual(workspace.read_text(), WORKSPACE.format(base='.oasis/').replace(DEVELOPMENT, ''))
         self.assertTrue(result.stdout.endswith(
             'next steps:\n'
-            f'  1. oasis --project {self.checkout} setup-postgres\n'
-            f'  2. oasis --project {self.checkout} doctor\n'
-            f'  3. {ADD_DEVELOPMENT.format(workspace=workspace)}\n'
-            f'  4. oasis --project {self.checkout} create-database --plan\n'), result.stdout)
+            f'  1. {environment_step(self.checkout / ".oasis/venv")}\n'
+            f'  2. oasis --project {self.checkout} setup-postgres\n'
+            f'  3. oasis --project {self.checkout} doctor\n'
+            f'  4. {ADD_DEVELOPMENT.format(workspace=workspace)}\n'
+            f'  5. oasis --project {self.checkout} create-database --plan\n'), result.stdout)
         # The lines the step names are the table setup writes.
         self.assertIn("\n[development]\nadministrator_login = 'admin'\n", DEVELOPMENT)
         # An answer setup does not take, and the question asked of an existing workspace, are refused.
-        self.log.unlink()
         before = self.tree()
         self.assert_refused(self.setup_cmd('--answer', 'development=add'),
                             '--answer: setup does not ask development for this checkout; nothing changed: drop it.',
@@ -1059,7 +763,6 @@ class SetupTests(unittest.TestCase):
         self.assertIn(f'verified: {self.checkout} loads its configuration from {workspace}\n', result.stdout)
         # A new configuration whose --series disagrees with a module: the same question, before anything is written.
         workspace.unlink()
-        self.log.unlink()
         new = self.checkout / 'oasis-workspace.toml'
         before = self.tree()
         flags = ('--series', '19.0', '--community', str(self.source), '--no-enterprise')

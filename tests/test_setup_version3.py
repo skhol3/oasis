@@ -3,9 +3,9 @@
 A new workspace, or a new series of a version 3 file, gets one [series."x.y"] section with every path asked as an
 open question whose recommended answer is the layout: config/<x.y>/{odoo.conf,.env,compose.yml,requirements},
 logs/<x.y> and data/<x.y> (under .oasis/ when the workspace is the clone), the addons paths of the checkout, the
-Odoo source found near the checkout. The machine file is neither read nor written, the environment is created only
-with the series' default Python, and an existing env file keeps its values. Without the answer the v1 flow is
-unchanged (tests/test_setup.py).
+Odoo source found near the checkout. The machine file is neither read nor written, the environment is a path
+recommended at venv/<x.y> (v0.22.0 S5: never created), and an existing env file keeps its values. Without the
+answer the v1 flow is unchanged (tests/test_setup.py).
 
 Every directory is scratch, through the fixtures of tests/test_setup.py (fake uv, scratch XDG_CONFIG_HOME and HOME,
 git without configuration); the terminal ones run on a pseudo-terminal (tests/test_setup_prompt.py).
@@ -21,10 +21,15 @@ import sys
 import unittest
 
 import test_setup
-from test_setup_prompt import on_terminal
+from test_setup_prompt import environment_prompt, on_terminal
 
 V3 = ('--answer', 'workspace_version=3')
-SOURCES = ('--no-enterprise', '--answer', 'environment=create')
+SOURCES = ('--no-enterprise',)
+
+
+def environment(base, series='19.0'):
+    """The recommended answer of the environment question of a version 3 section (v0.22.0 S5), as an agent relays it."""
+    return ('--environment', f'{base}venv/{series}')
 PATHS = ('config', 'env_file', 'compose', 'requirements', 'addons_paths', 'logs', 'data_dir')
 HEADER = ('# Written by oasis setup: one section per series, every path written in it (workspace_version 3).\n'
           '# Paths are relative to this file, addons_paths to each checkout (docs/setup.md#writing-workspace_version-3).\n')
@@ -110,16 +115,14 @@ class Version3SetupTests(unittest.TestCase):
                   f'create {requirements / "runtime.in"}: -r {self.source}/requirements.txt',
                   f'create {requirements / "dev.in"}: -c runtime.txt, -r runtime.in',
                   f'create {(directory / paths["logs"]).resolve()}/', f'create {(directory / paths["data_dir"]).resolve()}/',
-                  f'compile {requirements}/runtime.txt, dev.txt and lock.sha256 with Python 3.12 (uv pip compile)',
-                  f'create the environment {directory / environment} with Python 3.12 (uv venv) and sync dev.txt '
-                  '(uv pip sync)']
+                  test_setup.missing_environment(directory / environment, self.checkout)]
         return '\n'.join(lines) + '\n'
 
     # -- open questions ---------------------------------------------------------------------------
 
     def test_without_answers_every_path_is_an_open_question_with_the_layout_recommended(self):
         before = self.tree()
-        arguments = (*V3, '--community', str(self.source), *SOURCES)
+        arguments = (*V3, '--community', str(self.source), *SOURCES, *environment('.oasis/'))
         plan = json.loads(self.setup_cmd(*arguments, '--plan', '--json').stdout)
         recommended = layout('.oasis/')
         self.assertEqual((plan['complete'], plan['ready_to_apply'], plan['open']), (True, False, list(PATHS)))
@@ -130,9 +133,10 @@ class Version3SetupTests(unittest.TestCase):
                     'id': key, 'text': question_text(key, '19.0', self.checkout),
                     'options': [{'value': recommended[key], 'label': 'the recommended layout'}],
                     'recommended': recommended[key], 'flag': flag(key), 'answer': None, 'origin': None})
-        # Version 3 reads no Python: the environment's is the series' default, never asked.
+        # No Python is ever asked (v0.22.0 S5); the environment is a path.
         self.assertNotIn('python', listed)
-        self.assertEqual((listed['workspace_version']['answer'], listed['environment']['answer']), ('3', 'create'))
+        self.assertEqual((listed['workspace_version']['answer'], listed['environment']['answer']),
+                         ('3', '.oasis/venv/19.0'))
         # The text plan shows what the recommended answers would create and lists each open question.
         result = self.setup_cmd(*arguments)
         self.assertEqual((result.returncode, result.stderr), (0, ''))
@@ -153,7 +157,7 @@ class Version3SetupTests(unittest.TestCase):
 
     def test_community_recommends_the_source_near_the_checkout_and_enterprise_has_no_recommendation(self):
         near = self.odoo_source(self.scratch / 'work' / 'odoo')
-        arguments = (*V3, '--answer', 'environment=create', *answers(layout('.oasis/')), '--plan', '--json')
+        arguments = (*V3, '--answer', 'environment=.oasis/venv/19.0', *answers(layout('.oasis/')), '--plan', '--json')
         plan = json.loads(self.setup_cmd(*arguments).stdout)
         listed = {question['id']: question for question in plan['questions']}
         self.assertEqual((plan['complete'], plan['open']), (True, ['community', 'enterprise']))
@@ -170,15 +174,16 @@ class Version3SetupTests(unittest.TestCase):
 
     def test_the_layout_answers_apply_a_version3_workspace_in_the_clone(self):
         paths = layout('.oasis/')
-        result = self.setup_cmd(*V3, '--community', str(self.source), *SOURCES, *answers(paths), '--apply')
+        result = self.setup_cmd(*V3, '--community', str(self.source), *SOURCES, *environment('.oasis/'),
+                                *answers(paths), '--apply')
         port = self.port_of(result.stdout)
         workspace = self.checkout / 'oasis-workspace.toml'
-        environment = '.oasis/venv/19.0'
-        plan = self.plan_lines(port, self.checkout, paths, environment)
+        venv = '.oasis/venv/19.0'
+        plan = self.plan_lines(port, self.checkout, paths, venv)
         self.assertEqual((result.returncode, result.stderr), (0, ''))
         self.assertTrue(result.stdout.startswith(plan + f'verified: {self.checkout} loads its configuration from '
                                                         f'{workspace}\n'), result.stdout)
-        self.assertEqual(workspace.read_text(), workspace_text(self.source, paths, environment))
+        self.assertEqual(workspace.read_text(), workspace_text(self.source, paths, venv))
         self.assertFalse(self.machine.exists())
         values = self.reader(self.checkout)
         oasis = self.checkout / '.oasis'
@@ -191,12 +196,12 @@ class Version3SetupTests(unittest.TestCase):
                           'DATA_DIR': f'{oasis}/data/19.0', 'PROJECT_ENVIRONMENT': f'{oasis}/venv/19.0',
                           'PYTHON_VERSION': '3.12', 'ODOO_SOURCE': str(self.source)})
         self.assertRegex((oasis / 'config/19.0/.env').read_text(), test_setup.ENV_FILE)
-        self.assertIn(f'uv venv --python 3.12 {oasis}/venv/19.0', self.log.read_text())
+        self.assertFalse(self.log.exists())
         self.assertEqual(self.git(self.checkout, 'status', '--porcelain', '--untracked-files=all'), '')
 
     def test_a_project_folder_gets_the_layout_without_oasis_and_answers_are_written_as_given(self):
         directory = self.scratch / 'work'
-        arguments = (*V3, '--workspace', str(directory), '--community', str(self.source), *SOURCES)
+        arguments = (*V3, '--workspace', str(directory), '--community', str(self.source), *SOURCES, *environment(''))
         plan = json.loads(self.setup_cmd(*arguments, '--plan', '--json').stdout)
         self.assertEqual({question['id']: question['recommended'] for question in plan['questions']
                           if question['id'] in PATHS}, layout(''))
@@ -219,7 +224,8 @@ class Version3SetupTests(unittest.TestCase):
         env.parent.mkdir(parents=True)
         env.write_text('ODOO_DB_USER=mine\nODOO_DB_PASSWORD=kept-by-the-user\n')
         env.chmod(0o600)
-        result = self.setup_cmd(*V3, '--community', str(self.source), *SOURCES, *answers(layout('.oasis/')), '--apply')
+        result = self.setup_cmd(*V3, '--community', str(self.source), *SOURCES, *environment('.oasis/'),
+                                *answers(layout('.oasis/')), '--apply')
         self.assertEqual((result.returncode, result.stderr), (0, ''))
         self.assertIn(f'kept {env}\n{test_setup.kept_account(env)}\n', result.stdout)
         self.assertNotIn('kept-by-the-user', result.stdout)
@@ -227,7 +233,8 @@ class Version3SetupTests(unittest.TestCase):
 
     def test_the_machine_file_is_neither_read_nor_written(self):
         self.write_machine('broken = [\n')
-        result = self.setup_cmd(*V3, '--community', str(self.source), *SOURCES, *answers(layout('.oasis/')), '--apply')
+        result = self.setup_cmd(*V3, '--community', str(self.source), *SOURCES, *environment('.oasis/'),
+                                *answers(layout('.oasis/')), '--apply')
         self.assertEqual((result.returncode, result.stderr), (0, ''))
         self.assertEqual(self.machine.read_text(), 'broken = [\n')
 
@@ -258,7 +265,8 @@ class Version3SetupTests(unittest.TestCase):
         self.assertEqual(self.machine.read_text(), 'broken = [\n')
 
     def test_a_plain_rerun_on_a_version3_workspace_in_the_clone_changes_nothing(self):
-        result = self.setup_cmd(*V3, '--community', str(self.source), *SOURCES, *answers(layout('.oasis/')), '--apply')
+        result = self.setup_cmd(*V3, '--community', str(self.source), *SOURCES, *environment('.oasis/'),
+                                *answers(layout('.oasis/')), '--apply')
         self.assertEqual((result.returncode, result.stderr), (0, ''))
         self.workspace = self.checkout / 'oasis-workspace.toml'
         self.write_machine('broken = [\n')
@@ -268,7 +276,7 @@ class Version3SetupTests(unittest.TestCase):
         # The checkout that wrote it, a second clone of the same series and a linked worktree of the first.
         directory = self.scratch / 'work'
         result = self.setup_cmd(*V3, '--workspace', str(directory), '--community', str(self.source), *SOURCES,
-                                *answers(layout('')), '--apply')
+                                *environment(''), *answers(layout('')), '--apply')
         self.assertEqual((result.returncode, result.stderr), (0, ''))
         self.workspace = directory / 'oasis-workspace.toml'
         self.write_machine('broken = [\n')
@@ -280,20 +288,6 @@ class Version3SetupTests(unittest.TestCase):
         self.assertEqual(self.reader(second)['ODOO_CONFIG'], str(directory / 'config/19.0/odoo.conf'))
 
     # -- refusals ---------------------------------------------------------------------------------
-
-    def test_another_python_is_refused_and_the_default_one_is_accepted(self):
-        before = self.tree()
-        message = ('--python 3.13: workspace_version 3 reads no Python, so setup creates the environment of Odoo 19.0 '
-                   'only with its default Python, 3.12: drop --python, or use an existing environment with '
-                   '--environment <dir>.')
-        for chosen in (('--python', '3.13'), ('--answer', 'python=3.13')):
-            with self.subTest(chosen=chosen):
-                self.assert_refused(self.setup_cmd(*V3, '--community', str(self.source), '--no-enterprise', *chosen,
-                                                   *answers(layout('.oasis/'))), message, before)
-        result = self.setup_cmd(*V3, '--community', str(self.source), '--no-enterprise', '--python', '3.12',
-                                *answers(layout('.oasis/')))
-        self.assertEqual((result.returncode, result.stderr), (0, ''))
-        self.assertTrue(result.stdout.endswith(DRY_RUN), result.stdout)
 
     def test_invalid_answers_are_refused_and_change_nothing(self):
         before = self.tree()
@@ -310,7 +304,7 @@ class Version3SetupTests(unittest.TestCase):
     def test_without_workspace_version_3_a_path_answer_is_not_asked(self):
         # PRESERVE: the v1 flow asks no path; an answer to one is refused as unused.
         before = self.tree()
-        result = self.setup_cmd('--community', str(self.source), *SOURCES, '--answer', 'python=3.12',
+        result = self.setup_cmd('--community', str(self.source), *SOURCES, *test_setup.CREATE,
                                 '--answer', 'config=etc/odoo.conf')
         self.assertEqual((result.returncode, result.stdout), (2, ''))
         self.assertEqual(result.stderr, 'ERROR: --answer: setup does not ask config for this checkout; nothing '
@@ -328,9 +322,7 @@ class Version3SetupTests(unittest.TestCase):
         steps[4:5] = [(steps[4][0], b'.,\n'),
                       ('Invalid answer ., for addons_paths: answer paths relative to each checkout, separated by '
                        f'commas.\n{steps[4][0]}', b'\n')]
-        steps += [(f'Python environment for Odoo 19.0: Enter creates {self.checkout / ".oasis/venv/19.0"}, or type '
-                   'the absolute path of an existing environment to use instead: ', b'\n'),
-                  ('[Enter: add]: ', b'\n')]
+        steps += [(environment_prompt('19.0', self.checkout, '.oasis/venv/19.0'), b'\n'), ('[Enter: add]: ', b'\n')]
         status, stdout, written = on_terminal(['--project', str(self.checkout), 'setup', *V3, '--community',
                                                str(self.source), '--no-enterprise'], self.env, self.scratch, steps)
         self.assertEqual(status, 0, written)
@@ -383,7 +375,7 @@ class Version3SeriesTests(unittest.TestCase):
 
     def test_the_answer_appends_a_section_with_every_path_asked(self):
         before19 = self.reader(self.checkout)
-        arguments = (*V3, '--community', str(self.source15), *SOURCES)
+        arguments = (*V3, '--community', str(self.source15), *SOURCES, *environment('', '15.0'))
         plan = json.loads(self.setup15(*arguments, '--plan', '--json').stdout)
         self.assertEqual(plan['open'], list(PATHS))
         self.assertEqual({question['id']: question['recommended'] for question in plan['questions']

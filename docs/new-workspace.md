@@ -27,7 +27,7 @@ describe the default, version 1.
 | You need | Why |
 | --- | --- |
 | The `oasis` CLI, from [Install or update](install.md) | `~/.agents/skills/oasis/oasis` below |
-| git 2.31 or newer, Docker with its compose plugin, [uv](https://docs.astral.sh/uv/) | `doctor` checks git and Docker; `setup` and `bootstrap` run uv |
+| git 2.31 or newer, Docker with its compose plugin, [uv](https://docs.astral.sh/uv/) or pip | `doctor` checks git and Docker; you create the Python environment with uv or pip (`setup` runs neither since v0.22.0; `bootstrap` runs uv) |
 | The Odoo 19.0 source, and Enterprise if the project uses it | `setup` asks where it is once per machine |
 
 Get the source into any folder; skip this when another project of this machine already uses it
@@ -61,11 +61,11 @@ an agent runs `setup --apply` alone (it creates only what is missing). Inside th
    It infers the series from the module manifests (`19.0.1.0.0` gives `19.0`) and the source
    from the machine file, and asks only what it cannot infer: on the first project of a machine,
    where the Odoo source is and whether Enterprise is used (`--community <dir>` and
-   `--enterprise <dir>` or `--no-enterprise` answer without a terminal), and for the Python
-   environment it would create, whether to create it or use an existing one and its Python
-   (`--answer environment=create` or `--environment <dir>`, and `--python <x.y>`; without a
-   terminal they stay [open questions](setup.md#questions-and-answers) with their recommended
-   answers until answered). Each piece is one `create <path>` or `kept <path>` line. Abridged:
+   `--enterprise <dir>` or `--no-enterprise` answer without a terminal), and which Python
+   environment the series uses: a path, an existing environment or where you will create one
+   (`--environment <path>`; without a terminal it stays an [open question](setup.md#questions-and-answers)
+   with its recommended answer until answered). Each piece is one `create <path>` or `kept <path>` line.
+   Abridged:
 
    ```text
    checkout: /home/you/src/acme (main)
@@ -78,6 +78,7 @@ an agent runs `setup --apply` alone (it creates only what is missing). Inside th
    exclude /oasis-workspace.toml and /.oasis/ in /home/you/src/acme/.git/info/exclude (this clone only; .gitignore unchanged)
    create /home/you/src/acme/.oasis/config/odoo.conf (mode 0600): path-free; db_port 5432; db_user and db_password empty
    create /home/you/src/acme/.oasis/config/.env (mode 0600): ODOO_DB_USER oasis_acme and a generated ODOO_DB_PASSWORD, unless /home/you/src/acme/.oasis/config/.env is created first with ODOO_DB_USER and ODOO_DB_PASSWORD set (setup then keeps them)
+   not created: the environment /home/you/src/acme/.oasis/venv (setup never creates one): create it with your own tool (uv or pip), then run oasis --project /home/you/src/acme doctor
    dry run: nothing changed; run with --apply to set up
    ```
 
@@ -88,12 +89,13 @@ an agent runs `setup --apply` alone (it creates only what is missing). Inside th
    ```
 
    On a terminal it asks the same questions again; without one, pass the answers the plan
-   listed (for example `--answer environment=create --python <x.y>`), or `--apply` refuses with
-   each open question and changes nothing.
+   listed (for example `--environment .oasis/venv`), or `--apply` refuses with each open question
+   and changes nothing.
 
    It creates only the `create` pieces (an existing file is never replaced), checks that the
-   checkout loads its configuration, compiles the dependency locks, creates the Python
-   environment and prints the next steps with your paths: steps 4 to 6 below. The database
+   checkout loads its configuration and prints the next steps with your paths: steps 4 to 6 below,
+   after creating the Python environment with your own tool (uv or pip) when it does not exist
+   (setup never creates one, v0.22.0). The database
    account is generated in the environment file, which the service and Odoo both read (see
    [The database account](setup.md#the-database-account)): nothing to fill in, and no step needs
    a password read, copied or typed. Never commit that file.
@@ -188,8 +190,8 @@ each layered value came from.
   ([Checkouts and worktrees](checkouts-and-worktrees.md)).
 - The Python environment: any folder that is a Python environment (it has `pyvenv.cfg`) or does
   not exist yet, except the checkout, the Odoo source or a folder that contains either
-  ([The Python environment](#the-python-environment)). Setup puts it in `.oasis/venv`, or in
-  `<environments>/<name>` when the machine file's entry sets `environments`.
+  ([The Python environment](#the-python-environment)). Setup asks its path, recommending `.oasis/venv`, or
+  `<environments>/<name>` when the machine file's entry sets `environments`; you create it.
 
 ## The example tree
 
@@ -281,8 +283,8 @@ steps write [the example tree](#the-example-tree); any other folders work the sa
 | Odoo source of the series | Asks once, writes the machine file | [Step 1](#steps) |
 | Workspace file | Writes it without a source; excludes it from git in the clone | [Step 2](#steps) |
 | `odoo.conf`, compose file, environment file | Path-free, one free port for both, names only | [Step 3](#steps) |
-| Requirement inputs and locks | `runtime.in`, `dev.in`, then compiled | [Step 4](#steps) |
-| Python environment | `uv venv` and `uv pip sync` with the series' Python | [Step 5](#steps) |
+| Requirement inputs and locks | `runtime.in`, `dev.in`; no lock compiled (v0.22.0) | [Step 4](#steps) |
+| Python environment | Asks its path only; you create it (v0.22.0) | [Step 5](#steps) |
 
 ### Steps
 

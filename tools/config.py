@@ -582,7 +582,9 @@ def named_environment(document: dict, workspace: Path, odoo: str, selected) -> t
     if document['workspace_version'] == SECTIONS_ONLY_VERSION:
         # Version 3 refuses python (checked_version3): the series' default, as for a section's environment.
         return name, environment.get('path', MISSING), versions().capability(odoo, 'python_default')
-    python = environment.get('python', MISSING)
+    # v0.22.0 S5: a named environment needs only its path (the series' default Python); a python written by an older
+    # setup is still read, so a workspace that has one keeps its PYTHON_VERSION.
+    python = environment.get('python', versions().capability(odoo, 'python_default'))
     if not versions().python_supported(odoo, python):
         low, high = versions().capability(odoo, 'python')
         raise InvalidConfig(f'Unsupported python {shown(python)} for environment {shown(name)} in '
