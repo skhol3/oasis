@@ -473,7 +473,7 @@ class AuthenticationFixTests(unittest.TestCase):
         race = self.scratch / 'race'
         race.mkdir()
         (race / 'docker').write_text('#!/bin/sh\ncase "$1" in\n  ps) printf "kept\\ngone\\n" ;;\n'
-                                     '  inspect) printf "%s\\n" "$FAKE_CONTAINERS"; echo "Error: No such object: gone" >&2;'
+                                     '  inspect) printf "%s\\n" "$FAKE_CONTAINERS"; echo "WARNING: a config notice" >&2; echo "Error: No such object: gone" >&2;'
                                      ' exit 1 ;;\nesac\n')
         (race / 'docker').chmod(0o755)
         path = self.env['PATH']

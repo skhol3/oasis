@@ -117,7 +117,7 @@ def docker(arguments, partial=False) -> str:
         raise DockerUnavailable('docker is not on PATH') from None
     except (OSError, subprocess.SubprocessError):
         raise DockerUnavailable('docker did not answer') from None
-    errors = [line for line in result.stderr.splitlines() if line.strip()]
+    errors = [line for line in result.stderr.splitlines() if line.startswith('Error')]  # not docker's WARNING lines
     vanished = errors and all('No such object' in line or 'No such container' in line for line in errors)
     if result.returncode != 0 and not (partial and result.stdout.strip() and vanished):
         raise DockerUnavailable('docker did not answer')
