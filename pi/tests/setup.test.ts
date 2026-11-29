@@ -248,6 +248,43 @@ test("formatSetupReport: a plan ready to apply, nothing to set up, a refusal and
   assert.match(report(json(STATUS), json(ready)), new RegExp(`^oasis setup: ${CHECKOUT}$`, "m"));
 });
 
+test("formatSetupReport: the path questions of a workspace_version 3 plan are open questions with the layout", () => {
+  // `oasis setup --answer workspace_version=3 --plan --json` (v0.22.0 S2): each path is a question by its key.
+  const paths: [string, string, string][] = [
+    ["config", "The odoo.conf of Odoo 19.0", ".oasis/config/19.0/odoo.conf"],
+    ["env_file", "The env file of Odoo 19.0 (its database account)", ".oasis/config/19.0/.env"],
+    ["logs", "The logs directory of Odoo 19.0", ".oasis/logs/19.0"],
+  ];
+  const where = `: a path relative to ${CHECKOUT}, or absolute`;
+  const plan = {
+    ...PLAN, changes: [],
+    questions: [
+      ...paths.map(([id, text, recommended]) => ({
+        id, text: text + where, options: [{ value: recommended, label: "the recommended layout" }], recommended,
+        flag: `--answer ${id}=<path>`, answer: null, origin: null,
+      })),
+      { id: "addons_paths", text: "The addons paths of Odoo 19.0: paths relative to each checkout, separated by commas",
+        recommended: ".", flag: "--answer addons_paths=<path>[,<path>...]", answer: null },
+      { id: "enterprise", text: "Odoo Enterprise source for 19.0 (absolute path, or none)",
+        flag: "--enterprise <dir> | --no-enterprise", recommended: null, answer: null },
+    ],
+    open: ["config", "env_file", "logs", "addons_paths", "enterprise"],
+  };
+  const lines = formatSetupReport({ status: json(STATUS), plan: json(plan), overlay: "subagent overlay: x" })
+    .split("\n");
+  assert.deepEqual(lines.slice(lines.indexOf("setup plan (oasis setup --plan --json): 5 open questions")), [
+    "setup plan (oasis setup --plan --json): 5 open questions",
+    ...paths.map(([id, text, recommended]) =>
+      `  open question ${id}: ${text}${where} (--answer ${id}=<path>; recommended: ${recommended})`),
+    "  open question addons_paths: The addons paths of Odoo 19.0: paths relative to each checkout, separated by " +
+      "commas (--answer addons_paths=<path>[,<path>...]; recommended: .)",
+    "  open question enterprise: Odoo Enterprise source for 19.0 (absolute path, or none) (--enterprise <dir> | " +
+      "--no-enterprise; no recommended answer)",
+    `  nothing applied: answer the open questions, then run oasis --project ${CHECKOUT} setup --apply`,
+    "subagent overlay: x",
+  ]);
+});
+
 test("formatSetupReport: the apply hint shell-quotes the checkout and is left out when none is known", () => {
   const spaced = "/work/my shop/code/it's";
   const quoted = "'/work/my shop/code/it'\"'\"'s'";

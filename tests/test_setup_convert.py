@@ -347,12 +347,15 @@ class ConvertTests(unittest.TestCase):
         self.assertIn(f'ERROR: Cannot convert {self.workspace} to workspace_version 3: {bare} declares no Odoo series',
                       result.stderr)
         self.assertEqual(self.workspace.read_bytes(), original)
-        # Without a workspace file setup does not ask it.
+        # Without a workspace file the answer plans a new version 3 file (v0.22.0 T3, tests/test_setup_version3.py),
+        # its paths open questions: nothing is written.
         self.workspace.unlink()
         result = self.setup_cmd(bare, *ANSWER, '--series', '19.0')
-        self.assertEqual((result.returncode, result.stdout, result.stderr),
-                         (2, '', 'ERROR: --answer: setup does not ask workspace_version for this checkout; nothing '
-                                 'changed: drop it.\n'))
+        self.assertEqual((result.returncode, result.stderr), (0, ''))
+        self.assertIn('\nopen question community: Odoo Community source for 19.0 (absolute path). Answer with '
+                      '--community <dir> (no recommended answer).\nopen question enterprise: ', result.stdout)
+        self.assertIn('\nopen question config: The odoo.conf of Odoo 19.0: ', result.stdout)
+        self.assertFalse(self.workspace.exists())
 
 
 if __name__ == '__main__':

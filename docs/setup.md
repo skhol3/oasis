@@ -28,6 +28,7 @@ oasis [--project <checkout>] setup [--series <x.y>] [--community <dir>] [--enter
 - [What it creates and what it keeps](#what-it-creates-and-what-it-keeps): every file and directory.
 - [Another Odoo series](#another-odoo-series): a checkout of a series the workspace file has no section for.
 - [Converting to workspace_version 3](#converting-to-workspace_version-3): a version 1 or 2 file rewritten, nothing moved.
+- [Writing workspace_version 3](#writing-workspace_version-3): a new workspace or series with every path asked.
 - [The database account](#the-database-account): the generated account, one file, read by the service and Odoo.
 - [Next steps](#next-steps): what is left for you.
 - [setup or bootstrap](#setup-or-bootstrap): which one to run when.
@@ -124,7 +125,9 @@ question has an id that `--answer <id>=<value>` (repeatable) or `--answers <file
 | `series_exceptions` | `add` or `no` | [Modules of another series](#modules-of-another-series) |
 | `python_ldap` | `yes` or `no` | [python-ldap and OpenLDAP 2.6](#python-ldap-and-openldap-26) |
 | `development` | `add` or `none` | [What it infers and what it asks](#what-it-infers-and-what-it-asks) (a new workspace) |
-| `workspace_version` | `3` | [Converting to workspace_version 3](#converting-to-workspace_version-3) (a version 1 or 2 file) |
+| `workspace_version` | `3` | [Converting to workspace_version 3](#converting-to-workspace_version-3) (a version 1 or 2 file), [Writing workspace_version 3](#writing-workspace_version-3) (a new workspace or series) |
+| `config`, `env_file`, `compose`, `requirements`, `logs`, `data_dir` | a path, relative to the workspace directory or absolute | [Writing workspace_version 3](#writing-workspace_version-3) |
+| `addons_paths` | paths relative to each checkout, separated by commas | [Writing workspace_version 3](#writing-workspace_version-3) |
 | `requirement:<name>` | `add`, `override` or `skip` (the options it lists) | [Module requirements](#module-requirements) |
 
 ```json
@@ -740,6 +743,49 @@ and every checkout resolves to the same paths as before.
   `doctor` as the next step. Other options are refused, `Invalid answer <v> for workspace_version: answer 3.`
   and `<file> is already workspace_version 3: setup converts only versions 1 and 2.` too. `setup` and
   `setup --apply` stay Tier A.
+
+## Writing workspace_version 3
+
+With the same answer, `--answer workspace_version=3` (v0.22.0, opt-in until version 3 is the default), a
+checkout without a workspace file gets a new [version 3](workspace-file.md#one-section-per-series-workspace_version-3)
+file, and a checkout of a series a version 3 file has no section for gets that section appended (every other
+section unchanged; without the answer that checkout is refused with `<checkout> is an Odoo 15.0 checkout (from the
+module manifests) and <file> is a workspace_version 3 file with no [series."15.0"] section: pass --answer
+workspace_version=3 to add one, every path asked (docs/setup.md#writing-workspace_version-3).`). Nothing is tied to
+where a file is: every path of the section is a question whose id is its key, recommended at its place in the
+layout, a folder that holds `oasis-workspace.toml` and one subfolder per series in `config/`, `logs/` and `data/`:
+
+| Id | Recommended answer |
+| --- | --- |
+| `config` | `config/<x.y>/odoo.conf` |
+| `env_file` | `config/<x.y>/.env` |
+| `compose` | `config/<x.y>/compose.yml` |
+| `requirements` | `config/<x.y>/requirements` |
+| `addons_paths` | the checkout's addon roots (`.`) |
+| `logs` | `logs/<x.y>` |
+| `data_dir` | `data/<x.y>` |
+| `community` | the Odoo source found near the checkout, else none |
+| `enterprise` | none recommended (`none` or a path) |
+
+- Paths are relative to the workspace directory (or absolute) and written as answered; when the workspace is the
+  clone itself, the recommended ones are under the git-excluded `.oasis/` (`.oasis/config/19.0/odoo.conf`).
+- Without a terminal each question stays open until answered (`--answer config=config/19.0/odoo.conf`, or
+  `--answers <file.json>`): the plan shows what the recommended answers would create, lists `open question config:
+  The odoo.conf of Odoo 19.0: a path relative to <workspace directory>, or absolute. Answer with --answer
+  config=<path> (recommended: config/19.0/odoo.conf).`, and `--apply` refuses. A community without a recommended
+  answer ends the plan once every question is listed. On a terminal Enter takes the recommended answer; an
+  invalid one (`Invalid answer ., for addons_paths: answer paths relative to each checkout, separated by
+  commas.`) is asked again, and refused from `--answer`.
+- The machine file is neither read nor written. The environment question stays as
+  [above](#a-new-environment-and-its-python), with the new environment at `venv/<x.y>` (`.oasis/venv/<x.y>`):
+  version 3 records no Python, so it gets the series' default, `python` is not asked, and another one is refused
+  (`--python 3.13: workspace_version 3 reads no Python, so setup creates the environment of Odoo 19.0 only with its
+  default Python, 3.12: drop --python, or use an existing environment with --environment <dir>.`).
+- Every file is created as [below](#what-it-creates-and-what-it-keeps) at the answered paths; an env file that
+  exists there keeps its values (the user's database account), and none is printed.
+- The new section's prefixes are `<name>_dev_` and `<name>_test_` (a new series: `<name><major>`, as
+  [Another Odoo series](#another-odoo-series) names them), `db_service` is `db`, and a new workspace gets
+  `[development]` as above.
 
 ## The database account
 

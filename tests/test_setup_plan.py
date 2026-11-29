@@ -175,7 +175,8 @@ class PlanJsonTests(unittest.TestCase):
         self.assert_refused(self.setup_cmd('--answers', str(unknown)),
                             f'--answers {unknown}: unknown question colour (setup asks series, community, enterprise, '
                             'environment, python, workspace, series_exceptions, python_ldap, development, '
-                            'workspace_version and requirement:<name>).',
+                            'workspace_version, config, env_file, compose, requirements, addons_paths, logs, data_dir '
+                            'and requirement:<name>).',
                             before)
         for content in ('[1]', '{"community": 1}', 'not json'):
             with self.subTest(content=content):

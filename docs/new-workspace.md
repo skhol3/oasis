@@ -16,6 +16,12 @@ key is [Workspace file](workspace-file.md).
 - [Paths](#paths) and [Environments](#environments): the rules for the values.
 - [Adding a worktree](#adding-a-worktree): a second checkout with its own databases.
 
+With `--answer workspace_version=3` (v0.22.0, opt-in), `setup` writes the new workspace file as
+[workspace_version 3](workspace-file.md#one-section-per-series-workspace_version-3) instead: no machine file, and
+every path of the series asked, recommended as `config/<x.y>/`, `logs/<x.y>` and `data/<x.y>` next to
+`oasis-workspace.toml` ([Writing workspace_version 3](setup.md#writing-workspace_version-3)). The steps below
+describe the default, version 1.
+
 ## Before you start
 
 | You need | Why |
