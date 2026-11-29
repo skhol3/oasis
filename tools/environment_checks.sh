@@ -17,6 +17,14 @@ fix() { printf '  fix: %s\n' "$1" >&2; }
 # checks that run that Python are left out without it.
 environment=false
 again=$(confirm_command doctor --environment)
+# The runtime files start needs (require_runtime_paths without the environment's Python, checked below): each
+# missing one is a counted FAIL, so the checks never pass without them.
+for path in "$ODOO_BIN" "$ODOO_CONFIG" "$COMPOSE_FILE" "$ENV_FILE"; do
+  if [[ ! -e "$path" ]]; then
+    fail "missing_file=$path"
+    fix "run $(confirm_command setup --plan) to see what setup would write, or point the workspace file at it"
+  fi
+done
 if [[ -f "$PROJECT_ENVIRONMENT/pyvenv.cfg" && -x "$PYTHON" ]]; then
   environment=true
   pass "environment=$PROJECT_ENVIRONMENT"

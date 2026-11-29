@@ -803,5 +803,14 @@ class RecreateVolumeTests(unittest.TestCase):
         self.assertEqual(self.calls(), [])
 
 
+class OldPythonSourceTests(unittest.TestCase):
+    def test_db_account_postpones_annotations_for_the_environment_python(self):
+        # The environment's Python, any version Odoo runs on (3.7 or later), runs `db_account.py probe`.
+        import ast
+        tree = ast.parse((ROOT / 'tools/db_account.py').read_text(encoding='utf-8'))
+        self.assertTrue(any(isinstance(n, ast.ImportFrom) and n.module == '__future__'
+                            and [a.name for a in n.names] == ['annotations'] for n in tree.body))
+
+
 if __name__ == '__main__':
     unittest.main()

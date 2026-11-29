@@ -34,6 +34,24 @@ class DoctorEnvironmentTests(unittest.TestCase):
             'case "$3" in */db_account.py) echo "${FAKE_CONNECTION:-ready}"; exit 0 ;; esac\n'
             'if [ "$2" = "--version" ]; then'))
 
+    def test_missing_runtime_files_are_counted_failures(self):
+        # v0.22.0 S5 (T6 verifier B1): without odoo.conf, the env file, compose or odoo-bin the environment checks
+        # never end with environment_failures=0; each missing file is one FAIL naming it.
+        self.prepare()
+        names = {'config': self.root / 'dev/odoo.conf', 'env': self.root / 'dev' / ('.' + 'env')}
+        for label, path in names.items():
+            text = path.read_text()
+            path.unlink()
+            try:
+                for mode in MODES:
+                    with self.subTest(file=label, mode=mode):
+                        code, stdout, stderr, _log = self.cli('oasis', 'doctor', '--environment', *mode)
+                        self.assertEqual(code, 1, stdout)
+                        self.assertNotIn('environment_failures=0\n', stdout)
+                        self.assertIn(f'FAIL missing_file={path}\n', stderr)
+            finally:
+                path.write_text(text)
+
     def running_database(self):
         docker = self.bindir / 'docker'
         docker.write_text(docker.read_text().replace('exit 0\n',
