@@ -2266,12 +2266,13 @@ def conf_account(conf: Path) -> dict:
         return {}
 
 
-def account_values(conf: Path, env_file: Path, values: dict, names) -> tuple[dict, str, dict]:
+def account_values(conf: Path, env_file: Path, values: dict, names, created: bool) -> tuple[dict, str, dict]:
     """({name: assignment line} for names of the account, what the plan says of them, {name: value}) (v0.16.0
     S2): each of
     ODOO_DB_USER and ODOO_DB_PASSWORD is the db_user or db_password a kept odoo.conf sets (Odoo keeps using
     it), else generated: oasis_<name> (prefix_name) and secrets.token_urlsafe(24). No value is ever in the
-    plan; a value the env file cannot hold as docker compose reads it is refused."""
+    plan; a value the env file cannot hold as docker compose reads it is refused. When one is generated, the plan
+    says what the user sets first instead (v0.22.0 S3): the new file (created) with both, else the generated ones."""
     options = conf_account(conf)
     generated = {'db_user': f'oasis_{prefix_name(values) or "odoo"}', 'db_password': secrets.token_urlsafe(24)}
     assignments, said, chosen = {}, [], {}
@@ -2292,12 +2293,14 @@ def account_values(conf: Path, env_file: Path, values: dict, names) -> tuple[dic
         else:
             raise Refused(f'Cannot copy {option} of {conf} to {env_file}: docker compose would not read its value as '
                           f'written; write {env_file} yourself, then run {config.program_name()} setup again.')
-    return assignments, ' and '.join(said), chosen
+    made = [name for _key, option, name, _variable in db_account.ACCOUNT if name in names and option not in options]
+    unless = f', {db_account.unless_set(env_file, names if created else made, created)}' if made else ''
+    return assignments, ' and '.join(said) + unless, chosen
 
 
 def new_account(conf: Path, env_file: Path, values: dict) -> tuple[str, str]:
     """(the text of a new env file, what the plan says of it): the whole account (account_values)."""
-    assignments, said, _chosen = account_values(conf, env_file, values, db_account.account_names())
+    assignments, said, _chosen = account_values(conf, env_file, values, db_account.account_names(), True)
     return ENV_FILE.format(user=assignments['ODOO_DB_USER'], password=assignments['ODOO_DB_PASSWORD']), said
 
 
@@ -2317,7 +2320,7 @@ def filled_account(conf: Path, env_file: Path, values: dict):
     fill = db_account.fill_names(found)
     if not fill:
         return None
-    assignments, said, chosen = account_values(conf, env_file, values, fill)
+    assignments, said, chosen = account_values(conf, env_file, values, fill, False)
     lines = text.splitlines(keepends=True)
     for name in fill:
         index = max(number for number, line in enumerate(lines)
@@ -2498,6 +2501,9 @@ def gaps(plan: dict, directory: Path, planned: set):
             if declared == {}:
                 lines.append(f'WARN: {env_file} sets neither ODOO_DB_USER nor ODOO_DB_PASSWORD: '
                              f'{db_account.unassigned_advice(env_file, config.program_name())}')
+            elif declared and all(declared.get(name) for name in db_account.account_names()):
+                # The user's account (v0.22.0 S3): never edited, never printed.
+                lines.append(f'kept {" and ".join(db_account.account_names())} of {env_file} as they are')
     if 'conf' not in plan['created']:
         moved = account_move(conf, env_file)
         if moved is not None:

@@ -90,6 +90,20 @@ ENV_FILE = re.compile(r'# Written by oasis setup: the PostgreSQL account of the 
                       r'\(docs/setup\.md#the-database-account\)\.\n# No oasis command needs it read, copied or '
                       r'typed\. Never commit this file\.\nODOO_DB_USER=oasis_shop\nODOO_DB_PASSWORD=[A-Za-z0-9_-]{32}\n')
 DRY_RUN = 'dry run: nothing changed; run with --apply to set up\n'
+
+
+def generated_account(env, user='oasis_shop'):
+    """The plan line of a new env file (v0.22.0 S3): the account is the user's when they create the file first,
+    else generated; no value but the user name is printed."""
+    return (f'create {env} (mode 0600): ODOO_DB_USER {user} and a generated ODOO_DB_PASSWORD, unless {env} is '
+            'created first with ODOO_DB_USER and ODOO_DB_PASSWORD set (setup then keeps them)')
+
+
+def kept_account(env):
+    """The plan line of a kept env file that sets both account variables (v0.22.0 S3)."""
+    return f'kept ODOO_DB_USER and ODOO_DB_PASSWORD of {env} as they are'
+
+
 # The section setup adds for the modules of another series (v0.16.0 S4).
 SECTION = ('# Added by oasis setup: what differs for the Odoo 19.0 checkouts (docs/setup.md#another-odoo-series).\n'
            '[series."19.0"]\nseries_exceptions = [{modules}]\n')
@@ -188,7 +202,7 @@ class SetupTests(unittest.TestCase):
             f'create {config / "odoo.conf"} (mode 0600): path-free; db_port {port}; db_user and db_password empty',
             f'create {config / "compose.yml"}: PostgreSQL 17 (postgres:17) as service db on 127.0.0.1:{port}, '
             f'compose project {self.compose_name(directory)}',
-            f'create {config / ".env"} (mode 0600): ODOO_DB_USER oasis_shop and a generated ODOO_DB_PASSWORD',
+            generated_account(config / '.env'),
             f'create {config / "requirements/runtime.in"}: -r {self.source}/requirements.txt',
             f'create {config / "requirements/dev.in"}: -c runtime.txt, -r runtime.in',
             f'create {prefix / "logs"}/', f'create {prefix / "data"}/',
@@ -318,7 +332,7 @@ class SetupTests(unittest.TestCase):
             f'checkout: {self.checkout} (main)', f'workspace: {workspace} (existing)',
             f'kept {self.machine}: [series."19.0"] gives the Odoo source',
             f'kept {config / "odoo.conf"}', f'kept {config / "compose.yml"}', f'kept {config / ".env"}',
-            f'kept {requirements / "runtime.in"}', f'kept {requirements / "dev.in"}',
+            kept_account(config / '.env'), f'kept {requirements / "runtime.in"}', f'kept {requirements / "dev.in"}',
             f'kept {self.checkout / ".oasis/logs"}/', f'kept {self.checkout / ".oasis/data"}/',
             f'kept the locks in {requirements}: current', f'kept the environment {environment}',
             f'nothing to set up: run oasis --project {self.checkout} doctor']) + '\n')
@@ -935,7 +949,8 @@ class SetupTests(unittest.TestCase):
         self.assertEqual(result.stdout, '\n'.join([
             f'checkout: {self.checkout} (main)', f'workspace: {project / "oasis-workspace.toml"} (existing)',
             f'kept {project / "config/odoo.conf"}', f'kept {project / "config/compose.yml"}',
-            f'kept {project / "config/.env"}', f'kept {requirements / "runtime.in"}', f'kept {requirements / "dev.in"}',
+            f'kept {project / "config/.env"}', kept_account(project / 'config/.env'), f'kept {requirements / "runtime.in"}',
+            f'kept {requirements / "dev.in"}',
             f'kept the locks in {requirements}: a lock was changed by hand; move it away or fingerprint it again '
             '(see oasis bootstrap)',
             f'not created: the environment {project / "envs/shop"}, until the locks match lock.sha256',

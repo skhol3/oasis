@@ -23,7 +23,7 @@ import sys
 import tempfile
 import unittest
 
-from test_setup import ADD_DEVELOPMENT, GIT, UV
+from test_setup import ADD_DEVELOPMENT, GIT, UV, generated_account
 import test_code_python
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -245,7 +245,7 @@ class SeriesSetupTests(unittest.TestCase):
             f'create {series / "odoo.conf"} (mode 0600): path-free; db_port {port}; db_user and db_password empty',
             f'create {series / "compose.yml"}: PostgreSQL {POSTGRES_15} (postgres:{POSTGRES_15}) as service db on '
             f'127.0.0.1:{port}, compose project {self.compose_name("cc15")}',
-            f'create {series / ".env"} (mode 0600): ODOO_DB_USER oasis_cc15 and a generated ODOO_DB_PASSWORD',
+            generated_account(series / '.env', 'oasis_cc15'),
             f'create {series / "requirements/runtime.in"}: -r {self.source15}/requirements.txt, setuptools<81',
             f'create {series / "requirements/dev.in"}: -c runtime.txt, -r runtime.in',
             f'create {project / "logs/15.0"}/', f'create {project / "data/15.0"}/',

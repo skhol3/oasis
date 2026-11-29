@@ -45,7 +45,8 @@ oasis [--project <checkout>] setup [--series <x.y>] [--community <dir>] [--enter
   line per piece: `create <path>` for a missing one, `kept <path>` for an existing one. The new
   workspace file and the machine file entry are shown in full, indented; the other files by a
   summary line. No password is ever printed: the plan names the generated account by its user name
-  (`ODOO_DB_USER oasis_<name> and a generated ODOO_DB_PASSWORD`).
+  (`ODOO_DB_USER oasis_<name> and a generated ODOO_DB_PASSWORD, unless <env file> is created first with
+  ODOO_DB_USER and ODOO_DB_PASSWORD set (setup then keeps them)`; [The database account](#the-database-account)).
 - With `--apply` it prints the same plan, creates the files (each one exclusively, so an existing
   file is never replaced), checks that the checkout loads its configuration
   (`verified: <checkout> loads its configuration from <workspace file>`), compiles the locks, creates
@@ -789,10 +790,23 @@ layout, a folder that holds `oasis-workspace.toml` and one subfolder per series 
 
 ## The database account
 
-oasis generates the PostgreSQL account of a workspace (one per series) and keeps it in one file, the
-environment file (`[tooling].env_file`, by default `config/.env`; mode 0600). No oasis workflow requires
-reading, copying or typing a password, and no command takes one as an argument or prints one (output,
-logs, errors).
+The PostgreSQL account of a workspace (one per series) is kept in one file, the environment file
+(`[tooling].env_file`, by default `config/.env`; mode 0600). The user sets it by editing that file, or else
+oasis generates it (v0.22.0). No oasis workflow requires reading, copying or typing a password: setup never
+asks for one, and no command takes one as an argument or prints one (output, logs, errors).
+
+The plan says which, without a value and without a question:
+
+| The environment file | The plan line |
+| --- | --- |
+| does not exist | `create <env file> (mode 0600): ODOO_DB_USER oasis_<name> and a generated ODOO_DB_PASSWORD, unless <env file> is created first with ODOO_DB_USER and ODOO_DB_PASSWORD set (setup then keeps them)`; a value a kept `odoo.conf` gives reads `<name> from <option> of <odoo.conf>`, and with both from there the `unless` part is left out |
+| sets both | `kept <env file>`, then `kept ODOO_DB_USER and ODOO_DB_PASSWORD of <env file> as they are` |
+| assigns one or both an empty value | `fill <names> in <env file> (mode 0600; every other line kept): <what each gets>, unless <the generated names> is (are) set in <env file> first (setup then keeps it (them))` |
+
+The same lines are the `lines` and the `summary` of the change in [the plan as JSON](#the-plan-as-json). To
+choose the account, create or edit the file before `oasis setup --apply`; doctor names the file and the variables
+to set (`FAIL env_file=missing`, `FAIL env_file=empty <names>`, [The doctor
+report](checking-environment.md#the-doctor-report)).
 
 - A new environment file gets `ODOO_DB_USER=oasis_<name>` (`<name>` is the `dev_prefix` without `_dev_`:
   `oasis_shop`, `oasis_shop15` for a second series) and `ODOO_DB_PASSWORD=<32 random characters>`

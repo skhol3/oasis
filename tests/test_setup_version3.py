@@ -106,7 +106,7 @@ class Version3SetupTests(unittest.TestCase):
         lines += [f'create {conf} (mode 0600): path-free; db_port {port}; db_user and db_password empty',
                   f'create {compose}: PostgreSQL 17 (postgres:17) as service db on 127.0.0.1:{port}, compose project '
                   f'{self.compose_name(directory)}',
-                  f'create {env} (mode 0600): ODOO_DB_USER oasis_shop and a generated ODOO_DB_PASSWORD',
+                  test_setup.generated_account(env),
                   f'create {requirements / "runtime.in"}: -r {self.source}/requirements.txt',
                   f'create {requirements / "dev.in"}: -c runtime.txt, -r runtime.in',
                   f'create {(directory / paths["logs"]).resolve()}/', f'create {(directory / paths["data_dir"]).resolve()}/',
@@ -221,7 +221,7 @@ class Version3SetupTests(unittest.TestCase):
         env.chmod(0o600)
         result = self.setup_cmd(*V3, '--community', str(self.source), *SOURCES, *answers(layout('.oasis/')), '--apply')
         self.assertEqual((result.returncode, result.stderr), (0, ''))
-        self.assertIn(f'kept {env}\n', result.stdout)
+        self.assertIn(f'kept {env}\n{test_setup.kept_account(env)}\n', result.stdout)
         self.assertNotIn('kept-by-the-user', result.stdout)
         self.assertEqual(env.read_text(), 'ODOO_DB_USER=mine\nODOO_DB_PASSWORD=kept-by-the-user\n')
 

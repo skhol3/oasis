@@ -71,8 +71,7 @@ class GeneratedAccountTests(unittest.TestCase):
         self.assertRegex(password, r'\AODOO_DB_PASSWORD=[A-Za-z0-9_-]{32}\Z')
         self.assertEqual(env_file.stat().st_mode & 0o777, 0o600)
         self.assertNotIn(password.split('=', 1)[1], result.stdout + result.stderr)
-        self.assertIn(f'create {env_file} (mode 0600): ODOO_DB_USER oasis_shop and a generated ODOO_DB_PASSWORD\n',
-                      result.stdout)
+        self.assertIn(f'{test_setup.generated_account(env_file)}\n', result.stdout)
         # odoo.conf stays path-free and password-free: Odoo gets the account of the env file.
         text = conf.read_text()
         self.assertTrue(text.endswith('db_user =\ndb_password =\n'), text)
@@ -104,10 +103,13 @@ class GeneratedAccountTests(unittest.TestCase):
                 self.assertNotIn(MARKER, result.stdout)
                 self.assertEqual(account_lines(env_file), expected)
                 self.assertEqual(env_file.stat().st_mode & 0o777, 0o600)
+                # v0.22.0 S3: only a generated value gets "unless ... set" (here the user name).
                 source = (f'ODOO_DB_USER from db_user of {conf}' if 'db_user' in options
                           else 'ODOO_DB_USER oasis_shop')
+                unless = ('' if 'db_user' in options else f', unless {env_file} is created first with ODOO_DB_USER '
+                          'and ODOO_DB_PASSWORD set (setup then keeps them)')
                 self.assertIn(f'create {env_file} (mode 0600): {source} and ODOO_DB_PASSWORD from db_password of '
-                              f'{conf}\n', result.stdout)
+                              f'{conf}{unless}\n', result.stdout)
                 # The move (S2, "Los respeta y ofrece migrar"): the env file now holds odoo.conf's account, so
                 # setup removes it from odoo.conf, those lines only.
                 moved = 'db_user and db_password' if 'db_user' in options else 'db_password'
@@ -144,7 +146,7 @@ class GeneratedAccountTests(unittest.TestCase):
         plan = self.setup_cmd()
         self.assertEqual((plan.returncode, plan.stderr), (0, ''))
         self.assertIn(f'kept {conf}\n', plan.stdout)
-        self.assertIn(f'kept {env_file}\n{line}', plan.stdout)
+        self.assertIn(f'kept {env_file}\n{test_setup.kept_account(env_file)}\n{line}', plan.stdout)
         self.assertNotIn(MARKER, plan.stdout)
         self.assertEqual(self.tree(), before)
         result = self.setup_cmd('--apply')
@@ -167,16 +169,18 @@ class GeneratedAccountTests(unittest.TestCase):
         conf_text = f'[options]\ndb_port = 6543\ndb_user = legacy\ndb_password = {MARKER}\n'
         tail = (f': both files kept, and Odoo keeps connecting with the account of {conf}; setup moves it to '
                 f'{env_file} only when both hold the same values\n')
-        for env_text, details in (
-                (f'ODOO_DB_USER=legacy\nODOO_DB_PASSWORD={MARKER}-other\n', 'db_password (another value)'),
-                (f'ODOO_DB_PASSWORD={MARKER}\n', 'db_user (not set)'),
-                (f'ODOO_DB_USER=mine\nODOO_DB_PASSWORD="${{SECRET}}"\n', 'db_user and db_password (another value)')):
+        kept = f'{test_setup.kept_account(env_file)}\n'
+        for env_text, details, both in (
+                (f'ODOO_DB_USER=legacy\nODOO_DB_PASSWORD={MARKER}-other\n', 'db_password (another value)', kept),
+                (f'ODOO_DB_PASSWORD={MARKER}\n', 'db_user (not set)', ''),
+                (f'ODOO_DB_USER=mine\nODOO_DB_PASSWORD="${{SECRET}}"\n', 'db_user and db_password (another value)',
+                 kept)):
             with self.subTest(env_text=env_text):
                 conf.write_text(conf_text)
                 env_file.write_text(env_text)
                 result = self.setup_cmd('--apply')
                 self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
-                self.assertIn(f'kept {env_file}\nWARN: {env_file} does not hold the account {conf} sets: '
+                self.assertIn(f'kept {env_file}\n{both}WARN: {env_file} does not hold the account {conf} sets: '
                               f'{details}{tail}', result.stdout)
                 self.assertNotIn('remove db_', result.stdout)
                 self.assertNotIn(MARKER, result.stdout)
@@ -187,18 +191,22 @@ class GeneratedAccountTests(unittest.TestCase):
         conf, env_file = project / 'config/odoo.conf', project / 'config/.env'
         password = r'[A-Za-z0-9_-]{32}'
         both = 'ODOO_DB_USER and ODOO_DB_PASSWORD'
-        generated = 'ODOO_DB_USER oasis_shop and a generated ODOO_DB_PASSWORD'
+        # v0.22.0 S3: each generated value is the user's when they set it in the env file first.
+        unless_both = f', unless {both} are set in {env_file} first (setup then keeps them)'
+        unless_password = f', unless ODOO_DB_PASSWORD is set in {env_file} first (setup then keeps it)'
+        generated = f'ODOO_DB_USER oasis_shop and a generated ODOO_DB_PASSWORD{unless_both}'
         for conf_text, env_text, names, described, expected, moved in (
                 ('', '# mine\nODOO_DB_USER=\nOTHER=kept\nexport ODOO_DB_PASSWORD="" # fill in\n', both, generated,
                  rf'# mine\nODOO_DB_USER=oasis_shop\nOTHER=kept\nexport ODOO_DB_PASSWORD={password} # fill in\n',
                  None),
-                ('', 'ODOO_DB_USER=mine\nODOO_DB_PASSWORD=\n', 'ODOO_DB_PASSWORD', 'a generated ODOO_DB_PASSWORD',
-                 rf'ODOO_DB_USER=mine\nODOO_DB_PASSWORD={password}\n', None),
+                ('', 'ODOO_DB_USER=mine\nODOO_DB_PASSWORD=\n', 'ODOO_DB_PASSWORD',
+                 f'a generated ODOO_DB_PASSWORD{unless_password}', rf'ODOO_DB_USER=mine\nODOO_DB_PASSWORD={password}\n',
+                 None),
                 # A value that is only a comment is empty, as doctor reads it (FAIL env_file=empty).
                 ('', 'ODOO_DB_USER= # comment\nODOO_DB_PASSWORD=\t# fill in\n', both, generated,
                  rf'ODOO_DB_USER=oasis_shop # comment\nODOO_DB_PASSWORD={password}\t# fill in\n', None),
                 ('db_user = legacy\n', 'ODOO_DB_USER=\nODOO_DB_PASSWORD=\n', both,
-                 f'ODOO_DB_USER from db_user of {conf} and a generated ODOO_DB_PASSWORD',
+                 f'ODOO_DB_USER from db_user of {conf} and a generated ODOO_DB_PASSWORD{unless_password}',
                  rf'ODOO_DB_USER=legacy\nODOO_DB_PASSWORD={password}\n', 'db_user')):
             with self.subTest(env_text=env_text, conf_text=conf_text):
                 conf.write_text(f'[options]\ndb_port = 6543\n{conf_text}')
@@ -224,7 +232,7 @@ class GeneratedAccountTests(unittest.TestCase):
         # Filled: a second run keeps it.
         again = self.setup_cmd('--apply')
         self.assertEqual((again.returncode, again.stderr), (0, ''))
-        self.assertIn(f'kept {env_file}\n', again.stdout)
+        self.assertIn(f'kept {env_file}\n{test_setup.kept_account(env_file)}\n', again.stdout)
         self.assertNotIn('fill ', again.stdout)
 
     def test_setup_keeps_a_tilde_or_null_account_value_as_a_value(self):
@@ -238,7 +246,7 @@ class GeneratedAccountTests(unittest.TestCase):
                 env_file.chmod(0o600)
                 result = self.setup_cmd('--apply')
                 self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
-                self.assertIn(f'kept {env_file}\n', result.stdout)
+                self.assertIn(f'kept {env_file}\n{test_setup.kept_account(env_file)}\n', result.stdout)
                 self.assertNotIn('fill ', result.stdout)
                 self.assertNotIn(f'WARN: {env_file}', result.stdout)
                 self.assertEqual(env_file.read_text(), env_text)

@@ -131,14 +131,15 @@ bootstrap](#the-exit-code-of-bootstrap)). The agent tool `oasis_check_environmen
 
 ```text
 FAIL env_file=empty ODOO_DB_USER,ODOO_DB_PASSWORD
-  fix: oasis setup --apply
+  fix: set ODOO_DB_USER and ODOO_DB_PASSWORD in /w/shop/config/.env, or run oasis setup --apply, which fills them with generated values (or those odoo.conf sets), every other line kept
 FAIL python=missing
   fix: oasis bootstrap --apply
 ```
 
 | Failure | `fix:` |
 | --- | --- |
-| `configuration`: no workspace file (`Missing tooling configuration: ...`), no section for the checkout's series (`... has no [series."<x.y>"] section: ...`), or no Odoo source (`No Odoo source for <x.y>: ...`); `odoo_conf=missing`, `compose=missing`, `env_file=missing` | `oasis setup --apply` |
+| `configuration`: no workspace file (`Missing tooling configuration: ...`), no section for the checkout's series (`... has no [series."<x.y>"] section: ...`), or no Odoo source (`No Odoo source for <x.y>: ...`); `odoo_conf=missing`, `compose=missing` | `oasis setup --apply` |
+| `env_file=missing` | `create <env file> with ODOO_DB_USER and ODOO_DB_PASSWORD set, or run oasis setup --apply, which creates it with generated values (or those odoo.conf sets)`: the user sets the account, else setup generates it ([The database account](setup.md#the-database-account)) |
 | `configuration`: any other error | `correct the setting the error names, then run oasis doctor again` |
 | `git` | `install git 2.31 or newer on PATH` |
 | `docker`, `docker_compose` | `install Docker with its compose plugin on PATH`; `install the Docker Compose plugin: docker compose version must succeed` |
@@ -151,7 +152,7 @@ FAIL python=missing
 | `series_isolation=prefixes`, `series_isolation=env_file` | `set dev_prefix and test_prefix under [series."<x.y>"] in <workspace file> to a pair of its own`; `set env_file under [series."<x.y>"] in <workspace file> to a file of its own` |
 | `odoo_conf=unreadable`, `compose=unreadable`, `env_file=unreadable` | `make <file> readable by you` |
 | `odoo_conf=invalid`; `compose=missing_top_level_name` | `correct the syntax of <odoo.conf>`; `add a top-level name: to <compose file>` |
-| `env_file=empty <names>` | `oasis setup --apply`: it generates the empty variables in place, every other byte of the file kept ([The database account](setup.md#the-database-account)) |
+| `env_file=empty <names>` | `set <names> in <env file>, or run oasis setup --apply, which fills them with generated values (or those odoo.conf sets), every other line kept` (one name: `fills it with a generated value (or the one odoo.conf sets)`): setup writes them in place, every other byte of the file kept ([The database account](setup.md#the-database-account)) |
 | `env_file=unsupported_value <names>` | `write <names> in <env file> literally in single quotes: oasis does not read compose interpolation ($) or double-quoted escapes (\), so Odoo would get another credential` |
 | `postgres_connection=authentication_failed` | when `odoo.conf` sets `db_user` or `db_password` to other values than the env file: `<odoo.conf> sets <options> to other values than <env file>: remove <options> from <odoo.conf> so Odoo uses the account of <env file>, then run oasis doctor again`; when `odoo.conf` points at the compose service (`db_host` `127.0.0.1` or `localhost` and the port the compose file publishes to 5432): `the PostgreSQL that <odoo.conf> names refuses the account Odoo uses: its volume was initialized with other credentials than <env file>; oasis --project <checkout> recreate-postgres-volume --confirm <compose project> recreates it with them (Tier B: it deletes every database of the service)`; when oasis cannot read the port the compose file publishes to 5432 (`it cannot be read`, `several ports`, or `an entry other than - [<address>:]<port>:5432` under `ports:`): `the PostgreSQL that <odoo.conf> names (db_host <host>, db_port <port>) refuses the account Odoo uses, and oasis could not read the port <compose file> publishes to 5432 (<why>), so it cannot tell whether that server is the service of <compose file>: if it is, oasis --project <checkout> recreate-postgres-volume --confirm <compose project> recreates its volume with the account of <env file> (Tier B: it deletes every database of the service); if it is not, correct that account on that server; then run oasis doctor again`; otherwise `the PostgreSQL that <odoo.conf> names (db_host <host>, db_port <port>) refuses the account Odoo uses, and it is not the service of <compose file> (published on 127.0.0.1:<port>): correct that account on that server, or set db_host = 127.0.0.1 and the db_port <compose file> publishes in <odoo.conf>; then run oasis doctor again` |
 | `logs_dir=not_writable`, `data_dir=not_writable` | `make <path> a directory you can write`: the directory, or, when it does not exist yet, its nearest existing parent (also when that is a file) |

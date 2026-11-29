@@ -77,7 +77,7 @@ an agent runs `setup --apply` alone (it creates only what is missing). Inside th
    create /home/you/src/acme/oasis-workspace.toml (mode 0600):
    exclude /oasis-workspace.toml and /.oasis/ in /home/you/src/acme/.git/info/exclude (this clone only; .gitignore unchanged)
    create /home/you/src/acme/.oasis/config/odoo.conf (mode 0600): path-free; db_port 5432; db_user and db_password empty
-   create /home/you/src/acme/.oasis/config/.env (mode 0600): ODOO_DB_USER oasis_acme and a generated ODOO_DB_PASSWORD
+   create /home/you/src/acme/.oasis/config/.env (mode 0600): ODOO_DB_USER oasis_acme and a generated ODOO_DB_PASSWORD, unless /home/you/src/acme/.oasis/config/.env is created first with ODOO_DB_USER and ODOO_DB_PASSWORD set (setup then keeps them)
    dry run: nothing changed; run with --apply to set up
    ```
 

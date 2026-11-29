@@ -93,9 +93,11 @@ class PlanJsonTests(unittest.TestCase):
         self.assertEqual(plan['lines'], self.plan(port).splitlines())
         config = self.checkout / '.oasis/config'
         changes = {(change['kind'], change['path']): change['summary'] for change in plan['changes']}
+        # v0.22.0 S3: the summary says the account is generated unless the user creates the file first.
         self.assertEqual(changes[('create', str(config / '.env'))],
                          f'create {config / ".env"} (mode 0600): ODOO_DB_USER oasis_shop and a generated '
-                         'ODOO_DB_PASSWORD')
+                         f'ODOO_DB_PASSWORD, unless {config / ".env"} is created first with ODOO_DB_USER and '
+                         'ODOO_DB_PASSWORD set (setup then keeps them)')
         self.assertEqual(changes[('create', str(self.checkout / 'oasis-workspace.toml'))],
                          f'create {self.checkout / "oasis-workspace.toml"} (mode 0600)')
         self.assertEqual(changes[('mkdir', str(config))], f'create the directory {config}/')

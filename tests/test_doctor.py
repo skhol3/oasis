@@ -305,7 +305,10 @@ class DoctorTests(unittest.TestCase):
 
     def test_missing_env_file_fails(self):
         (self.root / 'dev/.env').unlink()
-        self.assert_report(self.expected('FAIL env_file=missing\n  fix: oasis setup --apply'))
+        # v0.22.0 S3: the user sets the account in the file, else setup generates it.
+        self.assert_report(self.expected(
+            f'FAIL env_file=missing\n  fix: create {self.root / "dev/.env"} with ODOO_DB_USER and ODOO_DB_PASSWORD '
+            'set, or run oasis setup --apply, which creates it with generated values (or those odoo.conf sets)'))
 
     # -- the fix line of each FAIL, exactly (docs/checking-environment.md, the fix table) ------
 
@@ -459,8 +462,9 @@ class DoctorTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.commands.unlink(missing_ok=True)
                 env_file.write_text(text)
-                # setup --apply generates what is empty (v0.16.0 S2), keeping every other byte.
-                self.assert_report(self.expected(f'FAIL env_file=empty {empty}\n  fix: oasis setup --apply'))
+                # setup --apply generates what is empty (v0.16.0 S2), keeping every other byte; the user may set
+                # it in the file instead (v0.22.0 S3).
+                self.assert_report(self.expected(f'FAIL env_file=empty {empty}\n  fix: {self.empty_fix(empty)}'))
         # Filled in (the last assignment wins): passes.
         self.commands.unlink(missing_ok=True)
         env_file.write_text(f'ODOO_DB_PASSWORD=\nODOO_DB_PASSWORD={MARKER}\nODOO_DB_USER={MARKER}\n')
@@ -477,6 +481,13 @@ class DoctorTests(unittest.TestCase):
                 self.commands.unlink(missing_ok=True)
                 env_file.write_text(text)
                 self.assert_report(self.expected(self.unassigned()))
+
+    def empty_fix(self, empty):
+        names = empty.split(',')
+        what = ('them with generated values (or those odoo.conf sets)' if len(names) > 1
+                else 'it with a generated value (or the one odoo.conf sets)')
+        return (f'set {" and ".join(names)} in {self.root / "dev/.env"}, or run oasis setup --apply, which fills '
+                f'{what}, every other line kept')
 
     def unassigned(self):
         env_file = self.root / 'dev/.env'
@@ -537,7 +548,8 @@ class DoctorTests(unittest.TestCase):
                 self.conf.write_text(f'[options]\nhttp_port = {self.port}\n{options}')
                 if warning is None:
                     # Empty account values fail first; their fix (setup --apply) moves the password too.
-                    report = self.expected('FAIL env_file=empty ODOO_DB_USER,ODOO_DB_PASSWORD\n  fix: oasis setup --apply',
+                    report = self.expected('FAIL env_file=empty ODOO_DB_USER,ODOO_DB_PASSWORD\n  fix: '
+                                           f'{self.empty_fix("ODOO_DB_USER,ODOO_DB_PASSWORD")}',
                                            after={'odoo_conf': moves.format(options='db_user and db_password',
                                                                             lines='those lines')})
                 elif text == '# nothing yet\n':

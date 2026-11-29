@@ -144,6 +144,27 @@ def fill_names(values: dict) -> list:
     return [name for name in account_names() if name in values and not values[name]]
 
 
+def unless_set(env_file, names, created) -> str:
+    """What setup's plan adds to a line that generates names of the account (v0.22.0 S3: the user sets them in the
+    env file, else oasis generates them): the file and the variables to edit first, never a value."""
+    listed, them = ' and '.join(names), 'them' if len(names) > 1 else 'it'
+    if created:
+        return f'unless {env_file} is created first with {listed} set (setup then keeps {them})'
+    return f'unless {listed} {"are" if len(names) > 1 else "is"} set in {env_file} first (setup then keeps {them})'
+
+
+def edit_fix(env_file, names, program, missing=False) -> str:
+    """doctor's fix for a missing env file or empty account variables (v0.22.0 S3): set them in the file, or let
+    setup write them (generated, or the db_user and db_password odoo.conf sets)."""
+    listed = ' and '.join(names)
+    if missing:
+        return (f'create {env_file} with {listed} set, or run {program} setup --apply, which creates it with '
+                'generated values (or those odoo.conf sets)')
+    what = ('them with generated values (or those odoo.conf sets)' if len(names) > 1
+            else 'it with a generated value (or the one odoo.conf sets)')
+    return f'set {listed} in {env_file}, or run {program} setup --apply, which fills {what}, every other line kept'
+
+
 def unassigned_advice(env_file, program) -> str:
     """What setup and doctor say of an env file that assigns neither account variable: kept as it is."""
     return (f'setup leaves {env_file} unchanged (an existing file is respected); to use the account oasis generates, '

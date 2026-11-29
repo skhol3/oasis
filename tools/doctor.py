@@ -374,7 +374,7 @@ def check_env_file(report: Report, values: dict, program: str):
     the variable names are ever printed, never a value or a line of the file."""
     path = values['ENV_FILE']
     if not os.path.exists(path):
-        return report.fail('env_file', 'missing', f'{program} setup --apply')
+        return report.fail('env_file', 'missing', sibling('db_account').edit_fix(path, ACCOUNT_VARIABLES, program, True))
     try:
         text = Path(path).read_bytes().decode('utf-8', errors='replace')
     except OSError:
@@ -392,8 +392,9 @@ def check_env_file(report: Report, values: dict, program: str):
         return True
     names = [name for name in ACCOUNT_VARIABLES if empty.get(name)]
     if names:
-        # setup --apply generates the empty ones in place, every other byte kept (v0.16.0 S2).
-        return report.fail('env_file', 'empty ' + ','.join(names), f'{program} setup --apply')
+        # The user sets them, else setup --apply generates them in place, every other byte kept (v0.16.0 S2,
+        # v0.22.0 S3).
+        return report.fail('env_file', 'empty ' + ','.join(names), sibling('db_account').edit_fix(path, names, program))
     account = sibling('db_account')
     try:
         names = account.unsupported(values['ODOO_CONFIG'], path)
