@@ -303,7 +303,7 @@ exit 0
         result = self.invoke('install-module', 'coffee')
         self.assertEqual((result.returncode, result.stdout, result.stderr), (2, '', (
             f'Odoo runtime 19.0 is required; {self.source / "odoo-bin"} reports: Odoo Server 119.0.\n'
-            'Point [tooling].community at an Odoo 19.0 source, then check it with oasis doctor.\n')))
+            'Point community under [series."19.0"] at an Odoo 19.0 source, then check it with oasis doctor.\n')))
         self.unchanged()
 
     def test_odoo_shell_refuses_extra_arguments_with_its_usage(self):

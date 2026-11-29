@@ -41,6 +41,9 @@ names) may still change in a minor release; every such change is listed here und
 
 ### Changed
 
+- The Odoo runtime refusal now ends `Point community under [series."<x.y>"] at an Odoo <x.y> source, then
+  check it with oasis doctor.`, and `setup-postgres` names the env file `series."<x.y>".env_file` (in its
+  missing-file error and in the compose output it hides the path from) instead of `[tooling].env_file`.
 - Contract change: every command but `setup` refuses a `workspace_version` 1 or 2 file (exit 2) with `<file> is
   workspace_version <v>; oasis reads only workspace_version 3: run oasis --project <checkout> setup --plan to see
   its conversion, then setup --apply.`; `doctor` reports it as `FAIL configuration` with `fix: oasis --project

@@ -18,7 +18,7 @@ unset _config_output
 # The Odoo series' demo-off options (tools/odoo_versions.py) as words; config.py shell-quoted them.
 eval "ODOO_DEMO_OFF_ARGUMENTS=($ODOO_DEMO_OFF_ARGS)"
 # Child helpers (test_temp.py -> compact_log_directory) need the logs directory and the checkout slug;
-# test_temp.py (also through gc.py) removes filestores under DATA_DIR when [tooling].data_dir is set.
+# test_temp.py (also through gc.py) removes filestores under DATA_DIR (the series section's data_dir).
 export CHECKOUT_KIND CHECKOUT_SLUG CHECKOUT_MAIN_ROOT LOGS_DIR DATA_DIR
 
 # The single derivation of a checkout's managed database name: the checkout slug goes right
@@ -84,8 +84,8 @@ require_runtime() {
   series="(^|[^0-9])${ODOO_VERSION//./\\.}([^0-9]|\$)"
   if [[ ! "$odoo_version" =~ $series ]]; then
     printf 'Odoo runtime %s is required; %s reports: %s.\n' "$ODOO_VERSION" "$ODOO_BIN" "${odoo_version%%$'\n'*}" >&2
-    printf 'Point [tooling].community at an Odoo %s source, then check it with %s doctor.\n' \
-      "$ODOO_VERSION" "$(program_name)" >&2
+    printf 'Point community under [series."%s"] at an Odoo %s source, then check it with %s doctor.\n' \
+      "$ODOO_VERSION" "$ODOO_VERSION" "$(program_name)" >&2
     return 2
   fi
 }
@@ -98,7 +98,7 @@ require_runtime() {
 # source, the checkout's addon roots and the Community addons (every kind of checkout). With
 # one, a linked worktree that shares the main checkout's odoo.conf gets that addons_path with
 # the main checkout's root replaced by its own root; the main checkout and a project outside
-# git keep -c alone. [tooling].data_dir adds --data-dir=<DATA_DIR>. When git failed in a linked
+# git keep -c alone. The series section's data_dir adds --data-dir=<DATA_DIR>. When git failed in a linked
 # worktree whose oasis-checkout.toml sets checkout_slug, config.py reports no main checkout: an odoo.conf
 # inside the worktree is used as it is, a shared one with an addons_path is refused.
 odoo_config_arguments() {

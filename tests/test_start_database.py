@@ -63,7 +63,7 @@ class StartDatabaseTests(unittest.TestCase):
         result = self.cli()
         doctor = shlex.join(['oasis', '--project', str(self.root), 'doctor'])
         self.assertEqual((result.returncode, result.stdout, result.stderr), (1, '', (
-            'Container db Creating\nenv file [tooling].env_file is not valid\n'
+            'Container db Creating\nenv file series."19.0".env_file is not valid\n'
             f'ERROR: the database service db did not start (exit 3); {doctor} checks its '
             'configuration.\n')))
         self.assertEqual(self.calls(), [self.up()])
@@ -73,7 +73,7 @@ class StartDatabaseTests(unittest.TestCase):
         self.env_file.unlink()
         result = self.cli()
         self.assertEqual((result.returncode, result.stdout, result.stderr), (1, '', (
-            f'ERROR: the env file of this checkout ([tooling].env_file) is missing: {setup} creates it.\n')))
+            f'ERROR: the env file of this checkout (series."19.0".env_file) is missing: {setup} creates it.\n')))
         self.env_file.touch()
         self.compose_file.unlink()
         result = self.cli()
