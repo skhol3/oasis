@@ -123,6 +123,9 @@ CONVERT_HEADER = ('# Converted by oasis setup to workspace_version 3: one sectio
                   '(docs/setup.md#converting-to-workspace_version-3).\n')
 CONVERT_LINE = ('convert {workspace} from workspace_version {version} to workspace_version 3 (the file is rewritten '
                 'whole and its comments are not kept; no file or folder is moved):')
+CONVERT_SEVERAL = ('other checkouts of {workspace}: after the conversion a checkout with no series of its own (no '
+                   'odoo_version in its oasis-checkout.toml, no module manifest of a configured series) is refused; '
+                   'set odoo_version in its oasis-checkout.toml')
 # The [development] table of a new workspace (v0.16.0 S6, the question development): create-database needs its
 # administrator_login; the administrator keeps Odoo's default password, or ODOO_ADMIN_PASSWORD of the env file
 # (tools/dev_users.py, v0.20.0 S7). An existing workspace without one gets a next step that names these lines.
@@ -1265,8 +1268,10 @@ def converted_section(document: dict, workspace: Path, series: str, lines: list)
         filled['data_dir'] = str(data)
         lines.append(f'{label}.data_dir: {data} ({origin})')
     merged = {**filled, **tooling}
-    if 'python' in tooling:
-        lines.append(f'drop {label}.python = {toml_value(tooling["python"])} (workspace_version 3 reads no Python: '
+    # A [tooling].python is listed once by convert_plan; only the section's own python is listed here.
+    own = config.series_sections(document, workspace).get(series, {})
+    if 'python' in own:
+        lines.append(f'drop {label}.python = {toml_value(own["python"])} (workspace_version 3 reads no Python: '
                      f'PYTHON_VERSION becomes the default of the series, {series}: '
                      f'{config.versions().capability(series, "python_default")})')
     section = {key: merged[key] for key in config.SERIES_KEYS_V3 if key in merged and merged[key] != []}
@@ -1318,12 +1323,14 @@ def convert_plan(root: Path, workspace: Path, options: dict, questions: Question
     series_list, origins, dropped = config.declared_series(document, workspace), [], []
     defaults = ', '.join(f'{series}: {config.versions().capability(series, "python_default")}'
                          for series in series_list)
+    no_python = f'workspace_version 3 reads no Python: PYTHON_VERSION becomes the default of the series, {defaults}'
     scalars, tables = {}, {}
     for key, value in document.items():
         if key in ('workspace_version', 'odoo_version', 'series'):
             continue
         if key == 'tooling':
-            dropped += [f'drop tooling.{name} (workspace_version 3 does not read it)' for name in value
+            dropped += [f'drop tooling.python = {toml_value(item)} ({no_python})' if name == 'python'
+                        else f'drop tooling.{name} (workspace_version 3 does not read it)' for name, item in value.items()
                         if name not in (*config.SERIES_KEYS_V3, *config.TOOLING_KEYS_V3)]
             kept = {name: item for name, item in value.items() if name in config.TOOLING_KEYS_V3}
             if kept:
@@ -1338,8 +1345,7 @@ def convert_plan(root: Path, workspace: Path, options: dict, questions: Question
                                   'every section); edit the file yourself.')
                 tables[key][name] = {'path': path} if path is not None else {}
                 dropped += [f'drop environments.{json.dumps(name)}.{item} = {toml_value(table[item])} ('
-                            + ('workspace_version 3 reads no Python: PYTHON_VERSION becomes the default of the series, '
-                               f'{defaults})' if item == 'python' else 'workspace_version 3 does not read it)')
+                            + (f'{no_python})' if item == 'python' else 'workspace_version 3 does not read it)')
                             for item in table if item != 'path']
         elif isinstance(value, dict):
             tables[key] = value
@@ -1380,6 +1386,9 @@ def convert_plan(root: Path, workspace: Path, options: dict, questions: Question
                               + ' would change; edit the file yourself.')
     lines += [CONVERT_LINE.format(workspace=workspace, version=version),
               *(f'  {line}' if line else '' for line in text.splitlines()), *origins, *dropped]
+    if len(sections) > 1:
+        # Version 3 has no default series: setup checks its own checkout, not the others that relied on it.
+        lines.append(CONVERT_SEVERAL.format(workspace=workspace))
     return {'root': root, 'workspace': workspace, 'values': None, 'lines': lines,
             'actions': [('convert', workspace, raw, text.encode())], 'after': [], 'created': set(), 'new': False,
             'questions': questions, 'python_origin': 'from the workspace file', 'converted': True}

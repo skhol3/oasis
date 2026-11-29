@@ -195,8 +195,7 @@ An example, formatted:
 | `complete` | `false` when the plan stopped at a question it cannot go on without; `changes` is then empty. |
 | `ready_to_apply` | `complete` and no open question: `--apply` with the same flags and answers would run. |
 | `inferred` | Each value setup found, with its `origin`: `checkout` (`main`, `linked`, `outside git`), `workspace` (its directory; `new` or `existing`), `series`, `community`, `enterprise` (`null`: none), `name` (a new workspace), `db_port` (`a free port`, `from <odoo.conf>`, `from <compose file>`), `environment` (`new`, `existing`, `from --environment`, `answered`) and `python`. A plan that stopped lists what it found before. |
-| `changes` | Every change `--apply` would make, in order: `kind` (`mkdir`, `create`, `extend` (appended), `fill` (account variables filled in), `edit` (lines removed), `convert` (the workspace file rewritten as
-version 3), `compile`, `environment`), `path`, and `summary` (its plan line). Never a value of the account. |
+| `changes` | Every change `--apply` would make, in order: `kind` (`mkdir`, `create`, `extend` (appended), `fill` (account variables filled in), `edit` (lines removed), `convert` (the workspace file rewritten as version 3), `compile`, `environment`), `path`, and `summary` (its plan line). Never a value of the account. |
 | `questions` | Every question the plan met: `id`, `text`, `options` (`value`, `label`), `recommended` (or `null`), `flag` (what answers it), and `answer` with its `origin` (`from --answer`, `from --answers`, `from --python` or `from --answer python` for both environment questions when `--python` or `--answer python=<x.y>` answers them, `answered` on a terminal, `recommended (no terminal)` for `workspace` and `development`), both `null` while it is open. |
 | `open` | The ids of the open questions. |
 | `lines` | The human plan, line by line (without the open questions, which are in `questions`). |
@@ -721,9 +720,9 @@ and every checkout resolves to the same paths as before.
   keeps the data today: the `data_dir` of the series' `odoo.conf` (read as Odoo reads it), else Odoo's default
   data directory resolved now (`$XDG_DATA_HOME/Odoo`, else `~/.local/share/Odoo`; `/var/lib/odoo` without a
   home directory), written absolute. The plan names where each came from.
-- Dropped, and listed: the `python` of a section or of a named environment (version 3 reads no Python: the
-  checkouts that used it get the series' default `PYTHON_VERSION`), any other key version 3 does not read,
-  and the `[series]` tables of a version 1 file, which it never read.
+- Dropped, and listed once each: the `python` of `[tooling]`, of a section or of a named environment (version 3
+  reads no Python: the checkouts that used it get the series' default `PYTHON_VERSION`), any other key version 3
+  does not read, and the `[series]` tables of a version 1 file, which it never read.
 - The plan shows `convert <file> from workspace_version <v> to workspace_version 3 (the file is rewritten whole
   and its comments are not kept; no file or folder is moved):` with the whole new file, then where the
   implicit values came from and what is dropped. It is checked before anything is written: the new file must
@@ -733,7 +732,10 @@ and every checkout resolves to the same paths as before.
   workspace_version 3 does not replace (its named environments are shared by every section); edit the file
   yourself.` A version 2 checkout that relied on the default series (no `odoo_version` in its
   `oasis-checkout.toml`, no module manifest of a configured series) is refused the same way: set its
-  `odoo_version` first.
+  `odoo_version` first. setup checks only its own checkout; when the new file has several sections, the plan
+  ends with `other checkouts of <file>: after the conversion a checkout with no series of its own (no
+  odoo_version in its oasis-checkout.toml, no module manifest of a configured series) is refused; set
+  odoo_version in its oasis-checkout.toml`.
 - `--apply` verifies that the checkout loads the new file (a failure gives the file back its bytes) and names
   `doctor` as the next step. Other options are refused, `Invalid answer <v> for workspace_version: answer 3.`
   and `<file> is already workspace_version 3: setup converts only versions 1 and 2.` too. `setup` and

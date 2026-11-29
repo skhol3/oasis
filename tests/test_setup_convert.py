@@ -23,6 +23,11 @@ CLI = ROOT / 'oasis'
 READER = ROOT / 'tools' / 'config.py'
 ANSWER = ('--answer', 'workspace_version=3')
 DRY_RUN = 'dry run: nothing changed; run with --apply to set up'
+CONVERT = ('convert {workspace} from workspace_version {version} to workspace_version 3 (the file is rewritten whole and '
+           'its comments are not kept; no file or folder is moved):')
+SEVERAL = ('other checkouts of {workspace}: after the conversion a checkout with no series of its own (no odoo_version '
+           'in its oasis-checkout.toml, no module manifest of a configured series) is refused; set odoo_version in '
+           'its oasis-checkout.toml')
 HEADER = ('# Converted by oasis setup to workspace_version 3: one section per series, every path written in it '
           '(docs/setup.md#converting-to-workspace_version-3).\n')
 VERSION1 = '''# A comment the conversion does not keep.
@@ -253,10 +258,67 @@ class ConvertTests(unittest.TestCase):
                       f'{self.project / "logs/15.0"})', plan['lines'])
         self.assertIn("drop series.\"15.0\".python = '3.10' (workspace_version 3 reads no Python: PYTHON_VERSION "
                       'becomes the default of the series, 15.0: 3.9)', plan['lines'])
-        self.assertNotIn('odoo_version', sections)
+        self.assertNotIn('odoo_version', '\n'.join(line for line in plan['lines'] if line.startswith('  ')))
+        # Several sections: a checkout that relied on the default series must name its own.
+        self.assertEqual(plan['lines'][-1], SEVERAL.format(workspace=self.workspace))
+        self.converted(root, [root, old], {old: {'PYTHON_VERSION': '3.9'}})
+
+    def test_a_tooling_python_is_reported_once_with_its_consequence(self):
+        # [tooling].python is dropped once, not again in every section that inherits it; a section's own python
+        # keeps its line.
+        self.write(self.workspace, VERSION2.replace("db_service = 'db'\n", "db_service = 'db'\npython = '3.11'\n", 1))
+        root = self.checkout('main', ('acme_sale', '19.0.1.0.0'))
+        old = self.checkout('old', ('acme_sale', '15.0.1.0.0'), ('report_xlsx', '16.0.2.0.2'))
+        result = self.setup_cmd(root, *ANSWER)
+        self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
+        self.assertEqual([line for line in result.stdout.splitlines() if 'python' in line], [
+            "drop series.\"15.0\".python = '3.10' (workspace_version 3 reads no Python: PYTHON_VERSION becomes the "
+            'default of the series, 15.0: 3.9)',
+            "drop tooling.python = '3.11' (workspace_version 3 reads no Python: PYTHON_VERSION becomes the default of "
+            'the series, 19.0: 3.12, 15.0: 3.9)'])
         self.converted(root, [root, old], {old: {'PYTHON_VERSION': '3.9'}})
 
     # -- refusals -----------------------------------------------------------------------------
+
+    def assert_refused(self, root, stderr, *args, code=2):
+        """setup refuses with code and exactly stderr; the workspace file keeps its bytes and mode."""
+        original, mode = self.workspace.read_bytes(), self.workspace.stat().st_mode & 0o777
+        result = self.setup_cmd(root, *ANSWER, *args)
+        self.assertEqual((result.returncode, result.stderr), (code, stderr), result.stdout)
+        self.assertNotIn('verified:', result.stdout)
+        self.assertEqual((self.workspace.read_bytes(), self.workspace.stat().st_mode & 0o777), (original, mode))
+        return result
+
+    def test_a_failed_verification_gives_the_file_back_its_bytes(self):
+        # The plan does not check the environment; the verification (config.load) refuses a directory that is
+        # not a Python environment once the new file is written.
+        self.write(self.machine, "[series.\"19.0\"]\ncommunity = '/m/odoo'\n")
+        self.write(self.workspace, VERSION1)
+        environment = self.project / 'environments/acme'
+        environment.mkdir(parents=True)
+        root = self.checkout('main', ('acme_sale', '19.0.1.0.0'))
+        result = self.assert_refused(root, (
+            f'ERROR: Verification failed (Unsafe tooling environment target: {environment} exists and is not a '
+            'Python environment (no pyvenv.cfg).); every change was undone.\n'), '--apply', code=1)
+        self.assertIn(CONVERT.format(workspace=self.workspace, version=1), result.stdout)
+
+    def test_a_value_the_conversion_cannot_write_is_refused(self):
+        cannot = f'ERROR: Cannot convert {self.workspace} to workspace_version 3'
+        root = self.checkout('main', ('acme_sale', '19.0.1.0.0'))
+        # No community in the workspace file nor in a machine file.
+        self.write(self.workspace, VERSION1)
+        self.assert_refused(root, f'ERROR: No Odoo source for 19.0: create the machine file {self.machine} with '
+                                  f'community under [series."19.0"], or set [tooling].community in {self.workspace}.\n')
+        # Odoo's default data directory from a relative XDG_DATA_HOME.
+        self.write(self.machine, "[series.\"19.0\"]\ncommunity = '/m/odoo'\n")
+        self.env['XDG_DATA_HOME'] = 'share'
+        self.assert_refused(root, f'{cannot}: the data directory of Odoo 19.0 (share/Odoo) is not absolute; set '
+                                  'data_dir yourself.\n')
+        self.env['XDG_DATA_HOME'] = str(self.scratch / 'share')
+        # A value TOML cannot give back equal (nan) in a table the conversion keeps.
+        self.write(self.workspace, VERSION1 + '\n[extra]\nratio = nan\n')
+        self.assert_refused(root, f'{cannot}: the file setup would write does not read back as planned; edit the '
+                                  'file yourself.\n')
 
     def test_what_cannot_be_converted_is_refused_and_changes_nothing(self):
         self.write(self.workspace, VERSION2.replace("environment = 'environments/acme-{series}'\n", '')
