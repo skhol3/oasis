@@ -87,6 +87,14 @@ export function findWorkspaceFile(start: string): string | null {
   return linked ? nearestWorkspace(linked.main) : null;
 }
 
+/** The machine file's path in the user's configuration directory, as tools/config.py machine_file
+ * finds it: `$XDG_CONFIG_HOME/oasis/config.toml` when that variable is an absolute path, else
+ * `<home>/.config/oasis/config.toml`. */
+export function machineFile(environment: Record<string, string | undefined>, home: string): string {
+  const configured = environment.XDG_CONFIG_HOME ?? "";
+  return join(isAbsolute(configured) ? configured : join(home, ".config"), "oasis", "config.toml");
+}
+
 /** Why `cwd` is not an Odoo project (findProjectRoot returned null). */
 export function notProject(cwd: string): string {
   return `no ${WORKSPACE_NAME} at or above ${cwd}`;

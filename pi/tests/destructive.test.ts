@@ -28,6 +28,8 @@ interface Setup {
   roots?: (dir: string) => string | null;
   /** AGENT_DESTRUCTIVE per project root; a root not listed gets `setting`. */
   settings?: Record<string, string | undefined>;
+  /** The environment the machine file is found from (XDG_CONFIG_HOME); default: none set. */
+  environment?: Record<string, string | undefined>;
 }
 
 function harness(options: Setup = {}) {
@@ -46,6 +48,7 @@ function harness(options: Setup = {}) {
     },
     appendEntry: (entry) => entries.push(entry),
     realpath: options.realpath ?? ((path) => path),
+    environment: options.environment ?? {},
   };
   const signal = new AbortController().signal;
   const ctx: GateContext = {
@@ -738,6 +741,7 @@ async function worktreeOutside(agentDestructive: string) {
     agentDestructive: settingReader(configOf),
     appendEntry: (entry) => entries.push(entry),
     realpath: realpathSync,
+    environment: {},
   };
   const context = (hasUI: boolean, at = cwd): GateContext => ({
     cwd: at, hasUI, ui: { input: async (title) => {
@@ -1006,19 +1010,48 @@ test("a linked worktree's oasis-checkout.toml, found through git, and the main c
   }
 });
 
-// v0.22.0 T8 (L3): only setup's conversion reads the machine file of earlier releases, and the section of a
-// workspace_version 3 file holds the Odoo source: the machine file is no longer a setting file.
-test("the machine file of earlier releases is not a setting file: its edits run without a dialog", async () => {
-  for (const [tool, path] of [["write", "/home/u/.config/oasis/config.toml"], ["edit", "~/.config/oasis/config.toml"],
-    ["write", "/xdg/oasis/config.toml"]]) {
-    const run = harness({ answers: [] });
+// The machine file holds the Odoo source of each series (v0.14.0 S2, S10): the agent's changes to it
+// ask too, wherever the session runs, whatever agent_destructive says.
+const MACHINE_NOTE = "(the machine file: setup copies its Odoo source paths into a converted workspace file)";
+
+test("the agent's edits of the machine file always ask, at $XDG_CONFIG_HOME or ~/.config", async () => {
+  const cases: [Record<string, string | undefined>, string, string][] = [
+    [{}, "write", "/home/u/.config/oasis/config.toml"],
+    [{}, "edit", "~/.config/oasis/config.toml"],
+    [{ XDG_CONFIG_HOME: "/xdg" }, "write", "/xdg/oasis/config.toml"],
+    // ~/.config stays covered when XDG_CONFIG_HOME names another directory, and a relative one is ignored.
+    [{ XDG_CONFIG_HOME: "/xdg" }, "edit", "/home/u/.config/oasis/config.toml"],
+    [{ XDG_CONFIG_HOME: "rel" }, "edit", "/home/u/.config/oasis/config.toml"],
+  ];
+  for (const [environment, tool, path] of cases) {
+    const run = harness({ environment, setting: "allow", answers: ["yes"] });
     assert.equal(await run.file(tool, path), undefined, path);
-    assert.deepEqual([run.prompts, run.entries], [[], []], path);
+    const file = path.replace(/^~/, "/home/u");
+    assert.deepEqual(run.prompts.map((prompt) => prompt.title), [
+      `oasis: the agent wants to call\n\n${tool} ${path}\n\n` +
+        `Type yes to allow editing ${file} ${MACHINE_NOTE}. Esc, another answer or no answer within ${SECONDS} s refuses.`,
+    ], path);
+    assert.deepEqual(run.entries.map((entry) => entry.note), ["typed yes"], path);
   }
+  // Bash writes, a target the text does not tell (by its oasis/config.toml tail), a link, no dialog, deny.
   for (const command of ["echo x > ~/.config/oasis/config.toml", "tee -a /xdg/oasis/config.toml < x",
-    "cp other.toml \"$XDG_CONFIG_HOME\"/oasis/config.toml"]) {
-    const run = harness({ hasUI: false });
-    assert.equal(await run.gate(command), undefined, command);
-    assert.deepEqual([run.prompts, run.entries], [[], []], command);
+    "cp other.toml \"$XDG_CONFIG_HOME\"/oasis/config.toml", "sed -i s/a/b/ /tmp/machine-link"]) {
+    const run = harness({
+      environment: { XDG_CONFIG_HOME: "/xdg" }, hasUI: false,
+      realpath: (path) => (path === "/tmp/machine-link" ? "/xdg/oasis/config.toml" : path),
+    });
+    assert.equal((await run.gate(command))?.block, true, command);
+    assert.deepEqual(run.entries.map((entry) => entry.note), ["no dialog"], command);
   }
+  const denied = harness({ setting: "deny" });
+  assert.match((await denied.file("edit", "/home/u/.config/oasis/config.toml") as { reason: string }).reason,
+    /^editing \/home\/u\/\.config\/oasis\/config\.toml is denied to agents/);
+  // Other config.toml files are not the machine file; reading it is not a change.
+  const run = harness({ environment: { XDG_CONFIG_HOME: "/xdg" } });
+  for (const path of ["/home/u/.config/other/config.toml", "/xdg/config.toml", "/work/shop/config.toml",
+    "/home/u/.config/oasis/config.toml.bak"]) {
+    assert.equal(await run.file("write", path), undefined, path);
+  }
+  assert.equal(await run.gate("cat ~/.config/oasis/config.toml; cp /xdg/oasis/config.toml /tmp/copy.toml"), undefined);
+  assert.deepEqual([run.prompts, run.entries], [[], []]);
 });

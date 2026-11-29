@@ -42,7 +42,7 @@ data_dir = 'data/19.0'
 
 ## Machine file
 
-`$XDG_CONFIG_HOME/oasis/config.toml` (`~/.config/oasis/config.toml` when `XDG_CONFIG_HOME` is unset, empty or relative) held the Odoo source of each series for `workspace_version` 1 and 2 files. Since v0.22.0 only setup's [conversion](setup.md#converting-to-workspace_version-3) of such a file reads it, copying its `community` and `enterprise` into each section that sets none; no other command reads it, `--origins` names it no more, and the Gentle Shell layer no longer treats it as a setting file. A version 3 section sets its own source; remove the machine file once no old workspace file is left to convert.
+`$XDG_CONFIG_HOME/oasis/config.toml` (`~/.config/oasis/config.toml` when `XDG_CONFIG_HOME` is unset, empty or relative) held the Odoo source of each series for `workspace_version` 1 and 2 files. Since v0.22.0 only setup's [conversion](setup.md#converting-to-workspace_version-3) of such a file reads it, copying its `community` and `enterprise` into each section that sets none; no other command reads it and `--origins` names it no more; while it can still feed a conversion, the Gentle Shell layer keeps asking before an agent edits it. A version 3 section sets its own source; remove the machine file once no old workspace file is left to convert.
 
 ## Discovery, precedence and versions
 
