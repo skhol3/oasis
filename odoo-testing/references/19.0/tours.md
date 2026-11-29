@@ -44,7 +44,9 @@ It follows `crm`'s `crm_rainbowman` tour (`addons/crm/static/tests/tours/crm_rai
 6. The Python package `websocket-client` in the Odoo environment: without it every `HttpCase` browser test is
    skipped with "websocket-client module is not installed" (15.0 `odoo/tests/common.py:931-933`; 19.0
    `odoo/tests/common.py:1272-1274`), the run still reports 0 failed and `test-module` exits 0. Neither
-   series' `requirements.txt` lists it; check the log for `skipped TestLibraryUi`.
+   series' `requirements.txt` lists it, so `oasis doctor --environment` does not report it missing, and oasis
+   installs nothing: install it into the environment yourself, for example
+   `uv pip install --python <environment>/bin/python websocket-client`; check the log for `skipped TestLibraryUi`.
 
 ## Example
 

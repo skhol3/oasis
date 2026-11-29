@@ -12,6 +12,7 @@ that variable, over the configuration file; 15.0 does not read it) and from the 
 Synthetic fixtures with the fake docker and python of test_lifecycle, through the oasis entry point."""
 import oasis_test_env  # noqa: F401  first: XDG_CONFIG_HOME is scratch (tests/oasis_test_env.py)
 import re
+import json
 import shlex
 import subprocess
 import sys
@@ -39,6 +40,17 @@ class CreationBase(unittest.TestCase):
 
     def odoo_lines(self):
         return [line for line in self.log().splitlines() if line.startswith('odoo ')]
+
+
+class PlanOriginTests(CreationBase):
+    def test_the_prefixes_name_the_series_section_keys(self):
+        # v0.22.0 field run (L29 F2): workspace_version 3 has no [tooling].dev_prefix.
+        result = self.invoke('create-database', '--plan', '--json')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        found = json.loads(result.stdout)['inferred']
+        for key in ('dev_prefix', 'test_prefix'):
+            with self.subTest(key=key):
+                self.assertTrue(found[key]['origin'].startswith(f'series."19.0".{key}, '), found[key]['origin'])
 
 
 class InstallModuleTests(CreationBase):

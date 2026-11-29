@@ -116,6 +116,12 @@ names) may still change in a minor release; every such change is listed here und
 
 ### Fixed
 
+- `doctor --environment`: when odoo-bin cannot report its version, `FAIL odoo_version=unavailable` is followed by
+  `fix: <python> <odoo-bin> --version failed: <its last error line>; install what it names in the environment with
+  your own tool (uv or pip), then run <doctor --environment>`.
+- `create-database --plan --json`: the prefixes' origin names `series."<x.y>".dev_prefix` and `.test_prefix`
+  instead of the `[tooling]` keys of version 1.
+- The tours recipe says doctor does not report websocket-client (Odoo's tour runner needs it) and how to install it.
 - `setup` no longer proposes a port that a stopped container, or one docker restarts later, publishes (`docker ps
   -aq` and `docker inspect` of their port bindings); it never starts docker, and when docker's socket would start
   it on demand, or docker does not answer, the plan says the port is unchecked and asks `db_port` (v0.21.0 field

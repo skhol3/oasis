@@ -167,8 +167,9 @@ def questions(command: str, values: dict) -> list[dict]:
 
 def inferred(values: dict) -> dict:
     setting = 'a workspace setting (docs/workspace-file.md): change it there, not per database'
-    return {'dev_prefix': {'value': values['DEV_PREFIX'], 'origin': f'[tooling].dev_prefix, {setting}'},
-            'test_prefix': {'value': values['TEST_PREFIX'], 'origin': f'[tooling].test_prefix, {setting}'},
+    section = f'series."{values.get("ODOO_VERSION", "")}"'
+    return {'dev_prefix': {'value': values['DEV_PREFIX'], 'origin': f'{section}.dev_prefix, {setting}'},
+            'test_prefix': {'value': values['TEST_PREFIX'], 'origin': f'{section}.test_prefix, {setting}'},
             'checkout_slug': {'value': values.get('CHECKOUT_SLUG') or None,
                               'origin': 'the checkout: its databases go after the prefix and the slug'}}
 

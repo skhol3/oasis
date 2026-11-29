@@ -57,6 +57,20 @@ class DoctorEnvironmentTests(unittest.TestCase):
             finally:
                 path.write_text(text)
 
+    def test_an_odoo_bin_that_cannot_report_its_version_says_why(self):
+        # v0.22.0 field run (L29 F1): odoo_version=unavailable names the last line odoo-bin printed and what to do.
+        self.prepare()
+        self.python.write_text(self.python.read_text().replace(
+            'if [ "$2" = "--version" ]; then echo "Odoo Server 19.0"; exit 0; fi',
+            'if [ "$2" = "--version" ]; then echo "Traceback (most recent call last):" >&2; '
+            'echo "ModuleNotFoundError: No module named \'pkg_resources\'" >&2; exit 1; fi'))
+        code, stdout, stderr, _log = self.cli('oasis', 'doctor', '--environment')
+        self.assertEqual(code, 1, stdout)
+        self.assertIn('FAIL odoo_version=unavailable expected=19.0\n', stderr)
+        self.assertIn(f"  fix: {self.python} {self.source / 'odoo-bin'} --version failed: ModuleNotFoundError: No module "
+                      "named 'pkg_resources'; install what it names in the environment with your own tool (uv or pip), "
+                      f"then run " + shlex.join(['oasis', '--project', str(self.root), 'doctor', '--environment']) + "\n", stderr)
+
     def running_database(self):
         docker = self.bindir / 'docker'
         docker.write_text(docker.read_text().replace('exit 0\n',

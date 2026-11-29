@@ -45,9 +45,17 @@ if "$environment"; then
   fi
 fi
 if "$environment"; then
-  odoo_version=$("$PYTHON" "$ODOO_BIN" --version 2>/dev/null || true)
+  version_errors=$(mktemp)
+  odoo_version=$("$PYTHON" "$ODOO_BIN" --version 2>"$version_errors" || true)
+  version_error=$(grep -v '^[[:space:]]*$' "$version_errors" | tail -n 1 || true)
+  rm -f "$version_errors"
   if [[ "$odoo_version" == *"$ODOO_VERSION"* ]]; then pass "odoo_version=$ODOO_VERSION"
-  else fail "odoo_version=${odoo_version:-unavailable} expected=$ODOO_VERSION"
+  else
+    fail "odoo_version=${odoo_version:-unavailable} expected=$ODOO_VERSION"
+    # Why odoo-bin could not tell (v0.22.0 field run): its last error line, often a package the environment lacks.
+    if [[ -n "$version_error" ]]; then
+      fix "$PYTHON $ODOO_BIN --version failed: $version_error; install what it names in the environment with your own tool (uv or pip), then run $again"
+    fi
   fi
 fi
 # The dependencies the environment is missing, by name (v0.22.0 S6, tools/dependencies.py): the environment's Python
