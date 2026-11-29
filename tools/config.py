@@ -4,9 +4,9 @@
 The caller must supply the project (checkout) root; this module never discovers it from its
 own (global installation) location. A checkout reads the nearest `oasis-workspace.toml` at or
 above it (a linked worktree without one, the file its main checkout reads, found through git), with
-its own optional `oasis-checkout.toml`, over the optional machine file
-(`$XDG_CONFIG_HOME/oasis/config.toml`, else `~/.config/oasis/config.toml`), whose per-series
-source paths are defaults the workspace overrides. A checkout whose module manifests declare
+its own optional `oasis-checkout.toml`. The machine file of earlier releases
+(`$XDG_CONFIG_HOME/oasis/config.toml`, else `~/.config/oasis/config.toml`, machine_series) is read only by
+setup's conversion of a workspace_version 1 or 2 file (v0.22.0 L3, T8). A checkout whose module manifests declare
 another Odoo series than its odoo_version is refused (load, series_mismatch). Path declarations do
 not grant access consent.
 
@@ -17,7 +17,7 @@ the workspace odoo_version; its [series."<x.y>"] section overrides [tooling], wh
 
 workspace_version 3 (v0.22.0 S1, S2) has no top-level series: [tooling] holds only agent_destructive and
 each series is a [series."<x.y>"] section with every key of that series, its paths required (SERIES_REQUIRED,
-no silent default; requirements is optional, v0.22.0 T8) and used as written (no {series}). The machine file is not read. A checkout's series is
+no silent default; requirements is optional, v0.22.0 T8) and used as written (no {series}). A checkout's series is
 its oasis-checkout.toml odoo_version, else the series of its module manifests, else the one section; several
 sections without an answer are refused.
 """
@@ -359,8 +359,8 @@ def machine_series(series: str) -> tuple[Path | None, dict[str, str]]:
 
 
 def missing_source(series: str, machine: Path | None, workspace: Path) -> str:
-    """The refusal of a workspace without [tooling].community when the machine file (machine,
-    None when absent) gives none for the series: the machine file is the default place for it."""
+    """The refusal of setup's conversion (converted_section) of a version 1 or 2 file without [tooling].community
+    when the machine file (machine, None when absent) gives none for the series either."""
     table = f'[series.{json.dumps(series)}]'
     if machine is None:
         location = machine_file()
@@ -719,18 +719,15 @@ def configuration(root: Path) -> tuple[dict, Path, Path]:
 
 def workspace_configuration(root: Path) -> tuple[dict, Path, Path, str]:
     """configuration() plus the selected environment name."""
-    document, base, workspace, name, _origins, _refusal = layered_configuration(root)
+    document, base, workspace, name, _origins = layered_configuration(root)
     return document, base, workspace, name
 
 
 def layered_configuration(root: Path, planned: dict | None = None,
-                          checkout: dict | None = None) -> tuple[dict, Path, Path, str, dict[str, str], str]:
-    """workspace_configuration() plus where its layered values came from (see origins) and the
-    refusal resolve() gives when neither the workspace nor the machine file sets the community
-    source (missing_source).
+                          checkout: dict | None = None) -> tuple[dict, Path, Path, str, dict[str, str]]:
+    """workspace_configuration() plus where its layered values came from (see origins). No machine file is read
+    (v0.22.0 T8: only setup's conversion reads it, machine_series).
 
-    The machine file's series values fill only the source keys the workspace does not set;
-    `enterprise = false` in the workspace means no Enterprise, whatever the machine file says.
     planned, when given, is the checked document oasis setup is about to write to the workspace file,
     read in its place (it is changed); checkout, when given, is the checkout file it is about to write.
     """
@@ -750,31 +747,21 @@ def layered_configuration(root: Path, planned: dict | None = None,
     document, name = series_document(document, workspace, selected, series)
     document['tooling'].update(overrides)
     tooling = document['tooling']
-    version3 = document['workspace_version'] == SECTIONS_ONLY_VERSION
-    # Version 3 does not read the machine file: its sections set community (and enterprise) themselves.
-    machine, defaults = (None, {}) if version3 else machine_series(tooling['version'])
-    origins = {'MACHINE_FILE': str(machine) if machine is not None else '',
-               'MACHINE_ENVIRONMENTS_DIR': defaults.get('environments', '')}
-    for key, variable in (('community', 'ODOO_SOURCE'), ('enterprise', 'ENTERPRISE_SOURCE')):
-        if key not in tooling and key in defaults:
-            tooling[key] = defaults[key]
-            origins[f'{variable}_FROM'] = 'machine'
-        else:
-            origins[f'{variable}_FROM'] = 'workspace' if tooling.get(key) not in (None, False) else ''
+    origins = {f'{variable}_FROM': 'workspace' if tooling.get(key) not in (None, False) else ''
+               for key, variable in (('community', 'ODOO_SOURCE'), ('enterprise', 'ENTERPRISE_SOURCE'))}
     origins['PROJECT_ENVIRONMENT_FROM'] = 'checkout' if selected is not None else 'workspace'
     origins['CHECKOUT_SLUG_FROM'] = 'checkout' if 'checkout_slug' in overrides else ''
     if document['workspace_version'] in SECTION_VERSIONS:
         origins['ODOO_VERSION_FROM'] = series_from
-    refusal = '' if version3 else missing_source(tooling['version'], machine, workspace)
-    return document, workspace.parent, workspace, name, origins, refusal
+    return document, workspace.parent, workspace, name, origins
 
 
 def load(root: Path, *, series_guard: bool = True) -> dict[str, str]:
     """Validated assignments for root (see configuration), refused when a module of its addons paths
     declares another Odoo series (series_mismatch; v0.14.0 S11). Only doctor reads them without the
     guard (series_guard=False), to report it as one check."""
-    document, base, workspace, name, _origins, refusal = layered_configuration(root)
-    values = assignments(document, root, base, workspace, name, missing_source=refusal)
+    document, base, workspace, name, _origins = layered_configuration(root)
+    values = assignments(document, root, base, workspace, name)
     if series_guard:
         mismatch = series_mismatch(values)
         if mismatch is not None:
@@ -907,25 +894,22 @@ def series_refusal(mismatch: dict, values: dict[str, str]) -> str:
 
 def origins(root: Path) -> dict[str, str]:
     """Where root's layered values came from, once its whole configuration is valid (as load):
-    MACHINE_FILE (the machine file read, empty without one), MACHINE_ENVIRONMENTS_DIR (its
-    environments default for the series, empty when absent), then ODOO_SOURCE_FROM and
-    ENTERPRISE_SOURCE_FROM (`machine` or `workspace`; empty without Enterprise),
+    ODOO_SOURCE_FROM and ENTERPRISE_SOURCE_FROM (`workspace`; empty without Enterprise),
     PROJECT_ENVIRONMENT_FROM (`checkout` when oasis-checkout.toml selects the named environment,
     else `workspace`) and CHECKOUT_SLUG_FROM (`checkout`, `derived` from a linked worktree's
-    directory name, empty without a slug); versions 2 and 3 add ODOO_VERSION_FROM (checkout_series).
-    Version 3 reads no machine file: MACHINE_FILE and MACHINE_ENVIRONMENTS_DIR are empty."""
-    document, base, workspace, name, found, refusal = layered_configuration(root)
-    values = assignments(document, root, base, workspace, name, missing_source=refusal)
+    directory name, empty without a slug), then ODOO_VERSION_FROM (checkout_series). v0.22.0 T8 removed
+    MACHINE_FILE and MACHINE_ENVIRONMENTS_DIR: no reader but setup's conversion reads the machine file."""
+    document, base, workspace, name, found = layered_configuration(root)
+    values = assignments(document, root, base, workspace, name)
     if values['CHECKOUT_SLUG'] and not found['CHECKOUT_SLUG_FROM']:
         found['CHECKOUT_SLUG_FROM'] = 'derived'
     return found
 
 
-def assignments(document: dict, root: Path, base: Path, workspace: Path, name: str, *,
-                missing_source: str = '') -> dict[str, str]:
+def assignments(document: dict, root: Path, base: Path, workspace: Path, name: str) -> dict[str, str]:
     """The assignments of a configuration document whose [tooling] carries version and
-    python_version. missing_source: see resolve."""
-    output = resolve(document, root, base, missing_source=missing_source)
+    python_version."""
+    output = resolve(document, root, base)
     # Appended last, so the previous assignments stay unchanged.
     output['WORKSPACE_ROOT'] = str(workspace.parent)
     # Appended after it: the Odoo series and the options that differ between series, which
@@ -983,13 +967,11 @@ def optional_path(tooling: dict, key: str, base: Path) -> str:
     return str((base / value).resolve())
 
 
-def resolve(document: dict, root: Path, base: Path, *, missing_source: str = '') -> dict[str, str]:
+def resolve(document: dict, root: Path, base: Path) -> dict[str, str]:
     """Validated assignments for the checkout root.
 
     Paths resolve from base (the workspace directory), except addons_paths, which always
     resolve from the checkout root. workspace_document has checked the version and Python.
-    missing_source, when given, is the error of an absent community (the machine file gives
-    none either); a declared but invalid one stays `Invalid tooling path: community.`
     """
     try:
         tooling = document['tooling']
@@ -1030,11 +1012,9 @@ def resolve(document: dict, root: Path, base: Path, *, missing_source: str = '')
         output['TEST_DATABASE'] = database
     for key, variable in PATHS.items():
         value = tooling.get(key)
-        # Absent, or false (no Enterprise even when the machine file gives one): not emitted.
+        # Absent, or false (no Enterprise): not emitted.
         if key == 'enterprise' and (value is None or value is False):
             continue
-        if key == 'community' and key not in tooling and missing_source:
-            raise InvalidConfig(missing_source)
         # Optional in a version 3 section (T8): emitted empty, so doctor's dependency check reads no project files.
         if key == 'requirements' and key not in tooling and document.get('workspace_version') == SECTIONS_ONLY_VERSION:
             output[variable] = ''

@@ -44,8 +44,8 @@ oasis [--project <checkout>] setup [--series <x.y>] [--community <dir>] [--enter
   (`from the module manifests`, `from --community`, `from --answer community`, `answered`), then one
   line per piece: `create <path>` for a missing one, `kept <path>` for an existing one. The new
   workspace file, the section added to one, or the converted file is shown in full, indented; the other files
-  by a summary line. Since v0.22.0 setup neither reads nor writes the machine file
-  (`~/.config/oasis/config.toml`): the Odoo source is a path of the section. No password is ever printed: the plan names the generated account by its user name
+  by a summary line. Since v0.22.0 setup writes no machine file (`~/.config/oasis/config.toml`) and reads one only to
+  [convert](#converting-to-workspace_version-3) a version 1 or 2 file: the Odoo source is a path of the section. No password is ever printed: the plan names the generated account by its user name
   (`ODOO_DB_USER oasis_<name> and a generated ODOO_DB_PASSWORD, unless <env file> is created first with
   ODOO_DB_USER and ODOO_DB_PASSWORD set (setup then keeps them)`; [The database account](#the-database-account)).
 - With `--apply` it prints the same plan, creates the files (each one exclusively, so an existing
@@ -116,7 +116,7 @@ question has an id that `--answer <id>=<value>` (repeatable) or `--answers <file
 | `workspace` | the project folder or the clone (the options it lists) | `--workspace <dir>` ([Where the files go](#where-the-files-go)) |
 | `series_exceptions` | `add` or `no` | [Modules of another series](#modules-of-another-series) |
 | `development` | `add` or `none` | [What it infers and what it asks](#what-it-infers-and-what-it-asks) (a new workspace) |
-| `workspace_version` | `3` | Taken and changes nothing since v0.22.0: version 3 is the only format setup writes ([Writing workspace_version 3](#writing-workspace_version-3)) and the conversion the only plan of a version 1 or 2 file ([Converting to workspace_version 3](#converting-to-workspace_version-3)); any other answer is refused |
+| `workspace_version` | `3` | Taken and changes nothing since v0.22.0 for a new workspace, a new section or a version 1 or 2 file: version 3 is the only format setup writes ([Writing workspace_version 3](#writing-workspace_version-3)) and the conversion the only plan of a version 1 or 2 file ([Converting to workspace_version 3](#converting-to-workspace_version-3)); on a version 3 file with no section to add, the answer is refused: `<file> is already workspace_version 3: setup converts only versions 1 and 2.`; any other answer is refused |
 | `config`, `env_file`, `compose`, `logs`, `data_dir` | a path, relative to the workspace directory or absolute | [Writing workspace_version 3](#writing-workspace_version-3) |
 | `addons_paths` | paths relative to each checkout, separated by commas | [Writing workspace_version 3](#writing-workspace_version-3) |
 
@@ -465,7 +465,8 @@ compiles the code with the environment's own Python.
 `oasis setup` (v0.22.0) plans the conversion of a `workspace_version` 1 or 2 file to
 [version 3](workspace-file.md#one-section-per-series-workspace_version-3), one section per series, and
 `setup --apply` writes it: it is the only plan setup offers for such a file, from any of its checkouts
-(`--answer workspace_version=3`, which asked for it before, is taken and changes nothing). It is the only change of
+(`--answer workspace_version=3`, which asked for it before, is taken and changes nothing there; on a version 3
+file with no section to add it is refused as already version 3). It is the only change of
 that plan, and it moves nothing: the environments, the PostgreSQL volumes and compose projects, the logs and the
 filestore stay where they are, and every checkout resolves to the same paths as before. Run `setup` again
 afterwards to fill what is missing.
@@ -514,7 +515,7 @@ Version 3 is the only format setup writes (v0.22.0): a checkout without a worksp
 [version 3](workspace-file.md#one-section-per-series-workspace_version-3) file, and a checkout of a series a version
 3 file has no section for gets that section appended, every other section unchanged
 ([Another Odoo series](#another-odoo-series)). `--answer workspace_version=3`, which asked for it before, is taken
-and changes nothing. Nothing is tied to where a file is: every path of the section is a question whose id is its
+and changes nothing in both; on a version 3 file with no section to add, the answer is refused: `<file> is already workspace_version 3: setup converts only versions 1 and 2.`. Nothing is tied to where a file is: every path of the section is a question whose id is its
 key, recommended at its place in the layout, a folder that holds `oasis-workspace.toml` and one subfolder per
 series in `config/`, `logs/` and `data/`:
 
@@ -538,7 +539,7 @@ series in `config/`, `logs/` and `data/`:
   answer ends the plan once every question is listed. On a terminal Enter takes the recommended answer; an
   invalid one (`Invalid answer ., for addons_paths: answer paths relative to each checkout, separated by
   commas.`) is asked again, and refused from `--answer`.
-- The machine file is neither read nor written. The environment is the question
+- No machine file is read or written. The environment is the question
   [above](#an-existing-environment), recommended at `venv/<x.y>` (`.oasis/venv/<x.y>`).
 - No `requirements` key is asked or written (v0.22.0): a section may set one yourself, and `doctor --environment`
   then reads the `runtime.in` and `dev.in` in that directory ([The project's requirement

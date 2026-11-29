@@ -4,8 +4,9 @@
 One `PASS|WARN|FAIL <check>[=<value>]` line per check on stdout, then `doctor_failures=<n>`;
 exit 1 when n > 0, else 0 (a WARN does not count). Every FAIL line is followed by
 `  fix: <command or action>`, what fixes it (v0.14.0 S1). After the configuration lines, one
-`PASS <value>_from=<origin>` line per layered value says where it came from (`machine:<file>`,
-`workspace:<file>`, `checkout:<file>` or `derived`; S2). A workspace_version 2 or 3 checkout also gets
+`PASS <value>_from=<origin>` line per layered value says where it came from (`workspace:<file>`,
+`checkout:<file>` or `derived`; S2; the machine file of earlier releases is read only by setup's conversion,
+v0.22.0 T8). A workspace_version 3 checkout also gets
 `PASS series=<x.y> from=<origin>`, its series exceptions and the isolation of the workspace's
 series (v0.15.0 S3, S4). Doctor never starts a service and never
 prints file contents: files are tested for existence or parsed for the one fact a check needs (the
@@ -459,7 +460,7 @@ def usage() -> str:
 HELP = '''
 Checks the environment contract of this checkout, read-only: the configuration (the workspace
 file), its agent_destructive setting and where
-its layered values came from (machine, workspace or checkout file, or derived), git 2.31 or newer,
+its layered values came from (workspace or checkout file, or derived), git 2.31 or newer,
 docker and `docker compose version`, flock, /proc, the environment's Python (there and answering:
 any version passes; oasis never creates the environment, you do with your own tool), the Odoo source
 release, the series of the module manifests, odoo.conf,
@@ -487,20 +488,14 @@ environment_mode=<quick|full> and environment_failures=<n>; exit 1 when n > 0.
 
 
 def configuration_fix(config, root: Path, message: str, error: Exception | None = None) -> str:
-    """What fixes a configuration that does not load: setup for a missing workspace file, series
-    section or source, the plan of its conversion for a workspace_version 1 or 2 file, else the setting the error
+    """What fixes a configuration that does not load: setup for a missing workspace file or series
+    section, the plan of its conversion for a workspace_version 1 or 2 file, else the setting the error
     names."""
     program = config.program_name()
     if isinstance(error, config.ConvertedVersion):
         # v0.22.0 T8: the conversion of a workspace_version 1 or 2 file is setup's plan for it.
         return f'{program} --project {root} setup --plan'
     if config.workspace_file(root) is None or isinstance(error, config.MissingSeries):
-        return f'{program} setup --apply'
-    try:
-        refusal = config.layered_configuration(root)[5]
-    except ValueError:
-        refusal = None
-    if refusal is not None and message == ' '.join(refusal.split()):
         return f'{program} setup --apply'
     return f'correct the setting the error names, then run {program} doctor again'
 
@@ -517,8 +512,7 @@ def show_origins(report: Report, config, root: Path, values: dict, found: dict) 
     """One PASS line per layered value with its origin (read_origins, S2); the origins."""
     if not found:
         return {}
-    places = {'machine': f'machine:{found["MACHINE_FILE"]}',
-              'workspace': f'workspace:{Path(values["WORKSPACE_ROOT"]) / config.WORKSPACE_NAME}',
+    places = {'workspace': f'workspace:{Path(values["WORKSPACE_ROOT"]) / config.WORKSPACE_NAME}',
               'checkout': f'checkout:{root / config.CHECKOUT_NAME}', 'derived': 'derived'}
     for key in ('ODOO_SOURCE_FROM', 'ENTERPRISE_SOURCE_FROM', 'PROJECT_ENVIRONMENT_FROM', 'CHECKOUT_SLUG_FROM'):
         if found.get(key):
@@ -526,17 +520,11 @@ def show_origins(report: Report, config, root: Path, values: dict, found: dict) 
     return found
 
 
-def source_fix(values: dict, found: dict, config) -> str:
-    """Where to set the community source of the series: the file it came from."""
+def source_fix(values: dict, config) -> str:
+    """Where to set the community source of the series: a key of its own section (v0.22.0 L3)."""
     series = values['ODOO_VERSION']
-    if found.get('ODOO_SOURCE_FROM') == 'machine':
-        return (f'set community under [series."{series}"] in {found["MACHINE_FILE"]} to an Odoo {series} '
-                'source')
     workspace = Path(values['WORKSPACE_ROOT']) / config.WORKSPACE_NAME
-    if values.get('WORKSPACE_VERSION') == str(config.SECTIONS_ONLY_VERSION):
-        # Version 3: the source is a key of the series' own section (v0.22.0 L3).
-        return f'set community under [series."{series}"] in {workspace} to an Odoo {series} source'
-    return f'set [tooling].community in {workspace} to an Odoo {series} source'
+    return f'set community under [series."{series}"] in {workspace} to an Odoo {series} source'
 
 
 def main(arguments: list[str]) -> int:
@@ -586,7 +574,7 @@ def main(arguments: list[str]) -> int:
     if values is not None:
         conf_reader = sibling('odoo_addons_path')
         python_ok = check_python(report, values, program)
-        check_release(report, values, source_fix(values, found, config))
+        check_release(report, values, source_fix(values, config))
         check_module_series(report, values, config)
         conf_ok = check_conf(report, values, conf_reader, program)
         if conf_ok:

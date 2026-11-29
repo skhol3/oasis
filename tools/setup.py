@@ -911,8 +911,7 @@ def make_plan(root: Path, options: dict, questions: Questions) -> dict:
     if workspace is not None:
         checkout, slug_line, slug_action = slug_change(root, kind, main)
         try:
-            document, base, workspace, name, _origins, _refusal = config.layered_configuration(root,
-                                                                                               checkout=checkout)
+            document, base, workspace, name, _origins = config.layered_configuration(root, checkout=checkout)
         except config.InvalidConfig as exc:
             raise Refused(str(exc)) from exc
         lines.append(f'workspace: {workspace} (existing)')
@@ -1504,8 +1503,7 @@ def version3_series_plan(root: Path, options: dict, questions: Questions, worksp
     section = version3_table(community, enterprise, environment, paths, name, exceptions)
     new, raw, workspace_lines, checked = extended_workspace(workspace, document, series, section)
     try:
-        planned, planned_base, _workspace, selected, _origins, _refusal = config.layered_configuration(
-            root, planned=checked)
+        planned, planned_base, _workspace, selected, _origins = config.layered_configuration(root, planned=checked)
         values = config.assignments(planned, root, planned_base, workspace, selected)
     except config.InvalidConfig as exc:
         raise Refused(str(exc)) from exc

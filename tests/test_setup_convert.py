@@ -108,15 +108,20 @@ python = '3.13'
 
 
 # What a version 1 or 2 file gave a checkout before v0.22.0 T8: config.py's layered_configuration of the checked file,
-# as setup reads it (a planned document is not refused), and its assignments.
+# as setup reads it (a planned document is not refused), its source filled from the machine file (machine_series) where
+# the file sets none, as oasis read it then, and its assignments.
 OLD_READER = '''import importlib.util, shlex, sys
 spec = importlib.util.spec_from_file_location('oasis_old_reader', sys.argv[1])
 config = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(config)
 root = config.Path(sys.argv[2]).resolve()
 planned = config.checked_workspace(config.workspace_file(root))
-document, base, workspace, name, _origins, refusal = config.layered_configuration(root, planned=planned)
-for key, value in config.assignments(document, root, base, workspace, name, missing_source=refusal).items():
+document, base, workspace, name, _origins = config.layered_configuration(root, planned=planned)
+_machine, defaults = config.machine_series(document['tooling']['version'])
+for key in ('community', 'enterprise'):
+    if key not in document['tooling'] and key in defaults:
+        document['tooling'][key] = defaults[key]
+for key, value in config.assignments(document, root, base, workspace, name).items():
     print(f'{key}={shlex.quote(value)}')
 '''
 

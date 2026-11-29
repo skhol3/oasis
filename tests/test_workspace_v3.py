@@ -182,7 +182,8 @@ class WorkspaceVersion3Tests(unittest.TestCase):
         return dict(items[:at] + [('ENTERPRISE_SOURCE', '/srv/odoo/15.0/enterprise')] + items[at:])
 
     def origins(self, odoo_from, enterprise=''):
-        return {'MACHINE_FILE': '', 'MACHINE_ENVIRONMENTS_DIR': '', 'ODOO_SOURCE_FROM': 'workspace',
+        # v0.22.0 T8: no machine file keys (only setup's conversion reads that file).
+        return {'ODOO_SOURCE_FROM': 'workspace',
                 'ENTERPRISE_SOURCE_FROM': enterprise, 'PROJECT_ENVIRONMENT_FROM': 'workspace',
                 'CHECKOUT_SLUG_FROM': '', 'ODOO_VERSION_FROM': odoo_from}
 

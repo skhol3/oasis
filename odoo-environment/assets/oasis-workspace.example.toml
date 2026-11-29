@@ -51,8 +51,9 @@ data_dir = 'data/19.0'
 # --addons-path=<enterprise>,<each addons_paths root of the checkout>,<community>/addons.
 #
 # A checkout slug is per checkout, never set here: an optional oasis-checkout.toml in the
-# checkout may set only that key, the named environment it uses and its odoo_version (any other key
-# is refused):
+# checkout may set only its series (odoo_version), that key and the named environment it uses (any
+# other key is refused):
+#   odoo_version = '19.0'
 #   [tooling]
 #   checkout_slug = 'acme_07_1'
 #   environment = 'next'

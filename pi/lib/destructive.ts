@@ -7,7 +7,7 @@
 import { posix } from "node:path";
 import { type AskAction, blockedEverywhere, blockReason, classifyBash } from "./bash-guard.ts";
 import { type MenuEntry, plainLine } from "./menu.ts";
-import { CHECKOUT_NAME, findWorkspaceFile, machineFile, WORKSPACE_NAME } from "./project.ts";
+import { CHECKOUT_NAME, findWorkspaceFile, WORKSPACE_NAME } from "./project.ts";
 
 /** The custom session entry type of a decision: shown to the user, never sent to the model. */
 export const DECISION_ENTRY = "oasis-agent-decision";
@@ -21,14 +21,11 @@ const APPROVED = "Agent command approved";
 const REFUSED = "Agent command refused";
 // The files that hold [tooling].agent_destructive: a workspace file in the session's directory or
 // above it, where tools/config.py finds it (an oasis-checkout.toml refuses the key).
-// Also the workspace file a linked worktree reads through git (findWorkspaceFile), and the machine
-// file, which holds the Odoo source paths (see settingFiles). A checkout's oasis-checkout.toml
-// sets its checkout_slug, the database namespace, and its environment (see checkoutFiles).
+// Also the workspace file a linked worktree reads through git (findWorkspaceFile; see settingFiles). A checkout's
+// oasis-checkout.toml sets its checkout_slug, the database namespace, and its environment (see checkoutFiles). The
+// machine file of earlier releases is no setting file since v0.22.0 T8: only setup's conversion reads it.
 const SETTING_NAMES = new Set([WORKSPACE_NAME]);
-// How a write to the machine file is spelled when the text does not tell its directory.
-const MACHINE_TAIL = "oasis/config.toml";
 const NOTE = " (it holds [tooling].agent_destructive)";
-const MACHINE_NOTE = " (the machine file: it holds the Odoo source paths)";
 const CHECKOUT_NOTE = " (it sets checkout_slug, the database namespace, and the environment)";
 
 export interface GateUi {
@@ -60,8 +57,6 @@ export interface GateEffects {
   realpath?(path: string): string;
   /** The workspace file a session in cwd reads (project.ts findWorkspaceFile, the default). */
   workspaceFile?(cwd: string): string | null;
-  /** The environment the machine file is found from (XDG_CONFIG_HOME). Default: process.env. */
-  environment?: Record<string, string | undefined>;
   timeoutMs?: number;
 }
 
@@ -153,25 +148,18 @@ function realOf(effects: GateEffects): (path: string) => string {
   };
 }
 
-/** The machine files a write may reach: where tools/config.py reads it, and ~/.config's in any case. */
-function machineFiles(effects: GateEffects): Set<string> {
-  const real = realOf(effects);
-  const files = [machineFile(effects.environment ?? process.env, effects.home), machineFile({}, effects.home)];
-  return new Set(files.flatMap((file) => [posix.normalize(file), real(file)]));
-}
-
 /**
  * The setting file a write reaches from a session in cwd (GuardContext.settingFile): a path named
  * oasis-workspace.toml in cwd or above it, the workspace file the session's
  * checkout reads when it is elsewhere (a linked worktree outside the workspace directory reads its
- * main checkout's, found through git), or the machine file (machineFiles); as written or as its real
+ * main checkout's, found through git); as written or as its real
  * path (a link, or a linked directory, reaches the file it names; above the real cwd too). A path
- * the text does not tell counts by its name (`.../oasis/config.toml` for the machine file). Any path
+ * the text does not tell counts by its name. Any path
  * named oasis-checkout.toml is a candidate here; checkoutFiles keeps those at a checkout's root.
  */
 function settingFiles(effects: GateEffects, cwd: string): (path: string | null, word: string) => string | null {
   const real = realOf(effects);
-  const exact = machineFiles(effects);
+  const exact = new Set<string>();
   const governed = (effects.workspaceFile ?? findWorkspaceFile)(cwd);
   if (governed) for (const file of [posix.normalize(governed), real(governed)]) exact.add(file);
   const governing = new Set<string>();
@@ -184,8 +172,7 @@ function settingFiles(effects: GateEffects, cwd: string): (path: string | null, 
   return (path, word) => {
     if (path === null) {
       const name = posix.basename(word);
-      return SETTING_NAMES.has(name) || name === CHECKOUT_NAME || word === MACHINE_TAIL || word.endsWith(`/${MACHINE_TAIL}`)
-        ? word : null;
+      return SETTING_NAMES.has(name) || name === CHECKOUT_NAME ? word : null;
     }
     const candidates = [path, real(path)];
     for (const candidate of candidates) {
@@ -272,13 +259,11 @@ function asker(effects: GateEffects) {
           `run); ${nothing}. Ask the user to ${user} or to confirm it from an interactive session.`);
     }
     const typed: string[] = [];
-    const machine = machineFiles(effects);
     for (const action of asks) {
       const answer = expected(action);
       const why = action.command !== "edit" ? ""
-        : machine.has(action.file) || (!action.file.startsWith("/") && action.file.endsWith(MACHINE_TAIL)) ? MACHINE_NOTE
-          : posix.basename(action.file) === CHECKOUT_NAME ? CHECKOUT_NOTE
-            : NOTE;
+        : posix.basename(action.file) === CHECKOUT_NAME ? CHECKOUT_NOTE
+          : NOTE;
       const title = `oasis: the agent wants to ${intro}\n\n${text}\n\n` +
         `Type ${answer} to allow ${label(action)}${why}. Esc, another answer or no answer within ${seconds} s refuses.`;
       const reply = await ctx.ui.input(title, undefined, { timeout, signal: ctx.signal });
