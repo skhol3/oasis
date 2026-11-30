@@ -9,6 +9,8 @@ names) may still change in a minor release; every such change is listed here und
 
 ## [Unreleased]
 
+## [0.22.1] - 2026-11-30
+
 ### Added
 
 - `./install.sh` with its default target links `~/.local/bin/oasis` to `~/.agents/skills/oasis/oasis`, so
@@ -1661,7 +1663,8 @@ First tagged release: one project checkout per Odoo project.
 - The bash guard is a guard rail, not a sandbox: piping into a shell, scripts and `ssh` are
   not detected.
 
-[Unreleased]: https://github.com/skhol3/oasis/compare/v0.22.0...HEAD
+[Unreleased]: https://github.com/skhol3/oasis/compare/v0.22.1...HEAD
+[0.22.1]: https://github.com/skhol3/oasis/releases/tag/v0.22.1
 [0.22.0]: https://github.com/skhol3/oasis/releases/tag/v0.22.0
 [0.21.0]: https://github.com/skhol3/oasis/releases/tag/v0.21.0
 [0.20.0]: https://github.com/skhol3/oasis/releases/tag/v0.20.0
