@@ -19,7 +19,7 @@ workspace_version 3 (v0.22.0 S1, S2) has no top-level series: [tooling] holds on
 each series is a [series."<x.y>"] section with every key of that series, its paths required (SERIES_REQUIRED,
 no silent default; requirements is optional, v0.22.0 T8) and used as written (no {series}). A checkout's series is
 its oasis-checkout.toml odoo_version, else the series of its module manifests, else the one section; several
-sections without an answer are refused.
+sections without an answer are refused, and so is the workspace directory itself when it is no checkout (NotACheckout).
 """
 import ast
 import functools
@@ -130,8 +130,9 @@ class MissingSeries(InvalidConfig):
 
 
 class NotACheckout(InvalidConfig):
-    """The workspace directory itself read as a checkout of a file of several sections (v0.22.1 S1): no module
-    manifest, no oasis-checkout.toml. Its message names the checkouts found below it (checkouts_below); message()
+    """The workspace directory itself read as a checkout (v0.22.1 S1): no module manifest, no oasis-checkout.toml, and
+    a file of several sections, or of one section with a checkout found below it and no git work tree of its own
+    (L3; checkout_series). Its message names the checkouts found below it (checkouts_below); message()
     gives it with the command to run there (oasis setup names setup --plan)."""
 
     def __init__(self, root: Path, workspace: Path, checkouts: list[Path]):
@@ -166,9 +167,9 @@ CHECKOUTS_SHOWN = 3
 
 def checkouts_below(directory: Path, addons: list[str]) -> list[Path]:
     """Up to CHECKOUTS_SHOWN + 1 checkouts below directory, breadth first and by name: a directory with a .git entry
-    or a module manifest in one of the addons paths (relative to it), not entered further. Hidden directories and
-    symbolic links are skipped; no deeper than CHECKOUT_SCAN_DEPTH levels, at most CHECKOUT_SCAN_DIRECTORIES
-    directories read."""
+    or a module manifest in one of the addons paths (relative to it) that stays inside it (v0.22.1 L3: `..` does not
+    make a directory a checkout), not entered further. Hidden directories and symbolic links are skipped; no deeper
+    than CHECKOUT_SCAN_DEPTH levels, at most CHECKOUT_SCAN_DIRECTORIES directories read."""
     found, level, read = [], [directory], 0
     for _depth in range(CHECKOUT_SCAN_DEPTH):
         below = []
@@ -183,7 +184,7 @@ def checkouts_below(directory: Path, addons: list[str]) -> list[Path]:
             except OSError:
                 continue
             for child in children:
-                if os.path.lexists(child / '.git') or has_manifest(child, addons):
+                if os.path.lexists(child / '.git') or has_manifest(child, inside_addons(child, addons)):
                     found.append(child)
                     if len(found) > CHECKOUTS_SHOWN:
                         return found
@@ -191,6 +192,23 @@ def checkouts_below(directory: Path, addons: list[str]) -> list[Path]:
                     below.append(child)
         level = below
     return found
+
+
+def inside_addons(root: Path, addons: list[str]) -> list[str]:
+    """The addons paths (relative to root) that resolve inside root."""
+    top = root.resolve()
+    return [path for path in addons if (root / path).resolve().is_relative_to(top)]
+
+
+def git_top_level(root: Path) -> bool:
+    """Whether root is the top level of a git work tree: its own .git entry, or git reports it (git_checkout)."""
+    if os.path.lexists(root / '.git'):
+        return True
+    try:
+        _kind, top, _main = git_checkout(root)
+    except GitFailed:
+        return False
+    return top == root.resolve()
 
 
 def has_manifest(root: Path, addons: list[str]) -> bool:
@@ -720,7 +738,8 @@ def checkout_series(root: Path, document: dict, workspace: Path, declared) -> tu
     oasis-checkout.toml odoo_version; MISSING when absent), `manifests` (version 2: detected_series)
     or `workspace` (the workspace odoo_version). A series other than the workspace odoo_version needs
     its section (MissingSeries, which names oasis setup). Version 3 has no workspace odoo_version: without
-    an answer, its one section (`workspace`); several sections are refused."""
+    an answer, its one section (`workspace`); several sections are refused. The workspace directory itself is refused
+    as no checkout of it (NotACheckout), with one section only when it is outside git and a checkout is below it."""
     version3 = document['workspace_version'] == SECTIONS_ONLY_VERSION
     default = None if version3 else document['odoo_version']
     if declared is not MISSING:
@@ -734,12 +753,18 @@ def checkout_series(root: Path, document: dict, workspace: Path, declared) -> tu
                     else None)
         tables = series_sections(document, workspace) if version3 else {}
         sections = list(tables)
-        if version3 and not detected and len(sections) > 1:
-            path = root / CHECKOUT_NAME
+        path = root / CHECKOUT_NAME
+        if version3 and not detected and root == workspace.parent and not os.path.lexists(path):
             addons = list(dict.fromkeys(item for table in tables.values() for item in table['addons_paths']))
-            if (root == workspace.parent and not os.path.lexists(path) and not has_manifest(root, addons)):
-                # v0.22.1 S1: the workspace directory itself, not a checkout of it.
-                raise NotACheckout(root, workspace, checkouts_below(root, addons))
+            if not has_manifest(root, addons):
+                # v0.22.1 S1: the workspace directory itself, not a checkout of it. With one section (L3) only when it
+                # is no checkout of its own either: not a git top level (a clone holding its workspace file, even with
+                # no module yet), and a checkout found below it (a folder with none is read as a checkout, as before).
+                several = len(sections) > 1
+                checkouts = checkouts_below(root, addons) if several or not os.path.lexists(root / '.git') else []
+                if several or (checkouts and not git_top_level(root)):
+                    raise NotACheckout(root, workspace, checkouts)
+        if version3 and not detected and len(sections) > 1:
             raise InvalidConfig(f'{root} declares no Odoo series (no odoo_version in {path}, no module manifest of a '
                                 f'configured series) and {workspace} configures several: {", ".join(sections)}; '
                                 f'set odoo_version in {path}.')

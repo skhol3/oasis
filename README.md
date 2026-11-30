@@ -393,8 +393,10 @@ new link adds the stdout line `linked <link> -> <entry point>` after the install
 target) never touches `~/.local/bin`. `./install.sh --help` has a third line saying so. Nothing else changed: the
 skills, docs and wrappers that name `~/.agents/skills/oasis/oasis` keep working.
 
-Fixed in v0.22.1 (S1): a command run in the folder that holds `oasis-workspace.toml` of several series, with no
-module manifest and no `oasis-checkout.toml` of its own, no longer advises an `oasis-checkout.toml` there. It says
+Fixed in v0.22.1 (S1): a command run in the folder that holds `oasis-workspace.toml`, with no module manifest and no
+`oasis-checkout.toml` of its own, no longer advises an `oasis-checkout.toml` there (several series) or reads that
+folder as a checkout (one series, when it is not a git top level and a checkout is found below it: a clone that holds
+its workspace file, or a folder with no checkout below it, is read as before). It says
 `<dir> is the workspace directory of <file>, not a checkout of it: run oasis from a checkout of that workspace (cd
 <checkout> first); checkouts found below it: <up to three> [and more].`; `oasis setup` (plan and apply, also for a
 version 1 or 2 file) says `...: run setup from a checkout of that workspace: cd <checkout> && oasis setup --plan;

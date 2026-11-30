@@ -20,12 +20,14 @@ names) may still change in a minor release; every such change is listed here und
 
 ### Fixed
 
-- A command run in the folder that holds an `oasis-workspace.toml` of several series (no module manifest, no
-  `oasis-checkout.toml` of its own) said to set `odoo_version` in an `oasis-checkout.toml` there. It now says that
+- A command run in the folder that holds an `oasis-workspace.toml` (no module manifest, no `oasis-checkout.toml` of
+  its own) said to set `odoo_version` in an `oasis-checkout.toml` there (several series), or read that folder as a
+  checkout (one series, when it is not a git top level and a checkout is found below it; a clone that holds its
+  workspace file, even with no module yet, or a folder with no checkout below it is read as before). It now says that
   folder is the workspace directory, not a checkout of it, names up to three checkouts found below it (a `.git`
-  entry or a module manifest in the sections' `addons_paths`, three levels deep at most) and, for `oasis setup`
-  (plan and apply, the conversion of a version 1 or 2 file included), the command to run: `cd <checkout> && oasis
-  setup --plan`; `doctor` prints that refusal as `FAIL configuration=...` with `fix: cd <checkout> && oasis
+  entry or a module manifest in the sections' `addons_paths` inside it, three levels deep at most) and, for `oasis
+  setup` (plan and apply, the conversion of a version 1 or 2 file included), the command to run: `cd <checkout> &&
+  oasis setup --plan`; `doctor` prints that refusal as `FAIL configuration=...` with `fix: cd <checkout> && oasis
   doctor`. A real checkout with no series keeps the refusal of v0.22.0.
 - The setup and upgrade instructions can be copied as written: the README quick start, the v0.22.0 upgrade note,
   `docs/setup.md` and `docs/install.md` show `cd /path/to/a/checkout && oasis setup --plan`, then `oasis setup

@@ -480,9 +480,10 @@ filestore stay where they are, and every checkout resolves to the same paths as 
 afterwards to fill what is missing.
 
 Run it in a checkout of the workspace (`cd /path/to/a/checkout && oasis setup --plan`, then `oasis setup --apply`),
-not in the folder that holds the workspace file. There, with several series, setup stops (exit 2, nothing changed)
-since v0.22.1 with `<dir> is the workspace directory of <file>, not a checkout of it: run setup from a checkout of
-that workspace: cd <checkout> && oasis setup --plan; checkouts found below it: <up to three> [and more].` (or
+not in the folder that holds the workspace file. There (several series, or one series with a checkout found below
+the folder and no git work tree of its own) setup stops (exit 2, nothing changed) since v0.22.1 with `<dir> is the
+workspace directory of <file>, not a checkout of it: run setup from a checkout of that workspace: cd <checkout> &&
+oasis setup --plan; checkouts found below it: <up to three> [and more].` (or
 `... cd /path/to/a/checkout && oasis setup --plan; no checkout found below it.`); see
 [The checkout's series](workspace-file.md#the-checkouts-series).
 
