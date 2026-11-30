@@ -33,19 +33,38 @@ python3 -B -m unittest discover -s tests
 
 The installer copies the committed HEAD only (uncommitted edits are never installed), drops repository-only files (`AGENTS.md`, `.gitignore`, `install.sh`, and since v0.21.0 the plans in `odd/` and the test suites in `tests/` and `pi/tests/`), records the installed version (from `package.json`) and commit in `.oasis-install.json`, and moves the previous install to `${XDG_STATE_HOME:-~/.local/state}/oasis/backups/`, outside any skill discovery directory. `OASIS_STATE_DIR` overrides that state directory. Run it again to update.
 
+### The oasis link on the PATH
+
+Since v0.22.1 the default target also gets a link, so `oasis` runs from the PATH: `./install.sh` creates
+`~/.local/bin/oasis`, a symbolic link to `~/.agents/skills/oasis/oasis` (and `~/.local/bin` when it is missing),
+and prints `linked <link> -> <entry point>`. It never replaces anything there:
+
+- A link that already points at the entry point is left, with no line (every later install).
+- Any other file, or a link elsewhere, is left as it is, with `install.sh: warning: <link> exists and is not a link
+  to <entry point>: left as it is; run <entry point>, or replace it: ln -sfn <entry point> <link>` on stderr.
+- When `~/.local/bin` is not on the PATH it says so on stderr: `install.sh: warning: <dir> is not on PATH: add it to
+  your shell profile (for example ~/.bashrc): export PATH="$HOME/.local/bin:$PATH", or run <entry point>`.
+
+`--target <dir>` with another directory never touches `~/.local/bin`, so a trial install changes nothing of the
+installed one. Without the link (an install before v0.22.1, or a file of yours at `~/.local/bin/oasis`), run
+`~/.agents/skills/oasis/oasis` wherever the docs say `oasis`.
+
 ### From an earlier version
 
 Since v0.21.0 nothing of an install before 0.17.0 (`~/.agents/skills/odoo19`) is moved, read or reported: the
 [README](../README.md) contract note of v0.21.0 says what a project from an earlier version runs (its
 `.odoo19-agent.toml`, project wrappers that call `~/.agents/skills/odoo19/tools`, an old `lock.sha256`). Only the
 `OASIS_*` variables are read; the entry point sets no `ODOO19_*` one (v0.21.0 removed the project wrapper templates).
-A project configured before v0.22.0 converts its workspace file with `oasis setup`: the README contract note of
-v0.22.0 says what it runs.
+A project configured before v0.22.0 converts its workspace file with `oasis setup`, run in one of its checkouts (not
+in the folder that holds the workspace file): `cd /path/to/a/checkout && oasis setup --plan`, then `oasis setup
+--apply` there. The README contract note of v0.22.0 says what else it runs.
 
 ## Running the CLI
 
-`--project` is optional. Without it the project is the git top level of the current directory
-(the current directory itself outside git), so these two run the same command:
+`--project` is optional and takes an absolute path only (a relative one is refused). Without it the project is
+the git top level of the current directory (the current directory itself outside git), so these two run the same
+command (`oasis` in place of `~/.agents/skills/oasis/oasis` once [the link](#the-oasis-link-on-the-path) is on the
+PATH):
 
 ```bash
 ~/.agents/skills/oasis/oasis --project /absolute/project doctor --environment --quick

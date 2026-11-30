@@ -35,7 +35,7 @@ to Gentle Shell.
 ```bash
 # Skills and CLI: from this repository, after the test suite passes
 python3 -B -m unittest discover -s tests
-./install.sh
+./install.sh    # also links ~/.local/bin/oasis, so `oasis` is on the PATH (since v0.22.1)
 
 # Gentle Shell package: <tag> is a release from the changelog, for example v0.14.0
 gentle-shell install git:github.com/skhol3/oasis@<tag>
@@ -63,10 +63,15 @@ checkout, database or install; passing them does not authorize an operation on a
    path; create it there with uv or pip ([Setting up a new workspace](docs/new-workspace.md)):
 
    ```bash
-   cd /absolute/checkout
-   ~/.agents/skills/oasis/oasis setup            # the plan; nothing changes
-   ~/.agents/skills/oasis/oasis setup --apply    # creates only what is missing
+   cd /path/to/a/checkout && oasis setup --plan   # the plan; nothing changes
+   oasis setup --apply                            # in the same checkout: creates only what is missing
    ```
+
+   Run it in a checkout (the clone), not in the folder that holds `oasis-workspace.toml` above the checkouts.
+   `oasis` is on the PATH through the `~/.local/bin/oasis` link `./install.sh` creates (it says when
+   `~/.local/bin` is not on the PATH); without it, run `~/.agents/skills/oasis/oasis` in its place. Instead of
+   `cd`, `oasis --project /absolute/path/to/a/checkout setup --plan` runs the same plan: `--project` takes an
+   absolute path only.
 
 2. Start the database service and run `doctor` until `doctor_failures=0` (each `FAIL` says how to
    fix it); `doctor --environment` lists, by name, the dependencies the environment is missing. The
@@ -77,15 +82,15 @@ checkout, database or install; passing them does not authorize an operation on a
    that refuses commands naming one runs it too:
 
    ```bash
-   ~/.agents/skills/oasis/oasis setup-postgres
-   ~/.agents/skills/oasis/oasis doctor
-   ~/.agents/skills/oasis/oasis doctor --environment
+   oasis setup-postgres
+   oasis doctor
+   oasis doctor --environment
    ```
 
 3. Run a module's tests on a disposable database, with a compact summary:
 
    ```bash
-   ~/.agents/skills/oasis/oasis test-module --compact your_module
+   oasis test-module --compact your_module
    ```
 
 4. With the package, run `/oasis` for the checkout's status and `alt+o` for the action menu; in
@@ -317,19 +322,23 @@ a new section as a question whose id is its key (recommended: `config/<x.y>/odoo
 `config/<x.y>/compose.yml`, `logs/<x.y>`, `data/<x.y>`, `venv/<x.y>`, under `.oasis/` in the clone), and the
 `--config-dir` option is gone (a usage error), with the v1/v2-only flows it served (adopting a series folder,
 adding a section to or filling a version 1 or 2 file). What a project configured before v0.22.0 runs, once, from
-any of its checkouts:
+any of its checkouts (a clone, not the folder that holds the workspace file; since v0.22.1 setup run in that folder
+says so and names the checkouts it finds below it). The commands below can be copied as written once
+`/path/to/a/checkout` is replaced; `oasis` is on the PATH through the `~/.local/bin/oasis` link of `./install.sh`
+since v0.22.1 (without it, run `~/.agents/skills/oasis/oasis` in its place), and `--project`, the alternative to
+`cd`, takes an absolute path only (`oasis --project /absolute/path/to/a/checkout setup --plan`):
 
-- `oasis --project <checkout> setup --plan`, then `oasis --project <checkout> setup --apply`: the plan is the
+- `cd /path/to/a/checkout && oasis setup --plan`, then `oasis setup --apply` in the same checkout: the plan is the
   conversion of the workspace file, shown whole, and `--apply` rewrites that file only (its comments are not kept).
   Nothing on disk moves: the environments, PostgreSQL volumes and compose projects, logs and filestores stay, and
   every path the checkouts use today is written in its section, the machine file's `community` and `enterprise`
   copied into each section that set none, the old `logs` default and the `data_dir` Odoo uses today written out.
   The `python` keys are dropped and listed. Once no old workspace file is left to convert, the machine file can be
   removed (the Gentle Shell guard keeps asking before an agent edits it until then).
-- A checkout of a series the file has no section for: after the conversion, `oasis --project <checkout> setup
-  --plan` (then `--apply`) adds that section. A version 2 checkout that relied on the default series sets
-  `odoo_version` in its `oasis-checkout.toml` first (the plan says so).
-- Then `oasis --project <checkout> doctor` and `doctor --environment`.
+- A checkout of a series the file has no section for: after the conversion, `cd /path/to/that/checkout && oasis
+  setup --plan` (then `oasis setup --apply`) adds that section. A version 2 checkout that relied on the default
+  series sets `odoo_version` in its `oasis-checkout.toml` first (the plan says so).
+- Then, in each checkout, `oasis doctor` and `oasis doctor --environment`.
 
 Contract change in v0.22.0 (S5, S6): oasis no longer manages the Python environment. The environment is yours:
 create it, sync it and repair it with uv or pip; oasis never creates, syncs or changes it, never chooses its Python
@@ -373,6 +382,24 @@ only when a running container of the checkout's compose project publishes the po
 name the version 3 keys: the Odoo runtime refusal says `Point community under [series."<x.y>"] at an Odoo <x.y>
 source`, setup-postgres hides the env file as `series."<x.y>".env_file`, and the help of test-module,
 verify-module, update-module, gc and lint-module names the keys of the series section.
+
+Contract change in v0.22.1 (S2): `./install.sh` with its default target (`~/.agents/skills/oasis`) also creates
+`~/.local/bin/oasis`, a symbolic link to `~/.agents/skills/oasis/oasis`, so `oasis` runs from the PATH. It creates
+the link only where nothing is: a link already pointing there is left with no line; any other file, or a link
+elsewhere, is left as it is with `install.sh: warning: <link> exists and is not a link to <entry point>: left as it
+is; run <entry point>, or replace it: ln -sfn <entry point> <link>` on stderr. When `~/.local/bin` is not on the
+PATH it says so on stderr (`install.sh: warning: <dir> is not on PATH: add it to your shell profile ...`), and a
+new link adds the stdout line `linked <link> -> <entry point>` after the installed line. `--target <dir>` (another
+target) never touches `~/.local/bin`. `./install.sh --help` has a third line saying so. Nothing else changed: the
+skills, docs and wrappers that name `~/.agents/skills/oasis/oasis` keep working.
+
+Fixed in v0.22.1 (S1): a command run in the folder that holds `oasis-workspace.toml` of several series, with no
+module manifest and no `oasis-checkout.toml` of its own, no longer advises an `oasis-checkout.toml` there. It says
+`<dir> is the workspace directory of <file>, not a checkout of it: run oasis from a checkout of that workspace (cd
+<checkout> first); checkouts found below it: <up to three> [and more].`; `oasis setup` (plan and apply, also for a
+version 1 or 2 file) says `...: run setup from a checkout of that workspace: cd <checkout> && oasis setup --plan;
+...` ([The checkout's series](docs/workspace-file.md#the-checkouts-series)). Same exit code (2); `doctor` reports
+it as its `FAIL configuration` line.
 
 ## Documentation
 

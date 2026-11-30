@@ -129,6 +129,73 @@ class MissingSeries(InvalidConfig):
     """A checkout of a series its workspace file has no section for: oasis setup adds it."""
 
 
+class NotACheckout(InvalidConfig):
+    """The workspace directory itself read as a checkout of a file of several sections (v0.22.1 S1): no module
+    manifest, no oasis-checkout.toml. Its message names the checkouts found below it (checkouts_below); message()
+    gives it with the command to run there (oasis setup names setup --plan)."""
+
+    def __init__(self, root: Path, workspace: Path, checkouts: list[Path]):
+        self.root, self.workspace, self.checkouts = root, workspace, checkouts
+        super().__init__(self.message())
+
+    def message(self, command: str | None = None) -> str:
+        example, program = self.checkouts[0] if self.checkouts else '/path/to/a/checkout', program_name()
+        if command:
+            advice = (f'run {command.split()[0]} from a checkout of that workspace: cd {example} && {program} '
+                      f'{command}')
+        else:
+            advice = f'run {program} from a checkout of that workspace (cd {example} first)'
+        found = 'no checkout found below it'
+        if self.checkouts:
+            found = ('checkouts found below it: ' + ', '.join(map(str, self.checkouts[:CHECKOUTS_SHOWN]))
+                     + (' and more' if len(self.checkouts) > CHECKOUTS_SHOWN else ''))
+        return f'{self.root} is the workspace directory of {self.workspace}, not a checkout of it: {advice}; {found}.'
+
+
+# What NotACheckout looks through below the workspace directory, breadth first: so many levels, at most so many
+# directories read, and so many checkouts named.
+CHECKOUT_SCAN_DEPTH = 3
+CHECKOUT_SCAN_DIRECTORIES = 200
+CHECKOUTS_SHOWN = 3
+
+
+def checkouts_below(directory: Path, addons: list[str]) -> list[Path]:
+    """Up to CHECKOUTS_SHOWN + 1 checkouts below directory, breadth first and by name: a directory with a .git entry
+    or a module manifest in one of the addons paths (relative to it), not entered further. Hidden directories and
+    symbolic links are skipped; no deeper than CHECKOUT_SCAN_DEPTH levels, at most CHECKOUT_SCAN_DIRECTORIES
+    directories read."""
+    found, level, read = [], [directory], 0
+    for _depth in range(CHECKOUT_SCAN_DEPTH):
+        below = []
+        for parent in level:
+            if read >= CHECKOUT_SCAN_DIRECTORIES:
+                return found
+            read += 1
+            try:
+                with os.scandir(parent) as entries:
+                    children = sorted((Path(entry.path) for entry in entries if not entry.name.startswith('.')
+                                       and entry.is_dir(follow_symlinks=False)), key=lambda path: path.name)
+            except OSError:
+                continue
+            for child in children:
+                if os.path.lexists(child / '.git') or has_manifest(child, addons):
+                    found.append(child)
+                    if len(found) > CHECKOUTS_SHOWN:
+                        return found
+                else:
+                    below.append(child)
+        level = below
+    return found
+
+
+def has_manifest(root: Path, addons: list[str]) -> bool:
+    """Whether an addons path of root (relative to it) holds a module manifest (addon_manifests)."""
+    try:
+        return next(addon_manifests(str((root / path).resolve()) for path in addons), None) is not None
+    except OSError:
+        return False
+
+
 class ConvertedVersion(InvalidConfig):
     """A workspace_version 1 or 2 file (CONVERTED_VERSIONS): oasis reads only version 3, and setup converts it
     (v0.22.0 T8). setup reads the file itself (checked_workspace), never through the readers that refuse it."""
@@ -663,6 +730,11 @@ def checkout_series(root: Path, document: dict, workspace: Path, declared) -> tu
         sections = list(series_sections(document, workspace)) if version3 else []
         if version3 and not detected and len(sections) > 1:
             path = root / CHECKOUT_NAME
+            addons = list(dict.fromkeys(item for table in series_sections(document, workspace).values()
+                                        for item in table['addons_paths']))
+            if (root == workspace.parent and not os.path.lexists(path) and not has_manifest(root, addons)):
+                # v0.22.1 S1: the workspace directory itself, not a checkout of it.
+                raise NotACheckout(root, workspace, checkouts_below(root, addons))
             raise InvalidConfig(f'{root} declares no Odoo series (no odoo_version in {path}, no module manifest of a '
                                 f'configured series) and {workspace} configures several: {", ".join(sections)}; '
                                 f'set odoo_version in {path}.')

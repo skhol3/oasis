@@ -263,6 +263,40 @@ class WorkspaceVersion3Tests(unittest.TestCase):
         (plain / 'oasis-checkout.toml').write_text("odoo_version = '15.0'\n")
         self.assert_output(plain, self.expected_15(plain), self.origins('checkout', 'workspace'))
 
+    def test_the_workspace_directory_is_not_a_checkout_of_several_sections(self):
+        # v0.22.1 S1: the workspace directory itself (no module manifest, no oasis-checkout.toml) read as a checkout
+        # of a file of several sections names the checkouts below it, instead of advising an oasis-checkout.toml.
+        self.workspace.write_text(TWO)
+        refusal = (f'{self.project} is the workspace directory of {self.workspace}, not a checkout of it: run oasis '
+                   'from a checkout of that workspace (cd {checkout} first); {found}.')
+        self.assert_rejected(self.project, refusal.format(checkout='/path/to/a/checkout',
+                                                          found='no checkout found below it'))
+        shop = self.checkout('shop', ('shop_sale', '19.0.1.0.0'))
+        # Found with the addons paths of every section (addons/ is 15.0's); hidden directories are skipped.
+        cafe = self.checkout('cafe', ('addons/cafe_sale', '15.0.1.0.0'))
+        (self.project / '.cache' / 'repo' / '.git').mkdir(parents=True)
+        self.assert_rejected(self.project, refusal.format(checkout=cafe, found=f'checkouts found below it: {cafe}, '
+                                                                              f'{shop}'))
+        # doctor reports it as its configuration failure.
+        doctor = subprocess.run([sys.executable, '-B', str(CLI), 'doctor'], capture_output=True, text=True,
+                                env=self.env, cwd=self.project)
+        self.assertEqual(doctor.returncode, 1, doctor.stdout + doctor.stderr)
+        self.assertIn('FAIL configuration=' + refusal.format(checkout=cafe, found=f'checkouts found below it: '
+                                                                                  f'{cafe}, {shop}') + '\n',
+                      doctor.stdout)
+        self.assertIn(f'  fix: cd {cafe} && oasis doctor\n', doctor.stdout)
+        # A module manifest or an oasis-checkout.toml in it makes it a checkout: the refusal of v0.22.0 is kept.
+        checkout_file = self.project / 'oasis-checkout.toml'
+        checkout_file.write_text("[tooling]\ncheckout_slug = 'acme'\n")
+        plain = (f'{self.project} declares no Odoo series (no odoo_version in {checkout_file}, no module manifest of a '
+                 f'configured series) and {self.workspace} configures several: 19.0, 15.0; set odoo_version in '
+                 f'{checkout_file}.')
+        self.assert_rejected(self.project, plain)
+        checkout_file.unlink()
+        (self.project / 'plain').mkdir()
+        (self.project / 'plain' / '__manifest__.py').write_text(manifest('1.0'))
+        self.assert_rejected(self.project, plain)
+
     def test_a_series_without_a_section_is_refused_naming_setup(self):
         shop = self.checkout('shop', checkout_file="odoo_version = '15.0'\n")
         self.assert_rejected(shop, (

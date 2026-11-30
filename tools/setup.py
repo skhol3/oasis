@@ -131,6 +131,8 @@ CONVERT_LINE = ('convert {workspace} from workspace_version {version} to workspa
                 'whole and its comments are not kept; no file or folder is moved):')
 CONVERT_NEW_SERIES = ('{root} is an Odoo {series} checkout ({origin}) and {workspace} has no [series."{series}"] '
                       'section: once converted, run {program} --project {root} setup --plan to add it')
+# What the refusal of the workspace directory itself (config.NotACheckout, v0.22.1 S1) says to run in a checkout.
+SETUP_PLAN = 'setup --plan'
 CONVERT_SEVERAL = ('other checkouts of {workspace}: after the conversion a checkout with no series of its own (no '
                    'odoo_version in its oasis-checkout.toml, no module manifest of a configured series) is refused; '
                    'set odoo_version in its oasis-checkout.toml')
@@ -942,6 +944,8 @@ def make_plan(root: Path, options: dict, questions: Questions) -> dict:
         checkout, slug_line, slug_action = slug_change(root, kind, main)
         try:
             document, base, workspace, name, _origins = config.layered_configuration(root, checkout=checkout)
+        except config.NotACheckout as exc:
+            raise Refused(exc.message(SETUP_PLAN)) from exc
         except config.InvalidConfig as exc:
             raise Refused(str(exc)) from exc
         lines.append(f'workspace: {workspace} (existing)')
@@ -1300,6 +1304,9 @@ def convert_plan(root: Path, workspace: Path, options: dict, questions: Question
         checked = config.checked_document(copy.deepcopy(expected), workspace)
         if target is None:
             config.layered_configuration(root, planned=copy.deepcopy(checked))
+    except config.NotACheckout as exc:
+        # v0.22.1 S1: the workspace directory, not a checkout of it: nothing to say about the conversion yet.
+        raise Refused(exc.message(SETUP_PLAN)) from exc
     except config.InvalidConfig as exc:
         raise Refused(f'{cannot}: {exc}') from exc
     for series in series_list:

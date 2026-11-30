@@ -9,6 +9,29 @@ names) may still change in a minor release; every such change is listed here und
 
 ## [Unreleased]
 
+### Added
+
+- `./install.sh` with its default target links `~/.local/bin/oasis` to `~/.agents/skills/oasis/oasis`, so
+  `oasis` runs from the PATH (stdout `linked <link> -> <entry point>`). It creates the link only where nothing is: a
+  link already pointing there is left; any other file or a link elsewhere is left and named in a stderr warning
+  with the `ln -sfn` that would replace it. It warns when `~/.local/bin` is not on the PATH, with the line to add.
+  `--target <dir>` with another directory never touches `~/.local/bin`; `--help` says so. Contract change of the
+  installer: see the README note of v0.22.1.
+
+### Fixed
+
+- A command run in the folder that holds an `oasis-workspace.toml` of several series (no module manifest, no
+  `oasis-checkout.toml` of its own) said to set `odoo_version` in an `oasis-checkout.toml` there. It now says that
+  folder is the workspace directory, not a checkout of it, names up to three checkouts found below it (a `.git`
+  entry or a module manifest in the sections' `addons_paths`, three levels deep at most) and, for `oasis setup`
+  (plan and apply, the conversion of a version 1 or 2 file included), the command to run: `cd <checkout> && oasis
+  setup --plan`; `doctor` prints that refusal as `FAIL configuration=...` with `fix: cd <checkout> && oasis
+  doctor`. A real checkout with no series keeps the refusal of v0.22.0.
+- The setup and upgrade instructions can be copied as written: the README quick start, the v0.22.0 upgrade note,
+  `docs/setup.md` and `docs/install.md` show `cd /path/to/a/checkout && oasis setup --plan`, then `oasis setup
+  --apply`, say that `--project` takes an absolute path only, and name `~/.agents/skills/oasis/oasis` for when
+  `oasis` is not on the PATH.
+
 ## [0.22.0] - 2026-11-29
 
 ### Added
