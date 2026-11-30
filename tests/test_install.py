@@ -282,8 +282,28 @@ class InstallTest(unittest.TestCase):
             with self.subTest(on_path=on_path):
                 result, link, _entry = self.install_linked(repo, '--target', str(self.target), on_path=on_path)
                 self.assertEqual((result.returncode, result.stderr), (0, ''))
-                self.assertEqual(len(result.stdout.splitlines()), 1 if on_path else 2, result.stdout)
-                self.assertFalse((self.scratch / 'home/.local').exists())
+                self.assertEqual(result.stdout.splitlines()[0] + '\n',
+                                 self.installed_line(repo, Path(os.path.realpath(self.target))))
+                self.assertNotIn('linked', result.stdout)
+                self.assertFalse(os.path.lexists(self.scratch / 'home/.local'))
+
+    def test_a_link_that_cannot_be_created_is_reported_and_the_install_kept(self):
+        # ~/.local/bin is a regular file: the link cannot be made; the install is complete and the file untouched.
+        repo = self.entry_repo()
+        bin_file = self.scratch / 'home/.local/bin'
+        bin_file.parent.mkdir(parents=True)
+        bin_file.write_text('not a directory\n')
+        result, link, entry = self.install_linked(repo)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, self.installed_line(repo, entry.parent))
+        self.assertEqual(result.stderr, f'install.sh: warning: could not create the link {link} -> {entry}; '
+                                        f'run {entry}\n')
+        self.assertEqual(bin_file.read_text(), 'not a directory\n')
+        self.assertEqual(sorted(path.name for path in bin_file.parent.iterdir()), ['bin'])
+        record = json.loads((entry.parent / '.oasis-install.json').read_text())
+        self.assertEqual(record['version'], '1.2.3')
+        shown = subprocess.run([str(entry), 'doctor'], capture_output=True, text=True)
+        self.assertEqual((shown.returncode, shown.stdout), (0, 'oasis doctor\n'))
 
     def test_refuses_target_inside_repository(self):
         inside = ROOT / 'tmp-install-target'

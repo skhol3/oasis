@@ -138,8 +138,13 @@ class NotACheckout(InvalidConfig):
         self.root, self.workspace, self.checkouts = root, workspace, checkouts
         super().__init__(self.message())
 
+    @property
+    def example(self) -> Path | str:
+        """The checkout a fix names: the first one found below the workspace directory, else a placeholder."""
+        return self.checkouts[0] if self.checkouts else '/path/to/a/checkout'
+
     def message(self, command: str | None = None) -> str:
-        example, program = self.checkouts[0] if self.checkouts else '/path/to/a/checkout', program_name()
+        example, program = self.example, program_name()
         if command:
             advice = (f'run {command.split()[0]} from a checkout of that workspace: cd {example} && {program} '
                       f'{command}')
@@ -727,11 +732,11 @@ def checkout_series(root: Path, document: dict, workspace: Path, declared) -> tu
     else:
         detected = (detected_series(root, document, workspace) if document['workspace_version'] in SECTION_VERSIONS
                     else None)
-        sections = list(series_sections(document, workspace)) if version3 else []
+        tables = series_sections(document, workspace) if version3 else {}
+        sections = list(tables)
         if version3 and not detected and len(sections) > 1:
             path = root / CHECKOUT_NAME
-            addons = list(dict.fromkeys(item for table in series_sections(document, workspace).values()
-                                        for item in table['addons_paths']))
+            addons = list(dict.fromkeys(item for table in tables.values() for item in table['addons_paths']))
             if (root == workspace.parent and not os.path.lexists(path) and not has_manifest(root, addons)):
                 # v0.22.1 S1: the workspace directory itself, not a checkout of it.
                 raise NotACheckout(root, workspace, checkouts_below(root, addons))
