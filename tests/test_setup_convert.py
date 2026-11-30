@@ -476,6 +476,63 @@ class ConvertTests(unittest.TestCase):
         self.assertIn('\nopen question config: The odoo.conf of Odoo 19.0: ', result.stdout)
         self.assertFalse(self.workspace.exists())
 
+    def test_the_workspace_folder_is_not_a_checkout_and_setup_names_the_checkouts_below_it(self):
+        # v0.22.1 S1, the field case: setup run in the workspace folder itself (no module, no oasis-checkout.toml)
+        # of a version 2 file of two series says to run it from a checkout, naming those it finds below the folder,
+        # instead of advising an oasis-checkout.toml there. Plan and apply, from the folder and with --project to it.
+        self.write(self.workspace, VERSION2)
+        original = self.workspace.read_bytes()
+        not_a_checkout = (f'ERROR: {self.project} is the workspace directory of {self.workspace}, not a checkout of '
+                          'it: run setup from a checkout of that workspace: cd {checkout} && oasis setup --plan; {found}.\n')
+
+        def assert_refused(checkout, found):
+            for args in ((), ('--plan',), ('--apply',), ('--plan', '--json')):
+                for command in (['setup', *args], ['--project', str(self.project), 'setup', *args]):
+                    with self.subTest(command=command):
+                        result = subprocess.run([sys.executable, '-B', str(CLI), *command], capture_output=True,
+                                                text=True, env=self.env, stdin=subprocess.DEVNULL, cwd=self.project)
+                        self.assertEqual((result.returncode, result.stdout, result.stderr),
+                                         (2, '', not_a_checkout.format(checkout=checkout, found=found)))
+                        self.assertEqual(self.workspace.read_bytes(), original)
+        (self.project / 'logs' / '19.0').mkdir(parents=True)
+        assert_refused('/path/to/a/checkout', 'no checkout found below it')
+        cafe = self.checkout('cafe', ('cafe_sale', '15.0.1.0.0'))
+        main = self.checkout('main', ('acme_sale', '19.0.1.0.0'))
+        assert_refused(cafe, f'checkouts found below it: {cafe}, {main}')
+        # A git checkout (its .git entry) is one too; three are named.
+        for name in ('one', 'two'):
+            (self.project / 'repos' / name / '.git').mkdir(parents=True)
+        assert_refused(cafe, f'checkouts found below it: {cafe}, {main}, {self.project / "repos/one"} and more')
+        # Once converted from a checkout, the version 3 file gives the folder the same refusal.
+        self.converted(main, [main, cafe], {cafe: {'PYTHON_VERSION': '3.9'}})
+        original = self.workspace.read_bytes()
+        assert_refused(cafe, f'checkouts found below it: {cafe}, {main}, {self.project / "repos/one"} and more')
+
+    def test_the_workspace_folder_of_one_series_is_not_a_checkout_when_a_checkout_is_below_it(self):
+        # v0.22.1 L3 (field Run B: a version 1 file of one series was offered its conversion from the folder): the
+        # conversion runs from a checkout, so the folder (no module, no oasis-checkout.toml, outside git) with a
+        # checkout below it is refused, before and after the conversion; from the checkout it converts.
+        community = self.scratch / 'sources/19.0/odoo'
+        self.write(self.machine, f"[series.\"19.0\"]\ncommunity = '{community}'\n")
+        self.write(self.workspace, VERSION1[:VERSION1.index('\n[series."15.0"]')])
+        main = self.checkout('main', ('acme_sale', '19.0.1.0.0'))
+        refusal = (f'ERROR: {self.project} is the workspace directory of {self.workspace}, not a checkout of it: run '
+                   f'setup from a checkout of that workspace: cd {main} && oasis setup --plan; checkouts found below '
+                   f'it: {main}.\n')
+
+        def assert_refused(*answer):
+            original = self.workspace.read_bytes()
+            for args in ((), ('--plan',), ('--apply',), *answer):
+                for command in (['setup', *args], ['--project', str(self.project), 'setup', *args]):
+                    with self.subTest(command=command):
+                        result = subprocess.run([sys.executable, '-B', str(CLI), *command], capture_output=True,
+                                                text=True, env=self.env, stdin=subprocess.DEVNULL, cwd=self.project)
+                        self.assertEqual((result.returncode, result.stdout, result.stderr), (2, '', refusal))
+                        self.assertEqual(self.workspace.read_bytes(), original)
+        assert_refused(ANSWER, (*ANSWER, '--apply'))
+        self.converted(main, [main], {main: {'DATA_DIR': str(self.scratch / 'share' / 'Odoo')}})
+        assert_refused()
+
 
 if __name__ == '__main__':
     unittest.main()

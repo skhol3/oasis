@@ -9,6 +9,7 @@ set -euo pipefail
 usage() {
   echo 'usage: install.sh [--target /absolute/path]' >&2
   echo 'default target: $HOME/.agents/skills/oasis' >&2
+  echo 'the default target also links $HOME/.local/bin/oasis to its oasis entry point' >&2
 }
 
 die() {
@@ -19,6 +20,9 @@ die() {
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 default_target="$HOME/.agents/skills/oasis"
 target=$default_target
+# v0.22.1 S2: the default target puts `oasis` on the PATH through this link (never another target: tests and trial
+# installs use scratch targets and leave the user's ~/.local/bin alone).
+link_dir="$HOME/.local/bin"
 state=${OASIS_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/oasis}
 # The plans (odd/) and the test suites stay in the repository: nothing installed reads them.
 repo_only=(AGENTS.md .gitignore install.sh odd tests pi/tests)
@@ -47,6 +51,9 @@ parent=$(dirname "$target")
 [[ -d $parent ]] || die "target parent does not exist: $parent"
 parent=$(cd "$parent" && pwd -P)
 target="$parent/$(basename "$target")"
+default_parent=$(cd "$(dirname "$default_target")" 2>/dev/null && pwd -P) || default_parent=
+link_oasis=
+[[ -n $default_parent && $target == "$default_parent/$(basename "$default_target")" ]] && link_oasis=1
 case "$target/" in
   "$repo"/*) die "target overlaps the repository: $target" ;;
 esac
@@ -102,3 +109,23 @@ trap - EXIT
 
 echo "oasis $version (${commit:0:12}) installed in $target"
 [[ -z $backup ]] || echo "previous install kept in $backup"
+
+# The link is created only where nothing is (a link already pointing at the entry point is left); anything else
+# there is the user's and is left, named in a warning. The install above has succeeded whatever happens here.
+entry="$target/oasis"
+if [[ -n $link_oasis && -f $entry ]]; then
+  link="$link_dir/oasis"
+  if [[ -L $link && $link -ef $entry ]]; then
+    :
+  elif [[ -e $link || -L $link ]]; then
+    echo "install.sh: warning: $link exists and is not a link to $entry: left as it is; run $entry, or replace it: ln -sfn $entry $link" >&2
+  elif mkdir -p "$link_dir" 2>/dev/null && ln -s "$entry" "$link" 2>/dev/null; then
+    echo "linked $link -> $entry"
+  else
+    echo "install.sh: warning: could not create the link $link -> $entry; run $entry" >&2
+  fi
+  case ":$PATH:" in
+    *":$link_dir:"*|*":$link_dir/:"*) ;;
+    *) echo "install.sh: warning: $link_dir is not on PATH: add it to your shell profile (for example ~/.bashrc): export PATH=\"\$HOME/.local/bin:\$PATH\", or run $entry" >&2 ;;
+  esac
+fi

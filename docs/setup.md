@@ -7,11 +7,14 @@ database, where each value lives and what setup does for you by hand are in
 [Setting up a new workspace](new-workspace.md).
 
 ```bash
-cd /absolute/checkout
-~/.agents/skills/oasis/oasis setup            # the plan; nothing changes
-~/.agents/skills/oasis/oasis setup --apply    # creates the missing pieces
-~/.agents/skills/oasis/oasis doctor
+cd /path/to/a/checkout && oasis setup --plan   # the plan; nothing changes
+oasis setup --apply                            # in the same checkout: creates the missing pieces
+oasis doctor
 ```
+
+`oasis` is on the PATH through the `~/.local/bin/oasis` link of `./install.sh` (since v0.22.1,
+[Install or update](install.md#the-oasis-link-on-the-path)); without it, run `~/.agents/skills/oasis/oasis`.
+`--project`, instead of `cd`, takes an absolute path only.
 
 ```text
 oasis [--project <checkout>] setup [--series <x.y>] [--community <dir>] [--enterprise <dir> | --no-enterprise]
@@ -475,6 +478,14 @@ file with no section to add it is refused as already version 3). It is the only 
 that plan, and it moves nothing: the environments, the PostgreSQL volumes and compose projects, the logs and the
 filestore stay where they are, and every checkout resolves to the same paths as before. Run `setup` again
 afterwards to fill what is missing.
+
+Run it in a checkout of the workspace (`cd /path/to/a/checkout && oasis setup --plan`, then `oasis setup --apply`),
+not in the folder that holds the workspace file. There (several series, or one series with a checkout found below
+the folder and no git work tree of its own) setup stops (exit 2, nothing changed) since v0.22.1 with `<dir> is the
+workspace directory of <file>, not a checkout of it: run setup from a checkout of that workspace: cd <checkout> &&
+oasis setup --plan; checkouts found below it: <up to three> [and more].` (or
+`... cd /path/to/a/checkout && oasis setup --plan; no checkout found below it.`); see
+[The checkout's series](workspace-file.md#the-checkouts-series).
 
 - The file is rewritten whole, its mode kept and its comments not kept: `workspace_version = 3`, `[tooling]`
   with only `agent_destructive` (when set), `[development]`, named `[environments]` (only their `path`) and

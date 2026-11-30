@@ -9,6 +9,33 @@ names) may still change in a minor release; every such change is listed here und
 
 ## [Unreleased]
 
+## [0.22.1] - 2026-11-30
+
+### Added
+
+- `./install.sh` with its default target links `~/.local/bin/oasis` to `~/.agents/skills/oasis/oasis`, so
+  `oasis` runs from the PATH (stdout `linked <link> -> <entry point>`). It creates the link only where nothing is: a
+  link already pointing there is left; any other file or a link elsewhere is left and named in a stderr warning
+  with the `ln -sfn` that would replace it. It warns when `~/.local/bin` is not on the PATH, with the line to add.
+  `--target <dir>` with another directory never touches `~/.local/bin`; `--help` says so. Contract change of the
+  installer: see the README note of v0.22.1.
+
+### Fixed
+
+- A command run in the folder that holds an `oasis-workspace.toml` (no module manifest, no `oasis-checkout.toml` of
+  its own) said to set `odoo_version` in an `oasis-checkout.toml` there (several series), or read that folder as a
+  checkout (one series, when it is not a git top level and a checkout is found below it; a clone that holds its
+  workspace file, even with no module yet, or a folder with no checkout below it is read as before). It now says that
+  folder is the workspace directory, not a checkout of it, names up to three checkouts found below it (a `.git`
+  entry or a module manifest in the sections' `addons_paths` inside it, three levels deep at most) and, for `oasis
+  setup` (plan and apply, the conversion of a version 1 or 2 file included), the command to run: `cd <checkout> &&
+  oasis setup --plan`; `doctor` prints that refusal as `FAIL configuration=...` with `fix: cd <checkout> && oasis
+  doctor`. A real checkout with no series keeps the refusal of v0.22.0.
+- The setup and upgrade instructions can be copied as written: the README quick start, the v0.22.0 upgrade note,
+  `docs/setup.md` and `docs/install.md` show `cd /path/to/a/checkout && oasis setup --plan`, then `oasis setup
+  --apply`, say that `--project` takes an absolute path only, and name `~/.agents/skills/oasis/oasis` for when
+  `oasis` is not on the PATH.
+
 ## [0.22.0] - 2026-11-29
 
 ### Added
@@ -1636,7 +1663,8 @@ First tagged release: one project checkout per Odoo project.
 - The bash guard is a guard rail, not a sandbox: piping into a shell, scripts and `ssh` are
   not detected.
 
-[Unreleased]: https://github.com/skhol3/oasis/compare/v0.22.0...HEAD
+[Unreleased]: https://github.com/skhol3/oasis/compare/v0.22.1...HEAD
+[0.22.1]: https://github.com/skhol3/oasis/releases/tag/v0.22.1
 [0.22.0]: https://github.com/skhol3/oasis/releases/tag/v0.22.0
 [0.21.0]: https://github.com/skhol3/oasis/releases/tag/v0.21.0
 [0.20.0]: https://github.com/skhol3/oasis/releases/tag/v0.20.0

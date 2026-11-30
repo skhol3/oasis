@@ -178,7 +178,8 @@ class InstallTest(unittest.TestCase):
         usage = subprocess.run([str(repo / 'install.sh'), '--help'], capture_output=True, text=True, env=self.env)
         self.assertEqual((usage.returncode, usage.stdout, usage.stderr),
                          (0, '', 'usage: install.sh [--target /absolute/path]\n'
-                                 'default target: $HOME/.agents/skills/oasis\n'))
+                                 'default target: $HOME/.agents/skills/oasis\n'
+                                 'the default target also links $HOME/.local/bin/oasis to its oasis entry point\n'))
 
     def test_the_default_install_leaves_an_odoo19_directory_alone(self):
         # v0.21.0 S6: the pre-0.17.0 install directory is no longer moved; it is never read either.
@@ -193,6 +194,116 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in skills.iterdir()), ['oasis', 'odoo19'])
         self.assertEqual((old / '.oasis-install.json').read_text(), '{"version": "0.16.0"}\n')
         self.assertFalse((self.state / 'backups').exists() and any((self.state / 'backups').iterdir()))
+
+    # -- the oasis link on the PATH (v0.22.1 S2) ---------------------------------------------------
+
+    def entry_repo(self):
+        """A committed fixture repository with this install.sh, a valid package.json and an oasis entry point."""
+        repo = self.scratch / 'repo'
+        repo.mkdir()
+        (repo / 'install.sh').write_bytes(INSTALL.read_bytes())
+        (repo / 'install.sh').chmod(0o755)
+        (repo / 'package.json').write_text('{"version": "1.2.3"}\n')
+        (repo / 'oasis').write_text('#!/bin/sh\necho "oasis $*"\n')
+        (repo / 'oasis').chmod(0o755)
+        self.commit_fixture(repo)
+        return repo
+
+    def install_linked(self, repo, *args, on_path=True):
+        """install.sh of repo with HOME at a scratch home (never the real one), its ~/.local/bin on PATH or not;
+        (the result, the link path, the entry point of the default target)."""
+        home = self.scratch / 'home'
+        (home / '.agents/skills').mkdir(parents=True, exist_ok=True)
+        bin_dir = home / '.local/bin'
+        path = os.pathsep.join([str(bin_dir) + '/', os.environ['PATH']] if on_path else [os.environ['PATH']])
+        result = subprocess.run([str(repo / 'install.sh'), *args], capture_output=True, text=True,
+                                env=dict(self.env, HOME=str(home), PATH=path), cwd=self.scratch)
+        entry = Path(os.path.realpath(home / '.agents/skills')) / 'oasis' / 'oasis'
+        return result, bin_dir / 'oasis', entry
+
+    def installed_line(self, repo, target):
+        commit = subprocess.run(['git', '-C', str(repo), 'rev-parse', 'HEAD'], check=True, capture_output=True,
+                                text=True).stdout.strip()
+        return f'oasis 1.2.3 ({commit[:12]}) installed in {target}\n'
+
+    def test_the_default_install_links_oasis_into_local_bin(self):
+        repo = self.entry_repo()
+        result, link, entry = self.install_linked(repo)
+        self.assertEqual((result.returncode, result.stderr), (0, ''))
+        self.assertEqual(result.stdout, self.installed_line(repo, entry.parent) + f'linked {link} -> {entry}\n')
+        self.assertEqual(os.readlink(link), str(entry))
+        shown = subprocess.run([str(link), 'doctor'], capture_output=True, text=True)
+        self.assertEqual((shown.returncode, shown.stdout), (0, 'oasis doctor\n'))
+        # A link already pointing there is left, with no line.
+        result, link, entry = self.install_linked(repo)
+        self.assertEqual((result.returncode, result.stderr), (0, ''))
+        self.assertEqual(result.stdout.splitlines()[0] + '\n', self.installed_line(repo, entry.parent))
+        self.assertEqual(len(result.stdout.splitlines()), 2, result.stdout)
+        self.assertTrue(result.stdout.splitlines()[1].startswith('previous install kept in '), result.stdout)
+        self.assertEqual(os.readlink(link), str(entry))
+
+    def test_another_file_or_link_at_local_bin_oasis_is_left_and_reported(self):
+        repo = self.entry_repo()
+        link = self.scratch / 'home/.local/bin/oasis'
+        link.parent.mkdir(parents=True)
+        elsewhere = self.scratch / 'elsewhere'
+        for case in ('file', 'link', 'dangling'):
+            with self.subTest(case=case):
+                if os.path.lexists(link):
+                    link.unlink()
+                # No backup: two of the same target within one second would share their name.
+                shutil.rmtree(self.scratch / 'home/.agents/skills/oasis', ignore_errors=True)
+                if case == 'file':
+                    link.write_text('#!/bin/sh\necho mine\n')
+                else:
+                    link.symlink_to(elsewhere if case == 'dangling' else INSTALL)
+                before = link.read_text() if case == 'file' else os.readlink(link)
+                result, link, entry = self.install_linked(repo)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.splitlines()[0] + '\n', self.installed_line(repo, entry.parent))
+                self.assertNotIn('linked', result.stdout)
+                self.assertEqual(result.stderr, f'install.sh: warning: {link} exists and is not a link to {entry}: left '
+                                                f'as it is; run {entry}, or replace it: ln -sfn {entry} {link}\n')
+                self.assertEqual(link.read_text() if case == 'file' else os.readlink(link), before)
+
+    def test_local_bin_not_on_path_is_reported_and_the_link_still_created(self):
+        repo = self.entry_repo()
+        result, link, entry = self.install_linked(repo, on_path=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, self.installed_line(repo, entry.parent) + f'linked {link} -> {entry}\n')
+        self.assertEqual(result.stderr, f'install.sh: warning: {link.parent} is not on PATH: add it to your shell '
+                                        'profile (for example ~/.bashrc): export PATH="$HOME/.local/bin:$PATH", or '
+                                        f'run {entry}\n')
+        self.assertEqual(os.readlink(link), str(entry))
+
+    def test_another_target_never_touches_local_bin(self):
+        repo = self.entry_repo()
+        for on_path in (True, False):
+            with self.subTest(on_path=on_path):
+                result, link, _entry = self.install_linked(repo, '--target', str(self.target), on_path=on_path)
+                self.assertEqual((result.returncode, result.stderr), (0, ''))
+                self.assertEqual(result.stdout.splitlines()[0] + '\n',
+                                 self.installed_line(repo, Path(os.path.realpath(self.target))))
+                self.assertNotIn('linked', result.stdout)
+                self.assertFalse(os.path.lexists(self.scratch / 'home/.local'))
+
+    def test_a_link_that_cannot_be_created_is_reported_and_the_install_kept(self):
+        # ~/.local/bin is a regular file: the link cannot be made; the install is complete and the file untouched.
+        repo = self.entry_repo()
+        bin_file = self.scratch / 'home/.local/bin'
+        bin_file.parent.mkdir(parents=True)
+        bin_file.write_text('not a directory\n')
+        result, link, entry = self.install_linked(repo)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, self.installed_line(repo, entry.parent))
+        self.assertEqual(result.stderr, f'install.sh: warning: could not create the link {link} -> {entry}; '
+                                        f'run {entry}\n')
+        self.assertEqual(bin_file.read_text(), 'not a directory\n')
+        self.assertEqual(sorted(path.name for path in bin_file.parent.iterdir()), ['bin'])
+        record = json.loads((entry.parent / '.oasis-install.json').read_text())
+        self.assertEqual(record['version'], '1.2.3')
+        shown = subprocess.run([str(entry), 'doctor'], capture_output=True, text=True)
+        self.assertEqual((shown.returncode, shown.stdout), (0, 'oasis doctor\n'))
 
     def test_refuses_target_inside_repository(self):
         inside = ROOT / 'tmp-install-target'

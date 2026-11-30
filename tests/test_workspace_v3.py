@@ -263,6 +263,92 @@ class WorkspaceVersion3Tests(unittest.TestCase):
         (plain / 'oasis-checkout.toml').write_text("odoo_version = '15.0'\n")
         self.assert_output(plain, self.expected_15(plain), self.origins('checkout', 'workspace'))
 
+    def test_the_workspace_directory_is_not_a_checkout_of_several_sections(self):
+        # v0.22.1 S1: the workspace directory itself (no module manifest, no oasis-checkout.toml) read as a checkout
+        # of a file of several sections names the checkouts below it, instead of advising an oasis-checkout.toml.
+        self.workspace.write_text(TWO)
+        refusal = (f'{self.project} is the workspace directory of {self.workspace}, not a checkout of it: run oasis '
+                   'from a checkout of that workspace (cd {checkout} first); {found}.')
+        self.assert_rejected(self.project, refusal.format(checkout='/path/to/a/checkout',
+                                                          found='no checkout found below it'))
+        shop = self.checkout('shop', ('shop_sale', '19.0.1.0.0'))
+        # Found with the addons paths of every section (addons/ is 15.0's); hidden directories are skipped.
+        cafe = self.checkout('cafe', ('addons/cafe_sale', '15.0.1.0.0'))
+        (self.project / '.cache' / 'repo' / '.git').mkdir(parents=True)
+        self.assert_rejected(self.project, refusal.format(checkout=cafe, found=f'checkouts found below it: {cafe}, '
+                                                                              f'{shop}'))
+        # doctor reports it as its configuration failure.
+        doctor = subprocess.run([sys.executable, '-B', str(CLI), 'doctor'], capture_output=True, text=True,
+                                env=self.env, cwd=self.project)
+        self.assertEqual(doctor.returncode, 1, doctor.stdout + doctor.stderr)
+        self.assertIn('FAIL configuration=' + refusal.format(checkout=cafe, found=f'checkouts found below it: '
+                                                                                  f'{cafe}, {shop}') + '\n',
+                      doctor.stdout)
+        self.assertIn(f'  fix: cd {cafe} && oasis doctor\n', doctor.stdout)
+        # A module manifest or an oasis-checkout.toml in it makes it a checkout: the refusal of v0.22.0 is kept.
+        checkout_file = self.project / 'oasis-checkout.toml'
+        checkout_file.write_text("[tooling]\ncheckout_slug = 'acme'\n")
+        plain = (f'{self.project} declares no Odoo series (no odoo_version in {checkout_file}, no module manifest of a '
+                 f'configured series) and {self.workspace} configures several: 19.0, 15.0; set odoo_version in '
+                 f'{checkout_file}.')
+        self.assert_rejected(self.project, plain)
+        checkout_file.unlink()
+        (self.project / 'plain').mkdir()
+        (self.project / 'plain' / '__manifest__.py').write_text(manifest('1.0'))
+        self.assert_rejected(self.project, plain)
+
+    def test_the_workspace_directory_of_one_section_is_not_a_checkout_when_checkouts_are_below_it(self):
+        # v0.22.1 L3: the one-series workspace folder (no module manifest, no oasis-checkout.toml, outside git) with a
+        # checkout below it is refused like the folder of several series, instead of being read as a checkout.
+        refusal = (f'{self.project} is the workspace directory of {self.workspace}, not a checkout of it: run oasis '
+                   'from a checkout of that workspace (cd {checkout} first); {found}.')
+        # No checkout below it (a directory without a module or .git is none): read as a checkout, as before.
+        (self.project / 'config' / '19.0').mkdir(parents=True)
+        self.assert_output(self.project, self.expected(self.project), self.origins('workspace'))
+        shop = self.checkout('shop', ('shop_sale', '19.0.1.0.0'))
+        self.assert_rejected(self.project, refusal.format(checkout=shop, found=f'checkouts found below it: {shop}'))
+        self.assert_output(shop, self.expected(shop), self.origins('manifests'))
+        doctor = subprocess.run([sys.executable, '-B', str(CLI), 'doctor'], capture_output=True, text=True,
+                                env=self.env, cwd=self.project)
+        self.assertEqual(doctor.returncode, 1, doctor.stdout + doctor.stderr)
+        self.assertIn('FAIL configuration=' + refusal.format(checkout=shop, found=f'checkouts found below it: {shop}')
+                      + '\n', doctor.stdout)
+        self.assertIn(f'  fix: cd {shop} && oasis doctor\n', doctor.stdout)
+        # A checkout outside git that holds its modules, or has an oasis-checkout.toml, is read as before.
+        checkout_file = self.project / 'oasis-checkout.toml'
+        checkout_file.write_text("[tooling]\ncheckout_slug = 'acme'\n")
+        self.assert_output(self.project, self.expected(self.project, CHECKOUT_SLUG='acme'),
+                           {**self.origins('workspace'), 'CHECKOUT_SLUG_FROM': 'checkout'})
+        checkout_file.unlink()
+        (self.project / 'acme_sale').mkdir()
+        (self.project / 'acme_sale' / '__manifest__.py').write_text(manifest('19.0.1.0.0'))
+        self.assert_output(self.project, self.expected(self.project), self.origins('manifests'))
+
+    def test_a_directory_below_whose_modules_are_outside_it_is_no_checkout(self):
+        # v0.22.1 L3: an addons path leaving a directory below the workspace folder (..) does not make it a checkout:
+        # its modules are not in it, so the folder of one section is read as a checkout, as before.
+        self.workspace.write_text(ONE.replace("addons_paths = ['.']", "addons_paths = ['..']"))
+        (self.project / 'lib').mkdir()
+        (self.project / 'loose').mkdir()
+        (self.project / 'loose' / '__manifest__.py').write_text(manifest('19.0.1.0.0'))
+        result = self.reader(str(self.project))
+        self.assertEqual((result.returncode, result.stderr), (0, ''), result.stderr)
+        self.assertIn('\nODOO_VERSION=19.0\n', result.stdout)
+
+    @unittest.skipUnless(shutil.which('git'), 'git is required')
+    def test_a_clone_holding_its_workspace_file_of_one_section_is_a_checkout_without_modules(self):
+        # v0.22.1 L3: the workspace file in the clone (the .oasis/ layout): the git top level is a checkout, even a new
+        # repository with no module yet and a directory below it that looks like one.
+        subprocess.run(['git', 'init', '-q', str(self.project)], check=True, env=self.env, capture_output=True)
+        nested = self.checkout('shop', ('shop_sale', '19.0.1.0.0'))
+        result = self.reader(str(self.project))
+        self.assertEqual((result.returncode, result.stderr), (0, ''), result.stderr)
+        self.assertIn(f'PROJECT_ROOT={shlex.quote(str(self.project))}\nPROJECT_NAME=acme\n', result.stdout)
+        self.assertIn('\nCHECKOUT_KIND=main\n', result.stdout)
+        self.assertIn('\nODOO_VERSION=19.0\n', result.stdout)
+        self.assertEqual(self.config.origins(self.project)['ODOO_VERSION_FROM'], 'workspace')
+        self.assertEqual(self.config.load(nested)['ODOO_VERSION'], '19.0')
+
     def test_a_series_without_a_section_is_refused_naming_setup(self):
         shop = self.checkout('shop', checkout_file="odoo_version = '15.0'\n")
         self.assert_rejected(shop, (
