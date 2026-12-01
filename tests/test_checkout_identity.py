@@ -15,6 +15,8 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 READER = ROOT / 'tools' / 'config.py'
+CLI = ROOT / 'oasis'
+MODEL_INFO = ROOT / 'tests' / 'fixtures' / 'model_info'
 # A workspace file in each checkout (committed, so a linked worktree has its own copy).
 WORKSPACE = (ROOT / 'tests' / 'fixture-workspace.toml').read_text()
 # Appended after WORKSPACE_ROOT: the Odoo 19.0 options, no named environment, then DATA_DIR (the section's
@@ -286,6 +288,52 @@ class CheckoutIdentityTests(unittest.TestCase):
         self.git(self.scratch, 'init', '-q')
         root = self.project()
         self.assertEqual(self.identity(root), ["CHECKOUT_KIND=none", "CHECKOUT_SLUG=''"])
+
+    def test_a_new_detached_worktree_of_a_remote_branch_is_visible_to_oasis(self):
+        # v0.23.0 S5 (field note: `git worktree add --detach ../x origin/develop` was invisible to oasis in v0.x): a
+        # clone whose workspace file is above it, not tracked, and two detached worktrees of origin/develop, one next
+        # to the main checkout (the upward search finds the file) and one elsewhere (the main checkout's, through
+        # git). Each is a linked checkout with its own slug and addons, and the entry point runs there with or
+        # without --project.
+        upstream = self.scratch / 'upstream'
+        upstream.mkdir()
+        self.git(upstream, 'init', '-q')
+        # The modules at the top level: the fixture's addons_paths is ['.'].
+        shutil.copytree(MODEL_INFO / 'project' / 'addons', upstream, dirs_exist_ok=True)
+        self.git(upstream, 'add', '.')
+        self.git(upstream, 'commit', '-q', '-m', 'addons')
+        self.git(upstream, 'branch', 'develop')
+        cafe = self.scratch / 'cafe'
+        (cafe / 'codigo').mkdir(parents=True)
+        (cafe / 'oasis-workspace.toml').write_text(WORKSPACE.replace("'../../source/odoo'", "'source/odoo'"))
+        shutil.copytree(MODEL_INFO / 'source', cafe / 'source')
+        main = cafe / 'codigo' / 'cafe'
+        subprocess.run([*GIT, 'clone', '-q', str(upstream), str(main)], check=True, capture_output=True, env=self.env)
+        beside, elsewhere = cafe / 'codigo' / 'cafe-audit', self.scratch / 'elsewhere' / 'Audit 2'
+        for path in (beside, elsewhere):
+            self.git(main, 'worktree', 'add', '-q', '--detach', str(path), 'origin/develop')
+        for linked, slug in ((beside, 'audit'), (elsewhere, 'audit_2')):
+            with self.subTest(worktree=linked.name):
+                lines = self.assignments(linked)
+                self.assertEqual([line for line in lines if line.startswith(('CHECKOUT_', 'WORKSPACE_ROOT=',
+                                                                             'PROJECT_ROOT='))],
+                                 ['PROJECT_ROOT=' + shlex.quote(str(linked.resolve())),
+                                  'CHECKOUT_KIND=linked', f'CHECKOUT_SLUG={slug}',
+                                  'CHECKOUT_MAIN_ROOT=' + shlex.quote(str(main.resolve())),
+                                  self.workspace_root(cafe)])
+                explicit = subprocess.run([sys.executable, '-B', str(CLI), '--project', str(linked), 'module-info',
+                                           'coffee_shop'], capture_output=True, text=True, env=self.env,
+                                          cwd=self.scratch)
+                self.assertEqual((explicit.returncode, explicit.stderr), (0, ''))
+                # The module is found in the worktree's own addons root.
+                self.assertEqual(explicit.stdout.splitlines()[:3], ['module: coffee_shop — Coffee Shop',
+                                                                    'depends: coffee_loyalty',
+                                                                    f'root: {linked.resolve()}'])
+                implicit = subprocess.run([sys.executable, '-B', str(CLI), 'module-info', 'coffee_shop'],
+                                          capture_output=True, text=True, env=self.env,
+                                          cwd=linked / 'coffee_shop')
+                self.assertEqual((implicit.returncode, implicit.stdout, implicit.stderr),
+                                 (0, explicit.stdout, ''))
 
     def test_git_location_overrides_do_not_change_the_identity(self):
         main = self.repository('proj')
