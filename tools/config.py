@@ -212,7 +212,7 @@ def workspace_folder(root: Path, workspace: Path, tables: dict[str, dict], versi
     conversion writes them), and either several series or, with one, a checkout found below it and no git work tree
     of its own (a clone holding its workspace file, even with no module yet, and a folder with no checkout below it
     stay checkouts). version is that of a version 1 or 2 file (NotACheckout names its conversion, v0.22.2 S1)."""
-    if root != workspace.parent or os.path.lexists(root / CHECKOUT_NAME):
+    if not folder_candidate(root, workspace):
         return
     addons = list(dict.fromkeys(item for table in tables.values() if valid_addons_paths(table.get('addons_paths'))
                                 for item in table['addons_paths']))
@@ -222,6 +222,11 @@ def workspace_folder(root: Path, workspace: Path, tables: dict[str, dict], versi
     checkouts = checkouts_below(root, addons) if several or not os.path.lexists(root / '.git') else []
     if several or (checkouts and not git_top_level(root)):
         raise NotACheckout(root, workspace, checkouts, version)
+
+
+def folder_candidate(root: Path, workspace: Path) -> bool:
+    """workspace_folder's cheap first test: root is the directory of workspace and has no oasis-checkout.toml."""
+    return root == workspace.parent and not os.path.lexists(root / CHECKOUT_NAME)
 
 
 def inside_addons(root: Path, addons: list[str]) -> list[str]:
@@ -868,10 +873,12 @@ def layered_configuration(root: Path, planned: dict | None = None,
     # document is setup's own).
     if planned is None and document['workspace_version'] in CONVERTED_VERSIONS:
         # v0.22.2 S1: the workspace directory itself (its series as the conversion writes them) names a checkout below
-        # it, where setup converts the file; a checkout gets the refusal naming itself.
-        workspace_folder(root, workspace, {series: series_tooling(document, workspace, series)
-                                           for series in declared_series(document, workspace)},
-                         document['workspace_version'])
+        # it, where setup converts the file; a checkout gets the refusal naming itself, whatever the file's series
+        # table (built only for the folder).
+        if folder_candidate(root, workspace):
+            workspace_folder(root, workspace, {series: series_tooling(document, workspace, series)
+                                               for series in declared_series(document, workspace)},
+                             document['workspace_version'])
         raise converted_refusal(workspace, document['workspace_version'], root)
     series, series_from = checkout_series(root, document, workspace, checkout.get('odoo_version', MISSING))
     document, name = series_document(document, workspace, selected, series)

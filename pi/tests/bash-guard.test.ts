@@ -1070,6 +1070,28 @@ test("a redirection does not hide a literal cd from the project an ask command t
     [AT(DROP("cc_dev_x"), "/p")]);
 });
 
+// A segment of redirections alone has no command word (v0.22.2 L2): it runs nothing and moves no directory.
+test("a segment made only of redirections is no command, with or without a project context", () => {
+  const none = { program: null, programs: [], asks: [] };
+  for (const command of ["> file", "2>&1", ">", "&> out", "< in", ">>log 2>&1", "cd /p && > file",
+    "cd /p && 2>&1", "> /tmp/x; >&2", "A=1 > file", "> file | > other"]) {
+    for (const context of [undefined, at("/work/shop"), guarded("/work/shop/addons")]) {
+      assert.deepEqual(classifyBash(command, context), none, `${command} ${context?.cwd ?? ""}`);
+    }
+  }
+  // The directory a literal cd set carries past it; one it makes unknown stays unknown.
+  for (const context of [at("/work/shop"), guarded("/work/shop/addons")]) {
+    assert.deepEqual(classifyBash("cd /p && > file && oasis drop-database cc_dev_x", context).asks,
+      [AT(DROP("cc_dev_x"), "/p")]);
+    assert.deepEqual(classifyBash("eval x; 2>&1; oasis drop-database cc_dev_x", context).asks,
+      [AT(DROP("cc_dev_x"), null)]);
+  }
+  // Its write to a setting file still asks.
+  assert.deepEqual(classifyBash("cd /p && > ../oasis-workspace.toml", guarded("/work/shop/addons")).asks, []);
+  assert.deepEqual(classifyBash("> ../oasis-workspace.toml", guarded("/work/shop/addons")).asks,
+    [EDIT("/work/shop/oasis-workspace.toml")]);
+});
+
 test("the redirection forms that write a setting file still ask; descriptor copies and reads do not", () => {
   const workspace = EDIT("/work/shop/oasis-workspace.toml");
   for (const command of [

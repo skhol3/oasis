@@ -332,6 +332,41 @@ class InstallTest(unittest.TestCase):
                          (1, '', f'install.sh: target parent does not exist: {skills}\n'))
         self.assertFalse((home / '.agents').exists())
 
+    def test_a_refused_default_install_creates_no_parent(self):
+        # v0.22.2 L2: the default target's parent is created only after every check that can refuse the install.
+        unborn = self.scratch / 'unborn'
+        unborn.mkdir()
+        (unborn / 'install.sh').write_bytes(INSTALL.read_bytes())
+        subprocess.run(['git', '-C', str(unborn), 'init', '-q'], check=True)
+        home = self.scratch / 'home'
+        home.mkdir()
+        repo = self.fixture_repo()
+        cases = ((unborn, home, 'install.sh: repository has no commit to install\n'),
+                 (repo, repo, 'install.sh: target overlaps the repository: '
+                              f'{os.path.realpath(repo)}/.agents/skills/oasis\n'))
+        for source, home, error in cases:
+            with self.subTest(home=home):
+                result = subprocess.run(['bash', str(source / 'install.sh')], capture_output=True, text=True,
+                                        env=dict(self.env, HOME=str(home)), cwd=self.scratch)
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (1, '', error))
+                self.assertFalse((home / '.agents').exists())
+                self.assertFalse(self.state.exists())
+
+    def test_a_target_parent_that_cannot_be_created_is_refused_and_nothing_changes(self):
+        # v0.22.2 L2: ~/.agents is a regular file: the default target's parent cannot be created.
+        repo = self.fixture_repo()
+        home = self.scratch / 'home'
+        home.mkdir()
+        (home / '.agents').write_text('not a directory\n')
+        result = subprocess.run([str(repo / 'install.sh')], capture_output=True, text=True,
+                                env=dict(self.env, HOME=str(home)), cwd=self.scratch)
+        self.assertEqual((result.returncode, result.stdout), (1, ''))
+        self.assertTrue(result.stderr.endswith(f'install.sh: could not create the target parent: '
+                                               f'{home}/.agents/skills\n'), result.stderr)
+        self.assertEqual((home / '.agents').read_text(), 'not a directory\n')
+        self.assertEqual(sorted(path.name for path in home.iterdir()), ['.agents'])
+        self.assertFalse(self.state.exists())
+
     def test_staging_and_backups_follow_the_state_directory(self):
         # v0.22.2 S4 (docs/install.md): OASIS_STATE_DIR, else $XDG_STATE_HOME/oasis, else ~/.local/state/oasis; a
         # scratch HOME alone does not move them when XDG_STATE_HOME is set. Every one is scratch here.

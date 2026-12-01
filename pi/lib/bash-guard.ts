@@ -910,6 +910,8 @@ function findingsIn(command: string, start: Where | undefined): Finding[] {
       where = { context: where.context, dir: null, unsure: where.unsure };
       continue;
     }
+    // A segment of redirections alone (`> file`, `2>&1`) has no words: i is 0, words[i] undefined, it runs and moves
+    // nothing (untrackedChange is false) and only its writes count.
     if (words.length) findings.push(...classifySegment(words, where));
     findings.push(...settingWrites(own, where, target === undefined ? undefined : all[0]));
     // After a change the text does not tell (`builtin cd`, `eval`, `source`, `$CD`), the directory is unknown.

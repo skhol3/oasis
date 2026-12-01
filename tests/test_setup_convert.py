@@ -596,6 +596,18 @@ class ConvertTests(unittest.TestCase):
         # The checkout keeps the version refusal, naming itself.
         self.assert_converted_refusal(main, 1)
 
+    def test_a_checkout_keeps_the_version_refusal_whatever_the_sections_of_its_version1_file(self):
+        # v0.22.2 L2: the series table of the workspace directory is built only there, so the refusal of a checkout
+        # (below the folder, or the folder with its oasis-checkout.toml) never depends on sections version 1 ignores.
+        main = self.checkout('main', ('acme_sale', '19.0.1.0.0'))
+        self.write(self.project / 'oasis-checkout.toml', "odoo_version = '19.0'\n")
+        base = VERSION1[:VERSION1.index('\n[series."15.0"]')]
+        for text in ("series = 'x'\n" + base, base + '\n[series."99.0"]\nx = 1\n', base + '\n[series]\n"19.0" = 3\n'):
+            self.write(self.workspace, text)
+            for root in (main, self.project):
+                with self.subTest(text=text, root=root):
+                    self.assert_converted_refusal(root, 1)
+
     @unittest.skipUnless(shutil.which('git'), 'git is required')
     def test_a_clone_holding_its_version1_file_keeps_the_version_refusal(self):
         # v0.22.2 S1: a git top level holding its one-series workspace file is a checkout, even with no module yet and
@@ -609,6 +621,9 @@ class ConvertTests(unittest.TestCase):
         # v0.22.2 S1: two series, as the conversion writes them, name the checkouts below the folder; a checkout
         # holding its modules keeps the version refusal.
         self.write(self.workspace, VERSION2)
+        # v0.22.2 L2: no checkout below it yet: the placeholder doctor names, never the folder setup refuses.
+        self.assert_names_the_checkout(self.folder_refusal(2, '/path/to/a/checkout', 'no checkout found below it'),
+                                       '/path/to/a/checkout')
         cafe = self.checkout('cafe', ('cafe_sale', '15.0.1.0.0'))
         main = self.checkout('main', ('acme_sale', '19.0.1.0.0'))
         self.assert_names_the_checkout(self.folder_refusal(2, cafe, f'checkouts found below it: {cafe}, {main}'), cafe)

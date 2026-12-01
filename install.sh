@@ -17,6 +17,17 @@ die() {
   exit 1
 }
 
+# The physical path of a directory that may not exist yet: its deepest existing ancestor resolved, the rest appended.
+physical() {
+  local path=$1 rest=
+  while [[ ! -d $path ]]; do
+    rest="/$(basename "$path")$rest"
+    path=$(dirname "$path")
+  done
+  path=$(cd "$path" && pwd -P)
+  printf '%s%s\n' "${path%/}" "$rest"
+}
+
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 default_target="$HOME/.agents/skills/oasis"
 target=$default_target
@@ -50,17 +61,16 @@ done
 [[ $target == /* ]] || die 'target must be an absolute path'
 target=${target%/}
 parent=$(dirname "$target")
-# v0.22.2 S4: on a new machine the default target's parent (~/.agents/skills) is created; --target keeps requiring its
-# parent, so a mistyped path is refused rather than created.
-if [[ -z $explicit_target && ! -d $parent ]]; then
-  mkdir -p "$parent" || die "could not create the target parent: $parent"
+# v0.22.2 S4: on a new machine the default target's parent (~/.agents/skills) is created, once every check below has
+# passed (a refused install leaves nothing); --target keeps requiring its parent, so a mistyped path is refused rather
+# than created.
+create_parent=
+if [[ ! -d $parent ]]; then
+  [[ -z $explicit_target ]] || die "target parent does not exist: $parent"
+  create_parent=$parent
 fi
-[[ -d $parent ]] || die "target parent does not exist: $parent"
-parent=$(cd "$parent" && pwd -P)
+parent=$(physical "$parent")
 target="$parent/$(basename "$target")"
-default_parent=$(cd "$(dirname "$default_target")" 2>/dev/null && pwd -P) || default_parent=
-link_oasis=
-[[ -n $default_parent && $target == "$default_parent/$(basename "$default_target")" ]] && link_oasis=1
 case "$target/" in
   "$repo"/*) die "target overlaps the repository: $target" ;;
 esac
@@ -70,6 +80,12 @@ esac
 
 git -C "$repo" rev-parse --verify -q HEAD >/dev/null || die 'repository has no commit to install'
 commit=$(git -C "$repo" rev-parse HEAD)
+if [[ -n $create_parent ]]; then
+  mkdir -p "$create_parent" || die "could not create the target parent: $create_parent"
+fi
+default_parent=$(cd "$(dirname "$default_target")" 2>/dev/null && pwd -P) || default_parent=
+link_oasis=
+[[ -n $default_parent && $target == "$default_parent/$(basename "$default_target")" ]] && link_oasis=1
 if [[ -n $(git -C "$repo" status --porcelain) ]]; then
   echo 'install.sh: warning: uncommitted changes are not installed' >&2
 fi

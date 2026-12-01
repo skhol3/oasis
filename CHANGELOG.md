@@ -11,6 +11,10 @@ names) may still change in a minor release; every such change is listed here und
 
 ### Fixed
 
+- `status --json` in the folder of a version 1 or 2 file with no checkout below it names
+  `oasis --project /path/to/a/checkout setup --plan --json` as `next`, as doctor's fix does, instead of setup in the
+  folder; `./install.sh` creates the default target's parent only after the checks that can refuse, so a refused
+  install leaves nothing behind.
 - The Gentle Shell bash guard judges a command by its arguments, not its redirections (v0.22.1 field run):
   `oasis create-database --plan --json > "$OUT"` (also `>>`, `2>`, `&>`, `2>&1`, `>&2`, `< file`, attached or quoted)
   runs as the Tier A `--plan` instead of asking. A Tier B command with a redirection still asks. Stricter than
