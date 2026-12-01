@@ -134,7 +134,9 @@ def country_options(source: str) -> list[dict]:
             *({'value': code, 'label': name} for code, name in listed)]
 
 
-def questions(command: str, values: dict) -> list[dict]:
+def questions(command: str, values: dict, development: str = 'development') -> list[dict]:
+    """The plan's questions; development names the table of the series' development users (config.development:
+    its own [series."<x.y>".development], else [development]), whose demo_modules demo data installs."""
     slug = values.get('CHECKOUT_SLUG', '')
     dev, test = namespace(values['DEV_PREFIX'], slug), namespace(values['TEST_PREFIX'], slug)
     modules = addon_modules(values['ADDON_ROOTS'])
@@ -152,7 +154,7 @@ def questions(command: str, values: dict) -> list[dict]:
          'recommended': None, 'flag': '--answer module=<module>'},
         {'id': 'demo', 'text': "Load Odoo's demo data into the new database",
          'options': [{'value': 'no', 'label': 'without demo data'},
-                     {'value': 'yes', 'label': "with Odoo's demo data and [development].demo_modules"}],
+                     {'value': 'yes', 'label': f"with Odoo's demo data and [{development}].demo_modules"}],
          'recommended': 'no', 'flag': '--answer demo=<no|yes>'},
         {'id': 'language', 'text': f'Language of the new database: Odoo loads it and gives it to the administrator, '
                                    f'{form}',
@@ -237,7 +239,8 @@ def dry_run(command: str, arguments: list[str]) -> list[str]:
 
 def plan(command: str, options: dict, root: Path) -> dict:
     values = config.load(root)
-    listed = questions(command, values)
+    # v0.23.0 S3: the series' own development users when its section has them.
+    listed = questions(command, values, config.development(config.configuration(root)[0])[1])
     resolved = resolve(listed, answered(options, tuple(question['id'] for question in listed)))
     still_open = [question['id'] for question in resolved if question['answer'] is None]
     found = inferred(values)

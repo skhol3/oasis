@@ -3,8 +3,9 @@
 
 The administrator keeps Odoo's default password (admin), or ODOO_ADMIN_PASSWORD of the env file
 ([tooling].env_file, the file of ODOO_DB_USER and ODOO_DB_PASSWORD) when it sets a non-empty one (v0.20.0 S7);
-it is never asked. On a terminal each [[development.users]] password is asked with the echo off; Enter at its
-first prompt generates it. Without a terminal every declared user's password is generated
+it is never asked. The accounts are those of the series' own [series."<x.y>".development] when its section has one,
+else of the top-level [development] (v0.23.0 S3: the whole table, config.development). On a terminal each declared
+user's password is asked with the echo off; Enter at its first prompt generates it. Without a terminal every declared user's password is generated
 (token_urlsafe(24); v0.16.0 S2: no oasis workflow requires typing one). No password is written to a file or
 printed (v0.20.0 S8): the output says what each account's password is ("Odoo's default", "from <env file>
 ODOO_ADMIN_PASSWORD", typed, or generated and not stored), never a value.
@@ -35,7 +36,7 @@ import sys
 import warnings
 from xml.etree import ElementTree
 
-from config import InvalidConfig, configuration, load, program_name, versions
+from config import InvalidConfig, configuration, development, development_problem, load, program_name, versions
 from db_account import UNSUPPORTED, AccountError, UnsupportedValue, env_values
 from dev_users_runtime import CREATED_THEN_FAILED
 from odoo_addons_path import ConfError, config_arguments
@@ -196,33 +197,14 @@ def runtime_values(values, with_demo):
 
 
 def declaration(root):
-    # [development] of the workspace file.
-    section = configuration(root)[0].get('development')
-    if (not isinstance(section, dict) or set(section) - {'administrator_login', 'users', 'demo_modules'}
-            or 'administrator_login' not in section):
+    """(the development table of root's series, its logins: the administrator's first). The series' own
+    [series."<x.y>".development] when its section has one (v0.23.0 S3; config.py checked it with the workspace file),
+    else the top-level [development], whole (config.development). ValueError when the table breaks the rules of
+    config.development_problem."""
+    section, _name = development(configuration(root)[0])
+    if development_problem(section) is not None:
         raise ValueError
-    modules = section.get('demo_modules', [])
-    if (not isinstance(modules, list)
-            or any(not isinstance(module, str) or not re.fullmatch(r'[A-Za-z0-9_]+', module)
-                   for module in modules) or len(modules) != len(set(modules))):
-        raise ValueError
-    users = section.get('users', [])
-    if not isinstance(users, list):
-        raise ValueError
-    logins = [section['administrator_login']]
-    for user in users:
-        if (not isinstance(user, dict) or set(user) != {'login', 'name', 'groups'}
-                or not isinstance(user['name'], str) or not user['name'].strip()
-                or any(ord(c) < 32 for c in user['name'])
-                or not isinstance(user['groups'], list) or not user['groups']
-                or any(not isinstance(group, str) or not re.fullmatch(
-                    r'[A-Za-z0-9_]+\.[A-Za-z0-9_]+', group) for group in user['groups'])):
-            raise ValueError
-        logins.append(user['login'])
-    if (any(not isinstance(login, str) or not re.fullmatch(r'[A-Za-z0-9_.@+-]+', login)
-            for login in logins) or len(logins) != len(set(logins))):
-        raise ValueError
-    return section, logins
+    return section, [section['administrator_login'], *(user['login'] for user in section.get('users', []))]
 
 
 def main():

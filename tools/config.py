@@ -111,6 +111,14 @@ SERIES_PATHS = (*PATHS, 'logs', 'data_dir', 'lint_rcfile')
 SERIES_KEYS_V3 = ('community', 'enterprise', 'environment', 'config', 'env_file', 'compose', 'requirements',
                   'addons_paths', 'db_service', 'dev_prefix', 'test_prefix', 'test_database', 'logs', 'data_dir',
                   'lint_rcfile', 'series_exceptions')
+# workspace_version 3: the tables a section may hold besides its keys (v0.23.0 S3): development, the series' own
+# development users in the shape of the top-level [development] (DEVELOPMENT_KEYS, development_problem). It is not a
+# series key: series_tooling leaves it out of [tooling], and setup, which writes SERIES_KEYS_V3, never writes it.
+SERIES_TABLES_V3 = ('development',)
+DEVELOPMENT_KEYS = ('administrator_login', 'users', 'demo_modules')
+USER_KEYS = ('login', 'name', 'groups')
+LOGIN = re.compile(r'[A-Za-z0-9_.@+-]+')
+GROUP = re.compile(r'[A-Za-z0-9_]+\.[A-Za-z0-9_]+')
 SERIES_REQUIRED = ('community', 'environment', 'config', 'env_file', 'compose', 'addons_paths', 'db_service',
                    'dev_prefix', 'test_prefix', 'logs', 'data_dir')
 SERIES_REQUIRED_SHOWN = ', '.join('environment (unless [environments] gives it)' if key == 'environment' else key
@@ -617,7 +625,7 @@ def series_sections(document: dict, workspace: Path) -> dict[str, dict]:
     if document['workspace_version'] not in SECTION_VERSIONS:
         return {}
     version3 = document['workspace_version'] == SECTIONS_ONLY_VERSION
-    allowed = SERIES_KEYS_V3 if version3 else SERIES_KEYS
+    allowed = (*SERIES_KEYS_V3, *SERIES_TABLES_V3) if version3 else SERIES_KEYS
     tables = document.get('series', {})
     if not isinstance(tables, dict):
         raise InvalidConfig(f'Invalid [series] in {workspace}.')
@@ -648,7 +656,59 @@ def series_sections(document: dict, workspace: Path) -> dict[str, dict]:
         # Every section's addons paths find the checkout's series (detected_series), whichever it uses.
         if version3 and not valid_addons_paths(table['addons_paths']):
             raise InvalidConfig(f'Invalid series.{shown(name)}.addons_paths in {workspace}: use a list of paths.')
+        label = f'series.{shown(name)}.development'
+        problem = development_problem(table['development'], label) if 'development' in table else None
+        if problem:
+            raise InvalidConfig(f'Invalid {label} in {workspace}: {problem}.')
     return tables
+
+
+def development_problem(table, name: str = 'development') -> str | None:
+    """Why a development table is not one create-database takes, or None: the rules of the top-level [development]
+    (tools/dev_users.py declaration) and of a section's own (v0.23.0 S3). administrator_login, optional users (each
+    with only login, name: one line of text, and groups: a non-empty list of <module>.<name> XML ids) and optional
+    demo_modules (distinct module names); every login distinct, of letters, digits and . _ @ + -; nothing else, so no
+    credential."""
+    if not isinstance(table, dict):
+        return 'use a table with administrator_login, and optional users and demo_modules'
+    for key in table:
+        if key not in DEVELOPMENT_KEYS:
+            return f'unknown key {key}; it may set administrator_login, users and demo_modules'
+    if 'administrator_login' not in table:
+        return 'set administrator_login'
+    modules = table.get('demo_modules', [])
+    if (not isinstance(modules, list) or any(not isinstance(module, str) or not MODULE_NAME.fullmatch(module)
+                                             for module in modules) or len(modules) != len(set(modules))):
+        return 'demo_modules must be a list of distinct module names'
+    users = table.get('users', [])
+    if not isinstance(users, list):
+        return f'users must be a list of [[{name}.users]] tables'
+    for user in users:
+        if (not isinstance(user, dict) or set(user) != set(USER_KEYS)
+                or not isinstance(user['name'], str) or not user['name'].strip()
+                or any(ord(character) < 32 for character in user['name'])
+                or not isinstance(user['groups'], list) or not user['groups']
+                or any(not isinstance(group, str) or not GROUP.fullmatch(group) for group in user['groups'])):
+            return ('each user sets login, name (one line of text) and groups (a non-empty list of XML ids '
+                    '<module>.<name>), nothing else')
+    logins = [table['administrator_login'], *(user['login'] for user in users)]
+    if (any(not isinstance(login, str) or not LOGIN.fullmatch(login) for login in logins)
+            or len(logins) != len(set(logins))):
+        return ('the logins (administrator_login and every user login) must be distinct, of letters, digits and '
+                '. _ @ + -')
+    return None
+
+
+def development(document: dict) -> tuple[object, str]:
+    """(the development users create-database uses for the series of a configuration document (configuration()),
+    the name of their table): the series' own [series."<x.y>".development] when its section has one (v0.23.0 S3),
+    else the top-level [development] (MISSING when absent). The whole table: no key of one fills the other."""
+    series = document.get('tooling', {}).get('version')
+    sections = document.get('series', {}) if document.get('workspace_version') == SECTIONS_ONLY_VERSION else {}
+    section = sections.get(series) if isinstance(sections, dict) else None
+    if isinstance(section, dict) and 'development' in section:
+        return section['development'], f'series.{json.dumps(series)}.development'
+    return document.get('development', MISSING), 'development'
 
 
 def valid_addons_paths(addons) -> bool:
@@ -679,7 +739,8 @@ def series_tooling(document: dict, workspace: Path, series: str) -> dict:
     tooling = dict(document.get('tooling', {}))
     if document['workspace_version'] not in SECTION_VERSIONS:
         return tooling
-    tooling.update(series_sections(document, workspace).get(series, {}))
+    tooling.update({key: value for key, value in series_sections(document, workspace).get(series, {}).items()
+                    if key not in SERIES_TABLES_V3})
     tooling.setdefault('series_exceptions', [])
     if document['workspace_version'] == SECTIONS_ONLY_VERSION:
         return tooling
