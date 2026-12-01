@@ -68,7 +68,13 @@ const SHELLS = new Set(["bash", "sh", "zsh", "dash"]);
 const HEREDOC_SHELLS = new Set([...SHELLS, "ksh", "mksh", "ash", "fish", "csh", "tcsh"]);
 const HEREDOC_READERS = new Set([...HEREDOC_SHELLS, "source", ".", "eval", "ssh", "su"]);
 const HELP_FLAGS = new Set(["--help", "-h"]);
-const REDIRECTION = /^\d*[<>]/;
+// A word that starts like a redirection (also when quoted: see parseSegments for the ones bash makes).
+const REDIRECTION = /^(?:\d*|&)[<>]/;
+// A redirection operator at the start of a word, with its descriptor (`2>`) or `&` (`&>`, `&>>`); its target is
+// the rest of the word or, when nothing follows it, the next word.
+const OPERATOR = /^(?:\d*|&)(?:<<<|<<-|<<|<>|<&|<|>>|>\||>&|>)/;
+// A redirection being written: a descriptor, `&`, and the operator's characters so far.
+const OPERATOR_PREFIX = /^(?:\d*|&)[<>]*$/;
 // A path bash passes as written: no expansion, substitution or glob.
 const LITERAL_PATH = /^\/[A-Za-z0-9_.\/-]*$/;
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
@@ -282,9 +288,9 @@ function heredocsOpened(line: string): Heredoc[] {
  * classifying the body.
  */
 function readsCommands(opener: string): boolean {
-  return segments(opener).some((segment) => {
-    // `bash<<EOF` is one word here; redirections are not part of the command.
-    const words = segment.map((word) => word.split(/[<>]/)[0]).filter(Boolean);
+  return parseSegments(opener).some((segment) => {
+    // Redirections are not part of the command (`bash<<EOF`, `2>/dev/null bash <<EOF`).
+    const words = commandWords(segment);
     if (words.some((word) => HEREDOC_SHELLS.has(basename(word)))) return true;
     let i = 0;
     for (;;) {
@@ -337,44 +343,97 @@ function heredocs(command: string): { text: string; data: string[] } {
   return { text: text.join("\n"), data };
 }
 
-/** Split into simple commands (word lists), honoring quotes and control operators. */
-function segments(command: string): string[][] {
-  const result: string[][] = [];
+/**
+ * A simple command's words, and the indexes of the words that are redirections bash makes: an operator
+ * written without quotes or escapes, with its target in the word or, when nothing follows the operator,
+ * in the next word.
+ */
+interface Segment {
+  words: string[];
+  redirections: Set<number>;
+}
+
+/**
+ * Split into simple commands, honoring quotes and control operators. As bash does, an unquoted `<` or
+ * `>` starts a redirection word also inside a word (`--json>out`), and `&` or `|` right after its
+ * operator belongs to it (`2>&1`, `>&2`, `&>out`, `>|out`) instead of ending the command.
+ */
+function parseSegments(command: string): Segment[] {
+  const result: Segment[] = [];
   let words: string[] = [];
+  let redirections = new Set<number>();
   let word = "";
   let inWord = false;
+  // How many leading characters of the word were written without quotes or escapes.
+  let plain = 0;
   const endWord = () => {
-    if (inWord) words.push(word);
+    if (inWord) {
+      const operator = OPERATOR.exec(word);
+      if (operator && operator[0].length <= plain) redirections.add(words.length);
+      words.push(word);
+    }
     word = "";
     inWord = false;
+    plain = 0;
   };
   const endSegment = () => {
     endWord();
-    if (words.length) result.push(words);
+    if (words.length) result.push({ words, redirections });
     words = [];
+    redirections = new Set();
   };
+  const add = (text: string, quoted: boolean) => {
+    if (!quoted && plain === word.length) plain += text.length;
+    word += text;
+    inWord = true;
+  };
+  // Whether the word so far is an unquoted redirection operator being written (or a descriptor before one).
+  const operatorSoFar = () => plain === word.length && OPERATOR_PREFIX.test(word);
   for (let i = 0; i < command.length; i++) {
     const c = command[i];
     if (c === "'" || c === '"') {
       const end = command.indexOf(c, i + 1);
       const stop = end < 0 ? command.length : end;
-      word += command.slice(i + 1, stop);
-      inWord = true;
+      add(command.slice(i + 1, stop), true);
       i = stop;
     } else if (c === "\\" && i + 1 < command.length) {
-      word += command[++i];
-      inWord = true;
+      add(command[++i], true);
+    } else if (c === "<" || c === ">") {
+      if (!operatorSoFar()) endWord();
+      add(c, false);
+    } else if (c === "&" && inWord && operatorSoFar() && /[<>]$/.test(word)) {
+      add(c, false); // `>&`, `<&`
+    } else if (c === "&" && command[i + 1] === ">" && command[i - 1] !== "&") {
+      endWord();
+      add(c, false); // `&>`, `&>>`
+    } else if (c === "|" && inWord && plain === word.length && /^\d*>$/.test(word)) {
+      add(c, false); // `>|`
     } else if (";&|\n(){}".includes(c)) {
       endSegment();
     } else if (c === " " || c === "\t") {
       endWord();
     } else {
-      word += c;
-      inWord = true;
+      add(c, false);
     }
   }
   endSegment();
   return result;
+}
+
+/** Split into simple commands (word lists), redirections included (see parseSegments). */
+function segments(command: string): string[][] {
+  return parseSegments(command).map((segment) => segment.words);
+}
+
+/** A simple command's words without its redirections and their targets: what bash passes to the command. */
+function commandWords(segment: Segment): string[] {
+  const words: string[] = [];
+  for (let k = 0; k < segment.words.length; k++) {
+    const word = segment.words[k];
+    if (!segment.redirections.has(k)) words.push(word);
+    else if (OPERATOR.exec(word)![0].length === word.length) k++; // its target is the next word
+  }
+  return words;
 }
 
 function skipOptions(words: string[], index: number, valueOptions: Set<string>): number {
@@ -571,28 +630,27 @@ function toolFinding(words: string[], index: number, where?: Where): Finding[] {
 // The policy table's operation of a write to a setting file (GuardContext.settingFile).
 const EDIT_SETTING = "edit a setting file";
 
-// A redirection to a file: `>`, `>>`, `2>`, `&>` (segments() leaves `>` of `&>` and `>|`), with
-// its target in the word or, when bare, in the next word. `>&2` duplicates a descriptor instead.
-const OUTPUT_REDIRECTION = /^\d*>>?(.*)$/;
-
-/** The words a simple command writes through redirections, and the command's other words. */
+/**
+ * The words a simple command writes through redirections (`>`, `>>`, `2>`, `&>`, `&>>`, `>|`, `>&<file>`), with
+ * their target in the word or, when bare, in the next word, and the command's other words. `>&2`, `2>&1` and
+ * `>&-` duplicate or close a descriptor instead; an input redirection (`<`, `<<`, `<<<`, `<&`, `<>`) reads its
+ * target. A word that only looks like a redirection (quoted) counts as one here, which errs towards asking.
+ */
 function redirections(words: string[]): { targets: string[]; rest: string[] } {
   const targets: string[] = [];
   const rest: string[] = [];
   for (let k = 0; k < words.length; k++) {
-    const match = OUTPUT_REDIRECTION.exec(words[k]);
-    if (!match) {
-      // An input redirection (`<`, `<<<`) reads its target, which is not the command's word either.
-      if (/^\d*<+$/.test(words[k])) k++;
-      else if (!REDIRECTION.test(words[k])) rest.push(words[k]);
+    const operator = OPERATOR.exec(words[k]);
+    if (!operator) {
+      rest.push(words[k]);
       continue;
     }
-    const target = match[1].replace(/^\|/, "");
-    if (target === "" && match[1] === "") {
-      if (k + 1 < words.length) targets.push(words[++k]);
-    } else if (!target.startsWith("&")) {
-      targets.push(target);
-    }
+    let target: string | undefined = words[k].slice(operator[0].length);
+    if (target === "") target = words[++k];
+    const kind = operator[0].replace(/^(?:\d*|&)/, "");
+    if (target === undefined || kind.startsWith("<")) continue;
+    if (kind === ">&" && /^(?:\d+-?|-)$/.test(target)) continue;
+    targets.push(target);
   }
   return { targets, rest };
 }
@@ -824,7 +882,9 @@ function findingsIn(command: string, start: Where | undefined): Finding[] {
   const { text, data } = heredocs(command);
   const { outer, inner } = substitutions(text);
   for (const body of data) inner.push(...substitutions(body, false).inner);
-  const lines = segments(outer);
+  const parsed = parseSegments(outer);
+  // Each command is judged by what bash passes it, its redirections aside (v0.22.2 S3).
+  const lines = parsed.map(commandWords);
   // A substitution runs where its segment runs; on a line that changes directory that is not known here.
   const moves = lines.some((words) => {
     const word = words[commandIndex(words)] ?? "";
@@ -834,11 +894,12 @@ function findingsIn(command: string, start: Where | undefined): Finding[] {
   for (const body of inner) findings.push(...findingsIn(body, substituted));
   let where = start;
   let carried: string | undefined;
-  for (const words of lines) {
-    // A bare `>` ending the previous segment writes to this one's first word (`>|`).
+  for (const [index, words] of lines.entries()) {
+    const all = parsed[index].words;
+    // A bare `>` ending the previous segment writes to this one's first word (`>(`).
     const target = carried;
-    carried = /^\d*>>?$/.test(words[words.length - 1]) ? "" : undefined;
-    const own = target === undefined ? words : words.slice(1);
+    carried = /^\d*>>?$/.test(all[all.length - 1]) ? "" : undefined;
+    const own = target === undefined ? all : all.slice(1);
     // A literal `cd`/`pushd` moves the later segments; `popd` makes the directory unknown.
     const i = commandIndex(words);
     if (where && CHANGE_DIRECTORY.has(words[i] ?? "")) {
@@ -849,7 +910,8 @@ function findingsIn(command: string, start: Where | undefined): Finding[] {
       where = { context: where.context, dir: null, unsure: where.unsure };
       continue;
     }
-    findings.push(...classifySegment(words, where), ...settingWrites(own, where, target === undefined ? undefined : words[0]));
+    if (words.length) findings.push(...classifySegment(words, where));
+    findings.push(...settingWrites(own, where, target === undefined ? undefined : all[0]));
     // After a change the text does not tell (`builtin cd`, `eval`, `source`, `$CD`), the directory is unknown.
     if (where && untrackedChange(words, i)) where = { context: where.context, dir: null, unsure: where.unsure };
   }

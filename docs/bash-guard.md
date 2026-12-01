@@ -55,6 +55,16 @@ literal (`$ARGS`, a glob, a substitution) may expand to anything, so the command
 applies: `oasis worktree-init f b --dry-run $EXTRA` asks, `oasis setup $ARGS` runs. Any command's `--help` or
 `-h` alone runs.
 
+A redirection is not an argument (v0.22.2): the guard judges a command by the words bash passes it, as bash
+splits them, without its redirections and their targets: `>`, `>>`, `2>`, `&>`, `&>>`, `>|`, `2>&1`, `>&2`, `<`,
+`<<<` and heredocs, with or without a space before the target, quoted or not, also attached to a word
+(`--json>out`), before the command word or between its options. So `oasis --project /p create-database --plan
+--json > "$OUT"` is the Tier A `--plan` it is, and a target that is not literal (`> "$OUT"`) is not an argument
+that may expand to anything. A Tier B command with a redirection still asks (`oasis drop-database <name> 2>&1`,
+`oasis gc --apply --trash>log`), and a redirection before a program never hides it (`2>/dev/null psql -l` is
+blocked like `psql -l`). Only a redirection bash makes counts: a quoted or escaped `">"` is an argument, and so is
+the word after it.
+
 The oasis tools never abbreviate their options (`setup`, `gc`, `stop`, `drop-database` and
 `worktree-init` parse them by hand and refuse an abbreviation or a value on a flag, such as `--ap` or
 `--apply=x`, with their usage, exit 2), and the
@@ -198,7 +208,8 @@ they are refused. `deny` blocks them.
 
 - Pi's `edit` and `write` tool calls on such a file, written as the agent passed it (relative to
   the session's directory, `~/...`, `@path`) or through a link that reaches it.
-- Bash writes to such a file: a redirection (`>`, `>>`, `2>`, `&>`, `>|`), `tee`, `sed -i` (or
+- Bash writes to such a file: a redirection (`>`, `>>`, `2>`, `&>`, `&>>`, `>|`, `>&<file>`, with or without a
+  space, also attached to a word such as `echo x>oasis-workspace.toml`), `tee`, `sed -i` (or
   `--in-place`), and `mv` or `cp` onto it or into its directory (`cp new oasis-workspace.toml`,
   `cp -t <dir> oasis-workspace.toml`), also behind wrappers and inside `bash -c`. A target the text
   does not tell (`> "$ROOT"/oasis-workspace.toml`, `> "$XDG_CONFIG_HOME"/oasis/config.toml`) counts
@@ -227,6 +238,13 @@ nothing changed and to ask the user to make the change.
 A bash guard that blocks the agent's direct `odoo-bin`, `dropdb` and `psql` in Odoo projects and points to the guarded commands.
 
 In every session it also blocks the Tier C oasis commands: `menu` (through `oasis`, or its scripts `tools/menu` and `tools/actions.py` when they are oasis's, `--catalog` included; see [Action menu](action-menu.md) for how a script is recognized), which only the user runs; asking only for its help (`--help` or `-h` as the single argument) is allowed.
+
+Contract change in v0.22.2 (S3): redirections are no longer read as arguments (see [Tiers](#tiers)). A literal
+`create-database --plan` or `--dry-run` with a redirection whose target is not literal (`> "$OUT"`) runs instead of
+asking. Stricter than before: a redirection attached to an option (`gc --apply --trash>log`) no longer hides it,
+so that command asks; a program after a leading redirection (`> /tmp/x psql -l`) is blocked; a redirection
+attached to a word (`echo x>oasis-workspace.toml`) is a write to a setting file; and a `cd` after a leading
+redirection moves the project an ask command targets.
 
 Contract change in v0.21.0 (S6): the names before 0.17.0 are no longer oasis's: `odoo19` is no entry point,
 `~/.agents/skills/odoo19/tools/...` no bundle, `ODOO19_PROJECT_ROOT` no target project, and a write to a
