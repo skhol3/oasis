@@ -533,6 +533,90 @@ class ConvertTests(unittest.TestCase):
         self.converted(main, [main], {main: {'DATA_DIR': str(self.scratch / 'share' / 'Odoo')}})
         assert_refused()
 
+    # -- every other command in the workspace folder of a version 1 or 2 file (v0.22.2 S1) ----------
+
+    def oasis(self, *args, cwd=None):
+        return subprocess.run([sys.executable, '-B', str(CLI), *args], capture_output=True, text=True, env=self.env,
+                              stdin=subprocess.DEVNULL, cwd=cwd or self.scratch)
+
+    def folder_refusal(self, version, checkout, found):
+        return (f'{self.project} is the workspace directory of {self.workspace}, not a checkout of it, and '
+                f'{self.workspace} is workspace_version {version} (oasis reads only workspace_version 3): run setup '
+                'from a checkout of that workspace to see its conversion (then setup --apply there): '
+                f'cd {checkout} && oasis setup --plan; {found}.')
+
+    def assert_names_the_checkout(self, refusal, checkout):
+        """The reader, a tool, doctor and status --json in the workspace folder (from it and with --project to it)
+        name checkout with the conversion plan, never the folder; the file is unchanged."""
+        original = self.workspace.read_bytes()
+        for args in (('--origins', str(self.project)), (str(self.project),)):
+            with self.subTest(reader=args):
+                result = subprocess.run([sys.executable, '-B', str(READER), *args], capture_output=True, text=True,
+                                        env=self.env)
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (2, '', f'ERROR: {refusal}\n'))
+        for prefix in ((), ('--project', str(self.project))):
+            with self.subTest(prefix=prefix):
+                tool = self.oasis(*prefix, 'module-info', 'acme_sale', cwd=self.project)
+                self.assertEqual((tool.returncode, tool.stdout, tool.stderr), (2, '', f'ERROR: {refusal}\n'))
+                doctor = self.oasis(*prefix, 'doctor', cwd=self.project)
+                self.assertEqual(doctor.returncode, 1, doctor.stdout + doctor.stderr)
+                self.assertIn(f'FAIL configuration={refusal}\n  fix: cd {checkout} && oasis setup --plan\n',
+                              doctor.stdout)
+                status = self.oasis(*prefix, 'status', '--json', cwd=self.project)
+                self.assertEqual((status.returncode, status.stderr), (0, ''), status.stdout)
+                report = json.loads(status.stdout)
+                self.assertEqual(report['checks']['workspace'], {'ready': False, 'detail': refusal})
+                self.assertEqual(report['next'], shlex.join(['oasis', '--project', str(checkout), 'setup', '--plan',
+                                                             '--json']))
+        self.assertEqual(self.workspace.read_bytes(), original)
+
+    def assert_converted_refusal(self, root, version):
+        """A checkout (or a folder that is one) keeps the version refusal naming itself (v0.22.0 T8)."""
+        refusal = (f'{self.workspace} is workspace_version {version}; oasis reads only workspace_version 3: run oasis '
+                   f'--project {root} setup --plan to see its conversion, then setup --apply.')
+        result = subprocess.run([sys.executable, '-B', str(READER), str(root)], capture_output=True, text=True,
+                                env=self.env)
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (2, '', f'ERROR: {refusal}\n'))
+        doctor = self.oasis('--project', str(root), 'doctor')
+        self.assertIn(f'FAIL configuration={refusal}\n  fix: oasis --project {root} setup --plan\n', doctor.stdout)
+        status = json.loads(self.oasis('--project', str(root), 'status', '--json').stdout)
+        self.assertEqual((status['checks']['workspace']['detail'], status['next']),
+                         (refusal, shlex.join(['oasis', '--project', str(root), 'setup', '--plan', '--json'])))
+
+    def test_commands_in_the_folder_of_a_version1_file_of_one_series_name_the_checkout_below_it(self):
+        # v0.22.2 S1 (field: doctor in the folder of a one-series version 1 file said fix: oasis --project <folder>
+        # setup --plan, one extra step): the folder (no module, no oasis-checkout.toml, outside git, a checkout below
+        # it) gets the refusal of the workspace directory, naming the checkout and its conversion plan.
+        self.write(self.workspace, VERSION1[:VERSION1.index('\n[series."15.0"]')])
+        # No checkout below it: the folder is read as a checkout, so the version refusal names it, as before.
+        (self.project / 'config').mkdir()
+        self.assert_converted_refusal(self.project, 1)
+        main = self.checkout('main', ('acme_sale', '19.0.1.0.0'))
+        self.assert_names_the_checkout(self.folder_refusal(1, main, f'checkouts found below it: {main}'), main)
+        # The checkout keeps the version refusal, naming itself.
+        self.assert_converted_refusal(main, 1)
+
+    @unittest.skipUnless(shutil.which('git'), 'git is required')
+    def test_a_clone_holding_its_version1_file_keeps_the_version_refusal(self):
+        # v0.22.2 S1: a git top level holding its one-series workspace file is a checkout, even with no module yet and
+        # a checkout below it.
+        self.write(self.workspace, VERSION1[:VERSION1.index('\n[series."15.0"]')])
+        subprocess.run(['git', 'init', '-q', str(self.project)], check=True, env=self.env, capture_output=True)
+        self.checkout('main', ('acme_sale', '19.0.1.0.0'))
+        self.assert_converted_refusal(self.project, 1)
+
+    def test_commands_in_the_folder_of_a_version2_file_of_two_series_name_the_checkout_below_it(self):
+        # v0.22.2 S1: two series, as the conversion writes them, name the checkouts below the folder; a checkout
+        # holding its modules keeps the version refusal.
+        self.write(self.workspace, VERSION2)
+        cafe = self.checkout('cafe', ('cafe_sale', '15.0.1.0.0'))
+        main = self.checkout('main', ('acme_sale', '19.0.1.0.0'))
+        self.assert_names_the_checkout(self.folder_refusal(2, cafe, f'checkouts found below it: {cafe}, {main}'), cafe)
+        self.assert_converted_refusal(main, 2)
+        # A folder holding a module of its own is a checkout: the version refusal names it.
+        self.write(self.project / 'acme_base' / '__manifest__.py', manifest('19.0.1.0.0'), 0o644)
+        self.assert_converted_refusal(self.project, 2)
+
 
 if __name__ == '__main__':
     unittest.main()

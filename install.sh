@@ -20,6 +20,7 @@ die() {
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 default_target="$HOME/.agents/skills/oasis"
 target=$default_target
+explicit_target=
 # v0.22.1 S2: the default target puts `oasis` on the PATH through this link (never another target: tests and trial
 # installs use scratch targets and leave the user's ~/.local/bin alone).
 link_dir="$HOME/.local/bin"
@@ -32,6 +33,7 @@ while (($#)); do
     --target)
       (($# >= 2)) || { usage; exit 2; }
       target=$2
+      explicit_target=1
       shift 2
       ;;
     -h|--help)
@@ -48,6 +50,11 @@ done
 [[ $target == /* ]] || die 'target must be an absolute path'
 target=${target%/}
 parent=$(dirname "$target")
+# v0.22.2 S4: on a new machine the default target's parent (~/.agents/skills) is created; --target keeps requiring its
+# parent, so a mistyped path is refused rather than created.
+if [[ -z $explicit_target && ! -d $parent ]]; then
+  mkdir -p "$parent" || die "could not create the target parent: $parent"
+fi
 [[ -d $parent ]] || die "target parent does not exist: $parent"
 parent=$(cd "$parent" && pwd -P)
 target="$parent/$(basename "$target")"

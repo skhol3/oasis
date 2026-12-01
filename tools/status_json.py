@@ -112,6 +112,15 @@ def report(root: Path) -> dict:
         # A workspace_version 1 or 2 file: its conversion is setup's plan (v0.22.0 T8).
         checks['workspace']['detail'] = str(exc)
         return done(command('setup', '--plan', '--json'))
+    except config.NotACheckout as exc:
+        checks['workspace']['detail'] = str(exc)
+        if exc.version in config.CONVERTED_VERSIONS and exc.checkouts:
+            # v0.22.2 S1: the workspace directory of a workspace_version 1 or 2 file: the plan of its conversion in the
+            # first checkout found below it.
+            return done(shlex.join([config.program_name(), '--project', str(exc.checkouts[0]), 'setup', '--plan',
+                                    '--json']))
+        return done(command('setup', '--plan', '--json') if exc.version in config.CONVERTED_VERSIONS
+                    else command('doctor'))
     except config.InvalidConfig as exc:
         checks['workspace']['detail'] = str(exc)
         return done(command('doctor'))
