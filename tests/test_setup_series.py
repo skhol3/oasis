@@ -228,6 +228,16 @@ class SeriesSetupTests(unittest.TestCase):
         self.assertEqual(self.tree(), before)
         self.assertFalse(self.log.exists())
 
+    def test_series_naming_the_series_of_the_checkout_plans_its_section(self):
+        # v0.22.2 S2 (field: --series in a checkout of a series with no section said it was already configured): the
+        # checkout's own series given with --series plans the section, as the plain plan does, and changes nothing.
+        before = self.tree()
+        result = self.sources('--series', '15.0', *CREATE)
+        port = self.port_of(result.stdout)
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, self.new_plan(port) + DRY_RUN, ''))
+        self.assertEqual(self.tree(), before)
+        self.assertFalse(self.log.exists())
+
     def test_the_json_plan_of_a_new_section_says_where_each_value_came_from(self):
         # v0.16.0 S3: the same plan as one JSON object, the series section's values with their origin.
         before = self.tree()
@@ -397,13 +407,14 @@ class SeriesSetupTests(unittest.TestCase):
 
     def test_options_that_do_not_apply_are_refused(self):
         before = self.tree()
-        for flag in (('--name', 'other'), ('--series', '15.0'), ('--workspace', str(self.project))):
+        # v0.22.2 S2: a --series other than the checkout's (15.0, from its module manifests) keeps its refusal.
+        for flag in (('--name', 'other'), ('--series', '19.0'), ('--workspace', str(self.project))):
             with self.subTest(flag=flag[0]):
                 self.assert_refused(self.setup_cmd(*flag, '--exception', 'report_xlsx'),
                                     f'{flag[0]}: {self.checkout} is already configured by {self.workspace}; setup '
                                     'only fills what is missing.', before)
-        # In a checkout of a series the file configures there is no section to add.
-        for flag in (('--exception', 'report_xlsx'), ('--environment', str(self.project))):
+        # In a checkout of a series the file configures there is no section to add (its own --series included).
+        for flag in (('--exception', 'report_xlsx'), ('--environment', str(self.project)), ('--series', '19.0')):
             with self.subTest(flag=flag[0]):
                 self.assert_refused(self.setup_cmd(*flag, root=self.checkout19),
                                     f'{flag[0]}: {self.checkout19} is already configured by {self.workspace}; setup '

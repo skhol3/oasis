@@ -9,6 +9,38 @@ names) may still change in a minor release; every such change is listed here und
 
 ## [Unreleased]
 
+## [0.22.2] - 2026-12-01
+
+### Fixed
+
+- `status --json` in the folder of a version 1 or 2 file with no checkout below it names
+  `oasis --project /path/to/a/checkout setup --plan --json` as `next`, as doctor's fix does, instead of setup in the
+  folder; `./install.sh` creates the default target's parent only after the checks that can refuse, so a refused
+  install leaves nothing behind.
+- The Gentle Shell bash guard judges a command by its arguments, not its redirections (v0.22.1 field run):
+  `oasis create-database --plan --json > "$OUT"` (also `>>`, `2>`, `&>`, `2>&1`, `>&2`, `< file`, attached or quoted)
+  runs as the Tier A `--plan` instead of asking. A Tier B command with a redirection still asks. Stricter than
+  before: a redirection attached to an option (`gc --apply --trash>log`) asks, a program after a leading
+  redirection (`2>/dev/null psql -l`) is blocked, and `echo x>oasis-workspace.toml` is a setting-file write
+  (docs/bash-guard.md).
+- In the folder that holds a `workspace_version` 1 or 2 `oasis-workspace.toml` and is no checkout of it (no module
+  manifest, no `oasis-checkout.toml`, and several series, or one series with a checkout found below it and no git work
+  tree of its own), `doctor`, `status --json` and the other commands said to run `oasis --project <folder> setup
+  --plan`, which then refused the folder. They now give the refusal of the workspace directory, naming the checkout and
+  the plan of the conversion there: `<folder> is the workspace directory of <file>, not a checkout of it, and <file> is
+  workspace_version <v> (oasis reads only workspace_version 3): run setup from a checkout of that workspace to see its
+  conversion (then setup --apply there): cd <checkout> && oasis setup --plan; checkouts found below it: ...`;
+  `doctor` prints `fix: cd <checkout> && oasis setup --plan` and `status --json` gives `next` `oasis --project
+  <checkout> setup --plan --json`. Run from a checkout, the version refusal is unchanged.
+- `oasis setup --series <x.y>` in a checkout of a `workspace_version` 3 file that has no section for the checkout's
+  series said `--series: <checkout> is already configured by <file>; setup only fills what is missing.` It now plans
+  adding that section, as plain `setup --plan` does there. A `--series` other than the checkout's series, or in a
+  checkout whose series already has a section, keeps that refusal.
+- `./install.sh` with its default target creates `~/.agents/skills` when it is missing (a new machine) instead of
+  stopping with `install.sh: target parent does not exist: <HOME>/.agents/skills`; `--target <dir>` still needs its
+  parent. `docs/install.md` now says that the staging copy and the backups follow `OASIS_STATE_DIR`, else
+  `$XDG_STATE_HOME/oasis`, else `~/.local/state/oasis` (not `HOME` when `XDG_STATE_HOME` is set).
+
 ## [0.22.1] - 2026-11-30
 
 ### Added
@@ -1663,7 +1695,8 @@ First tagged release: one project checkout per Odoo project.
 - The bash guard is a guard rail, not a sandbox: piping into a shell, scripts and `ssh` are
   not detected.
 
-[Unreleased]: https://github.com/skhol3/oasis/compare/v0.22.1...HEAD
+[Unreleased]: https://github.com/skhol3/oasis/compare/v0.22.2...HEAD
+[0.22.2]: https://github.com/skhol3/oasis/releases/tag/v0.22.2
 [0.22.1]: https://github.com/skhol3/oasis/releases/tag/v0.22.1
 [0.22.0]: https://github.com/skhol3/oasis/releases/tag/v0.22.0
 [0.21.0]: https://github.com/skhol3/oasis/releases/tag/v0.21.0

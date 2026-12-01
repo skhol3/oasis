@@ -980,3 +980,139 @@ test("setup-postgres runs and recreate-postgres-volume asks; the removed aliases
     assert.deepEqual([programs, found.map((action) => action.command)], [[], asks], command);
   }
 });
+
+// v0.22.2 S3 (the v0.22.1 field run asked for `create-database --plan --json > file` as Tier B): a command is
+// classified by its arguments, not its redirections. A redirection's target is no argument, so the rules about
+// words that are not literal do not apply to it; a Tier B command with a redirection still asks.
+test("a redirection is not an argument: create-database --plan with any redirection runs", () => {
+  const plan = "oasis --project /p create-database --plan --json";
+  for (const redirection of [
+    "> /tmp/x.json", ">/tmp/x.json", "> \"$OUT\"", ">\"$OUT\"", "> $d/x.json", ">> \"$OUT\"", ">>$d/x.json",
+    "2> \"$LOG\"", "2>$LOG", "&> \"$OUT\"", "&>$OUT", "&>> \"$OUT\"", "2>&1", ">&2", "2>&1 > \"$OUT\"",
+    "< \"$IN\"", "<$IN", ">| \"$OUT\"", "> \"/tmp/a b.json\"", "> '$OUT'", "2>/dev/null >\"$d\"/x.json",
+  ]) {
+    const command = `${plan} ${redirection}`;
+    assert.deepEqual(classifyBash(command), { program: null, programs: [], asks: [] }, command);
+    assert.deepEqual(classifyBash(command, at("/work/shop")), { program: null, programs: [], asks: [] }, command);
+  }
+  // Written against the last word, before the command word or between its options.
+  for (const command of [
+    "oasis --project /p create-database --plan --json>\"$OUT\"",
+    "oasis --project /p > \"$OUT\" create-database --plan",
+    "> \"$OUT\" oasis --project /p create-database --plan",
+    "2>/dev/null oasis --project /p create-database --dry-run",
+    "oasis --project /p create-database > \"$OUT\" --plan",
+    "oasis --project /p worktree-init f b --dry-run > \"$d/plan.txt\"",
+    "oasis $CMD > drop-database",
+  ]) {
+    assert.deepEqual(classifyBash(command), { program: null, programs: [], asks: [] }, command);
+  }
+});
+
+test("a Tier B command with a redirection still asks, also when the redirection is attached to an option", () => {
+  const cases: [string, object[]][] = [
+    ["oasis --project /p create-database coffee cc_dev_x --confirm cc_dev_x > \"$LOG\"",
+      [{ command: "create-database", project: "/p" }]],
+    ["oasis --project /p create-database coffee cc_dev_x --confirm cc_dev_x > /tmp/log 2>&1",
+      [{ command: "create-database", project: "/p" }]],
+    ["oasis --project /p drop-database cc_dev_x 2>&1", [AT(DROP("cc_dev_x"), "/p")]],
+    ["oasis --project /p drop-database cc_dev_x --confirm cc_dev_x &> \"$LOG\"", [AT(DROP("cc_dev_x"), "/p")]],
+    ["oasis --project /p > \"$LOG\" drop-database cc_dev_x", [AT(DROP("cc_dev_x"), "/p")]],
+    ["2>/dev/null oasis --project /p drop-database cc_dev_x", [AT(DROP("cc_dev_x"), "/p")]],
+    ["oasis --project /p gc --apply --trash>log", [AT(PURGE, "/p")]],
+    ["oasis --project /p gc --apply --trash 2>&1 | tail", [AT(PURGE, "/p")]],
+    ["oasis --project /p stop --database>/dev/null", [AT(STOP, "/p")]],
+    // A quoted `>` is an argument, not a redirection: the word after it stays one too.
+    ["oasis --project /p gc --apply \">\" --trash", [AT(PURGE, "/p")]],
+    ["oasis --project /p gc --apply '2>' --trash", [AT(PURGE, "/p")]],
+    ["oasis --project /p gc --apply \\> --trash", [AT(PURGE, "/p")]],
+    // A word that is not literal is still one among the arguments.
+    ["oasis --project /p create-database --plan $EXTRA > /tmp/x", [{ command: "create-database", project: "/p" }]],
+  ];
+  for (const [command, asks] of cases) {
+    assert.deepEqual(classifyBash(command), { program: null, programs: [], asks }, command);
+  }
+});
+
+test("a redirection never hides a denied program or an ask command after it", () => {
+  const blocked: [string, string][] = [
+    ["> /tmp/x psql -l", "psql"],
+    [">/tmp/x psql -l", "psql"],
+    ["2>/dev/null psql -l", "psql"],
+    ["2> \"$LOG\" dropdb x", "dropdb"],
+    ["< in.sql psql x", "psql"],
+    ["<in.sql psql x", "psql"],
+    [">&2 psql -l", "psql"],
+    ["2>&1 odoo-bin -d x", "odoo-bin"],
+    ["&> /tmp/x psql -l", "psql"],
+    [">| /tmp/f psql -l", "psql"],
+    ["echo ok && > /tmp/x sudo psql -l", "psql"],
+    ["A=1 > /tmp/x env B=2 dropdb x", "dropdb"],
+    ["> /tmp/x oasis --project /p menu", "menu"],
+    ["bash -c '2>/dev/null psql -l'", "psql"],
+    ["2>/dev/null bash <<'EOF'\npsql -l\nEOF", "psql"],
+    ["> /dev/null source /dev/stdin <<'EOF'\ndropdb x\nEOF", "dropdb"],
+  ];
+  for (const [command, program] of blocked) {
+    assert.equal(classifyBash(command).program, program, command);
+  }
+  assert.deepEqual(asked("> \"$OUT\" oasis --project /p worktree-init f b"), ["worktree-init"]);
+  // The redirection target names a file, not a program; the command around it still counts.
+  for (const command of ["echo x > psql", "echo x 2> dropdb", "cat < odoo-bin", "echo x>psql"]) {
+    assert.equal(classifyBash(command).program, null, command);
+  }
+});
+
+test("a redirection does not hide a literal cd from the project an ask command targets", () => {
+  assert.deepEqual(classifyBash("cd /p >/dev/null && oasis drop-database cc_dev_x", at("/work/shop")).asks,
+    [AT(DROP("cc_dev_x"), "/p")]);
+  assert.deepEqual(classifyBash(">/dev/null cd /p && oasis drop-database cc_dev_x", at("/work/shop")).asks,
+    [AT(DROP("cc_dev_x"), "/p")]);
+});
+
+// A segment of redirections alone has no command word (v0.22.2 L2): it runs nothing and moves no directory.
+test("a segment made only of redirections is no command, with or without a project context", () => {
+  const none = { program: null, programs: [], asks: [] };
+  for (const command of ["> file", "2>&1", ">", "&> out", "< in", ">>log 2>&1", "cd /p && > file",
+    "cd /p && 2>&1", "> /tmp/x; >&2", "A=1 > file", "> file | > other"]) {
+    for (const context of [undefined, at("/work/shop"), guarded("/work/shop/addons")]) {
+      assert.deepEqual(classifyBash(command, context), none, `${command} ${context?.cwd ?? ""}`);
+    }
+  }
+  // The directory a literal cd set carries past it; one it makes unknown stays unknown.
+  for (const context of [at("/work/shop"), guarded("/work/shop/addons")]) {
+    assert.deepEqual(classifyBash("cd /p && > file && oasis drop-database cc_dev_x", context).asks,
+      [AT(DROP("cc_dev_x"), "/p")]);
+    assert.deepEqual(classifyBash("eval x; 2>&1; oasis drop-database cc_dev_x", context).asks,
+      [AT(DROP("cc_dev_x"), null)]);
+  }
+  // Its write to a setting file still asks.
+  assert.deepEqual(classifyBash("cd /p && > ../oasis-workspace.toml", guarded("/work/shop/addons")).asks, []);
+  assert.deepEqual(classifyBash("> ../oasis-workspace.toml", guarded("/work/shop/addons")).asks,
+    [EDIT("/work/shop/oasis-workspace.toml")]);
+});
+
+test("the redirection forms that write a setting file still ask; descriptor copies and reads do not", () => {
+  const workspace = EDIT("/work/shop/oasis-workspace.toml");
+  for (const command of [
+    "echo x>/work/shop/oasis-workspace.toml",
+    "echo x>>../oasis-workspace.toml",
+    "echo x >& ../oasis-workspace.toml",
+    "echo x >&../oasis-workspace.toml",
+    "echo x &>> ../oasis-workspace.toml",
+    "echo x >|../oasis-workspace.toml",
+    "> ../oasis-workspace.toml echo x",
+    "oasis --project /p create-database --plan > ../oasis-workspace.toml",
+  ]) {
+    assert.deepEqual(classifyBash(command, guarded("/work/shop/addons")), { program: null, programs: [], asks: [workspace] },
+      command);
+  }
+  for (const command of ["echo x >&2", "echo x 2>&1", "echo x >&-", "cat < ../oasis-workspace.toml",
+    "cat <<< ../oasis-workspace.toml", "echo x>/tmp/oasis-workspace.toml.bak"]) {
+    assert.deepEqual(classifyBash(command, guarded("/work/shop/addons")), { program: null, programs: [], asks: [] }, command);
+  }
+  // A process substitution is a command, not a redirection target.
+  for (const command of ["tee >(psql -l)", "diff <(psql -l) x", "echo x > >(psql x)"]) {
+    assert.equal(classifyBash(command).program, "psql", command);
+  }
+});

@@ -133,10 +133,11 @@ class NotACheckout(InvalidConfig):
     """The workspace directory itself read as a checkout (v0.22.1 S1): no module manifest, no oasis-checkout.toml, and
     a file of several sections, or of one section with a checkout found below it and no git work tree of its own
     (L3; checkout_series). Its message names the checkouts found below it (checkouts_below); message()
-    gives it with the command to run there (oasis setup names setup --plan)."""
+    gives it with the command to run there (oasis setup names setup --plan). version is that of a workspace_version 1
+    or 2 file (v0.22.2 S1; workspace_folder), whose message names the plan of its conversion in the checkout."""
 
-    def __init__(self, root: Path, workspace: Path, checkouts: list[Path]):
-        self.root, self.workspace, self.checkouts = root, workspace, checkouts
+    def __init__(self, root: Path, workspace: Path, checkouts: list[Path], version: int | None = None):
+        self.root, self.workspace, self.checkouts, self.version = root, workspace, checkouts, version
         super().__init__(self.message())
 
     @property
@@ -145,17 +146,27 @@ class NotACheckout(InvalidConfig):
         return self.checkouts[0] if self.checkouts else '/path/to/a/checkout'
 
     def message(self, command: str | None = None) -> str:
-        example, program = self.example, program_name()
+        example, program, version = self.example, program_name(), ''
         if command:
             advice = (f'run {command.split()[0]} from a checkout of that workspace: cd {example} && {program} '
                       f'{command}')
+        elif self.version in CONVERTED_VERSIONS:
+            version = (f', and {self.workspace} is workspace_version {self.version} (oasis reads only workspace_version '
+                       f'{SECTIONS_ONLY_VERSION})')
+            advice = (f'run setup from a checkout of that workspace to see its conversion (then setup --apply there): '
+                      f'cd {example} && {program} {CONVERSION_PLAN}')
         else:
             advice = f'run {program} from a checkout of that workspace (cd {example} first)'
         found = 'no checkout found below it'
         if self.checkouts:
             found = ('checkouts found below it: ' + ', '.join(map(str, self.checkouts[:CHECKOUTS_SHOWN]))
                      + (' and more' if len(self.checkouts) > CHECKOUTS_SHOWN else ''))
-        return f'{self.root} is the workspace directory of {self.workspace}, not a checkout of it: {advice}; {found}.'
+        return (f'{self.root} is the workspace directory of {self.workspace}, not a checkout of it{version}: {advice}; '
+                f'{found}.')
+
+
+# What a workspace_version 1 or 2 file's refusals say to run to see its conversion (converted_refusal, NotACheckout).
+CONVERSION_PLAN = 'setup --plan'
 
 
 # What NotACheckout looks through below the workspace directory, breadth first: so many levels, at most so many
@@ -194,6 +205,30 @@ def checkouts_below(directory: Path, addons: list[str]) -> list[Path]:
     return found
 
 
+def workspace_folder(root: Path, workspace: Path, tables: dict[str, dict], version: int | None = None) -> None:
+    """Raise NotACheckout when root is the workspace directory of workspace and no checkout of it (v0.22.1 S1, L3):
+    root is the directory of the file, has no oasis-checkout.toml and no module manifest in the addons paths of tables
+    (one table per series: a version 3 file's sections, or what a version 1 or 2 file gives each series, as its
+    conversion writes them), and either several series or, with one, a checkout found below it and no git work tree
+    of its own (a clone holding its workspace file, even with no module yet, and a folder with no checkout below it
+    stay checkouts). version is that of a version 1 or 2 file (NotACheckout names its conversion, v0.22.2 S1)."""
+    if not folder_candidate(root, workspace):
+        return
+    addons = list(dict.fromkeys(item for table in tables.values() if valid_addons_paths(table.get('addons_paths'))
+                                for item in table['addons_paths']))
+    if has_manifest(root, addons):
+        return
+    several = len(tables) > 1
+    checkouts = checkouts_below(root, addons) if several or not os.path.lexists(root / '.git') else []
+    if several or (checkouts and not git_top_level(root)):
+        raise NotACheckout(root, workspace, checkouts, version)
+
+
+def folder_candidate(root: Path, workspace: Path) -> bool:
+    """workspace_folder's cheap first test: root is the directory of workspace and has no oasis-checkout.toml."""
+    return root == workspace.parent and not os.path.lexists(root / CHECKOUT_NAME)
+
+
 def inside_addons(root: Path, addons: list[str]) -> list[str]:
     """The addons paths (relative to root) that resolve inside root."""
     top = root.resolve()
@@ -226,8 +261,8 @@ class ConvertedVersion(InvalidConfig):
 
 def converted_refusal(workspace: Path, version: int, root: Path | None = None) -> ConvertedVersion:
     """The refusal of a workspace_version 1 or 2 file, naming the plan of its conversion (of root's when given)."""
-    plan = (f'run {program_name()} --project {root} setup --plan' if root is not None
-            else f'run {program_name()} setup --plan in a checkout that reads it')
+    plan = (f'run {program_name()} --project {root} {CONVERSION_PLAN}' if root is not None
+            else f'run {program_name()} {CONVERSION_PLAN} in a checkout that reads it')
     return ConvertedVersion(f'{workspace} is workspace_version {version}; oasis reads only workspace_version '
                             f'{SECTIONS_ONLY_VERSION}: {plan} to see its conversion, then setup --apply.')
 
@@ -754,16 +789,9 @@ def checkout_series(root: Path, document: dict, workspace: Path, declared) -> tu
         tables = series_sections(document, workspace) if version3 else {}
         sections = list(tables)
         path = root / CHECKOUT_NAME
-        if version3 and not detected and root == workspace.parent and not os.path.lexists(path):
-            addons = list(dict.fromkeys(item for table in tables.values() for item in table['addons_paths']))
-            if not has_manifest(root, addons):
-                # v0.22.1 S1: the workspace directory itself, not a checkout of it. With one section (L3) only when it
-                # is no checkout of its own either: not a git top level (a clone holding its workspace file, even with
-                # no module yet), and a checkout found below it (a folder with none is read as a checkout, as before).
-                several = len(sections) > 1
-                checkouts = checkouts_below(root, addons) if several or not os.path.lexists(root / '.git') else []
-                if several or (checkouts and not git_top_level(root)):
-                    raise NotACheckout(root, workspace, checkouts)
+        if version3 and not detected:
+            # v0.22.1 S1: the workspace directory itself, not a checkout of it.
+            workspace_folder(root, workspace, tables)
         if version3 and not detected and len(sections) > 1:
             raise InvalidConfig(f'{root} declares no Odoo series (no odoo_version in {path}, no module manifest of a '
                                 f'configured series) and {workspace} configures several: {", ".join(sections)}; '
@@ -844,6 +872,13 @@ def layered_configuration(root: Path, planned: dict | None = None,
     # oasis reads only workspace_version 3 (v0.22.0 T8): setup converts an older file, reading it itself (a planned
     # document is setup's own).
     if planned is None and document['workspace_version'] in CONVERTED_VERSIONS:
+        # v0.22.2 S1: the workspace directory itself (its series as the conversion writes them) names a checkout below
+        # it, where setup converts the file; a checkout gets the refusal naming itself, whatever the file's series
+        # table (built only for the folder).
+        if folder_candidate(root, workspace):
+            workspace_folder(root, workspace, {series: series_tooling(document, workspace, series)
+                                               for series in declared_series(document, workspace)},
+                             document['workspace_version'])
         raise converted_refusal(workspace, document['workspace_version'], root)
     series, series_from = checkout_series(root, document, workspace, checkout.get('odoo_version', MISSING))
     document, name = series_document(document, workspace, selected, series)

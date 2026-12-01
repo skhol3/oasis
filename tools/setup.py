@@ -1529,7 +1529,10 @@ def version3_series_plan(root: Path, options: dict, questions: Questions, worksp
     questions.lines.append(f'workspace: {workspace} (existing, workspace_version 3)')
     questions.infer('workspace', base, 'existing')
     questions.infer('series', series, origin)
-    exceptions = section_options(root, workspace, options, VERSION3_SERIES_OPTIONS)
+    # v0.22.2 S2: --series naming the checkout's own series is taken (the plan is the plain one); another is refused
+    # by section_options, as before.
+    allowed = (*VERSION3_SERIES_OPTIONS, '--series') if options.get('--series') == series else VERSION3_SERIES_OPTIONS
+    exceptions = section_options(root, workspace, options, allowed)
     layout = f'{LAYOUT}/' if base == root else ''
     community, enterprise, source_origin, paths = version3_section(root, series, options, questions, base, layout)
     exceptions += section_exceptions(questions, root, series, workspace, paths['addons_paths'], exceptions)

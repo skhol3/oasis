@@ -266,7 +266,8 @@ An example, formatted:
   answer a new configuration (`--series`, `--name`, `--workspace` but for the move above, the source options,
   `--environment`, `--exception`) are then refused (`<option>: <checkout> is already configured
   by <file>; setup only fills what is missing.`). A checkout of another series than the file configures gets a
-  section instead ([Another Odoo series](#another-odoo-series)); `--exception` applies only to a new section, and
+  section instead ([Another Odoo series](#another-odoo-series)), where `--series` may name that series;
+  `--exception` applies only to a new section, and
   without a workspace file it is refused (`--exception: <checkout> has no workspace file; it only applies when
   setup adds a [series."<x.y>"] section to one.`). A version 1 or 2 file gets its
   [conversion](#converting-to-workspace_version-3), the only plan setup offers for it (v0.22.0).
@@ -319,7 +320,10 @@ that series' files, next to the other series and without touching them. A versio
   <module> declares Odoo 16.0 (version 16.0.2.0.2 in <manifest>), but <checkout> is an Odoo 15.0
   checkout: pass --exception <module> to list it in series_exceptions under [series."15.0"], or set its
   version to 15.0.x.y.z if it is an Odoo 15.0 module.`
-- `--series`, `--name` and `--workspace` are refused.
+- `--name` and `--workspace` are refused, and so is a `--series` other than the checkout's series. Since v0.22.2
+  `--series <x.y>` naming the checkout's own series is taken: the plan is the one plain `setup --plan` gives (it
+  said `--series: <checkout> is already configured by <file>; setup only fills what is missing.` before). In a
+  checkout of a series that already has a section, `--series` keeps that refusal.
 - The workspace file: `add [series."<x.y>"] to <file>:` shows the section, appended after a one-line
   comment; nothing else in the file changes. The result is checked before anything is written: it must parse to
   the same document plus the section, pass the workspace checks, and give every series it configured the same
@@ -485,7 +489,14 @@ the folder and no git work tree of its own) setup stops (exit 2, nothing changed
 workspace directory of <file>, not a checkout of it: run setup from a checkout of that workspace: cd <checkout> &&
 oasis setup --plan; checkouts found below it: <up to three> [and more].` (or
 `... cd /path/to/a/checkout && oasis setup --plan; no checkout found below it.`); see
-[The checkout's series](workspace-file.md#the-checkouts-series).
+[The checkout's series](workspace-file.md#the-checkouts-series). Since v0.22.2 every other command run there
+(`doctor`, `status --json`, the tools) names that checkout too, instead of the folder: `<dir> is the workspace
+directory of <file>, not a checkout of it, and <file> is workspace_version <v> (oasis reads only
+workspace_version 3): run setup from a checkout of that workspace to see its conversion (then setup --apply
+there): cd <checkout> && oasis setup --plan; checkouts found below it: ...`, with doctor's `fix: cd <checkout> &&
+oasis setup --plan` and the `next` of `status --json` `oasis --project <checkout> setup --plan --json`. Run from a
+checkout, the refusal still names that checkout: `run oasis --project <checkout> setup --plan to see its
+conversion, then setup --apply.`
 
 - The file is rewritten whole, its mode kept and its comments not kept: `workspace_version = 3`, `[tooling]`
   with only `agent_destructive` (when set), `[development]`, named `[environments]` (only their `path`) and

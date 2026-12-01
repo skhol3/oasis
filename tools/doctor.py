@@ -493,7 +493,10 @@ def configuration_fix(config, root: Path, message: str, error: Exception | None 
     names."""
     program = config.program_name()
     if isinstance(error, config.NotACheckout):
-        # v0.22.1 S1: the workspace directory itself; doctor runs in a checkout of it.
+        # v0.22.1 S1: the workspace directory itself; doctor runs in a checkout of it, and the conversion of a
+        # workspace_version 1 or 2 file is setup's plan there (v0.22.2 S1).
+        if error.version in config.CONVERTED_VERSIONS:
+            return f'cd {error.example} && {program} {config.CONVERSION_PLAN}'
         return f'cd {error.example} && {program} doctor'
     if isinstance(error, config.ConvertedVersion):
         # v0.22.0 T8: the conversion of a workspace_version 1 or 2 file is setup's plan for it.

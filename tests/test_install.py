@@ -305,6 +305,94 @@ class InstallTest(unittest.TestCase):
         shown = subprocess.run([str(entry), 'doctor'], capture_output=True, text=True)
         self.assertEqual((shown.returncode, shown.stdout), (0, 'oasis doctor\n'))
 
+    # -- a machine without ~/.agents/skills, and the state directory (v0.22.2 S4) ------------------------------------
+
+    def test_the_default_target_creates_its_missing_parent(self):
+        # v0.22.2 S4 (field: "install.sh: target parent does not exist: <HOME>/.agents/skills" on a new machine).
+        repo = self.fixture_repo()
+        home = self.scratch / 'home'
+        home.mkdir()
+        result = subprocess.run([str(repo / 'install.sh')], capture_output=True, text=True,
+                                env=dict(self.env, HOME=str(home)), cwd=self.scratch)
+        skills = home / '.agents/skills'
+        self.assertEqual((result.returncode, result.stdout, result.stderr),
+                         (0, self.installed_line(repo, skills / 'oasis'), ''))
+        self.assertEqual(sorted(p.name for p in skills.iterdir()), ['oasis'])
+        self.assertEqual(json.loads((skills / 'oasis/.oasis-install.json').read_text())['version'], '1.2.3')
+
+    def test_an_explicit_target_keeps_requiring_its_parent(self):
+        # v0.22.2 S4: only the default target gets its parent created; --target naming the same path does not.
+        repo = self.fixture_repo()
+        home = self.scratch / 'home'
+        home.mkdir()
+        skills = home / '.agents/skills'
+        result = subprocess.run([str(repo / 'install.sh'), '--target', str(skills / 'oasis')], capture_output=True,
+                                text=True, env=dict(self.env, HOME=str(home)), cwd=self.scratch)
+        self.assertEqual((result.returncode, result.stdout, result.stderr),
+                         (1, '', f'install.sh: target parent does not exist: {skills}\n'))
+        self.assertFalse((home / '.agents').exists())
+
+    def test_a_refused_default_install_creates_no_parent(self):
+        # v0.22.2 L2: the default target's parent is created only after every check that can refuse the install.
+        unborn = self.scratch / 'unborn'
+        unborn.mkdir()
+        (unborn / 'install.sh').write_bytes(INSTALL.read_bytes())
+        subprocess.run(['git', '-C', str(unborn), 'init', '-q'], check=True)
+        home = self.scratch / 'home'
+        home.mkdir()
+        repo = self.fixture_repo()
+        cases = ((unborn, home, 'install.sh: repository has no commit to install\n'),
+                 (repo, repo, 'install.sh: target overlaps the repository: '
+                              f'{os.path.realpath(repo)}/.agents/skills/oasis\n'))
+        for source, home, error in cases:
+            with self.subTest(home=home):
+                result = subprocess.run(['bash', str(source / 'install.sh')], capture_output=True, text=True,
+                                        env=dict(self.env, HOME=str(home)), cwd=self.scratch)
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (1, '', error))
+                self.assertFalse((home / '.agents').exists())
+                self.assertFalse(self.state.exists())
+
+    def test_a_target_parent_that_cannot_be_created_is_refused_and_nothing_changes(self):
+        # v0.22.2 L2: ~/.agents is a regular file: the default target's parent cannot be created.
+        repo = self.fixture_repo()
+        home = self.scratch / 'home'
+        home.mkdir()
+        (home / '.agents').write_text('not a directory\n')
+        result = subprocess.run([str(repo / 'install.sh')], capture_output=True, text=True,
+                                env=dict(self.env, HOME=str(home)), cwd=self.scratch)
+        self.assertEqual((result.returncode, result.stdout), (1, ''))
+        self.assertTrue(result.stderr.endswith(f'install.sh: could not create the target parent: '
+                                               f'{home}/.agents/skills\n'), result.stderr)
+        self.assertEqual((home / '.agents').read_text(), 'not a directory\n')
+        self.assertEqual(sorted(path.name for path in home.iterdir()), ['.agents'])
+        self.assertFalse(self.state.exists())
+
+    def test_staging_and_backups_follow_the_state_directory(self):
+        # v0.22.2 S4 (docs/install.md): OASIS_STATE_DIR, else $XDG_STATE_HOME/oasis, else ~/.local/state/oasis; a
+        # scratch HOME alone does not move them when XDG_STATE_HOME is set. Every one is scratch here.
+        repo = self.fixture_repo()
+        home = self.scratch / 'home'
+        base = {key: value for key, value in self.env.items() if key not in ('OASIS_STATE_DIR', 'XDG_STATE_HOME')}
+        cases = (('xdg', {'XDG_STATE_HOME': str(self.scratch / 'xdg-state')}, self.scratch / 'xdg-state/oasis'),
+                 ('oasis', {'XDG_STATE_HOME': str(self.scratch / 'xdg-state'),
+                            'OASIS_STATE_DIR': str(self.scratch / 'oasis-state')}, self.scratch / 'oasis-state'),
+                 ('home', {}, home / '.local/state/oasis'))
+        for name, extra, state in cases:
+            with self.subTest(state=name):
+                target = self.scratch / name / 'oasis'
+                target.mkdir(parents=True)
+                (target / 'stale.txt').write_text(name)
+                result = subprocess.run([str(repo / 'install.sh'), '--target', str(target)], capture_output=True,
+                                        text=True, env=dict(base, HOME=str(home), **extra), cwd=self.scratch)
+                self.assertEqual((result.returncode, result.stderr), (0, ''))
+                backups = list((state / 'backups').iterdir())
+                self.assertEqual([path.name.startswith('oasis-') for path in backups], [True])
+                self.assertEqual((backups[0] / 'stale.txt').read_text(), name)
+                self.assertEqual(result.stdout.splitlines()[1], f'previous install kept in {backups[0]}')
+                self.assertEqual(list((state / 'staging').iterdir()), [])
+                self.assertEqual((home / '.local').exists(), name == 'home')
+                shutil.rmtree(state)
+
     def test_refuses_target_inside_repository(self):
         inside = ROOT / 'tmp-install-target'
         result = self.run_install('--target', str(inside))
