@@ -1,6 +1,6 @@
 {
   "name": "oasis",
-  "version": "0.22.1",
+  "version": "0.22.2",
   "private": true,
   "license": "Apache-2.0",
   "description": "Odoo layer for Gentle Shell (Pi): guarded oasis tools with compact, token-saving output.",

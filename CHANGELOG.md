@@ -9,6 +9,8 @@ names) may still change in a minor release; every such change is listed here und
 
 ## [Unreleased]
 
+## [0.22.2] - 2026-12-01
+
 ### Fixed
 
 - `status --json` in the folder of a version 1 or 2 file with no checkout below it names
@@ -1693,7 +1695,8 @@ First tagged release: one project checkout per Odoo project.
 - The bash guard is a guard rail, not a sandbox: piping into a shell, scripts and `ssh` are
   not detected.
 
-[Unreleased]: https://github.com/skhol3/oasis/compare/v0.22.1...HEAD
+[Unreleased]: https://github.com/skhol3/oasis/compare/v0.22.2...HEAD
+[0.22.2]: https://github.com/skhol3/oasis/releases/tag/v0.22.2
 [0.22.1]: https://github.com/skhol3/oasis/releases/tag/v0.22.1
 [0.22.0]: https://github.com/skhol3/oasis/releases/tag/v0.22.0
 [0.21.0]: https://github.com/skhol3/oasis/releases/tag/v0.21.0
