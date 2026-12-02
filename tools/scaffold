@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# Creates a module with Odoo's own template (v0.24.0 S4): `odoo-bin scaffold <name> <addons path>` run by the
+# environment's Python, in one of the checkout's addons_paths, then the template's `version` becomes
+# <series>.1.0.0 (tools/scaffold.py checks the arguments and edits the manifest). Tier A in the agent policy
+# (tools/policy.py). Every refusal comes before anything is written or run; a failed or interrupted odoo-bin run
+# removes the module directory this run created, and nothing else.
+set -Eeuo pipefail
+source "$(dirname "$0")/oasis_env.sh"
+usage() {
+  printf 'Usage: %s scaffold <name> [--path <addons path>]\n' "$(usage_name)"
+}
+if [[ "${1:-}" == --help && $# -eq 1 ]]; then
+  usage
+  printf "Creates the module <name> with Odoo's own template (odoo-bin scaffold, run by the\n"
+  printf "environment's Python) in an addons path of this checkout, then sets its version in\n"
+  printf '__manifest__.py to <series>.1.0.0 (the template writes 0.1); nothing else of the template\n'
+  printf 'is changed.\n'
+  printf '%s\n' '--path is needed only when the checkout has several addons paths and must be one of them; a'
+  printf 'relative path resolves from the checkout root.\n'
+  printf 'Refused (exit 2, nothing written or run): a name that does not match ^[a-z][a-z0-9_]*$, a name\n'
+  printf 'that already exists in the addons path, a --path that is not an addons path of this checkout, no\n'
+  printf '%s\n' '--path with several addons paths, and an addons path that is not a directory.'
+  printf "When odoo-bin fails, the module directory it was writing is removed and the exit code is odoo-bin's.\n"
+  exit 0
+fi
+source "$(dirname "$0")/common.sh"
+name=
+name_set=false
+path=
+path_set=false
+usage_error=false
+arguments=("$@")
+for (( index = 0; index < ${#arguments[@]}; index++ )); do
+  argument=${arguments[index]}
+  case $argument in
+    --path)
+      "$path_set" && usage_error=true
+      path_set=true
+      index=$(( index + 1 ))
+      path=${arguments[index]:-}
+      [[ -n "$path" ]] || usage_error=true ;;
+    -*) usage_error=true ;;
+    *)
+      "$name_set" && usage_error=true
+      name_set=true
+      name=$argument ;;
+  esac
+done
+if "$usage_error" || ! "$name_set" || [[ -z "$name" ]]; then
+  usage >&2
+  exit 2
+fi
+roots=()
+while IFS= read -r root; do roots+=("$root"); done <<< "$ADDON_ROOTS"
+addons=$(python3 -I -B "$(dirname "$0")/scaffold.py" target "$PROJECT_ROOT" "$name" "$path_set" "$path" \
+  "${roots[@]}")
+module=$addons/$name
+version=$ODOO_VERSION.1.0.0
+require_runtime
+# From here the module directory, when there is one, is this run's: the checks above refused an existing one.
+remove_module() {
+  if [[ -e "$module" || -L "$module" ]]; then
+    rm -rf -- "$module"
+    printf 'removed %s' "$module"
+  else
+    printf 'nothing was created'
+  fi
+}
+interrupted() {
+  trap '' INT TERM HUP
+  printf 'Interrupted: %s.\n' "$(remove_module)" >&2
+  exit "$1"
+}
+trap 'interrupted 130' INT
+trap 'interrupted 143' TERM
+trap 'interrupted 129' HUP
+status=0
+"$PYTHON" "$ODOO_BIN" scaffold "$name" "$addons" </dev/null || status=$?
+if (( status != 0 )); then
+  trap '' INT TERM HUP
+  printf 'odoo-bin scaffold failed (exit %s); %s.\n' "$status" "$(remove_module)" >&2
+  exit "$status"
+fi
+if ! python3 -I -B "$(dirname "$0")/scaffold.py" version "$module/__manifest__.py" "$version"; then
+  trap '' INT TERM HUP
+  printf "Cannot set the version in %s: it has no single 'version' entry; %s.\n" \
+    "$module/__manifest__.py" "$(remove_module)" >&2
+  exit 1
+fi
+trap - INT TERM HUP
+printf 'Module created: %s (version %s)\n' "$module" "$version"
