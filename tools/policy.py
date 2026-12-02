@@ -90,6 +90,10 @@ OPERATIONS = (
      'oasis --project /p gc --apply --trash'),
     ('drop-database', 'B', 'oasis', 'takes a database (and its filestore) out of use; only trash restore brings it back',
      'oasis --project /p drop-database cc_dev_x'),
+    ('adopt-database', 'B', 'oasis',
+     "renames a database made before oasis, outside every known checkout's namespace, and its filestore into this "
+     "checkout's namespace (without --confirm it prints the plan); whatever used the old name no longer finds it",
+     'oasis --project /p adopt-database cc15_dev_x --confirm cc15_dev_x'),
     ('recreate-postgres-volume', 'B', 'oasis',
      'runs docker compose down -v for the compose project (-p), which removes its containers and networks, '
      'every named volume of its compose file and every anonymous volume of its containers (every database of its '
@@ -121,7 +125,8 @@ KEYS = ('operation', 'tier', 'kind', 'reason', 'example')
 CONFIRM = {'drop-database': 'database name', 'gc --apply --trash': 'project root',
            'worktree-init': 'worktree path',
            'recreate-postgres-volume': 'compose project',
-           'create-database': 'database name'}
+           'create-database': 'database name',
+           'adopt-database': 'old database name'}
 
 
 def operations() -> list[dict]:

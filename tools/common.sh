@@ -399,22 +399,89 @@ for line in sys.stdin:
 managed_database_session_count() {
   local database=$1
   require_namespace_database_name "$database"
-  wait_for_database >/dev/null
-  database_psql -Atqc "SELECT count(*) FROM pg_stat_activity WHERE datname = '$database' AND pid <> pg_backend_pid()"
+  database_session_count "$database"
 }
 
 terminate_managed_database_sessions() {
   local database=$1
   require_namespace_database_name "$database"
-  wait_for_database >/dev/null
-  database_psql -Atqc "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '$database' AND pid <> pg_backend_pid()" >/dev/null
+  terminate_database_sessions "$database"
 }
 
 # The size of an existing database in bytes (pg_database_size).
 database_size() {
   local database=$1
   require_namespace_database_name "$database"
+  any_database_size "$database"
+}
+
+# The queries behind the three helpers above, for a name its caller already checked: they check only that it is
+# safe to quote (require_database_name). The managed_* helpers and database_size check the namespace first;
+# adopt-database checks require_adoptable_database_name.
+database_session_count() {
+  local database=$1
+  require_database_name "$database" || return $?
+  wait_for_database >/dev/null
+  database_psql -Atqc "SELECT count(*) FROM pg_stat_activity WHERE datname = '$database' AND pid <> pg_backend_pid()"
+}
+
+terminate_database_sessions() {
+  local database=$1
+  require_database_name "$database" || return $?
+  wait_for_database >/dev/null
+  database_psql -Atqc "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '$database' AND pid <> pg_backend_pid()" >/dev/null
+}
+
+any_database_size() {
+  local database=$1
+  require_database_name "$database" || return $?
   database_psql -Atqc "SELECT pg_database_size('$database')"
+}
+
+# adopt-database (v0.23.0 S4) renames a database made before oasis into this checkout's namespace.
+# tools/adopt_database.py already refused PostgreSQL's system names, trash names, other series' prefixes and the
+# namespaces of every checkout it knows; these helpers check again that the name is safe to quote, is no trash name and
+# lies outside this checkout's namespace.
+require_adoptable_database_name() {
+  local database=${1:-}
+  require_database_name "$database" || return $?
+  if is_trash_database_name "$database" || require_namespace_database_name "$database" 2>/dev/null; then
+    printf 'Not a database to adopt: %s\n' "$database" >&2
+    return 2
+  fi
+}
+
+# `t` when the database is a template or the database the service's psql connects to (the maintenance database),
+# else `f`; nothing when it does not exist.
+adoptable_database_reserved() {
+  local database=$1
+  require_adoptable_database_name "$database" || return $?
+  wait_for_database >/dev/null
+  database_psql -Atqc "SELECT datistemplate OR datname = current_database() FROM pg_database WHERE datname = '$database'"
+}
+
+adoptable_database_session_count() {
+  require_adoptable_database_name "$1" || return $?
+  database_session_count "$1"
+}
+
+terminate_adoptable_database_sessions() {
+  require_adoptable_database_name "$1" || return $?
+  terminate_database_sessions "$1"
+}
+
+adoptable_database_size() {
+  require_adoptable_database_name "$1" || return $?
+  any_database_size "$1"
+}
+
+# Renames the database to adopt to a managed name of this checkout; its comment stays. PostgreSQL refuses to rename a
+# database with open sessions or onto an existing name.
+adopt_database_rename() {
+  local from=$1 to=$2
+  require_adoptable_database_name "$from" || return $?
+  require_managed_database_name "$to" || return $?
+  rename_database "$from" "$to"
 }
 
 # The comment of a trash database: `oasis-trash original=<name>` names the database it was.
@@ -446,8 +513,15 @@ rename_managed_database() {
     require_managed_database_name "$to"
     comment=NULL
   fi
+  rename_database "$from" "$to" "COMMENT ON DATABASE \"$to\" IS $comment"
+}
+
+# ALTER DATABASE <from> RENAME TO <to>, then the optional statement in the same statement list (one transaction); the
+# callers checked both names (rename_managed_database, adopt_database_rename).
+rename_database() {
+  local from=$1 to=$2 after=${3:-}
   wait_for_database >/dev/null
-  database_psql -v ON_ERROR_STOP=1 -qc "ALTER DATABASE \"$from\" RENAME TO \"$to\"; COMMENT ON DATABASE \"$to\" IS $comment" >/dev/null
+  database_psql -v ON_ERROR_STOP=1 -qc "ALTER DATABASE \"$from\" RENAME TO \"$to\"${after:+; $after}" >/dev/null
 }
 
 # Closes a trash database's sessions and drops it (gc --apply --trash); prints nothing.

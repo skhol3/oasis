@@ -100,6 +100,58 @@ A database is created only when the user asks for one, and the user chooses what
 
 `list-databases` prints the databases of the current checkout, one name per line in name order, and nothing when there are none; it takes no arguments (exit 2 with its usage). It starts the database service like the other database commands. The menu's database choices (terminal and Gentle Shell panel) come from it. The namespace is the one `gc` uses (see [Disposable test databases](disposable-test-databases.md#cleaning-up-after-interrupted-runs)): in a checkout with a slug (a linked worktree, or a configured `checkout_slug`) only `<dev_prefix><slug>_<name>` and `<test_prefix><slug>_<name>`; in the main checkout (or a project outside git) every name under both prefixes except the namespaces of its existing linked worktrees, from `git worktree list`. The databases of a removed worktree are listed again by the checkout whose namespace holds them, usually the main checkout. PostgreSQL is asked only for the names under the two prefixes (their `_` escaped in `LIKE`); the slugs are compared outside SQL. [Trash](trash.md) entries are listed like any other name of the namespace, as before; a bare prefix (`<dev_prefix>` alone) is not a managed name and is not listed.
 
+## Adopting a database made before oasis
+
+```bash
+~/.agents/skills/oasis/oasis --project /absolute/project adopt-database <old> [<new name or suffix>] [--terminate] --confirm <old>
+```
+
+Since v0.23.0, `adopt-database` renames a database created before oasis knew this checkout (for example
+`cc15_dev_facturacion`, made before the checkout got the slug `fact`) into the name oasis expects
+(`cc15_dev_fact_facturacion`), and moves its filestore `<data_dir>/filestore/<old>` to `<data_dir>/filestore/<new>`
+with it, the way `drop-database` moves one to the [trash](trash.md). It is Tier B in the
+[agent contract](agent-contract.md): without `--confirm <old>` (the old name, exactly) it prints the plan, changes
+nothing, exits 2 and names the exact command, with the new name written out:
+
+```text
+database=cc15_dev_facturacion
+size=7.6MB
+sessions=0
+filestore=/srv/project/data/filestore/cc15_dev_facturacion
+new=cc15_dev_fact_facturacion
+ERROR: adopt-database renames cc15_dev_facturacion and its filestore to cc15_dev_fact_facturacion (Tier B: it needs explicit confirmation); nothing changed. Run: oasis --project /srv/project adopt-database cc15_dev_facturacion cc15_dev_fact_facturacion --confirm cc15_dev_facturacion
+```
+
+The new name is this checkout's dev or test namespace (`<prefix>[<slug>_]`) and a suffix:
+
+- Without a second argument, the suffix is the old name's tail after its first `_dev_` or `_test_` part (or a
+  leading `dev_` or `test_`), which also chooses the prefix: `cc15_test_x` becomes `cc15_test_fact_x`,
+  `legacy_dev_shop` becomes `cc15_dev_fact_shop`. An old name with no such part followed by a name (`shop15`) is
+  refused: `Cannot derive the new name of shop15: ...; give the new name or its suffix after it.`
+- A second argument that starts with this checkout's dev or test namespace is the whole new name
+  (`cc15_test_fact_kept`); any other is the suffix, under the prefix the old name's part chooses (dev when it has
+  none): `adopt-database shop15 shop` gives `cc15_dev_fact_shop`.
+
+The new name passes the database name guards of every command (prefix and slug, 63 bytes, no trash or disposable-run
+suffix) and must not exist (`Database already exists: <new>`). The old name must exist (`Database does not exist:
+<old>`) and is refused (`Refusing to adopt <old>: <reason>`) when it is:
+
+- a database of this checkout already, or of another checkout oasis knows: the checkouts of this repository
+  (`git worktree list`, the namespaces `gc` and the trash use), the main checkout without a slug included (it owns
+  every `<prefix><name>` outside its worktrees' namespaces). Checkouts of other repositories of the workspace are not
+  known: the plan names the old database before anything changes;
+- under the dev or test prefix of another series of the workspace (`cc_dev_<name> is the database prefix of series
+  19.0.`);
+- a trash name (`_trash_<YYYYMMDD>_<HHMMSS>`; `trash restore` brings one back);
+- `postgres`, `template0`, `template1`, a template database or the database the service's `psql` connects to.
+
+Every refusal exits 2 and changes nothing, and so does a filestore that cannot move (as for `drop-database`: not a
+directory, or the new path taken). Open sessions refuse it after the plan (`Refusing to adopt database with <n> active
+session(s): <old>`, exit 3) unless `--terminate` closes them, after the confirmation. The filestore moves first;
+when the rename fails it moves back (`Cannot adopt <old>; nothing changed.`, exit 1, or, when it cannot move back,
+`Cannot adopt <old>; its filestore stays at the path of <new>.`). The rename keeps the database's comment. On
+success it prints `Database adopted: <old> -> <new>`; `list-databases` lists it from then on.
+
 ## Optional native demo loading
 
 ```bash
