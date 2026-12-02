@@ -4,9 +4,10 @@
 # (test_prefix), the module, the demo data, the language (--lang, en_US without it) and the company's country
 # (--country, none without it). tools/dev_users.py: the administrator keeps Odoo's default password or the env
 # file's ODOO_ADMIN_PASSWORD (v0.20.0 S7); no password file (S8); the accounts of the series' own
-# [series."<x.y>".development], else of [development] (v0.23.0 S3, config.development). Tier B in the agent policy (tools/policy.py,
-# v0.20.0 S5): it creates it only with --confirm <database>, the database it names; without it, or with another
-# name, it refuses (exit 2) naming the exact command once the configuration is checked, and nothing changes.
+# [series."<x.y>".development], else of [development] (v0.23.0 S3, config.development). Tier B in the agent policy
+# (tools/policy.py, v0.20.0 S5): it creates it only with --confirm <database>, the database it names; without it, or
+# with another name, it refuses (exit 2) naming the exact command once the configuration is checked, and nothing
+# changes.
 # --dry-run prints what it would create and changes nothing. --plan (tools/database_plan.py, v0.20.0 S6, S12) asks
 # the name, the kind, the module, the demo data, the language and the country first. Named init-dev-database before
 # v0.20.0 (S12): that name is gone, with no alias.

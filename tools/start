@@ -44,6 +44,7 @@ set -Eeuo pipefail
 # create-database --plan (server_args.sh server_databases, require_existing_server_databases). Without a database from
 # any source (Odoo's database selector) nothing is checked; --print-command and Odoo's informational options never check.
 source "$(dirname "$0")/oasis_env.sh"
+source "$(dirname "$0")/server_args.sh"
 usage() {
   printf 'Usage: %s start [--print-command] [--detach] [odoo options]\n' "$(usage_name)"
 }
@@ -57,7 +58,8 @@ if [[ $# -eq 1 && ( $1 == --help || $1 == -h ) ]]; then
   printf 'must exist (create-database creates one). --stop-after-init runs a batch on free ports and\n'
   printf 'serves nothing. With --print-command as the first argument it only prints the odoo-bin\n'
   printf 'command line it would run (one shell-quoted line, exit 0): nothing is started.\n'
-  printf 'With --debug (port 5678) or --debug=<port> before the Odoo options it runs Odoo under debugpy,\n'
+  printf 'With --debug (port %s) or --debug=<port> before the Odoo options it runs Odoo under debugpy,\n' \
+    "$DEFAULT_DEBUG_PORT"
   printf 'listening on 127.0.0.1:<port>: Odoo starts once your editor attaches (VS Code, Zed:\n'
   printf 'docs/debugging.md). debugpy must be installed in the environment; oasis installs nothing.\n'
   printf 'With --detach it returns once debugpy listens and also prints debug=127.0.0.1:<port>.\n'
@@ -74,7 +76,7 @@ while (( $# > 0 )); do
   if [[ $1 == --detach ]] && ! "$detach"; then
     detach=true
   elif [[ $1 == --debug ]] && ! "$debug"; then
-    debug=true debug_port=5678
+    debug=true debug_port=$DEFAULT_DEBUG_PORT
   elif [[ $1 == --debug=* ]] && ! "$debug"; then
     debug=true debug_port=${1#--debug=}
   else
@@ -100,7 +102,6 @@ else
 fi
 # Guard every database odoo-bin would receive, including optparse's unambiguous
 # abbreviations of --database, before the database service is touched (tools/server_args.sh).
-source "$(dirname "$0")/server_args.sh"
 require_valid_debug_port
 parse_server_arguments "$@"
 odoo_config_arguments

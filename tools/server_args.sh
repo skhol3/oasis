@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Sourced by start and restart after common.sh; defines functions and constants (and the empty freed_ports) only.
+# Sourced by start and restart right after oasis_env.sh, before their help and options are read (DEFAULT_DEBUG_PORT);
+# defines functions and constants (and the empty freed_ports) only: the functions call common.sh's, which the scripts
+# source before they call them.
 # What both read from the Odoo options of a server, how they check and choose its ports and how
 # they print its command line, so restart refuses before it stops the running server whatever start
 # would refuse, and restart --print-command prints what start would exec.
@@ -207,6 +209,7 @@ require_debugpy() {
 # require_free_debug_port [<server port>...]: with debug, the debug port must be free on DEBUG_HOST (a port of
 # freed_ports counts as free, as for the HTTP port) and none of the given ports of the Odoo server; refuses with exit 2.
 require_free_debug_port() {
+  # probe reads $interface, the caller's (bash's dynamic scope): this local makes it probe DEBUG_HOST.
   local interface=$DEBUG_HOST given
   if ! "$debug"; then return; fi
   for given in "$@"; do

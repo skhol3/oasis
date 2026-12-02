@@ -589,6 +589,25 @@ class WorkspaceVersion3Tests(unittest.TestCase):
         self.assert_rejected(shop, prefix + 'use a table with administrator_login, and optional users and '
                                             'demo_modules.')
 
+    def test_demo_module_names_keep_the_rule_of_development(self):
+        # config.MODULE_NAME is the [A-Za-z0-9_]+ tools/dev_users.py checked demo_modules with before v0.23.0 (L3):
+        # ASCII letters, digits and _ in any order, nothing else; the same rule in a section's own table.
+        reason = 'demo_modules must be a list of distinct module names'
+        for name in ('stock', 'l10n_ar_edi', 'Sale_2', '0_module', '_', '9'):
+            with self.subTest(accepted=name):
+                self.assertIsNone(self.config.development_problem(
+                    {'administrator_login': 'admin15', 'demo_modules': [name]}))
+        for name in ('', 'stock-x', 'stock.x', 'stock x', 'stock\n', '../stock', 'stöck'):
+            with self.subTest(rejected=name):
+                self.assertEqual(self.config.development_problem(
+                    {'administrator_login': 'admin15', 'demo_modules': [name]}), reason)
+        shop = self.checkout('shop', checkout_file="odoo_version = '19.0'\n")
+        table = "\n[series.\"15.0\".development]\nadministrator_login = 'admin15'\ndemo_modules = ['{}']\n"
+        self.workspace.write_text(TWO + table.format('l10n_ar_0'))
+        self.config.configuration(shop)
+        self.workspace.write_text(TWO + table.format('stock-x'))
+        self.assert_rejected(shop, f'Invalid series."15.0".development in {self.workspace}: {reason}.')
+
     # -- workspace_document -------------------------------------------------------------------
 
     def test_workspace_document_without_a_series_reads_only_a_lone_section(self):

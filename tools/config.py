@@ -656,7 +656,7 @@ def series_sections(document: dict, workspace: Path) -> dict[str, dict]:
         # Every section's addons paths find the checkout's series (detected_series), whichever it uses.
         if version3 and not valid_addons_paths(table['addons_paths']):
             raise InvalidConfig(f'Invalid series.{shown(name)}.addons_paths in {workspace}: use a list of paths.')
-        label = f'series.{shown(name)}.development'
+        label = development_label(name)
         problem = development_problem(table['development'], label) if 'development' in table else None
         if problem:
             raise InvalidConfig(f'Invalid {label} in {workspace}: {problem}.')
@@ -699,6 +699,11 @@ def development_problem(table, name: str = 'development') -> str | None:
     return None
 
 
+def development_label(series: str) -> str:
+    """The name of a series' own development table in messages: series."<x.y>".development (v0.23.0 S3)."""
+    return f'series.{shown(series)}.development'
+
+
 def development(document: dict) -> tuple[object, str]:
     """(the development users create-database uses for the series of a configuration document (configuration()),
     the name of their table): the series' own [series."<x.y>".development] when its section has one (v0.23.0 S3),
@@ -707,7 +712,7 @@ def development(document: dict) -> tuple[object, str]:
     sections = document.get('series', {}) if document.get('workspace_version') == SECTIONS_ONLY_VERSION else {}
     section = sections.get(series) if isinstance(sections, dict) else None
     if isinstance(section, dict) and 'development' in section:
-        return section['development'], f'series.{json.dumps(series)}.development'
+        return section['development'], development_label(series)
     return document.get('development', MISSING), 'development'
 
 

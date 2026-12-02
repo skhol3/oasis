@@ -245,6 +245,26 @@ class StartDebugTests(menu.MenuFixture):
         self.assertTrue(result.stderr.startswith('debugpy is not installed in the environment '), result.stderr)
         self.assertEqual(self.record(), f'pid={pid} port={self.port}\n')
 
+    def test_restart_refuses_a_port_of_the_new_server_as_debug_port_before_it_stops(self):
+        # The new server's HTTP port, explicit or kept from the running server, is computed before that server is
+        # stopped: a debug port equal to it is refused then, and the server keeps running (v0.23.0 L3).
+        self.env['FAKE_SERVE'] = '1'
+        result = self.oasis('start', '--detach', '-d', 'cc_dev_coffee')
+        self.assertEqual((result.returncode, result.stderr), (0, ''))
+        pid = int(re.match(r'pid=(\d+) ', result.stdout).group(1))
+        self.addCleanup(self.kill, pid)
+        other = self.port + 1
+        for args, port in (((f'--debug={other}', f'--http-port={other}'), other),
+                           ((f'--debug={other}', '-p', str(other)), other),
+                           ((f'--debug={self.port}',), self.port)):
+            with self.subTest(args=args):
+                result = self.oasis('restart', *args)
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (2, '', (
+                    f'Debug port {port} is also a port of the Odoo server; pass another --debug=<port>.\n')))
+                self.assertEqual(self.record(), f'pid={pid} port={self.port}\n')
+                self.assertFalse(lifecycle.bindable(self.port))
+                self.assertEqual(len(self.odoo_lines()), 1)
+
     def test_a_server_without_debug_restarts_without_it(self):
         self.env['FAKE_SERVE'] = '1'
         result = self.oasis('start', '--detach', '-d', 'cc_dev_coffee')

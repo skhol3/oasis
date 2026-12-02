@@ -5,10 +5,10 @@ The administrator keeps Odoo's default password (admin), or ODOO_ADMIN_PASSWORD 
 ([tooling].env_file, the file of ODOO_DB_USER and ODOO_DB_PASSWORD) when it sets a non-empty one (v0.20.0 S7);
 it is never asked. The accounts are those of the series' own [series."<x.y>".development] when its section has one,
 else of the top-level [development] (v0.23.0 S3: the whole table, config.development). On a terminal each declared
-user's password is asked with the echo off; Enter at its first prompt generates it. Without a terminal every declared user's password is generated
-(token_urlsafe(24); v0.16.0 S2: no oasis workflow requires typing one). No password is written to a file or
-printed (v0.20.0 S8): the output says what each account's password is ("Odoo's default", "from <env file>
-ODOO_ADMIN_PASSWORD", typed, or generated and not stored), never a value.
+user's password is asked with the echo off; Enter at its first prompt generates it. Without a terminal every
+declared user's password is generated (token_urlsafe(24); v0.16.0 S2: no oasis workflow requires typing one). No
+password is written to a file or printed (v0.20.0 S8): the output says what each account's password is ("Odoo's
+default", "from <env file> ODOO_ADMIN_PASSWORD", typed, or generated and not stored), never a value.
 
 The language and the country of the new database (v0.20.0 S12: create-database's --lang and --country, what
 Odoo's database manager form asks) are checked against the lists the form shows, read from the Odoo source, before
