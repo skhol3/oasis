@@ -9,6 +9,80 @@ names) may still change in a minor release; every such change is listed here und
 
 ## [Unreleased]
 
+### Added
+
+- `oasis start --debug[=<port>]` runs this checkout's Odoo under debugpy, listening on `127.0.0.1:<port>` (5678
+  without a port) and waiting for an editor to attach: the environment's Python runs `-m debugpy --listen
+  127.0.0.1:<port> --wait-for-client <odoo-bin>` with the options and environment `start` uses without it (the
+  database account still reaches Odoo through the environment, never on the command line). It goes before the Odoo
+  options (anywhere else: `--debug must come before the Odoo options.`, exit 2); a foreground server prints `oasis
+  start: debugpy listens on 127.0.0.1:<port>; Odoo starts once your editor attaches (docs/debugging.md).` on stderr,
+  and `start --detach --debug` returns once debugpy listens, printing `pid=<pid> port=<port> log=<path>
+  debug=127.0.0.1:<port>`. Refused with exit 2 before anything starts: `Invalid debug port: <value>; pass --debug or
+  --debug=<port> (1-65535).`, `Debug port <port> is in use on 127.0.0.1; pass another --debug=<port> or stop what
+  uses it.`, `Debug port <port> is also a port of the Odoo server; pass another --debug=<port>.`, `--debug starts
+  Odoo; it cannot be combined with --help or --version.` and, when the environment's Python cannot import debugpy,
+  `debugpy is not installed in the environment <environment>; --debug runs Odoo under it and oasis installs
+  nothing: install it with your own tool, for example uv pip install --python <python> debugpy or <python> -m pip
+  install debugpy.` `restart` keeps it as it keeps `--dev` (a server running under debugpy restarts under it on the
+  same port, read from its command line), and `restart --debug[=<port>]` restarts the server under debugpy; every
+  debug refusal, a debug port that is the new server's HTTP or second port included, comes before the running server
+  is stopped. `start --help` and `restart --help` describe it; [Debugging Odoo with an editor](docs/debugging.md)
+  gives the attach configuration for VS Code and Zed.
+- `doctor --environment` has an optional `debugpy` line: `PASS debugpy=<version>` when the environment's Python
+  imports debugpy, else `WARN debugpy=missing` and `  fix: optional, only oasis start --debug needs it: install
+  debugpy into <environment> with your own tool, ...`. It never counts in `environment_failures` and oasis installs
+  nothing; without a usable environment there is no line.
+- `oasis odoo-shell <database> --script <file.py>` runs the file in Odoo's shell instead of reading stdin, with
+  `env`, `self`, `odoo`, `__name__ == '__main__'` and `__file__` (the file's absolute path; a traceback names its
+  lines), and the command's environment variables passed through. Its exit code is the script's: 0 when it ends, `n`
+  for `sys.exit(n)`, 1 with the traceback on stderr when it raises. Nothing is committed unless the script calls
+  `env.cr.commit()` (Odoo's shell rolls back the rest). A missing, directory or unreadable file exits 2 before
+  anything starts (`Script <file> does not exist.`, `Script <file> is a directory.`, `Script <file> is not
+  readable.`). Without `--script` the shell reads stdin as before, and `odoo-shell --help` describes both forms
+  ([The Odoo shell](docs/servers-and-ports.md#the-odoo-shell)).
+- Development users per series: a `[series."<x.y>"]` section may hold its own `[series."<x.y>".development]`
+  (`administrator_login`, optional `[[series."<x.y>".development.users]]` and `demo_modules`, the rules of
+  `[development]`). `create-database` (its `--dry-run` and `--plan` included) on a checkout of that series uses it
+  whole instead of the top-level `[development]`, which stays the table of the series without their own. `oasis
+  setup` never writes it. The workspace file checks it with the other keys, whichever series the checkout uses: a
+  mistake stops every command (exit 2) with `Invalid series."<x.y>".development in <file>: <reason>.`
+  ([Development users per series](docs/dev-database.md#development-users-per-series)).
+- `oasis adopt-database <old> [<new name or suffix>] [--terminate] --confirm <old>` (Tier B in `oasis policy
+  --json`; the Gentle Shell bash guard asks before it) renames a database created before oasis, outside every known
+  checkout's namespace (for example `cc15_dev_facturacion`), into this checkout's namespace
+  (`<prefix>[<slug>_]<suffix>`), and moves its filestore `<data_dir>/filestore/<old>` to the new name. Without a
+  second argument the suffix and the dev or test prefix come from the old name's `_dev_` or `_test_` part. Without
+  `--confirm <old>` it prints the plan (`database=`, `size=`, `sessions=`, `filestore=`, `new=`) and the exact
+  command, changes nothing and exits 2. Refused with exit 2 and nothing changed: `Database does not exist: <old>`,
+  `Database already exists: <new>`, `Cannot derive the new name of <old>: ...; give the new name or its suffix after
+  it.`, a new name the database name guards refuse, and `Refusing to adopt <old>: <reason>` for a database of this
+  or another checkout of the repository, a name under another series' prefix, a trash name, or a PostgreSQL system
+  or template database. Open sessions refuse it with exit 3 (`Refusing to adopt database with <n> active session(s):
+  <old>`) unless `--terminate` closes them. When the rename fails the filestore moves back (`Cannot adopt <old>;
+  nothing changed.`, exit 1; `Cannot adopt <old>; its filestore stays at the path of <new>.` when it cannot). On
+  success: `Database adopted: <old> -> <new>`
+  ([Adopting a database made before oasis](docs/dev-database.md#adopting-a-database-made-before-oasis)).
+
+### Changed
+
+- `odoo-shell`'s usage line is `Usage: <entry point> <database> [--script <file.py>]` (was `Usage: <entry point>
+  <database>`), and its arguments are checked before the Odoo runtime: a wrong argument now prints that usage line
+  (exit 2) also where the runtime would be refused. Contract change: see the README note of v0.23.0.
+- The refusal of an unknown key in a series section ends its list with `development`: `Unknown key
+  series."<v>".<key> in <file>; a workspace_version 3 series section may set: community, enterprise, environment,
+  config, env_file, compose, requirements, addons_paths, db_service, dev_prefix, test_prefix, test_database, logs,
+  data_dir, lint_rcfile, series_exceptions, development.` A `development` table in a section, refused before as an
+  unknown key, is read. Contract change: see the README note of v0.23.0.
+- `create-database --plan`'s `demo` option names the development table the series uses: `with Odoo's demo data and
+  [series."<x.y>".development].demo_modules` for a series with its own, `[development].demo_modules` (as before)
+  otherwise; `create-database --help` says the series' own table replaces `[development]` whole.
+- Unchanged, verified against two field reports (tests now pin both): `doctor --environment` lists
+  `suds-community` as missing only when the project's own requirement file names it (a requirement is a
+  distribution name; a module manifest's `suds` is checked as Odoo checks it), so the fix is the project's: install
+  `suds-community` or list `suds`. A worktree added with `git worktree add --detach` is a linked checkout with its
+  own slug, as since v0.14.0.
+
 ## [0.22.2] - 2026-12-01
 
 ### Fixed

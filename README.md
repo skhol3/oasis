@@ -157,6 +157,23 @@ Disposable test databases dropped after each run, a reusable destination when yo
 `--only` and `--reuse` while fixing a test, `gc` for what interrupted runs leave, and
 [development databases with role accounts](docs/dev-database.md). [Docs →](docs/testing.md)
 
+- Development users per series (v0.23.0): a `[series."<x.y>".development]` table replaces `[development]` whole for
+  that series in `create-database`. [Docs →](docs/dev-database.md#development-users-per-series)
+- `adopt-database <old> [<new name or suffix>] [--terminate] --confirm <old>` (v0.23.0, Tier B) renames a database
+  made before oasis, with its filestore, into this checkout's namespace; without `--confirm` it prints the plan.
+  [Docs →](docs/dev-database.md#adopting-a-database-made-before-oasis)
+
+### Servers, debugging and the Odoo shell
+
+One Odoo server per checkout with its own ports (`start`, `restart`, `stop`, `status`).
+[Docs →](docs/servers-and-ports.md)
+
+- `start --debug[=<port>]` (v0.23.0) runs Odoo under debugpy on `127.0.0.1` (5678 by default), waiting for VS Code
+  or Zed to attach; `restart` keeps it. debugpy is yours to install; `doctor --environment` says whether it is there.
+  [Docs →](docs/debugging.md)
+- `odoo-shell <database> --script <file.py>` (v0.23.0) runs a file in Odoo's shell and exits with its result;
+  nothing is committed unless it calls `env.cr.commit()`. [Docs →](docs/servers-and-ports.md#the-odoo-shell)
+
 ### Static inspection
 
 `model-info`, `view-info`, `xmlid-info` and `module-info` map models, views, XML ids and modules
@@ -403,6 +420,14 @@ version 1 or 2 file) says `...: run setup from a checkout of that workspace: cd 
 ...` ([The checkout's series](docs/workspace-file.md#the-checkouts-series)). Same exit code (2); `doctor` reports
 it as its `FAIL configuration` line.
 
+Contract change in v0.23.0: the new command `adopt-database` and the options `start --debug[=<port>]`, `restart
+--debug[=<port>]` and `odoo-shell --script <file.py>` are additions, and two messages changed. `odoo-shell`'s usage
+line is `Usage: <entry point> <database> [--script <file.py>]` (was `... <database>`), printed (exit 2) before the
+Odoo runtime is checked. The refusal of an unknown series key now ends `... lint_rcfile, series_exceptions,
+development.`, since a section may hold its own `development` table. `doctor --environment` prints a new `PASS
+debugpy=<version>` or `WARN debugpy=missing` line that never counts in `environment_failures`. A project needs no
+change; a script that compared the old usage line or key list word for word compares the new one.
+
 ## Documentation
 
 | Documentation | Purpose |
@@ -420,11 +445,12 @@ it as its `FAIL configuration` line.
 | [Workspace file](docs/workspace-file.md) | One `oasis-workspace.toml` for every checkout |
 | [Path-free odoo.conf](docs/path-free-odoo-conf.md) | What oasis passes on the Odoo command line |
 | [Checkouts and worktrees](docs/checkouts-and-worktrees.md) | Checkout identity, databases per checkout, `worktree-init` |
-| [Servers and ports](docs/servers-and-ports.md) | `start`, `stop`, `status` and ports per checkout |
+| [Servers and ports](docs/servers-and-ports.md) | `start`, `stop`, `status` and ports per checkout; `odoo-shell` and `--script` |
+| [Debugging Odoo with an editor](docs/debugging.md) | `start --debug[=port]` runs Odoo under debugpy; attaching from VS Code and Zed |
 | [Tests and test databases](docs/testing.md) | `test-module`, `verify-module`, `--only`, `--reuse` |
 | [Disposable test databases](docs/disposable-test-databases.md) | Per-run databases and `gc` |
 | [Database trash](docs/trash.md) | `drop-database` moves to the trash; `trash restore`, `gc --trash` |
-| [Development database](docs/dev-database.md) | `create-database` with role accounts and demo data |
+| [Development database](docs/dev-database.md) | `create-database` with role accounts and demo data; development users per series; `adopt-database` for a database made before oasis |
 | [Static inspection](docs/static-inspection.md) | `model-info`, `view-info`, `xmlid-info`, `module-info` |
 | [Lint one module](docs/lint-module.md) | `lint-module` with the project's Pylint rcfile |
 | [Action menu](docs/action-menu.md) | `oasis menu` and the Gentle Shell panel |
