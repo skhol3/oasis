@@ -51,7 +51,7 @@ Odoo limits how long a request may run: `limit_time_real`, 120 s by default, and
 server logs `virtual real time limit (120/120s) reached` and `Initiating server reload`, then re-executes itself. The
 new process cannot reach the debugger again, so the server ends and the debug session is lost (found in a field run).
 
-To prevent it, `start --debug` (and `restart` keeping it) adds these three options after the port options:
+To prevent it, `start --debug` (and `restart` keeping it) adds these three options to the Odoo command line:
 
 | Option | Why |
 | --- | --- |
@@ -73,8 +73,9 @@ pass it too. Without `--debug` nothing is added.
 would make Odoo's main process kill every worker at once. When you pass `--workers=<n>` other than 0, `--debug` adds
 none of the three options and the server keeps its own limits. When start runs Odoo (not with `--print-command`), it
 prints `oasis start: --workers=<n> runs Odoo in prefork mode: --debug adds no --workers=0, --limit-time-real=0 or
---limit-time-real-cron=0 and its time limits stay (docs/debugging.md).` on stderr. An `odoo.conf` that sets `workers` is overridden by the added `--workers=0`; pass `--workers=<n>` to
-keep prefork.
+--limit-time-real-cron=0 and its time limits stay (docs/debugging.md).` on stderr.
+
+An `odoo.conf` that sets `workers` is overridden by the added `--workers=0`; pass `--workers=<n>` to keep prefork.
 
 ## Install debugpy
 
