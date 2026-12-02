@@ -18,9 +18,10 @@ PROGRAMS = ('oasis',)
 # v0.20.0 S12: create-database is the one creator (init-dev-database is gone); S13: setup-postgres and
 # recreate-postgres-volume. v0.21.0 S7: the deprecated aliases are gone.
 # v0.22.0 S5: bootstrap and audit-dependencies are gone (oasis never manages the Python environment).
+# v0.24.0 S1, S2: export-translations and load-translations.
 PUBLIC = ('adopt-database', 'create-database', 'doctor',
-          'drop-database', 'gc', 'install-module', 'lint-module', 'list-databases',
-          'menu', 'model-info', 'module-info', 'module-status', 'odoo-shell', 'policy',
+          'drop-database', 'export-translations', 'gc', 'install-module', 'lint-module', 'list-databases',
+          'load-translations', 'menu', 'model-info', 'module-info', 'module-status', 'odoo-shell', 'policy',
           'recreate-postgres-volume', 'restart', 'setup', 'setup-postgres', 'start',
           'status', 'stop', 'test-module', 'trash', 'update-module', 'verify-module', 'view-info',
           'worktree-init', 'xmlid-info')
