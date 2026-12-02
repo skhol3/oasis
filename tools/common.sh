@@ -524,6 +524,29 @@ rename_database() {
   database_psql -v ON_ERROR_STOP=1 -qc "ALTER DATABASE \"$from\" RENAME TO \"$to\"${after:+; $after}" >/dev/null
 }
 
+# copy-database (v0.24.0 S3): CREATE DATABASE <target> TEMPLATE <source>, the source only read. PostgreSQL refuses it
+# while another session is connected to the source or when the target exists; the copy has no database comment.
+copy_managed_database() {
+  local source=$1 target=$2
+  require_managed_database_name "$source" || return $?
+  require_working_database_name "$target" || return $?
+  wait_for_database >/dev/null || return $?
+  database_psql -v ON_ERROR_STOP=1 -qc "CREATE DATABASE \"$target\" TEMPLATE \"$source\"" >/dev/null
+}
+
+# Closes the sessions of the database copy-database just created and drops it, when its filestore could not be
+# copied; prints nothing.
+drop_copied_database() {
+  local database=$1
+  require_working_database_name "$database" || return $?
+  terminate_managed_database_sessions "$database" || return $?
+  compose exec -T "$DB_SERVICE" sh -c '
+    set -eu
+    export PGPASSWORD="$ODOO_DB_PASSWORD"
+    exec dropdb -U "$ODOO_DB_USER" "$1"
+  ' sh "$database"
+}
+
 # Closes a trash database's sessions and drops it (gc --apply --trash); prints nothing.
 drop_trash_database() {
   local database=$1

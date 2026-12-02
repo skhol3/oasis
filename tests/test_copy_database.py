@@ -1,0 +1,304 @@
+"""copy-database (v0.24.0 S3): copies a database of this checkout and its filestore into a new database of this
+checkout's namespace (CREATE DATABASE <target> TEMPLATE <source>). Tier B: without --confirm <target> it prints the
+plan and refuses naming the exact command; nothing changes. Fixtures: tests/test_trash.py (the stateful fake docker),
+extended with the copy statement copy-database sends.
+"""
+import oasis_test_env  # noqa: F401  first: XDG_CONFIG_HOME is scratch (tests/oasis_test_env.py)
+import os
+import shlex
+import shutil
+import unittest
+
+import test_lifecycle as lifecycle
+import test_shared_conf as shared
+import test_trash as trash
+
+ANCHOR = "if sql.startswith('ALTER DATABASE'):"
+# CREATE DATABASE "<target>" TEMPLATE "<source>": PostgreSQL refuses it while the source has another session or when
+# the target exists; FAKE_COPY_FAILS makes it fail anyway. The copy has no comment (a database comment is not copied).
+COPY_BRANCH = r'''if sql.startswith('CREATE DATABASE'):
+    found = re.fullmatch(r'CREATE DATABASE "(\w+)" TEMPLATE "(\w+)"', sql)
+    if not found or os.environ.get('FAKE_COPY_FAILS'):
+        print('ERROR:  copy failed', file=sys.stderr)
+        raise SystemExit(1)
+    target, source = found.groups()
+    if source not in databases or target in databases or databases[source]['sessions']:
+        print('ERROR:  cannot copy', file=sys.stderr)
+        raise SystemExit(1)
+    databases[target] = {**databases[source], 'comment': None, 'sessions': 0}
+    save()
+el'''
+assert trash.FAKE_DOCKER.count(ANCHOR) == 1
+FAKE_DOCKER = trash.FAKE_DOCKER.replace(ANCHOR, COPY_BRANCH + ANCHOR)
+USAGE = 'Usage: {} copy-database <source> <target> [--terminate] [--confirm <target>]\n'
+STATEMENT = 'CREATE DATABASE "cc_dev_tea" TEMPLATE "cc_dev_coffee"'
+ENTRY = {'size': 8_000_000, 'comment': None, 'sessions': 0}
+
+
+class CopyFixture(trash.TrashFixture):
+    def setUp(self):
+        super().setUp()
+        (self.bindir / 'docker').write_text(FAKE_DOCKER)
+
+    def mutations(self):
+        """Every docker call that changes a database: the copy, a rename, a comment, terminate or drop."""
+        return [text for text in (' '.join(argv) for argv in self.calls())
+                if any(word in text for word in ('CREATE DATABASE', 'ALTER DATABASE', 'COMMENT ON',
+                                                 'pg_terminate_backend', 'dropdb'))]
+
+    def command(self, *args, root=None):
+        return shlex.join(['oasis', '--project', str(root or self.root), 'copy-database', *args])
+
+    def assert_refused(self, args, stderr, stdout='', code=2, root=None):
+        before = self.snapshot()
+        result = self.cli('copy-database', *args, root=root)
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (code, stdout, stderr))
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(self.mutations(), [])
+        return result
+
+    @staticmethod
+    def plan(source, target, filestore='none', size='7.6MB', sessions=0):
+        return f'source={source}\nsize={size}\nsessions={sessions}\nfilestore={filestore}\ntarget={target}\n'
+
+    def tree(self, name):
+        root = self.data / 'filestore' / name
+        return sorted((str(path.relative_to(root)), path.read_text() if path.is_file() else None)
+                      for path in root.rglob('*'))
+
+
+class CopyDatabaseTests(CopyFixture):
+    def test_without_confirm_it_prints_the_plan_names_the_exact_command_and_changes_nothing(self):
+        self.seed({'cc_dev_coffee': {}})
+        store = self.filestore('cc_dev_coffee')
+        command = self.command('cc_dev_coffee', 'cc_dev_tea', '--confirm', 'cc_dev_tea')
+        plan = self.plan('cc_dev_coffee', 'cc_dev_tea', filestore=store)
+        self.assert_refused(('cc_dev_coffee', 'cc_dev_tea'),
+                            'ERROR: copy-database copies cc_dev_coffee and its filestore into the new database '
+                            'cc_dev_tea (Tier B: it needs explicit confirmation); nothing changed. '
+                            f'Run: {command}\n', stdout=plan)
+        for wrong in ('cc_dev_coffee', 'cc_dev_other'):
+            with self.subTest(confirm=wrong):
+                self.assert_refused(('cc_dev_coffee', 'cc_dev_tea', '--confirm', wrong),
+                                    f'ERROR: --confirm {wrong} does not name the new database cc_dev_tea; nothing '
+                                    f'changed. Run: {command}\n', stdout=plan)
+
+    def test_confirmed_it_copies_the_database_and_its_filestore_and_leaves_the_source_as_it_was(self):
+        for confirm in (('--confirm', 'cc_dev_tea'), ('--confirm=cc_dev_tea',)):
+            with self.subTest(confirm=confirm):
+                if self.commands.exists():
+                    self.commands.unlink()
+                shutil.rmtree(self.data, ignore_errors=True)
+                self.seed({'cc_dev_coffee': {'comment': 'kept'}, 'cc_dev_other': {}})
+                store = self.filestore('cc_dev_coffee')
+                (store / 'cd').mkdir()
+                (store / 'cd/other').write_text('second\n')
+                source = self.tree('cc_dev_coffee')
+                result = self.cli('copy-database', 'cc_dev_coffee', 'cc_dev_tea', *confirm)
+                self.assertEqual((result.returncode, result.stderr), (0, ''))
+                self.assertEqual(result.stdout, self.plan('cc_dev_coffee', 'cc_dev_tea', filestore=store)
+                                 + 'Database copied: cc_dev_coffee -> cc_dev_tea\n')
+                self.assertEqual(self.databases(), {
+                    'cc_dev_coffee': {**ENTRY, 'comment': 'kept'}, 'cc_dev_other': ENTRY, 'cc_dev_tea': ENTRY})
+                self.assertEqual(self.filestores(), ['cc_dev_coffee', 'cc_dev_tea'])
+                self.assertEqual(self.tree('cc_dev_coffee'), source)
+                self.assertEqual(self.tree('cc_dev_tea'), source)
+                [statement] = self.mutations()
+                self.assertTrue(statement.endswith(STATEMENT), statement)
+
+    def test_a_source_without_a_filestore_copies_the_database_only(self):
+        self.seed({'cc_test_coffee': {'size': 512}})
+        result = self.cli('copy-database', 'cc_test_coffee', 'cc_test_tea', '--confirm', 'cc_test_tea')
+        self.assertEqual((result.returncode, result.stderr), (0, ''))
+        self.assertEqual(result.stdout, self.plan('cc_test_coffee', 'cc_test_tea', size='512B')
+                         + 'Database copied: cc_test_coffee -> cc_test_tea\n')
+        self.assertEqual(sorted(self.databases()), ['cc_test_coffee', 'cc_test_tea'])
+        self.assertEqual(self.filestores(), [])
+
+    def test_names_the_guards_refuse_are_refused_before_any_query(self):
+        long = 'cc_dev_' + 'x' * 57
+        long_test = 'cc_test_' + 'x' * 49
+        self.assertEqual((len(long), len(long_test)), (64, 57))
+        self.filestore('cc_dev_coffee')
+        for args, stderr in (
+                (('other_db', 'cc_dev_tea'), 'Managed databases must use cc_dev_<name> or cc_test_<name>: other_db\n'),
+                (('cc_dev_coffee', 'other_db'), 'Managed databases must use cc_dev_<name> or cc_test_<name>: '
+                                                'other_db\n'),
+                (('cc_dev_coffee', 'cc_dev_'), 'Managed databases must use cc_dev_<name> or cc_test_<name>: '
+                                               'cc_dev_\n'),
+                (('cc_dev_coffee', 'cc_dev_bad-name'), 'Database name must use only letters, numbers, and '
+                                                       'underscores.\n'),
+                (('cc_dev_coffee_trash_20260101_120000', 'cc_dev_tea'),
+                 trash.RESERVED.format('cc_dev_coffee_trash_20260101_120000')),
+                (('cc_dev_coffee', 'cc_dev_tea_trash_20260101_120000'),
+                 trash.RESERVED.format('cc_dev_tea_trash_20260101_120000')),
+                (('cc_dev_coffee', 'cc_dev_tea_r1a2b3c'),
+                 'Database names ending in _r<6 hex> are reserved for disposable runs: cc_dev_tea_r1a2b3c\n'),
+                (('cc_dev_coffee', 'cc_test_tea_r1a2b3c_update'),
+                 'Database names ending in _r<6 hex> are reserved for disposable runs: cc_test_tea_r1a2b3c_update\n'),
+                (('cc_dev_coffee', long), f'Database names must be at most 63 bytes: {long}\n'),
+                (('cc_dev_coffee', long_test),
+                 f'Test databases with an _update sibling must be at most 56 bytes: {long_test}\n')):
+            with self.subTest(args=args):
+                self.seed({'cc_dev_coffee': {}, args[0]: {}})
+                self.assert_refused((*args, '--confirm', args[1]), stderr)
+                self.assertEqual(self.calls(), [])
+
+    def test_a_missing_source_or_an_existing_target_is_refused(self):
+        self.seed({'cc_dev_coffee': {}, 'cc_dev_tea': {}})
+        self.filestore('cc_dev_coffee')
+        for args, stderr in (
+                (('cc_dev_gone', 'cc_dev_new'), 'Database does not exist: cc_dev_gone\n'),
+                (('cc_dev_coffee', 'cc_dev_tea'), 'Database already exists: cc_dev_tea\n'),
+                (('cc_dev_coffee', 'cc_dev_coffee'), 'Database already exists: cc_dev_coffee\n')):
+            with self.subTest(args=args):
+                self.assert_refused((*args, '--confirm', args[1]), stderr)
+
+    def test_a_taken_target_filestore_path_or_a_source_filestore_that_is_not_a_directory_is_refused(self):
+        self.seed({'cc_dev_coffee': {}, 'cc_dev_milk': {}})
+        self.filestore('cc_dev_coffee')
+        taken = self.filestore('cc_dev_tea')
+        (self.data / 'filestore/cc_dev_milk').symlink_to(self.root)
+        for args, stderr in (
+                (('cc_dev_coffee', 'cc_dev_tea'), f'Filestore path already exists: {taken}\n'),
+                (('cc_dev_milk', 'cc_dev_new'), 'Filestore of cc_dev_milk is not a directory; not copied: '
+                                                f'{self.data}/filestore/cc_dev_milk\n')):
+            with self.subTest(args=args):
+                self.assert_refused((*args, '--confirm', args[1]), stderr)
+
+    def test_open_sessions_refuse_without_terminate(self):
+        self.seed({'cc_dev_coffee': {'sessions': 2}})
+        store = self.filestore('cc_dev_coffee')
+        plan = self.plan('cc_dev_coffee', 'cc_dev_tea', filestore=store, sessions=2)
+        self.assert_refused(('cc_dev_coffee', 'cc_dev_tea', '--confirm', 'cc_dev_tea'),
+                            'Refusing to copy database with 2 active session(s): cc_dev_coffee\n'
+                            'Retry with --terminate only after confirming those sessions may be closed.\n',
+                            stdout=plan, code=3)
+        # --terminate without the confirmation closes nothing and names the command with it.
+        command = self.command('cc_dev_coffee', 'cc_dev_tea', '--terminate', '--confirm', 'cc_dev_tea')
+        self.assert_refused(('cc_dev_coffee', 'cc_dev_tea', '--terminate'),
+                            'ERROR: copy-database copies cc_dev_coffee and its filestore into the new database '
+                            'cc_dev_tea (Tier B: it needs explicit confirmation); nothing changed. '
+                            f'Run: {command}\n', stdout=plan)
+        result = self.cli('copy-database', 'cc_dev_coffee', 'cc_dev_tea', '--terminate', '--confirm', 'cc_dev_tea')
+        self.assertEqual((result.returncode, result.stderr), (0, ''))
+        self.assertEqual(result.stdout, plan + 'Database copied: cc_dev_coffee -> cc_dev_tea\n')
+        self.assertEqual(sorted(self.databases()), ['cc_dev_coffee', 'cc_dev_tea'])
+        terminate, statement = self.mutations()
+        self.assertIn("pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = 'cc_dev_coffee'", terminate)
+        self.assertTrue(statement.endswith(STATEMENT), statement)
+
+    def test_a_failed_database_copy_leaves_no_target_filestore(self):
+        self.seed({'cc_dev_coffee': {}})
+        store = self.filestore('cc_dev_coffee')
+        self.env['FAKE_COPY_FAILS'] = '1'
+        before = self.snapshot()
+        result = self.cli('copy-database', 'cc_dev_coffee', 'cc_dev_tea', '--confirm', 'cc_dev_tea')
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (
+            1, self.plan('cc_dev_coffee', 'cc_dev_tea', filestore=store),
+            'ERROR:  copy failed\nCannot copy cc_dev_coffee to cc_dev_tea; nothing changed.\n'))
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(self.filestores(), ['cc_dev_coffee'])
+
+    def unreadable_source(self):
+        store = self.filestore('cc_dev_coffee')
+        (store / 'cd').mkdir()
+        (store / 'cd/secret').write_text('locked\n')
+        (store / 'cd/secret').chmod(0)
+        self.addCleanup((store / 'cd/secret').chmod, 0o644)
+        return store
+
+    @unittest.skipIf(os.geteuid() == 0, 'root reads any file')
+    def test_a_failed_filestore_copy_drops_the_new_database(self):
+        self.seed({'cc_dev_coffee': {'comment': 'kept'}})
+        store = self.unreadable_source()
+        result = self.cli('copy-database', 'cc_dev_coffee', 'cc_dev_tea', '--confirm', 'cc_dev_tea')
+        self.assertEqual((result.returncode, result.stdout), (1, self.plan('cc_dev_coffee', 'cc_dev_tea',
+                                                                           filestore=store)))
+        self.assertEqual(result.stderr, f'Cannot copy the filestore of cc_dev_coffee: {store} -> '
+                                        f'{self.data}/filestore/cc_dev_tea\n'
+                                        'Cannot copy cc_dev_coffee to cc_dev_tea; the new database cc_dev_tea was '
+                                        'dropped and nothing changed.\n')
+        self.assertEqual(self.databases(), {'cc_dev_coffee': {**ENTRY, 'comment': 'kept'}})
+        self.assertEqual(self.filestores(), ['cc_dev_coffee'])
+        (store / 'cd/secret').chmod(0o644)
+        self.assertEqual(self.tree('cc_dev_coffee'),
+                         [('ab', None), ('ab/file', 'attachment\n'), ('cd', None), ('cd/secret', 'locked\n')])
+        statement, terminate, drop = self.mutations()
+        self.assertTrue(statement.endswith(STATEMENT), statement)
+        self.assertIn("datname = 'cc_dev_tea'", terminate)
+        self.assertTrue(drop.endswith(' cc_dev_tea'), drop)
+
+    @unittest.skipIf(os.geteuid() == 0, 'root reads any file')
+    def test_a_new_database_that_cannot_be_dropped_names_the_command_that_moves_it_to_the_trash(self):
+        self.seed({'cc_dev_coffee': {}})
+        store = self.unreadable_source()
+        self.env['FAKE_DROP_FAILS_FOR'] = 'cc_dev_tea'
+        result = self.cli('copy-database', 'cc_dev_coffee', 'cc_dev_tea', '--confirm', 'cc_dev_tea')
+        drop = shlex.join(['oasis', '--project', str(self.root), 'drop-database', 'cc_dev_tea', '--confirm',
+                           'cc_dev_tea'])
+        self.assertEqual((result.returncode, result.stderr), (1, (
+            f'Cannot copy the filestore of cc_dev_coffee: {store} -> {self.data}/filestore/cc_dev_tea\n'
+            'drop failed\n'
+            'Cannot copy cc_dev_coffee to cc_dev_tea; the new database cc_dev_tea is left without its filestore: '
+            f'move it to the trash with: {drop}\n')))
+        self.assertEqual(sorted(self.databases()), ['cc_dev_coffee', 'cc_dev_tea'])
+        self.assertEqual(self.filestores(), ['cc_dev_coffee'])
+
+    def test_usage_and_help(self):
+        usage = USAGE.format(trash.ENTRY)
+        for args in ((), ('cc_dev_a',), ('cc_dev_a', 'cc_dev_b', 'cc_dev_c'), ('cc_dev_a', 'cc_dev_b', '--confirm'),
+                     ('cc_dev_a', 'cc_dev_b', '--confirm='), ('cc_dev_a', 'cc_dev_b', '--confirm', '--terminate'),
+                     ('cc_dev_a', 'cc_dev_b', '--confirm', 'cc_dev_b', '--confirm', 'cc_dev_b'),
+                     ('cc_dev_a', 'cc_dev_b', '--terminate', '--terminate'), ('cc_dev_a', 'cc_dev_b', '--term'),
+                     ('cc_dev_a', 'cc_dev_b', '--terminate=1'), ('cc_dev_a', 'cc_dev_b', '--conf', 'cc_dev_b'),
+                     ('cc_dev_a', 'cc_dev_b', '--help')):
+            with self.subTest(args=args):
+                self.assert_refused(args, usage)
+                self.assertEqual(self.calls(), [])
+        result = self.cli('copy-database', '--help')
+        self.assertEqual((result.returncode, result.stderr), (0, ''))
+        self.assertTrue(result.stdout.startswith(usage), result.stdout)
+        for text in ('--confirm <target>', '--terminate', 'TEMPLATE', 'filestore', 'exit 3'):
+            self.assertIn(text, result.stdout)
+        self.assertEqual(self.calls(), [])
+
+
+class OtherCheckoutTests(CopyFixture):
+    """A main checkout without a slug and its linked worktree `wt` (git): neither copies from or into the other's
+    namespace."""
+
+    def setUp(self):
+        super().setUp()
+        shared.shared_layout(self, lifecycle.merged(shared.SHARED_PROFILE + f"data_dir = '{self.data}'\n"))
+        self.conf.write_text(self.conf.read_text() + f'data_dir = {self.data}\n')
+        self.seed({'cc_dev_coffee': {}, 'cc_dev_wt_coffee': {}})
+
+    def test_another_checkouts_names_are_refused_before_any_query(self):
+        for root, source, target, stderr in (
+                (self.main, 'cc_dev_wt_coffee', 'cc_dev_tea',
+                 'Refusing to copy cc_dev_wt_coffee: it belongs to checkout wt (cc_dev_wt_<name>).\n'),
+                (self.main, 'cc_dev_coffee', 'cc_dev_wt_tea',
+                 'Refusing to copy to cc_dev_wt_tea: it belongs to checkout wt (cc_dev_wt_<name>).\n'),
+                (self.main, 'cc_dev_coffee', 'cc_test_wt_tea',
+                 'Refusing to copy to cc_test_wt_tea: it belongs to checkout wt (cc_test_wt_<name>).\n'),
+                (self.linked, 'cc_dev_coffee', 'cc_dev_wt_tea',
+                 'Databases of checkout wt must use cc_dev_wt_<name> or cc_test_wt_<name>: cc_dev_coffee\n'),
+                (self.linked, 'cc_dev_wt_coffee', 'cc_dev_tea',
+                 'Databases of checkout wt must use cc_dev_wt_<name> or cc_test_wt_<name>: cc_dev_tea\n')):
+            with self.subTest(root=root.name, source=source, target=target):
+                self.assert_refused((source, target, '--confirm', target), stderr, root=root)
+                self.assertEqual(self.calls(), [])
+
+    def test_each_checkout_copies_within_its_own_namespace(self):
+        for root, source, target in ((self.linked, 'cc_dev_wt_coffee', 'cc_dev_wt_tea'),
+                                     (self.main, 'cc_dev_coffee', 'cc_dev_wtx')):
+            with self.subTest(root=root.name):
+                result = self.cli('copy-database', source, target, '--confirm', target, root=root)
+                self.assertEqual((result.returncode, result.stderr), (0, ''))
+                self.assertEqual(result.stdout, self.plan(source, target) + f'Database copied: {source} -> {target}\n')
+        self.assertEqual(sorted(self.databases()), ['cc_dev_coffee', 'cc_dev_wt_coffee', 'cc_dev_wt_tea', 'cc_dev_wtx'])
+
+
+if __name__ == '__main__':
+    unittest.main()
