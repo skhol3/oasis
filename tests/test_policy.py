@@ -67,6 +67,16 @@ class PolicyTableTests(unittest.TestCase):
         self.assertIn('`adopt-database <old> [<new name or suffix>] [--terminate]`',
                       (ROOT / 'docs/agent-contract.md').read_text(encoding='utf-8'))
 
+    def test_the_translation_commands_are_tier_a_v0_24_0(self):
+        # v0.24.0 S1, S2: export writes the module's .pot/.po files (git restores them), load overwrites the terms of a
+        # managed database as update-module does: one Tier A row each, no --confirm.
+        rows = {row['operation']: row for row in policy.operations()}
+        for name, example in (('export-translations', 'oasis --project /p export-translations coffee cc_dev_x -l es'),
+                              ('load-translations', 'oasis --project /p load-translations coffee cc_dev_x -l es')):
+            self.assertEqual([operation for operation in rows if operation.split()[0] == name], [name])
+            row = rows[name]
+            self.assertEqual((row['tier'], row['kind'], row['confirm'], row['example']), ('A', 'oasis', None, example))
+
     def test_the_deprecated_aliases_have_no_row(self):
         # v0.21.0 S7: check-environment, start-database and recreate-database-volume are gone; the commands they
         # named keep their rows, tiers and --confirm.

@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# Loads <module>/i18n/<lang>.po of this checkout into an existing managed database, overwriting the terms already
+# there (v0.24.0 S2). The series' form of the command is translations_command (tools/odoo_versions.py,
+# tools/translations.sh).
+set -Eeuo pipefail
+source "$(dirname "$0")/oasis_env.sh"
+usage() {
+  printf 'Usage: %s <module> <database> -l <lang>\n' "$(usage_name)"
+}
+if [[ ${1:-} == --help && $# == 1 ]]; then
+  usage
+  printf 'Loads <module>/i18n/<lang>.po of this checkout into an existing managed database (dev_prefix/\n'
+  printf 'test_prefix, with the checkout slug in a checkout that has one) where the module is installed,\n'
+  printf 'overwriting the terms already there. <lang> is the ISO code of a language active in the database\n'
+  printf '(es, es_AR), the name of its .po file. A missing .po exits 2 naming the export-translations\n'
+  printf 'command. Prints loaded=<path>. A missing database, a module that is not installed and a language\n'
+  printf 'that is not active are refused before Odoo starts (docs/translations.md).\n'
+  exit 0
+fi
+if [[ $# != 4 || ${1:-} == -* || ${2:-} == -* || ${3:-} != -l ]]; then
+  usage >&2
+  exit 2
+fi
+module=$1
+database=$2
+language=$4
+source "$(dirname "$0")/common.sh"
+source "$(dirname "$0")/translations.sh"
+require_module "$module"
+require_language "$language"
+require_working_database_name "$database"
+po=$(module_directory "$module")/i18n/$language.po
+if [[ ! -f "$po" ]]; then
+  printf 'Missing %s; export it with: %s\n' "$po" \
+    "$(confirm_command export-translations "$module" "$database" -l "$language")" >&2
+  exit 2
+fi
+require_runtime
+# Before Odoo starts, which would create a missing database.
+require_existing_database "$database" </dev/null
+require_installed_module "$module" "$database" </dev/null
+language_codes "$database" "$language" </dev/null
+case "$(translations_command)" in
+  i18n) run_odoo_i18n import -d "$database" -w -l "${LANGUAGE_CODES[0]}" "$po" ;;
+  options) run_odoo --i18n-import="$po" -l "${LANGUAGE_CODES[0]}" --i18n-overwrite -d "$database" --stop-after-init ;;
+  *)
+    printf 'Unknown translations_command for Odoo %s.\n' "$ODOO_VERSION" >&2
+    exit 2
+    ;;
+esac
+printf 'loaded=%s\n' "$po"

@@ -449,6 +449,7 @@ change; a script that compared the old usage line or key list word for word comp
 | [Debugging Odoo with an editor](docs/debugging.md) | `start --debug[=port]` runs Odoo under debugpy; attaching from VS Code and Zed |
 | [Tests and test databases](docs/testing.md) | `test-module`, `verify-module`, `--only`, `--reuse` |
 | [Disposable test databases](docs/disposable-test-databases.md) | Per-run databases and `gc` |
+| [Module translations](docs/translations.md) | `export-translations` and `load-translations`: a module's `.pot` and `.po` files and a database |
 | [Database trash](docs/trash.md) | `drop-database` moves to the trash; `trash restore`, `gc --trash` |
 | [Development database](docs/dev-database.md) | `create-database` with role accounts and demo data; development users per series; `adopt-database` for a database made before oasis |
 | [Static inspection](docs/static-inspection.md) | `model-info`, `view-info`, `xmlid-info`, `module-info` |

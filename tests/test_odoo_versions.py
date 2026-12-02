@@ -27,7 +27,9 @@ class CapabilityTableTests(unittest.TestCase):
         # v0.22.0 S5: no ldap_override (setup proposes no overrides).
         'configuration_reads_environment': True,
         # v0.22.0 S6: how doctor --environment reads the modules' external_dependencies (module.py:53, :594-599).
-        'manifest_names': ['__manifest__.py'], 'manifest_python_markers': True}
+        'manifest_names': ['__manifest__.py'], 'manifest_python_markers': True,
+        # v0.24.0 S1, S2: the i18n subcommand (odoo/cli/i18n.py).
+        'translations_command': 'i18n'}
     # v0.15.0 S2, read from the local 15.0 source (tools/odoo_versions.py cites the lines).
     ODOO_15 = {
         'python': ('3.7', '3.12'), 'python_default': '3.9', 'postgres_min': 12,
@@ -43,7 +45,9 @@ class CapabilityTableTests(unittest.TestCase):
                                   'remove it; setuptools advises <81 to keep pkg_resources.')],
         'configuration_reads_environment': False,
         # v0.22.0 S6: __openerp__.py too (module.py:22); pkg_resources skips no entry on its marker (:472-488).
-        'manifest_names': ['__manifest__.py', '__openerp__.py'], 'manifest_python_markers': False}
+        'manifest_names': ['__manifest__.py', '__openerp__.py'], 'manifest_python_markers': False,
+        # v0.24.0 S1, S2: the --i18n-export/--i18n-import options (odoo/tools/config.py:261-275).
+        'translations_command': 'options'}
 
     def test_odoo_19_and_15_are_supported_with_their_capabilities(self):
         self.assertEqual(odoo_versions.CAPABILITIES, {'19.0': self.ODOO_19, '15.0': self.ODOO_15})
@@ -190,7 +194,9 @@ class VersionNeutralToolsTests(unittest.TestCase):
                                        ('19.0', 'manifest_names', '__manifest__.py\n'),
                                        ('15.0', 'manifest_names', '__manifest__.py __openerp__.py\n'),
                                        ('19.0', 'manifest_python_markers', 'true\n'),
-                                       ('15.0', 'manifest_python_markers', 'false\n')):
+                                       ('15.0', 'manifest_python_markers', 'false\n'),
+                                       ('19.0', 'translations_command', 'i18n\n'),
+                                       ('15.0', 'translations_command', 'options\n')):
             with self.subTest(version=version, key=key):
                 result = read(version, key)
                 self.assertEqual((result.returncode, result.stdout, result.stderr), (0, expected, ''))

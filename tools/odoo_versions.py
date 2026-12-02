@@ -76,6 +76,18 @@ Keys:
   the marker. In both, an entry no distribution provides still passes when the whole entry imports as a
   module (19.0 :605, 15.0 :477), and a bin entry must be found by find_in_path, PATH then odoo.conf's
   bin_path (19.0 :261-265 and odoo/tools/misc.py:142-146; 15.0 module.py:499-502 and misc.py:73-77).
+- translations_command: how Odoo exports and loads a module's translations (export-translations,
+  load-translations, v0.24.0 S1, S2; tools/translations.sh builds the command lines). 19.0: `i18n`, the
+  i18n subcommand (odoo/cli/i18n.py of commit 8a2481dfc): `i18n export [-l <code>...] <module>` writes
+  <module>/i18n/<module>.pot, or <iso code>.po for each language, into the module (:42-98, :176-200;
+  it skips a module that is not installed), and `i18n import -w -l <code> <file>` overwrites the
+  terms; it takes -c and -d alone, so --addons-path goes before `i18n` (odoo/cli/command.py, main)
+  and data_dir comes from ODOO_DATA_DIR (odoo/tools/config.py, _load_env_options). 15.0: `options`,
+  the server's options (odoo/tools/config.py:261-275, :391-397 of commit 3a28e5b0):
+  `--i18n-export=<file> [-l <code>] --modules=<module> -d <db>` writes one file per run (the template
+  without -l) and `--i18n-import=<file> -l <code> --i18n-overwrite -d <db>` overwrites the terms;
+  Odoo runs either and exits (odoo/cli/server.py:162-168) after creating a missing database, which
+  oasis refuses first. Both take the language's code (es_ES), not its ISO code (es).
 
 Shell tools read one value with `python3 -I -B odoo_versions.py <version> <key>`: a boolean
 prints true or false, a list its items quoted for the shell, anything else its text. An
@@ -109,6 +121,7 @@ CAPABILITIES = {
         'configuration_reads_environment': True,
         'manifest_names': ['__manifest__.py'],
         'manifest_python_markers': True,
+        'translations_command': 'i18n',
     },
     '15.0': {
         'python': ('3.7', '3.12'),
@@ -134,6 +147,7 @@ CAPABILITIES = {
         'configuration_reads_environment': False,
         'manifest_names': ['__manifest__.py', '__openerp__.py'],
         'manifest_python_markers': False,
+        'translations_command': 'options',
     },
 }
 

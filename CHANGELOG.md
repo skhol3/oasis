@@ -9,6 +9,23 @@ names) may still change in a minor release; every such change is listed here und
 
 ## [Unreleased]
 
+### Added
+
+- `oasis export-translations <module> <database> [-l <lang>]...` writes a module's terms from an existing managed
+  database where the module is installed into the module in this checkout: without `-l` the template
+  `<module>/i18n/<module>.pot`, with `-l <lang>` (repeatable) `<module>/i18n/<lang>.po`, printing
+  `exported=<path>` for each file. `oasis load-translations <module> <database> -l <lang>` loads
+  `<module>/i18n/<lang>.po` into the database, overwriting the terms already there, and prints `loaded=<path>`; a
+  missing file exits 2 with `Missing <path>; export it with: oasis --project <checkout> export-translations <module>
+  <database> -l <lang>`. `<lang>` is the ISO code of a language active in the database (the `.po` file name); oasis
+  passes Odoo its code. Refused with exit 2 before Odoo starts, as `odoo-shell`: a database that is not a managed name
+  of this checkout or does not exist, a module that is not installed (`Module <module> is not installed in <database>
+  (state: <state>); install it with: ...install-module <module> <database>`) and a language that is not active
+  (`Language <lang> is not active in <database>; its active languages by ISO code (the .po file name): ...`). 19.0
+  runs Odoo's `i18n export`/`i18n import -w` subcommand, 15.0 its `--i18n-export`/`--i18n-import --i18n-overwrite`
+  options (the new `translations_command` key of `tools/odoo_versions.py`). Both are Tier A rows of the policy table
+  and have `--help`; [Module translations](docs/translations.md).
+
 ## [0.23.0] - 2026-12-01
 
 ### Added

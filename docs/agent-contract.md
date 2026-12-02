@@ -85,6 +85,8 @@ while another checkout's server runs). It takes no `--confirm`: the Gentle Shell
 | `stop --database` | B | stops the database service every checkout shares, ending the sessions of a server on it |  |
 | `install-module` | A | installs a module in an existing managed database; it never creates one (create-database does) |  |
 | `update-module` | A | updates a module in a managed database |  |
+| `export-translations` | A | writes a module's .pot or .po files from a managed database where it is installed; git restores them |  |
+| `load-translations` | A | loads a module's .po file into a managed database, overwriting its terms, as update-module changes it |  |
 | `test-module` | A | runs tests on a disposable database dropped afterwards |  |
 | `verify-module` | A | lints, updates and tests a module on disposable databases |  |
 | `lint-module` | A | reads and reports; changes nothing |  |
