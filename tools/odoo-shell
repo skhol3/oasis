@@ -58,7 +58,7 @@ require_existing_database "$database" </dev/null
 if [[ -z "$script" ]]; then
   exec "$PYTHON" "$ODOO_BIN" shell "${ODOO_CONFIG_ARGUMENTS[@]}" -d "$database"
 fi
-# Odoo's shell (odoo/cli/shell.py, 15.0 and 19.0 alike) exec()s a stdin that is not a terminal in its
+# Odoo's shell (odoo/cli/shell.py, the same in every supported series) exec()s a stdin that is not a terminal in its
 # globals, so the script reaches it as stdin: these two lines, which compile the file under its own name
 # (its tracebacks name its lines) and run it in those globals. The path travels in the environment, which
 # the first line removes; nothing else differs from the stdin form.
