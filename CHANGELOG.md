@@ -57,11 +57,15 @@ names) may still change in a minor release; every such change is listed here und
   command, changes nothing and exits 2. Refused with exit 2 and nothing changed: `Database does not exist: <old>`,
   `Database already exists: <new>`, `Cannot derive the new name of <old>: ...; give the new name or its suffix after
   it.`, a new name the database name guards refuse, and `Refusing to adopt <old>: <reason>` for a database of this
-  or another checkout of the repository, a name under another series' prefix, a trash name, or a PostgreSQL system
-  or template database. Open sessions refuse it with exit 3 (`Refusing to adopt database with <n> active session(s):
-  <old>`) unless `--terminate` closes them. When the rename fails the filestore moves back (`Cannot adopt <old>;
-  nothing changed.`, exit 1; `Cannot adopt <old>; its filestore stays at the path of <new>.` when it cannot). On
-  success: `Database adopted: <old> -> <new>`
+  or another checkout of the repository, a name under another series' prefix, a trash name, a PostgreSQL system
+  or template database, or a new name in another checkout's namespace (`... the new name <new> belongs to checkout
+  <slug> (...)`). A filestore left at the new path by an interrupted run is named with the `mv` that moves it back.
+  Open sessions refuse it with exit 3 (`Refusing to adopt database with <n> active session(s): <old>`) unless
+  `--terminate`, which closes the sessions open right before the move. When the rename fails the filestore moves back
+  (`Cannot adopt <old>; its database name and filestore are unchanged.`, adding `; --terminate closed its <n> open
+  session(s)` when it did; exit 1; `Cannot adopt <old>; its filestore stays at the path of <new>.` when it cannot); an
+  interruption (INT, TERM, HUP) between the move and the rename moves it back too. On success: `Database adopted:
+  <old> -> <new>`
   ([Adopting a database made before oasis](docs/dev-database.md#adopting-a-database-made-before-oasis)).
 
 ### Changed

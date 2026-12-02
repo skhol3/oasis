@@ -133,7 +133,9 @@ The new name is this checkout's dev or test namespace (`<prefix>[<slug>_]`) and 
   none): `adopt-database shop15 shop` gives `cc15_dev_fact_shop`.
 
 The new name passes the database name guards of every command (prefix and slug, 63 bytes, no trash or disposable-run
-suffix) and must not exist (`Database already exists: <new>`). The old name must exist (`Database does not exist:
+suffix) and must not exist (`Database already exists: <new>`). The ownership rule below applies to it too: a main
+checkout without a slug cannot adopt into a worktree's namespace, given whole or derived (`Refusing to adopt
+legacy_dev_wt_shop: the new name cc_dev_wt_shop belongs to checkout wt (cc_dev_wt_<name>).`). The old name must exist (`Database does not exist:
 <old>`) and is refused (`Refusing to adopt <old>: <reason>`) when it is:
 
 - a database of this checkout already, or of another checkout oasis knows: the checkouts of this repository
@@ -146,11 +148,25 @@ suffix) and must not exist (`Database already exists: <new>`). The old name must
 - `postgres`, `template0`, `template1`, a template database or the database the service's `psql` connects to.
 
 Every refusal exits 2 and changes nothing, and so does a filestore that cannot move (as for `drop-database`: not a
-directory, or the new path taken). Open sessions refuse it after the plan (`Refusing to adopt database with <n> active
-session(s): <old>`, exit 3) unless `--terminate` closes them, after the confirmation. The filestore moves first;
-when the rename fails it moves back (`Cannot adopt <old>; nothing changed.`, exit 1, or, when it cannot move back,
-`Cannot adopt <old>; its filestore stays at the path of <new>.`). The rename keeps the database's comment. On
-success it prints `Database adopted: <old> -> <new>`; `list-databases` lists it from then on.
+directory, or the new path taken). When the new path is taken and the old database has no filestore, the refusal
+adds what to move back, in case an interrupted `adopt-database` left it there:
+
+```text
+Filestore path already exists: /srv/project/data/filestore/cc15_dev_fact_facturacion
+cc15_dev_facturacion has no filestore at /srv/project/data/filestore/cc15_dev_facturacion: when /srv/project/data/filestore/cc15_dev_fact_facturacion is its filestore, left there by an interrupted adopt-database, move it back (mv /srv/project/data/filestore/cc15_dev_fact_facturacion /srv/project/data/filestore/cc15_dev_facturacion), then run adopt-database again.
+```
+
+Open sessions refuse it after the plan (`Refusing to adopt database with <n> active session(s): <old>`, exit 3)
+unless `--terminate` is given: after the confirmation it closes the sessions open right before the filestore move and
+the rename, also those a client opened after the plan counted none. The filestore moves first; when the rename fails
+it moves back (`Cannot adopt <old>; its database name and filestore are unchanged.`, exit 1, with `; --terminate
+closed its <n> open session(s)` when it closed some, or, when it cannot move back, `Cannot adopt <old>; its filestore
+stays at the path of <new>.`). An interruption (Ctrl-C, `TERM` or `HUP`) between the move and the rename exits
+130, 143 or 129 once the running step returns: when the old database keeps its name, the filestore moves back
+(`Interrupted: <old> is not adopted; its database name and filestore are unchanged.`, or, when it cannot, the `mv`
+that moves it back); when the rename happened, `Interrupted after the rename: <old> is adopted as <new>, with its
+filestore.` The rename keeps the database's comment. On success it prints `Database adopted: <old> -> <new>`;
+`list-databases` lists it from then on.
 
 ## Optional native demo loading
 

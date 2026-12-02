@@ -18,8 +18,10 @@ if [[ "${1:-}" == --help && $# -eq 1 ]]; then
   printf "other is the suffix (under the old name's prefix kind, dev when it has none).\n"
   printf 'Refused (exit 2, nothing changes): a missing old database, an existing new one, a trash name, a\n'
   printf 'PostgreSQL template or system database, a name under the prefix of another series of the workspace\n'
-  printf 'or in the namespace of a checkout of this repository (this one included), and a new name the\n'
-  printf 'database name guards refuse. Open sessions refuse it (exit 3) unless --terminate closes them.\n'
+  printf 'or in the namespace of a checkout of this repository (this one included), a new name in another\n'
+  printf "checkout's namespace, and a new name the database name guards refuse. Open sessions refuse it\n"
+  printf '(exit 3) unless --terminate, which closes the sessions open right before the rename, also those\n'
+  printf 'the plan did not count. An interruption before the rename moves the filestore back.\n'
   printf 'Without --confirm <old database> it prints the plan and the exact command, and changes nothing.\n'
   exit 0
 fi
@@ -87,7 +89,7 @@ if database_exists "$new"; then
   printf 'Database already exists: %s\n' "$new" >&2
   exit 2
 fi
-filestore=$(trash_helper filestore "$ODOO_CONFIG" "$database" "$new")
+filestore=$(adopt_helper filestore "$database" "$new")
 size=$(adoptable_database_size "$database")
 session_count=$(adoptable_database_session_count "$database")
 printf 'database=%s\nsize=%s\nsessions=%s\nfilestore=%s\nnew=%s\n' \
@@ -110,17 +112,58 @@ if [[ "$confirm" != "$database" ]]; then
   fi
   exit 2
 fi
-if (( session_count > 0 )); then
+closed=0
+if "$terminate"; then
+  # A client may connect after the plan: --terminate closes the sessions open right before the filestore move and
+  # the rename, whatever the plan counted.
+  closed=$(adoptable_database_session_count "$database")
   terminate_adoptable_database_sessions "$database"
 fi
-# The filestore first: when the rename fails it moves back, and nothing has changed.
+unchanged() {
+  printf 'its database name and filestore are unchanged'
+  if (( closed > 0 )); then printf '; --terminate closed its %s open session(s)' "$closed"; fi
+}
+move_back() {
+  printf 'move it back (mv %q %q)' "${filestore%/*}/$new" "$filestore"
+}
+# An interruption (INT, TERM, HUP) between the filestore move and the rename: the trap runs once the running step
+# returns, so the databases say whether the rename happened; the filestore moves back when it did not.
+interrupted() {
+  trap '' INT TERM HUP
+  local moved=false
+  if [[ "$filestore" != none && ! -e "$filestore" ]]; then moved=true; fi
+  if ( database_exists "$database" ); then
+    if ! "$moved" || trash_helper move-filestore "$ODOO_CONFIG" "$new" "$database"; then
+      printf 'Interrupted: %s is not adopted; %s.\n' "$database" "$(unchanged)" >&2
+    else
+      printf 'Interrupted: %s is not adopted, but its filestore stays at the path of %s: %s.\n' \
+        "$database" "$new" "$(move_back)" >&2
+    fi
+  elif ( database_exists "$new" ); then
+    printf 'Interrupted after the rename: %s is adopted as %s%s.\n' "$database" "$new" \
+      "$([[ "$filestore" == none ]] || printf ', with its filestore')" >&2
+  elif "$moved"; then
+    printf 'Interrupted: cannot tell whether %s was renamed to %s; %s %s: when %s keeps its name, %s.\n' \
+      "$database" "$new" 'its filestore is at the path of' "$new" "$database" "$(move_back)" >&2
+  else
+    printf 'Interrupted: cannot tell whether %s was renamed to %s (list-databases shows it).\n' "$database" "$new" >&2
+  fi
+  exit "$1"
+}
+trap 'interrupted 130' INT
+trap 'interrupted 143' TERM
+trap 'interrupted 129' HUP
+# The filestore first: when the rename fails or is interrupted it moves back, and the database name and the
+# filestore are unchanged.
 trash_helper move-filestore "$ODOO_CONFIG" "$database" "$new"
 if ! adopt_database_rename "$database" "$new"; then
+  trap '' INT TERM HUP
   if trash_helper move-filestore "$ODOO_CONFIG" "$new" "$database"; then
-    printf 'Cannot adopt %s; nothing changed.\n' "$database" >&2
+    printf 'Cannot adopt %s; %s.\n' "$database" "$(unchanged)" >&2
   else
     printf 'Cannot adopt %s; its filestore stays at the path of %s.\n' "$database" "$new" >&2
   fi
   exit 1
 fi
+trap - INT TERM HUP
 printf 'Database adopted: %s -> %s\n' "$database" "$new"
