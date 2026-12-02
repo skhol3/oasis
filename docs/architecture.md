@@ -90,6 +90,7 @@ From `COMMANDS` in the entry point. Every file is under `tools/`.
 | | `test-module` | `test-module`, `test_temp.py`, `compact.sh`, `odoo_versions.py` |
 | | `verify-module` | `verify-module`, `test_temp.py`; runs `test-module`, `install-module`, `update-module`, `module-status` |
 | | `lint-module` | `lint-module`, `lint_module.py` |
+| | `scaffold` (v0.24.0) | `scaffold` (odoo-bin scaffold), `scaffold.py` (the checks and the manifest version) |
 | Inspection (no Odoo started) | `model-info` | `model-info`, `model_info.py` |
 | | `module-info` | `module-info`, `module_info.py` (loads `model_info.py`, `xml_info.py`) |
 | | `view-info`, `xmlid-info` | `view-info`, `xmlid-info`, `xml_info.py` |
@@ -109,7 +110,7 @@ grep on the v0.21.0 tree, then corrected for the files v0.22.0 removed and added
 | Module | Owns | Users |
 | --- | --- | --- |
 | `config.py` | The configuration: TOML files, series, checkout identity, git reading, missing-configuration messages | 16: the entry point, `common.sh`, `pi/extensions/oasis.ts` and 13 Python tools |
-| `common.sh` | The shell runtime: config assignments, runtime checks, database name guards, psql in the service, disposable databases, `confirm_command` | 20: 18 command scripts, `environment_checks.sh`, `test_temp.py` |
+| `common.sh` | The shell runtime: config assignments, runtime checks, database name guards, psql in the service, disposable databases, `confirm_command` | 21: 19 command scripts, `environment_checks.sh`, `test_temp.py` |
 | `runtime_state.py` | Server records, port probes, run locks, the compose lock, the menu's last action | 10: `common.sh`, `start`, `restart`, `stop`, `actions.py`, `doctor.py`, `gc.py`, `status_json.py`, `test_temp.py`, `pi/extensions/oasis.ts` |
 | `odoo_addons_path.py` | The Odoo command-line options (`-c`, `--addons-path`, `--data-dir`) and odoo.conf reading | 6: `common.sh`, `server_args.sh`, `actions.py`, `dev_users.py`, `doctor.py`, `setup.py` |
 | `db_account.py` | The database account in `.env` and odoo.conf, the probe, the compose project | 6: `common.sh`, `environment_checks.sh`, `recreate-postgres-volume`, `dev_users.py`, `doctor.py`, `setup.py` |
@@ -119,7 +120,7 @@ grep on the v0.21.0 tree, then corrected for the files v0.22.0 removed and added
 | `siblings.py` | Loading a helper next to it by path (for `python3 -I`) | 13 Python tools |
 | `server_args.sh` | Server arguments, ports, the databases a server may open | 2: `start`, `restart` |
 | `compact.sh` | Run log directories and `server.log` (through `log_dirs.py`) | 5: `start`, `test-module`, `update-module`, `verify-module`, `test_temp.py` |
-| `oasis_env.sh` | `OASIS_*` variables, `usage_name`, `program_name` | 12: `common.sh` and 11 command scripts (every bash tool through `common.sh`; `start` sources it first for its `--help`) |
+| `oasis_env.sh` | `OASIS_*` variables, `usage_name`, `program_name` | 14: `common.sh` and 13 command scripts (every bash tool through `common.sh`; `start` sources it first for its `--help`) |
 | `environment_checks.sh` | The `doctor --environment` checks | 1: `doctor.py` |
 
 ## Policy: one table, three enforcers

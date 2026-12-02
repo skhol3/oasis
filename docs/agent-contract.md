@@ -88,6 +88,7 @@ while another checkout's server runs). It takes no `--confirm`: the Gentle Shell
 | `test-module` | A | runs tests on a disposable database dropped afterwards |  |
 | `verify-module` | A | lints, updates and tests a module on disposable databases |  |
 | `lint-module` | A | reads and reports; changes nothing |  |
+| `scaffold` | A | creates a new module with Odoo's own template in an addons path of this checkout; refused when its directory exists |  |
 | `odoo-shell` | A | an Odoo shell on a managed database |  |
 | `list-databases` | A | reads and reports; changes nothing |  |
 | `module-status` | A | reads and reports; changes nothing |  |

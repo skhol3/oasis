@@ -162,6 +162,8 @@ Disposable test databases dropped after each run, a reusable destination when yo
 - `adopt-database <old> [<new name or suffix>] [--terminate] --confirm <old>` (v0.23.0, Tier B) renames a database
   made before oasis, with its filestore, into this checkout's namespace; without `--confirm` it prints the plan.
   [Docs →](docs/dev-database.md#adopting-a-database-made-before-oasis)
+- `scaffold <name> [--path <addons path>]` (v0.24.0) creates a module with Odoo's own `odoo-bin scaffold` template
+  in an addons path of the checkout and sets its version to `<series>.1.0.0`. [Docs →](docs/scaffold.md)
 
 ### Servers, debugging and the Odoo shell
 
@@ -453,6 +455,7 @@ change; a script that compared the old usage line or key list word for word comp
 | [Development database](docs/dev-database.md) | `create-database` with role accounts and demo data; development users per series; `adopt-database` for a database made before oasis |
 | [Static inspection](docs/static-inspection.md) | `model-info`, `view-info`, `xmlid-info`, `module-info` |
 | [Lint one module](docs/lint-module.md) | `lint-module` with the project's Pylint rcfile |
+| [Scaffold a module](docs/scaffold.md) | `scaffold <name> [--path <addons path>]` with Odoo's template |
 | [Action menu](docs/action-menu.md) | `oasis menu` and the Gentle Shell panel |
 | [Troubleshooting](docs/troubleshooting.md) | Tool-manager shims and known failures |
 | [How oasis is built](docs/architecture.md) | Layers, commands by job, shared modules, the policy and the known growth problems |

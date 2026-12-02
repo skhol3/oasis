@@ -9,6 +9,20 @@ names) may still change in a minor release; every such change is listed here und
 
 ## [Unreleased]
 
+### Added
+
+- `oasis scaffold <name> [--path <addons path>]` creates a module with Odoo's own template: the environment's
+  Python runs `odoo-bin scaffold <name> <addons path>` in one of the checkout's `addons_paths` (`--path` is required
+  only when there are several and must be one of them; a relative one resolves from the checkout root), then the
+  new `__manifest__.py` gets `version` `<series>.1.0.0` instead of the template's `'0.1'`; nothing else changes.
+  It prints `Module created: <path> (version <series>.1.0.0)`. Refused with exit 2 before anything is written or
+  run: `Invalid module name: <name>; use a lowercase letter, then lowercase letters, digits or underscores
+  (^[a-z][a-z0-9_]*$).`, `Module path already exists: <path>`, `--path <given> is not an addons path of this
+  checkout; use one of: <paths>`, `This checkout has several addons paths; pass --path with one of: <paths>` and
+  `Addons path is not a directory: <path>`. A failed odoo-bin run removes the module directory it was writing
+  (`odoo-bin scaffold failed (exit <code>); removed <path>.`) and exits with odoo-bin's code. Tier A in the policy
+  table. No project rules (prefix, author, license) yet; see [Creating a module with Odoo's scaffold](docs/scaffold.md).
+
 ## [0.23.0] - 2026-12-01
 
 ### Added

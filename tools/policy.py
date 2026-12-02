@@ -68,6 +68,9 @@ OPERATIONS = (
     ('verify-module', 'A', 'oasis', 'lints, updates and tests a module on disposable databases',
      'oasis --project /p verify-module coffee'),
     ('lint-module', 'A', 'oasis', 'reads and reports; changes nothing', 'oasis --project /p lint-module coffee'),
+    ('scaffold', 'A', 'oasis',
+     "creates a new module with Odoo's own template in an addons path of this checkout; refused when its "
+     'directory exists', 'oasis --project /p scaffold coffee_shop'),
     ('odoo-shell', 'A', 'oasis', 'an Odoo shell on a managed database', 'oasis --project /p odoo-shell cc_dev_x'),
     ('list-databases', 'A', 'oasis', 'reads and reports; changes nothing', 'oasis --project /p list-databases'),
     ('module-status', 'A', 'oasis', 'reads and reports; changes nothing',

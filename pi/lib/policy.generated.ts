@@ -26,6 +26,7 @@ export const POLICY: readonly PolicyEntry[] = [
   {"operation": "test-module", "tier": "A", "kind": "oasis", "reason": "runs tests on a disposable database dropped afterwards", "example": "oasis --project /p test-module coffee", "confirm": null},
   {"operation": "verify-module", "tier": "A", "kind": "oasis", "reason": "lints, updates and tests a module on disposable databases", "example": "oasis --project /p verify-module coffee", "confirm": null},
   {"operation": "lint-module", "tier": "A", "kind": "oasis", "reason": "reads and reports; changes nothing", "example": "oasis --project /p lint-module coffee", "confirm": null},
+  {"operation": "scaffold", "tier": "A", "kind": "oasis", "reason": "creates a new module with Odoo's own template in an addons path of this checkout; refused when its directory exists", "example": "oasis --project /p scaffold coffee_shop", "confirm": null},
   {"operation": "odoo-shell", "tier": "A", "kind": "oasis", "reason": "an Odoo shell on a managed database", "example": "oasis --project /p odoo-shell cc_dev_x", "confirm": null},
   {"operation": "list-databases", "tier": "A", "kind": "oasis", "reason": "reads and reports; changes nothing", "example": "oasis --project /p list-databases", "confirm": null},
   {"operation": "module-status", "tier": "A", "kind": "oasis", "reason": "reads and reports; changes nothing", "example": "oasis --project /p module-status coffee cc_dev_x", "confirm": null},
