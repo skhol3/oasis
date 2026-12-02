@@ -9,6 +9,8 @@ names) may still change in a minor release; every such change is listed here und
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-01
+
 ### Added
 
 - `oasis start --debug[=<port>]` runs this checkout's Odoo under debugpy, listening on `127.0.0.1:<port>` (5678
@@ -1779,7 +1781,8 @@ First tagged release: one project checkout per Odoo project.
 - The bash guard is a guard rail, not a sandbox: piping into a shell, scripts and `ssh` are
   not detected.
 
-[Unreleased]: https://github.com/skhol3/oasis/compare/v0.22.2...HEAD
+[Unreleased]: https://github.com/skhol3/oasis/compare/v0.23.0...HEAD
+[0.23.0]: https://github.com/skhol3/oasis/releases/tag/v0.23.0
 [0.22.2]: https://github.com/skhol3/oasis/releases/tag/v0.22.2
 [0.22.1]: https://github.com/skhol3/oasis/releases/tag/v0.22.1
 [0.22.0]: https://github.com/skhol3/oasis/releases/tag/v0.22.0
