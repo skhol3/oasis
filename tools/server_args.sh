@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Sourced by start and restart after common.sh; defines functions (and the empty freed_ports) only.
+# Sourced by start and restart after common.sh; defines functions and constants (and the empty freed_ports) only.
 # What both read from the Odoo options of a server, how they check and choose its ports and how
 # they print its command line, so restart refuses before it stops the running server whatever start
 # would refuse, and restart --print-command prints what start would exec.
@@ -175,6 +175,85 @@ running_second_port() {
   local value
   value=$(running_option "$1" "$ODOO_SECOND_PORT_OPTION")
   if valid_port "$value"; then printf '%s\n' $(( 10#$value )); fi
+}
+
+# Debug mode (v0.23.0 S1): start --debug[=<port>] and restart (which keeps the running server's) run Odoo under
+# debugpy, listening on DEBUG_HOST only (an editor on this machine attaches; DEFAULT_DEBUG_PORT for --debug) and
+# waiting for the editor before Odoo starts. The scripts set debug (true or false) and debug_port from their leading
+# options; the same argv and environment reach Odoo (the database account too: PGUSER and PGPASSWORD).
+DEBUG_HOST=127.0.0.1
+DEFAULT_DEBUG_PORT=5678
+
+# require_valid_debug_port: with debug, the port must be a port number (1-65535); refuses with exit 2, else
+# normalizes it (no leading zeros).
+require_valid_debug_port() {
+  if ! "$debug"; then return; fi
+  if ! valid_port "$debug_port"; then
+    printf 'Invalid debug port: %s; pass --debug or --debug=<port> (1-65535).\n' "$debug_port" >&2
+    exit 2
+  fi
+  debug_port=$(( 10#$debug_port ))
+}
+
+# require_debugpy: with debug, the environment's Python must import debugpy (common.sh debugpy_version); oasis installs
+# nothing, so the refusal (exit 2) names the environment and how to install it there.
+require_debugpy() {
+  if ! "$debug" || debugpy_version >/dev/null; then return; fi
+  printf 'debugpy is not installed in the environment %s; --debug runs Odoo under it and oasis installs nothing: install it with your own tool, for example %s.\n' \
+    "$PROJECT_ENVIRONMENT" "$(debugpy_install_command)" >&2
+  exit 2
+}
+
+# require_free_debug_port [<server port>...]: with debug, the debug port must be free on DEBUG_HOST (a port of
+# freed_ports counts as free, as for the HTTP port) and none of the given ports of the Odoo server; refuses with exit 2.
+require_free_debug_port() {
+  local interface=$DEBUG_HOST given
+  if ! "$debug"; then return; fi
+  for given in "$@"; do
+    if [[ "$given" =~ ^[0-9]{1,5}$ ]] && (( 10#$given == debug_port )); then
+      printf 'Debug port %s is also a port of the Odoo server; pass another --debug=<port>.\n' "$debug_port" >&2
+      exit 2
+    fi
+  done
+  if ! probe "$debug_port" "$debug_port"; then
+    printf 'Debug port %s is in use on %s; pass another --debug=<port> or stop what uses it.\n' \
+      "$debug_port" "$DEBUG_HOST" >&2
+    exit 2
+  fi
+}
+
+# odoo_launch: sets ODOO_LAUNCH to the words that run odoo-bin, before its options: "$PYTHON" "$ODOO_BIN", or with
+# debug "$PYTHON" -m debugpy --listen <DEBUG_HOST>:<debug port> --wait-for-client "$ODOO_BIN" (runtime_state.py
+# detach builds the same words, and its is_odoo_launch recognizes them).
+odoo_launch() {
+  if "$debug"; then
+    ODOO_LAUNCH=("$PYTHON" -m debugpy --listen "$DEBUG_HOST:$debug_port" --wait-for-client "$ODOO_BIN")
+  else
+    ODOO_LAUNCH=("$PYTHON" "$ODOO_BIN")
+  fi
+}
+
+# running_debug_port <pid>: the debug port of a running server started under debugpy (odoo_launch's words on its
+# command line), or nothing, silently, when it runs without debugpy or its command line cannot be read.
+running_debug_port() {
+  local words=() port
+  mapfile -d '' words 2>/dev/null < "/proc/$1/cmdline" || return 0
+  if [[ "${words[1]:-}" == -m && "${words[2]:-}" == debugpy && "${words[3]:-}" == --listen
+        && "${words[5]:-}" == --wait-for-client ]]; then
+    port=${words[4]##*:}
+    if valid_port "$port"; then printf '%s\n' $(( 10#$port )); fi
+  fi
+}
+
+# wait_free_debug_port: waits up to 5 s for the debug port to be free on DEBUG_HOST (restart, once the stopped server
+# held it: debugpy's adapter is a process of its own that ends right after the server); returns either way, start
+# then checks it.
+wait_free_debug_port() {
+  local attempt
+  for (( attempt = 0; attempt < 50; attempt++ )); do
+    if runtime_state port "$DEBUG_HOST" "$debug_port" "$debug_port" >/dev/null 2>&1; then return 0; fi
+    sleep 0.1
+  done
 }
 
 # print_server_command <word>...: the command line as one POSIX shell-quoted line (Python's

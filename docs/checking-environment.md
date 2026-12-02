@@ -10,6 +10,7 @@ removed the old name, see [check-environment, removed](#check-environment-remove
   - Its Python: `PASS python_version=<x.y>`, whatever the version (Odoo itself checks the Python it runs on), or `FAIL python_version=unavailable` when it does not answer.
   - `odoo_version`: what `odoo-bin --version` reports with that Python, `PASS odoo_version=<x.y>` or `FAIL odoo_version=<found or unavailable> expected=<x.y>`.
   - The [missing dependencies](#missing-dependencies), by name.
+  - `debugpy` (v0.23.0), optional: `PASS debugpy=<version>` when the environment's Python imports it, else `WARN debugpy=missing` followed by `  fix: optional, only oasis start --debug needs it: install debugpy into <environment> with your own tool, for example uv pip install --python <python> debugpy or <python> -m pip install debugpy`. Both lines go to stdout and never count in `environment_failures`; oasis installs nothing ([Debugging Odoo with an editor](debugging.md)). Without a usable environment there is no line.
   - `compose_config`: `docker compose config -q` of the compose file (`PASS compose_config=valid`, `FAIL compose_config=invalid`).
   - `FAIL env_file=unsupported_value <names>` and doctor's `  fix:` line on stderr when the env file writes an account variable Odoo would get with compose interpolation or a double-quoted escape ([The database account](setup.md#the-database-account)); `--full` then does not try the connection.
 

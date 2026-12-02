@@ -90,6 +90,26 @@ require_runtime() {
   fi
 }
 
+# debugpy_version: the version of debugpy that the environment's Python imports, run as it runs Odoo (start --debug runs
+# `$PYTHON -m debugpy ...`, v0.23.0 S1); fails, printing nothing, when it imports none. debugpy is optional and the
+# environment is the user's: oasis never installs it (doctor --environment says whether it is there).
+debugpy_version() {
+  local version
+  version=$("$PYTHON" -c 'import debugpy; print(debugpy.__version__)' 2>/dev/null) || return 1
+  version=${version%%$'\n'*}
+  if [[ -z "$version" ]]; then return 1; fi
+  printf '%s\n' "$version"
+}
+
+# debugpy_install_command: how the user installs debugpy into the environment with their own tool, the way doctor
+# --environment names a missing dependency (tools/dependencies.py): `uv pip install --python <python> debugpy or
+# <python> -m pip install debugpy`, the path shell-quoted.
+debugpy_install_command() {
+  local python
+  python=$(python3 -I -c 'import shlex, sys; print(shlex.quote(sys.argv[1]))' "$PYTHON")
+  printf 'uv pip install --python %s debugpy or %s -m pip install debugpy\n' "$python" "$python"
+}
+
 # The single source of the configuration options of every Odoo command line, set right before
 # Odoo starts: "$PYTHON" "$ODOO_BIN" [shell] "${ODOO_CONFIG_ARGUMENTS[@]}" ...
 # -c <odoo.conf>, then --addons-path and --data-dir when they apply; the decision is

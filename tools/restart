@@ -16,6 +16,12 @@ set -Eeuo pipefail
 # (start --print-command: one shell-quoted line on stdout, exit 0), with the port and database it
 # would keep; the running server's ports count as free since restart stops it first. Nothing is
 # stopped or started, and the refusals are restart's.
+# restart [--print-command] --debug[=<port>] [odoo options] (v0.23.0 S1; before the Odoo options, anywhere else before
+# `--` refused, exit 2) starts the new server under debugpy (start --detach --debug=<port>); without it, the new server
+# keeps the debug port of a stopped server that ran under debugpy (read from its command line, like --dev). A server
+# that ran without it restarts without it. start's debug refusals (an invalid or busy port, debugpy missing from the
+# environment) come before the server is stopped; the stopped server's own debug port counts as free (restart waits up
+# to 5 s for debugpy to release it).
 source "$(dirname "$0")/oasis_env.sh"
 usage() {
   printf 'Usage: %s restart [odoo options]\n' "$(usage_name)"
@@ -30,13 +36,20 @@ if [[ $# -eq 1 && ( $1 == --help || $1 == -h ) ]]; then
   printf 'stop, nothing is restarted (exit 1): run stop --force first.\n'
   printf 'With --print-command as the first argument it only prints the odoo-bin command line the\n'
   printf 'restart would run (one shell-quoted line, exit 0): nothing is stopped or started.\n'
+  printf 'A server started under debugpy (start --debug) restarts under it on the same 127.0.0.1 port;\n'
+  printf -- '--debug (port 5678) or --debug=<port> before the Odoo options starts the new one under it\n'
+  printf 'and waits for your editor to attach (docs/debugging.md).\n'
   exit 0
 fi
-print_command=false
+print_command=false debug=false debug_port=''
 if [[ ${1:-} == --print-command ]]; then
   print_command=true
   shift
 fi
+case ${1:-} in
+  --debug) debug=true debug_port=5678; shift ;;
+  --debug=*) debug=true debug_port=${1#--debug=}; shift ;;
+esac
 for argument in "$@"; do
   if [[ "$argument" == -- ]]; then break; fi
   if [[ "$argument" == --detach ]]; then
@@ -47,6 +60,10 @@ for argument in "$@"; do
     printf -- '--print-command must be the first argument.\n' >&2
     exit 2
   fi
+  if [[ "$argument" == --debug || "$argument" == --debug=* ]]; then
+    printf -- '--debug must come before the Odoo options.\n' >&2
+    exit 2
+  fi
 done
 source "$(dirname "$0")/common.sh"
 if "$print_command"; then
@@ -55,6 +72,7 @@ else
   require_runtime
 fi
 source "$(dirname "$0")/server_args.sh"
+require_valid_debug_port
 parse_server_arguments "$@"
 if "$informational"; then
   usage >&2
@@ -65,7 +83,7 @@ if "$batch"; then
   exit 2
 fi
 server=$(runtime_state show "$PROJECT_ROOT")
-old_pid='' old_port='' old_database='' old_dev=''
+old_pid='' old_port='' old_database='' old_dev='' old_debug=''
 if [[ -n "$server" ]]; then
   read -r old_pid old_port <<< "$server"
   old_pid=${old_pid#pid=}
@@ -76,6 +94,13 @@ if [[ -n "$server" ]]; then
     if [[ -n "$old_database" ]]; then require_working_database_name "$old_database"; fi
   fi
   if ! "$explicit_dev"; then old_dev=$(running_option "$old_pid" --dev); fi
+  old_debug=$(running_debug_port "$old_pid")
+  if ! "$debug" && [[ -n "$old_debug" ]]; then debug=true debug_port=$old_debug; fi
+fi
+if ! "$print_command"; then
+  # start's debug refusals, before the server is stopped; the stopped server's debug port is free once it stops.
+  require_debugpy
+  if [[ "$debug_port" != "$old_debug" ]]; then require_free_debug_port; fi
 fi
 if [[ -n "$explicit_port" ]]; then
   if ! valid_port "$explicit_port"; then
@@ -115,12 +140,15 @@ if "$print_command"; then
     freed_ports=("$old_port")
     second=$(running_second_port "$old_pid")
     if [[ -n "$second" ]]; then freed_ports+=("$second"); fi
+    if [[ -n "$old_debug" ]]; then freed_ports+=("$old_debug"); fi
   fi
   parse_server_arguments "${kept[@]}" "$@"
   odoo_config_arguments
   interface=$(server_interface)
   choose_server_ports
-  print_server_command "$PYTHON" "$ODOO_BIN" "${ODOO_CONFIG_ARGUMENTS[@]}" "${port_arguments[@]}" \
+  require_free_debug_port "$port" "${port_arguments[@]##*=}"
+  odoo_launch
+  print_server_command "${ODOO_LAUNCH[@]}" "${ODOO_CONFIG_ARGUMENTS[@]}" "${port_arguments[@]}" \
     "${kept[@]}" "$@"
   exit 0
 fi
@@ -141,4 +169,10 @@ if (( stop_status != 0 )); then
   fi
   exit "$stop_status"
 fi
-exec bash "$(dirname "$0")/start" --detach "${kept[@]}" "$@"
+debug_arguments=()
+if "$debug"; then
+  debug_arguments=("--debug=$debug_port")
+  # debugpy's adapter, a process of its own, releases the stopped server's debug port right after it.
+  if [[ "$debug_port" == "$old_debug" ]]; then wait_free_debug_port; fi
+fi
+exec bash "$(dirname "$0")/start" --detach "${debug_arguments[@]}" "${kept[@]}" "$@"
