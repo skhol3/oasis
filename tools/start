@@ -38,6 +38,9 @@ set -Eeuo pipefail
 # waits for the editor), and prints pid=<pid> port=<port> log=<path> debug=127.0.0.1:<port>. A batch run may be
 # debugged too; Odoo's informational options may not (exit 2). --print-command prints the debug form; it checks the
 # port, not debugpy (it runs nothing). The record is the same: runtime_state.py knows the debugpy launch.
+# --debug also adds --workers=0 --limit-time-real=0 --limit-time-real-cron=0 after the port options, leaving out each one
+# the options give, so a request held at a breakpoint never makes Odoo reload and lose the debugger; a --workers other
+# than 0 (prefork) gets none of them and a note on stderr (server_args.sh debug_limit_arguments, docs/debugging.md).
 # Odoo creates a database it is given that does not exist (v0.20.0 L19): before Odoo starts, a server or a batch run
 # checks that the database of -d, else (where the series reads it) each one of PGDATABASE, else each one of the db_name of the configuration
 # file Odoo reads (a later -c/--config, else odoo.conf), exists, and refuses a missing one (exit 2) naming
@@ -63,6 +66,8 @@ if [[ $# -eq 1 && ( $1 == --help || $1 == -h ) ]]; then
   printf 'listening on 127.0.0.1:<port>: Odoo starts once your editor attaches (VS Code, Zed:\n'
   printf 'docs/debugging.md). debugpy must be installed in the environment; oasis installs nothing.\n'
   printf 'With --detach it returns once debugpy listens and also prints debug=127.0.0.1:<port>.\n'
+  printf -- '--debug also passes --workers=0 --limit-time-real=0 --limit-time-real-cron=0, each\n'
+  printf 'unless given, so a breakpoint never trips Odoo'"'"'s time limits (not with --workers other than 0).\n'
   exit 0
 fi
 source "$(dirname "$0")/common.sh"
@@ -104,6 +109,7 @@ fi
 # abbreviations of --database, before the database service is touched (tools/server_args.sh).
 require_valid_debug_port
 parse_server_arguments "$@"
+debug_limit_arguments "$@"
 odoo_config_arguments
 if "$informational"; then
   if "$debug"; then
@@ -144,12 +150,14 @@ if "$batch"; then
   fi
   require_free_debug_port "$explicit_port" "${port_arguments[@]##*=}"
   if "$print_command"; then
-    print_server_command "${ODOO_LAUNCH[@]}" "${ODOO_CONFIG_ARGUMENTS[@]}" "${port_arguments[@]}" "$@"
+    print_server_command "${ODOO_LAUNCH[@]}" "${ODOO_CONFIG_ARGUMENTS[@]}" "${port_arguments[@]}" \
+      "${DEBUG_LIMIT_ARGUMENTS[@]}" "$@"
     exit 0
   fi
   require_existing_server_databases
   wait_for_database
-  exec "${ODOO_LAUNCH[@]}" "${ODOO_CONFIG_ARGUMENTS[@]}" "${port_arguments[@]}" "$@"
+  debug_prefork_note
+  exec "${ODOO_LAUNCH[@]}" "${ODOO_CONFIG_ARGUMENTS[@]}" "${port_arguments[@]}" "${DEBUG_LIMIT_ARGUMENTS[@]}" "$@"
 fi
 server=$(runtime_state show "$PROJECT_ROOT")
 if [[ -n "$server" ]]; then
@@ -162,7 +170,8 @@ interface=$(server_interface)
 choose_server_ports
 require_free_debug_port "$port" "${port_arguments[@]##*=}"
 if "$print_command"; then
-  print_server_command "${ODOO_LAUNCH[@]}" "${ODOO_CONFIG_ARGUMENTS[@]}" "${port_arguments[@]}" "$@"
+  print_server_command "${ODOO_LAUNCH[@]}" "${ODOO_CONFIG_ARGUMENTS[@]}" "${port_arguments[@]}" \
+    "${DEBUG_LIMIT_ARGUMENTS[@]}" "$@"
   exit 0
 fi
 if "$detach"; then
@@ -172,12 +181,13 @@ fi
 require_existing_server_databases
 warn_without_database
 wait_for_database
+debug_prefork_note
 if "$detach"; then
   debug_arguments=()
   if "$debug"; then debug_arguments=(--debug "$debug_port"); fi
   exec python3 -I -B "$(dirname "$0")/runtime_state.py" detach "$PROJECT_ROOT" "$port" "$log" \
     "$ODOO_BIN" "$PYTHON" "$interface" "$explicit_database" "${debug_arguments[@]}" -- \
-    "${ODOO_CONFIG_ARGUMENTS[@]}" "${port_arguments[@]}" "$@"
+    "${ODOO_CONFIG_ARGUMENTS[@]}" "${port_arguments[@]}" "${DEBUG_LIMIT_ARGUMENTS[@]}" "$@"
 fi
 # $$ survives exec: the record names the Odoo process itself.
 runtime_state record "$PROJECT_ROOT" "$$" "$port" "$ODOO_BIN" "$PYTHON" "$explicit_database"
@@ -186,4 +196,4 @@ if "$debug"; then
   printf '%s start: debugpy listens on %s:%s; Odoo starts once your editor attaches (docs/debugging.md).\n' \
     "$(program_name)" "$DEBUG_HOST" "$debug_port" >&2
 fi
-exec "${ODOO_LAUNCH[@]}" "${ODOO_CONFIG_ARGUMENTS[@]}" "${port_arguments[@]}" "$@"
+exec "${ODOO_LAUNCH[@]}" "${ODOO_CONFIG_ARGUMENTS[@]}" "${port_arguments[@]}" "${DEBUG_LIMIT_ARGUMENTS[@]}" "$@"

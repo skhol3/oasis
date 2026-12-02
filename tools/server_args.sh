@@ -236,6 +236,53 @@ odoo_launch() {
   fi
 }
 
+# debug_limit_arguments <odoo option>...: with debug, sets DEBUG_LIMIT_ARGUMENTS to what start adds after the port options
+# so that a request held at a breakpoint is never cut off: Odoo's threaded server reloads (re-execs) once a request
+# runs past limit_time_real (or a cron job past a positive limit_time_real_cron), and the reloaded process loses the
+# debugger. It adds --workers=0 (threaded, where 0 turns the limits off), --limit-time-real=0 and
+# --limit-time-real-cron=0, leaving out each one the options give (their value wins). A --workers other than 0
+# (prefork, where 0 would have the master kill every worker at once) gets none of them and sets debug_prefork_workers
+# to its value (debug_prefork_note says so). The options are read as Odoo's optparse reads them: `<option> <value>`
+# or `<option>=<value>`, the last one wins, unambiguous abbreviations count (--wo.. for --workers,
+# --limit-time-real-.. for --limit-time-real-cron; shorter ones are ambiguous for Odoo), nothing after `--`.
+# Without debug both are empty.
+debug_limit_arguments() {
+  local arguments=("$@") index option value workers='' real=false cron=false
+  DEBUG_LIMIT_ARGUMENTS=() debug_prefork_workers=''
+  if ! "$debug"; then return; fi
+  for (( index = 0; index < ${#arguments[@]}; index++ )); do
+    option=${arguments[index]%%=*}
+    if [[ "${arguments[index]}" == *=* ]]; then
+      value=${arguments[index]#*=}
+    else
+      value=${arguments[index + 1]:-}
+    fi
+    case $option in
+      --) break ;;
+      --wo|--wor|--work|--worke|--worker|--workers) workers=$value ;;
+      --limit-time-real) real=true ;;
+      --limit-time-real-|--limit-time-real-c|--limit-time-real-cr|--limit-time-real-cro|--limit-time-real-cron)
+        cron=true ;;
+      *) continue ;;
+    esac
+    if [[ "${arguments[index]}" != *=* ]]; then (( index += 1 )); fi
+  done
+  if [[ -n "$workers" ]] && ! [[ "$workers" =~ ^[0-9]+$ && 10#$workers -eq 0 ]]; then
+    debug_prefork_workers=$workers
+    return
+  fi
+  if [[ -z "$workers" ]]; then DEBUG_LIMIT_ARGUMENTS+=(--workers=0); fi
+  if ! "$real"; then DEBUG_LIMIT_ARGUMENTS+=(--limit-time-real=0); fi
+  if ! "$cron"; then DEBUG_LIMIT_ARGUMENTS+=(--limit-time-real-cron=0); fi
+}
+
+# debug_prefork_note: when debug_limit_arguments added nothing for a prefork --workers, one line on stderr.
+debug_prefork_note() {
+  if [[ -z "${debug_prefork_workers:-}" ]]; then return; fi
+  printf '%s start: --workers=%s runs Odoo in prefork mode: --debug adds no --workers=0, --limit-time-real=0 or --limit-time-real-cron=0 and its time limits stay (docs/debugging.md).\n' \
+    "$(program_name)" "$debug_prefork_workers" >&2
+}
+
 # running_debug_port <pid>: the debug port of a running server started under debugpy (odoo_launch's words on its
 # command line), or nothing, silently, when it runs without debugpy or its command line cannot be read.
 running_debug_port() {

@@ -22,6 +22,8 @@ set -Eeuo pipefail
 # that ran without it restarts without it. start's debug refusals (an invalid or busy port, a port of the new server:
 # the HTTP or second port start would give it, debugpy missing from the environment) come before the server is
 # stopped; the stopped server's own debug port counts as free (restart waits up to 5 s for debugpy to release it).
+# start adds --debug's time limit options (server_args.sh debug_limit_arguments) from the options it gets, the kept
+# ones and the given ones; the server's own are never kept, so they are added again unless given.
 source "$(dirname "$0")/oasis_env.sh"
 source "$(dirname "$0")/server_args.sh"
 usage() {
@@ -158,8 +160,9 @@ if "$print_command"; then
   choose_new_server_ports "$@"
   require_free_debug_port "$port" "${port_arguments[@]##*=}"
   odoo_launch
+  debug_limit_arguments "${kept[@]}" "$@"
   print_server_command "${ODOO_LAUNCH[@]}" "${ODOO_CONFIG_ARGUMENTS[@]}" "${port_arguments[@]}" \
-    "${kept[@]}" "$@"
+    "${DEBUG_LIMIT_ARGUMENTS[@]}" "${kept[@]}" "$@"
   exit 0
 fi
 # stop's stdout goes straight through; its stderr is kept to tell a timeout from other failures,

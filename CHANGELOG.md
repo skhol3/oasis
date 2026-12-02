@@ -28,7 +28,13 @@ names) may still change in a minor release; every such change is listed here und
   same port, read from its command line), and `restart --debug[=<port>]` restarts the server under debugpy; every
   debug refusal, a debug port that is the new server's HTTP or second port included, comes before the running server
   is stopped. `start --help` and `restart --help` describe it; [Debugging Odoo with an editor](docs/debugging.md)
-  gives the attach configuration for VS Code and Zed.
+  gives the attach configuration for VS Code and Zed. `start --debug` (and `restart` keeping it) also passes
+  `--workers=0 --limit-time-real=0 --limit-time-real-cron=0` after the port options, each unless you pass it
+  yourself, and `--print-command` shows them: a request held at a breakpoint past Odoo's real-time limit (120 s by
+  default) no longer makes the threaded server reload and lose the debugger. To keep a limit, pass it, for example
+  `--limit-time-real=600`. A `--workers` other than 0 (prefork mode, where `0` would make Odoo kill every worker)
+  gets none of the three and keeps its own limits, and start says so in one line on stderr (docs/debugging.md, "Time
+  limits").
 - `doctor --environment` has an optional `debugpy` line: `PASS debugpy=<version>` when the environment's Python
   imports debugpy, else `WARN debugpy=missing` and `  fix: optional, only oasis start --debug needs it: install
   debugpy into <environment> with your own tool, ...`. It never counts in `environment_failures` and oasis installs

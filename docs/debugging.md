@@ -30,6 +30,8 @@ oasis start --detach --debug -d <database>   # in the background
 - A batch run may be debugged too (`oasis start --debug -d <database> -u <module> --stop-after-init`); `--version` and
   `--help` with other options may not (`--debug starts Odoo; it cannot be combined with --help or --version.`, exit 2).
 - `oasis start --print-command --debug ...` prints the debug command line and runs nothing.
+- After the port options `--debug` adds `--workers=0 --limit-time-real=0 --limit-time-real-cron=0`, which turn off
+  Odoo's time limits ([Time limits](#time-limits)); `--print-command` shows them.
 - The server record, `status` and `stop` are the same as without `--debug` ([Servers and ports](servers-and-ports.md)).
   debugpy's adapter is a process of its own; it ends once the server has stopped and the editor has disconnected.
 
@@ -41,6 +43,38 @@ Refusals, all with exit 2 and nothing started:
 | `Debug port <port> is in use on 127.0.0.1; pass another --debug=<port> or stop what uses it.` | another process (another checkout's debugged server, say) listens on it |
 | `Debug port <port> is also a port of the Odoo server; pass another --debug=<port>.` | it is the server's HTTP or second (gevent, longpolling) port |
 | `debugpy is not installed in the environment <environment>; --debug runs Odoo under it and oasis installs nothing: install it with your own tool, for example uv pip install --python <python> debugpy or <python> -m pip install debugpy.` | the environment's Python cannot import debugpy |
+
+## Time limits
+
+Odoo limits how long a request may run: `limit_time_real`, 120 s by default, and for a cron job
+`limit_time_real_cron` when it is above 0. When a request held at a breakpoint stays past that limit, Odoo's threaded
+server logs `virtual real time limit (120/120s) reached` and `Initiating server reload`, then re-executes itself. The
+new process cannot reach the debugger again, so the server ends and the debug session is lost (found in a field run).
+
+To prevent it, `start --debug` (and `restart` keeping it) adds these three options after the port options:
+
+| Option | Why |
+| --- | --- |
+| `--workers=0` | Odoo runs threaded. In that mode `0` turns the limits off; it is also oasis's mode without `--debug` unless `odoo.conf` sets `workers`. |
+| `--limit-time-real=0` | no real-time limit per request |
+| `--limit-time-real-cron=0` | cron jobs use the request limit, so no limit for them either |
+
+An option you pass yourself is not added, and your value wins. This also covers an abbreviation Odoo accepts,
+such as `--limit-time-real-c=60`. To keep a limit while you debug, pass it:
+
+```bash
+oasis start --debug -d <database> --limit-time-real=600   # a request still ends after 600 s
+```
+
+The limits on the command line win over `odoo.conf`, so an `odoo.conf` limit does not apply under `--debug` unless you
+pass it too. Without `--debug` nothing is added.
+
+`--debug` is for the threaded server. Prefork mode (`--workers` other than 0) is not debugged this way: there `0`
+would make Odoo's main process kill every worker at once. When you pass `--workers=<n>` other than 0, `--debug` adds
+none of the three options and the server keeps its own limits. When start runs Odoo (not with `--print-command`), it
+prints `oasis start: --workers=<n> runs Odoo in prefork mode: --debug adds no --workers=0, --limit-time-real=0 or
+--limit-time-real-cron=0 and its time limits stay (docs/debugging.md).` on stderr. An `odoo.conf` that sets `workers` is overridden by the added `--workers=0`; pass `--workers=<n>` to
+keep prefork.
 
 ## Install debugpy
 
@@ -59,7 +93,8 @@ same command; the warning never counts as a failure, since only `start --debug` 
 ## Restart
 
 `oasis restart` keeps `--debug` the way it keeps `--dev`: a server that runs under debugpy restarts under it, on the
-same port, read from the running server's command line. `oasis restart --debug[=<port>]` (before the Odoo options)
+same port, read from the running server's command line, with the [time limit options](#time-limits) added again
+(unless you pass them). `oasis restart --debug[=<port>]` (before the Odoo options)
 restarts it under debugpy on that port, also one that ran without it. A server that ran without `--debug` restarts
 without it unless you pass it; to drop it, run `oasis stop`, then `oasis start` without `--debug`. Its refusals (the
 port, debugpy missing) come before the server is stopped. After each restart the editor attaches again: Odoo waits

@@ -5,6 +5,10 @@ Odoo options and environment as without --debug (the database account still reac
 The lifecycle fixture (fake docker and environment Python recording every argv, private XDG_RUNTIME_DIR) gets a fake
 debugpy module in the fake environment (install_fake_debugpy): the environment's Python imports it from there; with
 FAKE_SERVE the fake listens on the debug port and waits for an editor that never attaches, so Odoo never listens.
+
+--debug also turns Odoo's time limits off (v0.23.0 S1, field run: a request held at a breakpoint past limit_time_real
+made the threaded server reload, and the reloaded process lost the debugger): it adds LIMITS after the port options,
+leaving out each option the user gives; a --workers other than 0 (prefork) gets none of them and a note on stderr.
 """
 import oasis_test_env  # noqa: F401  first: XDG_CONFIG_HOME is scratch (tests/oasis_test_env.py)
 import importlib.util
@@ -21,6 +25,7 @@ import test_menu as menu
 
 ROOT = lifecycle.STAGE
 DEBUGPY_VERSION = '1.8.20'
+LIMITS = ['--workers=0', '--limit-time-real=0', '--limit-time-real-cron=0']
 FAKE_DEBUGPY_MAIN = r'''import os, runpy, socket, sys, time
 args = sys.argv[1:]
 host, _, port = args[args.index('--listen') + 1].rpartition(':')
@@ -107,7 +112,7 @@ class StartDebugTests(menu.MenuFixture):
     # The command line
 
     def test_print_command_shows_the_debug_form(self):
-        expected = self.debug_line(self.debug_port, f'--http-port={self.port}', '-d', 'cc_dev_coffee')
+        expected = self.debug_line(self.debug_port, f'--http-port={self.port}', *LIMITS, '-d', 'cc_dev_coffee')
         for leading in (('--debug=' + str(self.debug_port),), ('--detach', f'--debug={self.debug_port}'),
                         (f'--debug={self.debug_port}', '--detach')):
             with self.subTest(leading=leading):
@@ -119,12 +124,14 @@ class StartDebugTests(menu.MenuFixture):
                             'coffee')
         self.assertEqual((result.returncode, result.stderr), (0, ''))
         self.assertRegex(result.stdout, '^' + re.escape(shlex.join(self.head(self.debug_port))) +
-                         r' --http-port=\d+ --gevent-port=\d+ --stop-after-init -u coffee\n$')
+                         r' --http-port=\d+ --gevent-port=\d+ ' + re.escape(' '.join(LIMITS)) +
+                         r' --stop-after-init -u coffee\n$')
         # The default port is 5678 (only checked when it is free on this machine).
         if lifecycle.bindable(5678):
             result = self.oasis('start', '--print-command', '--debug', '-d', 'cc_dev_coffee')
             self.assertEqual((result.returncode, result.stdout, result.stderr),
-                             (0, self.debug_line(5678, f'--http-port={self.port}', '-d', 'cc_dev_coffee'), ''))
+                             (0, self.debug_line(5678, f'--http-port={self.port}', *LIMITS, '-d', 'cc_dev_coffee'),
+                              ''))
         self.unchanged()
 
     def test_start_runs_odoo_under_debugpy_with_the_database_account(self):
@@ -137,7 +144,7 @@ class StartDebugTests(menu.MenuFixture):
         lines = self.log().splitlines()
         self.assertEqual(lines[-2:], [
             'account oasis_shop set',
-            self.logged(self.debug_port, f'--http-port={self.port}', '-d', 'cc_dev_coffee', '--dev', 'xml')])
+            self.logged(self.debug_port, f'--http-port={self.port}', *LIMITS, '-d', 'cc_dev_coffee', '--dev', 'xml')])
         # The password never reaches the command line.
         self.assertNotIn('fixture-only', self.log())
 
@@ -197,6 +204,59 @@ class StartDebugTests(menu.MenuFixture):
             f'Debug port {self.port} is also a port of the Odoo server; pass another --debug=<port>.\n')))
         self.unchanged()
 
+    # Odoo's time limits
+
+    def test_debug_turns_the_time_limits_off_unless_the_user_gives_them(self):
+        port = f'--http-port={self.port}'
+        for given, added in (
+                (('--limit-time-real=300',), ['--workers=0', '--limit-time-real-cron=0']),
+                (('--limit-time-real', '300'), ['--workers=0', '--limit-time-real-cron=0']),
+                (('--limit-time-real-cron', '60'), ['--workers=0', '--limit-time-real=0']),
+                # optparse's unambiguous abbreviations count as given (shorter ones are ambiguous for Odoo).
+                (('--limit-time-real-c=60',), ['--workers=0', '--limit-time-real=0']),
+                (('--workers', '0'), ['--limit-time-real=0', '--limit-time-real-cron=0']),
+                (('--workers=00',), ['--limit-time-real=0', '--limit-time-real-cron=0']),
+                (('--workers=0', '--limit-time-real=0', '--limit-time-real-cron=5'), []),
+                # Prefork: no option is added, its limits stay.
+                (('--workers=2',), []),
+                (('--workers', '3'), []),
+                (('--wor=2',), []),
+                (('--workers=0', '--workers=2'), []),
+                (('--workers=2', '--workers=0'), ['--limit-time-real=0', '--limit-time-real-cron=0']),
+                # Nothing after `--` is read.
+                (('--', '--workers=2'), LIMITS)):
+            with self.subTest(given=given):
+                result = self.oasis('start', '--print-command', f'--debug={self.debug_port}', '-d', 'cc_dev_coffee',
+                                    *given)
+                self.assertEqual((result.returncode, result.stdout, result.stderr),
+                                 (0, self.debug_line(self.debug_port, port, *added, '-d', 'cc_dev_coffee', *given), ''))
+                self.unchanged()
+
+    def test_a_prefork_server_keeps_its_limits_and_says_so(self):
+        result = self.oasis('start', f'--debug={self.debug_port}', '-d', 'cc_dev_coffee', '--workers=2')
+        self.assertEqual((result.returncode, result.stdout), (0, ''))
+        self.assertRegex(result.stderr, (
+            r'^oasis start: --workers=2 runs Odoo in prefork mode: --debug adds no --workers=0, --limit-time-real=0 '
+            r'or --limit-time-real-cron=0 and its time limits stay \(docs/debugging\.md\)\.\n'
+            rf'oasis start: http://localhost:{self.port} \(pid \d+\)\n'))
+        self.assertEqual(self.odoo_lines(), [
+            self.logged(self.debug_port, f'--http-port={self.port}', '-d', 'cc_dev_coffee', '--workers=2')])
+
+    def test_without_debug_no_limit_option_is_added(self):
+        for given in ((), ('--workers=2',), ('--limit-time-real=30',)):
+            with self.subTest(given=given):
+                result = self.oasis('start', '--print-command', '-d', 'cc_dev_coffee', *given)
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (0, shlex.join([
+                    str(self.python), str(self.source / 'odoo-bin'), '-c', str(self.conf),
+                    f'--data-dir={self.root / "data"}', f'--http-port={self.port}', '-d', 'cc_dev_coffee',
+                    *given]) + '\n', ''))
+        result = self.oasis('start', '-d', 'cc_dev_coffee', '--workers=2')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn('prefork', result.stderr)
+        self.assertEqual(self.odoo_lines(), [' '.join([
+            'odoo', str(self.source / 'odoo-bin'), '-c', str(self.conf), f'--data-dir={self.root / "data"}',
+            f'--http-port={self.port}', '-d', 'cc_dev_coffee', '--workers=2'])])
+
     # --detach and restart
 
     def test_detach_returns_once_debugpy_listens_and_restart_keeps_it(self):
@@ -216,7 +276,14 @@ class StartDebugTests(menu.MenuFixture):
         # The stopped server's debug port counts as free for the command restart would run.
         result = self.oasis('restart', '--print-command')
         self.assertEqual((result.returncode, result.stdout, result.stderr),
-                         (0, self.debug_line(self.debug_port, f'--http-port={self.port}', '-d', 'cc_dev_coffee'), ''))
+                         (0, self.debug_line(self.debug_port, *LIMITS, f'--http-port={self.port}', '-d', 'cc_dev_coffee'),
+                          ''))
+        # A limit the user gives on restart wins: the others are still added.
+        result = self.oasis('restart', '--print-command', '--limit-time-real=30')
+        self.assertEqual((result.returncode, result.stdout, result.stderr),
+                         (0, self.debug_line(self.debug_port, '--workers=0', '--limit-time-real-cron=0',
+                                             f'--http-port={self.port}', '-d', 'cc_dev_coffee', '--limit-time-real=30'),
+                          ''))
         result = self.oasis('restart', '--print-command', f'--debug={self.other_debug_port}')
         self.assertEqual((result.returncode, result.stderr), (0, ''))
         self.assertIn(f' 127.0.0.1:{self.other_debug_port} ', result.stdout)
@@ -228,9 +295,10 @@ class StartDebugTests(menu.MenuFixture):
         second = int(match.group(1))
         self.addCleanup(self.kill, second)
         self.assertNotEqual(first, second)
+        # restart keeps the port as an option of its own, after the limits start adds.
         self.assertEqual(self.odoo_lines(), [
-            self.logged(self.debug_port, f'--http-port={self.port}', '-d', 'cc_dev_coffee'),
-            self.logged(self.debug_port, f'--http-port={self.port}', '-d', 'cc_dev_coffee')])
+            self.logged(self.debug_port, f'--http-port={self.port}', *LIMITS, '-d', 'cc_dev_coffee'),
+            self.logged(self.debug_port, *LIMITS, f'--http-port={self.port}', '-d', 'cc_dev_coffee')])
         self.assertEqual(self.log().count('account oasis_shop set\n'), 2)
 
     def test_restart_refuses_before_it_stops_when_debugpy_is_gone(self):
@@ -274,6 +342,8 @@ class StartDebugTests(menu.MenuFixture):
         result = self.oasis('restart', '--print-command')
         self.assertEqual((result.returncode, result.stderr), (0, ''))
         self.assertNotIn('debugpy', result.stdout)
+        self.assertNotIn('--limit-time-real', result.stdout)
+        self.assertNotIn('--workers', result.stdout)
         # An explicit --debug on restart runs the new server under debugpy.
         result = self.oasis('restart', '--print-command', f'--debug={self.debug_port}')
         self.assertEqual((result.returncode, result.stderr), (0, ''))
