@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The environment checks (v0.16.0 S5): `doctor --environment [--quick|--full]` runs this file with bash. Its helpers
 # sit next to it: $(dirname "$0") is the tools directory. The environment is the user's (v0.22.0 S5): oasis never
-# creates it nor chooses its Python, so any Python passes and no lock, uv or package check runs.
+# creates it nor chooses its Python, so any Python passes and no lock, uv or package check runs. A WARN line (debugpy)
+# goes to stdout and never counts.
 set -Eeuo pipefail
 source "$(dirname "$0")/common.sh"
 mode=${1:---quick}
@@ -88,6 +89,16 @@ if "$environment"; then
   fi
 else
   printf 'SKIP dependencies=no_environment\n'
+fi
+# debugpy (v0.23.0 S1): optional, only start --debug runs Odoo under it, so a missing one is a WARN that never counts,
+# with how to install it into the environment (oasis installs nothing). Left out without a usable environment.
+if "$environment"; then
+  if debugpy=$(debugpy_version); then pass "debugpy=$debugpy"
+  else
+    printf 'WARN debugpy=missing\n'
+    printf '  fix: optional, only %s start --debug needs it: install debugpy into %s with your own tool, for example %s\n' \
+      "$(program_name)" "$PROJECT_ENVIRONMENT" "$(debugpy_install_command)"
+  fi
 fi
 if compose config -q >/dev/null 2>&1; then pass "compose_config=valid"
 else fail "compose_config=invalid"

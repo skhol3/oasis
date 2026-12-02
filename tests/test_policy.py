@@ -55,6 +55,18 @@ class PolicyTableTests(unittest.TestCase):
         # v0.20.0 S12: init-dev-database is gone, no alias.
         self.assertEqual([operation for operation in table if operation.split()[0] == 'init-dev-database'], [])
 
+    def test_adopting_a_database_is_tier_b_v0_23_0(self):
+        # v0.23.0 S4: adopt-database renames a database the user owns (made before oasis) into this checkout's
+        # namespace: one Tier B row, confirmed with the old database name; without it, it prints the plan only.
+        rows = {row['operation']: row for row in policy.operations()}
+        self.assertEqual([operation for operation in rows if operation.split()[0] == 'adopt-database'],
+                         ['adopt-database'])
+        row = rows['adopt-database']
+        self.assertEqual((row['tier'], row['kind'], row['confirm']), ('B', 'oasis', 'old database name'))
+        self.assertEqual(row['example'], 'oasis --project /p adopt-database cc15_dev_x --confirm cc15_dev_x')
+        self.assertIn('`adopt-database <old> [<new name or suffix>] [--terminate]`',
+                      (ROOT / 'docs/agent-contract.md').read_text(encoding='utf-8'))
+
     def test_the_deprecated_aliases_have_no_row(self):
         # v0.21.0 S7: check-environment, start-database and recreate-database-volume are gone; the commands they
         # named keep their rows, tiers and --confirm.

@@ -153,6 +153,43 @@ class DependenciesTests(unittest.TestCase):
             'FAIL missing_dependencies=3', '  missing: pywin-oasis (coffee manifest)',
             '  missing: nosuchmodule_oasis.sub (coffee manifest)', '  missing: legacy-oasis (legacy manifest)']))
 
+    def test_a_project_requirement_is_a_distribution_name_and_a_manifest_entry_is_checked_as_odoo_does(self):
+        # v0.23.0 S5 (field, 15.0): the project's requirements-extra.txt asks for suds-community while the environment
+        # holds the distribution suds 1.2.0 (the same code under another name). Odoo reads no requirement file: pip
+        # and uv install suds-community from it (the project's lock pins suds-community==1.2.0), so doctor names it,
+        # with the file. The module's own entry, 'suds', is what Odoo checks, and both series accept it with either
+        # distribution: 15.0 by pkg_resources.get_distribution('suds') or, failing that, import_module('suds'); 19.0
+        # by importlib.metadata.version('suds') or the same import fallback.
+        extra = self.tmp / 'requirements-extra.txt'
+        extra.write_text('suds-community      # oa_l10n_ec_edi: suds\n')
+        (self.requirements / 'runtime.in').write_text('-r ../requirements-extra.txt\n')
+        self.manifest('oa_l10n_ec_edi', "{'external_dependencies': {'python': ['suds']}}\n")
+        series = {'19.0': {}, '15.0': {'names': ('__manifest__.py', '__openerp__.py'), 'markers': False}}
+
+        def holding(directory, name):
+            self.environment(sys.executable)
+            self.installed(directory, name)
+            (Path(self.site) / 'suds').mkdir()
+            (Path(self.site) / 'suds' / '__init__.py').write_text('')
+
+        holding('suds-1.2.0.dist-info', 'suds')
+        for label, options in series.items():
+            with self.subTest(series=label, installed='suds'):
+                self.assertEqual(self.run_helper(**options), (1, (
+                    f'FAIL missing_dependencies=1\n  missing: suds-community ({extra})\n'
+                    + self.fix(['suds-community'])), ''))
+        # Without the project's line nothing is missing: the manifest's 'suds' is found by distribution name.
+        (self.requirements / 'runtime.in').write_text('')
+        for label, options in series.items():
+            with self.subTest(series=label, installed='suds', requirement=None):
+                self.assertEqual(self.run_helper(**options), (0, 'PASS dependencies\n', ''))
+        # suds-community installed: the project's line is satisfied and the manifest's 'suds' passes by import.
+        (self.requirements / 'runtime.in').write_text('-r ../requirements-extra.txt\n')
+        holding('suds_community-1.2.0.dist-info', 'suds-community')
+        for label, options in series.items():
+            with self.subTest(series=label, installed='suds-community'):
+                self.assertEqual(self.run_helper(**options), (0, 'PASS dependencies\n', ''))
+
     def test_nothing_is_imported_or_executed(self):
         # Manifests are read with ast.literal_eval and module entries located without importing them.
         marker = self.tmp / 'executed'

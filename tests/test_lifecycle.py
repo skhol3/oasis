@@ -307,7 +307,7 @@ exit 0
         self.unchanged()
 
     def test_odoo_shell_refuses_extra_arguments_with_its_usage(self):
-        usage = 'Usage: ' + str(STAGE / 'oasis') + ' <database>\n'
+        usage = 'Usage: ' + str(STAGE / 'oasis') + ' <database> [--script <file.py>]\n'
         self.env['FAKE_EXISTS'] = '1'
         for args in (('cc_dev_coffee', 'extra'), ('cc_dev_coffee', '--', 'x'), ('--help', 'extra'), ()):
             with self.subTest(args=args):

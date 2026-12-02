@@ -1,22 +1,69 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 source "$(dirname "$0")/oasis_env.sh"
+usage() {
+  printf 'Usage: %s <database> [--script <file.py>]\n' "$(usage_name)"
+}
 if [[ ${1:-} == --help && $# == 1 ]]; then
-  printf 'Usage: %s <database>\n' "$(usage_name)"
+  usage
   printf 'Opens an Odoo shell on an existing managed database (dev_prefix/test_prefix, with the\n'
   printf 'checkout slug in a checkout that has one). A missing database is refused, never created.\n'
+  printf '\n'
+  printf 'Without --script the shell reads stdin: from a terminal it is interactive; piped or\n'
+  printf 'redirected (< file.py), Odoo runs all of it once and exits.\n'
+  printf 'With --script <file.py> it runs that file instead and does not read stdin; __file__ is\n'
+  printf 'the file'"'"'s absolute path and a traceback names its lines.\n'
+  printf '\n'
+  printf 'Piped, redirected or with --script, the code sees env (the superuser'"'"'s), self, odoo and\n'
+  printf '__name__ == "__main__", and the environment variables pass through. The exit code is the\n'
+  printf 'code'"'"'s: 0 when it ends, n for sys.exit(n), and 1 with the traceback on stderr when it\n'
+  printf 'raises.\n'
+  printf 'Nothing is committed unless the code calls env.cr.commit(): Odoo'"'"'s shell rolls back what\n'
+  printf 'it did after the last commit, also when it raises or calls sys.exit().\n'
+  printf 'A --script file that is missing or not readable exits 2 before anything starts.\n'
   exit 0
 fi
 source "$(dirname "$0")/common.sh"
+# <database> alone, or <database> --script <file>: anything else would be ignored by the shell.
 database=${1:-}
-require_runtime
-# One argument only: anything after the database would be ignored by the shell.
-if [[ -z "$database" || $# -ne 1 ]]; then
-  printf 'Usage: %s <database>\n' "$(usage_name)" >&2
+script=
+if [[ $# == 3 && ${2:-} == --script && -n ${3:-} ]]; then
+  script=$3
+elif [[ $# != 1 ]]; then
+  usage >&2
   exit 2
 fi
+if [[ -z "$database" || "$database" == --script ]]; then
+  usage >&2
+  exit 2
+fi
+if [[ -n "$script" ]]; then
+  if [[ ! -e "$script" ]]; then
+    printf 'Script %s does not exist.\n' "$script" >&2
+    exit 2
+  elif [[ -d "$script" ]]; then
+    printf 'Script %s is a directory.\n' "$script" >&2
+    exit 2
+  elif [[ ! -r "$script" ]]; then
+    printf 'Script %s is not readable.\n' "$script" >&2
+    exit 2
+  fi
+  [[ "$script" == /* ]] || script=$PWD/$script
+fi
+require_runtime
 require_working_database_name "$database"
 odoo_config_arguments
 # Preparation must not consume commands piped to the Odoo shell.
 require_existing_database "$database" </dev/null
-exec "$PYTHON" "$ODOO_BIN" shell "${ODOO_CONFIG_ARGUMENTS[@]}" -d "$database"
+if [[ -z "$script" ]]; then
+  exec "$PYTHON" "$ODOO_BIN" shell "${ODOO_CONFIG_ARGUMENTS[@]}" -d "$database"
+fi
+# Odoo's shell (odoo/cli/shell.py, the same in every supported series) exec()s a stdin that is not a terminal in its
+# globals, so the script reaches it as stdin: these two lines, which compile the file under its own name
+# (its tracebacks name its lines) and run it in those globals. The path travels in the environment, which
+# the first line removes; nothing else differs from the stdin form.
+export OASIS_SHELL_SCRIPT=$script
+exec "$PYTHON" "$ODOO_BIN" shell "${ODOO_CONFIG_ARGUMENTS[@]}" -d "$database" <<'PYTHON'
+__file__ = __import__('os').environ.pop('OASIS_SHELL_SCRIPT')
+exec(compile(__import__('pathlib').Path(__file__).read_bytes(), __file__, 'exec', dont_inherit=True))
+PYTHON

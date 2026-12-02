@@ -18,6 +18,7 @@ import unittest
 
 import test_lifecycle as lifecycle
 from test_setup_ports import container
+from test_start_debug import DEBUGPY_VERSION, fake_debugpy_site, install_fake_debugpy
 
 ROOT = lifecycle.STAGE
 FAKE_DEPENDENCIES = 'echo "PASS dependencies"; exit 0'
@@ -30,7 +31,8 @@ class DoctorEnvironmentTests(unittest.TestCase):
 
     def prepare(self):
         """The fake environment Python also answers the connection probe of --full (tools/db_account.py, v0.16.0
-        S2) with FAKE_CONNECTION, ready by default."""
+        S2) with FAKE_CONNECTION, ready by default; debugpy is installed there (v0.23.0 S1, a fake package)."""
+        install_fake_debugpy(self)
         self.python.write_text(self.python.read_text().replace(
             'if [ "$2" = "--version" ]; then',
             'case "$3" in */db_account.py) echo "${FAKE_CONNECTION:-ready}"; exit 0 ;;\n'
@@ -79,7 +81,7 @@ class DoctorEnvironmentTests(unittest.TestCase):
 
     def expected_quick_output(self, python='3.12'):
         return (f'PASS environment={self.python.parent.parent}\nPASS python_version={python}\n'
-                'PASS odoo_version=19.0\nPASS dependencies\nPASS compose_config=valid\n'
+                f'PASS odoo_version=19.0\nPASS dependencies\nPASS debugpy={DEBUGPY_VERSION}\nPASS compose_config=valid\n'
                 'SKIP postgres_connection=use_--full\nenvironment_mode=quick\nenvironment_failures=0\n')
 
     def cli(self, program, *args, project=None):
@@ -116,6 +118,27 @@ class DoctorEnvironmentTests(unittest.TestCase):
         workspace.write_text(workspace.read_text().replace("environment = '../../environments/example'\n", '')
                              + "\n[environments.default]\npath = '../../environments/example'\n")
         self.assertEqual(self.observe(())['oasis', ()][:3], (0, self.expected_quick_output(), ''))
+
+    def test_a_missing_debugpy_is_a_warning_that_never_fails(self):
+        # v0.23.0 S1: debugpy is optional (only start --debug needs it) and the environment is the user's: one WARN
+        # line with how to install it, never counted, in both modes.
+        self.prepare()
+        shutil.rmtree(fake_debugpy_site(self) / 'debugpy')
+        environment = self.python.parent.parent
+        python = shlex.quote(str(self.python))
+        warning = (f'WARN debugpy=missing\n  fix: optional, only oasis start --debug needs it: install debugpy into '
+                   f'{environment} with your own tool, for example uv pip install --python {python} debugpy or '
+                   f'{python} -m pip install debugpy\n')
+        code, stdout, stderr, log = self.cli('oasis', 'doctor', '--environment')
+        self.assertEqual((code, stdout, stderr), (0, self.expected_quick_output().replace(
+            f'PASS debugpy={DEBUGPY_VERSION}\n', warning), ''))
+        # Nothing is installed: no package tool runs.
+        self.assertNotIn('pip', log)
+        self.running_database()
+        code, stdout, stderr, _log = self.cli('oasis', 'doctor', '--environment', '--full')
+        self.assertEqual((code, stderr), (0, ''))
+        self.assertIn(f'PASS dependencies\n{warning}PASS compose_config=valid\n', stdout)
+        self.assertTrue(stdout.endswith('environment_failures=0\n'), stdout)
 
     def test_a_missing_environment_fails_and_says_the_user_creates_it(self):
         # v0.22.0 S5: oasis never creates it; the checks that run its Python are left out.
@@ -166,7 +189,8 @@ class DoctorEnvironmentTests(unittest.TestCase):
         code, stdout, stderr, log = observed['oasis', ('--full',)]
         self.assertEqual((code, stdout, stderr), (0, (
             f'PASS environment={self.python.parent.parent}\nPASS python_version=3.12\nPASS odoo_version=19.0\n'
-            'PASS dependencies\nPASS compose_config=valid\nPASS postgres_service=running\nPASS postgres_connection=ready\n'
+            f'PASS dependencies\nPASS debugpy={DEBUGPY_VERSION}\nPASS compose_config=valid\nPASS postgres_service=running\n'
+            'PASS postgres_connection=ready\n'
             'environment_mode=full\nenvironment_failures=0\n'), ''))
         self.assertNotIn('uv ', log)
         self.env['FAKE_CONNECTION'] = 'authentication_failed'
@@ -264,7 +288,7 @@ class DependencyCheckTests(unittest.TestCase):
             with self.subTest(mode=mode):
                 code, stdout, stderr, log = self.cli('oasis', 'doctor', '--environment', *mode)
                 self.assertEqual(code, 1)
-                self.assertIn('PASS odoo_version=19.0\nPASS compose_config=valid\n', stdout)
+                self.assertIn(f'PASS odoo_version=19.0\nPASS debugpy={DEBUGPY_VERSION}\nPASS compose_config=valid\n', stdout)
                 self.assertTrue(stdout.endswith('environment_failures=1\n'), stdout)
                 self.assertTrue(stderr.startswith(self.expected(('lxml', 'requirements.txt'))), stderr)
                 # Nothing is installed: no package tool runs.

@@ -104,6 +104,8 @@ class Environment:
     def ref(self, xmlid):
         refs = {'base.group_user': 1, 'base.group_system': 2,
                 'example.group_planner': 3, 'example.group_manager': 4}
+        # FAKE_REFS: the roles of modules this Odoo has besides those (a 19.0 module's, say).
+        refs.update(json.loads(os.environ.get('FAKE_REFS', '{}')))
         return SimpleNamespace(_name='res.groups', id=refs[xmlid])
 api = SimpleNamespace(Environment=Environment, SUPERUSER_ID=1)
 '''
@@ -701,6 +703,9 @@ class DevelopmentUsersTests(unittest.TestCase):
         self.assertIn('native Odoo demo loader', result.stdout)
         self.assertIn("The administrator keeps Odoo's default password", result.stdout)
         self.assertIn('ODOO_ADMIN_PASSWORD', result.stdout)
+        # v0.23.0 S3: a series may hold its own development users.
+        self.assertIn("Requires [development] configuration, or the series' own [series.\"<x.y>\".development], which "
+                      'replaces it\nwhole for that series', result.stdout)
         self.assertNotIn('.logins', result.stdout)
         self.assertFalse(self.state.exists())
         self.assertFalse(self.commands.exists())
@@ -795,6 +800,111 @@ class DevelopmentUsersTests(unittest.TestCase):
         self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
         state = json.loads(self.state.read_text())
         self.assertEqual((state['lang'], state['country']), ('es_AR', 'ar'))
+
+    # v0.23.0 S3: development users per series. The field failure: the top-level users had groups of a 19.0 module,
+    # and create-database on 15.0 failed on them; a [series."15.0"] section now holds its own.
+    SERIES_DEVELOPMENT = '''
+[development]
+administrator_login = 'local_admin'
+demo_modules = ['purchase_stock']
+[[development.users]]
+login = 'seller'
+name = 'Seller 19'
+groups = ['sale_19.group_seller']
+
+[series."15.0".development]
+administrator_login = 'admin15'
+[[series."15.0".development.users]]
+login = 'clerk'
+name = 'Clerk 15'
+groups = ['example.group_planner']
+'''
+    # The roles a 19.0 database has (its module sale_19); a 15.0 one has none of them.
+    REFS_19 = json.dumps({'sale_19.group_seller': 5})
+
+    def use_two_series(self, development=SERIES_DEVELOPMENT):
+        """The fixture's workspace with a 15.0 section of its own prefixes, then development."""
+        text = test_lifecycle.WORKSPACE
+        section = text[text.index('[series."19.0"]'):]
+        section_15 = (section.replace('[series."19.0"]', '[series."15.0"]')
+                      .replace("'cc_dev_'", "'cc15_dev_'").replace("'cc_test_'", "'cc15_test_'"))
+        self.profile.write_text(text + '\n' + section_15 + development)
+
+    def series_checkout(self, series):
+        """The checkout chooses series (its oasis-checkout.toml); the source and the environment report it."""
+        (self.root / 'oasis-checkout.toml').write_text(f"odoo_version = '{series}'\n")
+        (self.source / 'odoo/release.py').write_text(f'version_info = ({series[:2]}, 0, 0, "final", 0)\n')
+        pairs = (('print("3.12")', 'print("3.9")'), ('Odoo Server 19.0', 'Odoo Server 15.0'))
+        text = self.python.read_text()
+        for nineteen, fifteen in pairs:
+            text = text.replace(*((nineteen, fifteen) if series == '15.0' else (fifteen, nineteen)))
+        self.python.write_text(text)
+
+    def test_each_series_creates_its_own_development_users(self):
+        self.use_two_series()
+        self.env['FAKE_REFS'] = self.REFS_19
+        # 19.0 has no section table: the top-level [development].
+        self.series_checkout('19.0')
+        result = self.invoke('coffee', 'cc_dev_coffee')
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, (
+            'Development database initialized: cc_dev_coffee\nAccounts ready: 2\n' + ADMIN_DEFAULT
+            + f'Account seller, {GENERATED}\n'), ''))
+        state = json.loads(self.state.read_text())
+        self.assertEqual(set(state['users']), {'local_admin', 'seller'})
+        self.assertEqual(state['users']['seller']['groups'], [1, 5])
+        self.assertEqual({user.get('groups_field') for user in state['users'].values()}, {None, 'group_ids'})
+        # 15.0 (whose Odoo has no sale_19): the section's own users, not the top-level ones (the field failure).
+        self.state.unlink()
+        self.env.pop('FAKE_REFS')
+        self.series_checkout('15.0')
+        result = self.invoke('coffee', 'cc15_dev_coffee')
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, (
+            'Development database initialized: cc15_dev_coffee\nAccounts ready: 2\n'
+            "Account admin15 (administrator), password: Odoo's default\n"
+            'Account clerk, password: generated, not stored or shown (admin15 can set one in Odoo)\n'), ''))
+        state = json.loads(self.state.read_text())
+        self.assertEqual(set(state['users']), {'admin15', 'clerk'})
+        self.assertEqual(state['users']['clerk']['groups'], [1, 3])
+        self.assertEqual({user.get('groups_field') for user in state['users'].values()}, {None, 'groups_id'})
+        # The whole table: the top-level demo_modules do not fill the section's (none), so only the module installs.
+        self.state.unlink()
+        result = self.invoke('--with-demo', 'coffee', 'cc15_dev_coffee')
+        self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
+        installs = json.loads(self.state.read_text())['installs']
+        self.assertEqual([call[call.index('-i') + 1] for call in installs], ['coffee'])
+
+    def test_without_its_own_table_a_series_uses_the_top_level_development(self):
+        # Before v0.23.0 every series read the top-level [development]; a series without its own still does.
+        self.use_two_series(PROFILE)
+        self.series_checkout('15.0')
+        result = self.invoke('coffee', 'cc15_dev_coffee')
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, (
+            'Development database initialized: cc15_dev_coffee\nAccounts ready: 3\n' + ACCOUNTS), ''))
+        self.assertEqual(set(json.loads(self.state.read_text())['users']), {'local_admin', 'planner', 'manager'})
+
+    def test_the_plan_names_the_development_table_of_the_series(self):
+        self.use_two_series()
+        for series, table in (('15.0', '[series."15.0".development]'), ('19.0', '[development]')):
+            with self.subTest(series=series):
+                self.series_checkout(series)
+                [demo] = [question for question in self.plan()['questions'] if question['id'] == 'demo']
+                self.assertEqual(demo['options'][1],
+                                 {'value': 'yes', 'label': f"with Odoo's demo data and {table}.demo_modules"})
+
+    def test_an_invalid_series_development_table_is_refused_before_anything(self):
+        # Checked with the workspace file (tools/config.py), whichever series the checkout uses.
+        self.use_two_series(self.SERIES_DEVELOPMENT.replace(
+            "administrator_login = 'admin15'\n", "administrator_login = 'admin15'\npassword = 'not-a-real-secret'\n"))
+        for series, database in (('15.0', 'cc15_dev_coffee'), ('19.0', 'cc_dev_coffee')):
+            with self.subTest(series=series):
+                self.series_checkout(series)
+                for args in (('coffee', database), ('coffee', database, '--dry-run'), ('--plan',)):
+                    result = self.invoke(*args, confirm=False)
+                    self.assertEqual((result.returncode, result.stdout, result.stderr), (2, '', (
+                        f'ERROR: Invalid series."15.0".development in {self.profile}: unknown key password; it may '
+                        'set administrator_login, users and demo_modules.\n')))
+                    self.assertFalse(self.state.exists())
+                    self.assertFalse(self.commands.exists())
 
     # Workspace mode: the checkout has no profile; [development] lives in the workspace file.
     WORKSPACE = '''workspace_version = 3

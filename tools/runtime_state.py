@@ -5,13 +5,14 @@ Usage:
   runtime_state.py show <project_root>       pid=<pid> port=<port> when a live server is recorded
   runtime_state.py database <project_root>   the database the live server was started with, if any
   runtime_state.py record <project_root> <pid> <port> <odoo_bin> [<python> [<database>]]
-  runtime_state.py detach <project_root> <port> <log> <odoo_bin> <python> <interface> <database> --
-                          <odoo argument>...
+  runtime_state.py detach <project_root> <port> <log> <odoo_bin> <python> <interface> <database>
+                          [--debug <debug port>] -- <odoo argument>...
                                              start <python> <odoo_bin> <arguments> in a new
                                              session with stdin from /dev/null and stdout and
                                              stderr appended to <log> (0600), record it, and
                                              print pid=<pid> port=<port> log=<log> once it
-                                             listens on <interface> (see below)
+                                             listens on <interface>; with --debug, under
+                                             debugpy, once debugpy listens (see below)
   runtime_state.py stop <project_root> [--force] [--program oasis]
                                              SIGTERM this checkout's server, wait up to 20 s;
                                              with --force, then SIGKILL its session (see below);
@@ -50,7 +51,9 @@ are 0700 and refused when they are symlinks, not directories or owned by another
 inside a repository or a shared directory. A record is live while its pid is a process of this
 user whose command line (/proc, Linux) is the Odoo launch: argv[1] is the recorded odoo-bin
 and argv[0] a python interpreter (a name starting with `python`, or the recorded python, realpaths
-compared), or argv[0] is odoo-bin. Within GRACE seconds of started_at any
+compared), or argv[0] is odoo-bin. A server under debugpy (start --debug, v0.23.0 S1) is the same
+launch with `-m debugpy --listen <address> --wait-for-client` between the interpreter and odoo-bin.
+Within GRACE seconds of started_at any
 process of the pid is live (start writes the record before it execs Odoo). A stale or invalid
 record is removed when read, only if the file still holds what was read.
 
@@ -72,6 +75,13 @@ exits meanwhile has its record removed, and the command prints `Odoo exited at o
 listen in time is stopped (SIGTERM to its session, SIGKILL after STOP_GRACE seconds), its record
 removed, and the command prints `Odoo did not listen on <host>:<port> within <s> s and was stopped;
 the end of <log>:` and those lines, then exits 1.
+
+With --debug <debug port> (start --detach --debug, v0.23.0 S1) the command is `<python> -m debugpy --listen
+127.0.0.1:<debug port> --wait-for-client <odoo_bin> <arguments>`: Odoo starts only once an editor attaches, so the
+command returns as soon as debugpy listens (the debug port can no longer be bound on 127.0.0.1; the probe never
+connects to it, which would talk to debugpy) and prints pid=<pid> port=<port> log=<log> debug=127.0.0.1:<debug port>.
+One that does not listen in time is stopped the same way, with `debugpy did not listen on 127.0.0.1:<debug port>
+within <s> s and Odoo was stopped; the end of <log>:`.
 
 The processes of a server are the recorded process, the members of the session and of the process
 group it leads, and their descendants (of this user, started after it; never this process or its
@@ -141,6 +151,9 @@ KILL_ROUNDS = 10
 GIT_TIMEOUT = 20
 # Addresses that mean every interface: the probe connects to the loopback instead.
 ANY_INTERFACE = {'', '0.0.0.0', '::'}
+# debugpy listens on the loopback only (start --debug, v0.23.0 S1; tools/server_args.sh DEBUG_HOST).
+DEBUG_HOST = '127.0.0.1'
+DEBUG_LAUNCH = ['-m', 'debugpy', '--listen']
 RUNS = 'runs'
 RUN_NAME_BYTES = 56
 RUN_DATABASE = re.compile(r'[A-Za-z0-9_]+_r[0-9a-f]{6}(?:_update)?')
@@ -239,6 +252,9 @@ def command_line(pid):
 
 
 def is_odoo_launch(argv, odoo_bin, python=None):
+    # Under debugpy: <python> -m debugpy --listen <address> --wait-for-client <odoo-bin> ... is <python> <odoo-bin> ...
+    if argv[1:4] == DEBUG_LAUNCH and argv[5:6] == ['--wait-for-client']:
+        argv = [argv[0], *argv[6:]]
     names = {odoo_bin, os.path.realpath(odoo_bin)}
     if argv[0] in names:
         return True
@@ -544,8 +560,20 @@ def tail(path, offset, count):
     return text.splitlines()[-count:]
 
 
-def detach(project_root, port, log, odoo_bin, python, interface, arguments, database=None):
-    """Start Odoo in a new session writing to log, record it and report it (see the docstring)."""
+def debug_listens(port):
+    """Whether something listens on the debug port: it can no longer be bound (never connected to)."""
+    try:
+        return not port_is_free(DEBUG_HOST, port)
+    except PortError:
+        return False
+
+
+def detach(project_root, port, log, odoo_bin, python, interface, arguments, database=None, debug=None):
+    """Start Odoo in a new session writing to log, record it and report it (see the docstring); with debug, under
+    debugpy listening on that port."""
+    launch = [python, odoo_bin, *arguments]
+    if debug is not None:
+        launch = [python, *DEBUG_LAUNCH, f'{DEBUG_HOST}:{debug}', '--wait-for-client', odoo_bin, *arguments]
     try:
         descriptor = os.open(log, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC,
                              0o600)
@@ -561,7 +589,7 @@ def detach(project_root, port, log, odoo_bin, python, interface, arguments, data
             os.dup2(descriptor, 1)
             os.dup2(descriptor, 2)
             close_inherited_descriptors()
-            os.execv(python, [python, odoo_bin, *arguments])
+            os.execv(python, launch)
         except BaseException as exc:  # noqa: BLE001 - report anything, never return into the parent
             try:
                 os.write(2, f'Cannot start Odoo: {exc}\n'.encode())
@@ -585,16 +613,23 @@ def detach(project_root, port, log, odoo_bin, python, interface, arguments, data
             print(f'Odoo exited at once with status {os.waitstatus_to_exitcode(status)}; the end of {log}:',
                   file=sys.stderr)
             break
-        if accepts(host, port):
+        if debug is None and accepts(host, port):
             print(f'pid={pid} port={port} log={log}')
+            return 0
+        if debug is not None and debug_listens(debug):
+            print(f'pid={pid} port={port} log={log} debug={DEBUG_HOST}:{debug}')
             return 0
         if time.monotonic() >= deadline:
             # Nothing listens: a server that cannot be reached is not started; never leave it unrecorded.
             end_session(pid)
             remove_record_of(project_root, pid)
             address = f'[{host}]' if ':' in host else host
-            print(f'Odoo did not listen on {address}:{port} within {wait:g} s and was stopped; the end of {log}:',
-                  file=sys.stderr)
+            if debug is None:
+                print(f'Odoo did not listen on {address}:{port} within {wait:g} s and was stopped; the end of {log}:',
+                      file=sys.stderr)
+            else:
+                print(f'debugpy did not listen on {DEBUG_HOST}:{debug} within {wait:g} s and Odoo was stopped; the '
+                      f'end of {log}:', file=sys.stderr)
             break
         time.sleep(0.05)
     for line in tail(log, offset, DETACH_TAIL):
@@ -1060,8 +1095,13 @@ def main(argv):
                 rest, program = rest[:-2], rest[-1]
             if rest in ([], ['--force']):
                 return stop(args[0], force=bool(rest), program=program)
-        if command == 'detach' and len(args) >= 8 and args[7] == '--':
-            return detach(args[0], integer(args[1]), args[2], args[3], args[4], args[5], args[8:], args[6])
+        if command == 'detach' and len(args) >= 8:
+            rest, debug = args[7:], None
+            if rest[:1] == ['--debug'] and len(rest) >= 3:
+                debug, rest = integer(rest[1]), rest[2:]
+            if rest[:1] == ['--']:
+                return detach(args[0], integer(args[1]), args[2], args[3], args[4], args[5], rest[1:], args[6],
+                              debug)
         if command == 'others' and len(args) == 1:
             for record in others(args[0]):
                 print(f"{record['project_root']} (port {record['port']}, pid {record['pid']})")

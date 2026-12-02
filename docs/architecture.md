@@ -31,12 +31,12 @@ follow-ups, not plans.
  │ 4. exec bash tools/<command> with OASIS_PROJECT_ROOT, OASIS_ENTRYPOINT      │
  └──────────────────────────────────────┬──────────────────────────────────────┘
                                         v
- tools/<command>  (27 bash files, found by file name)
+ tools/<command>  (28 bash files, found by file name)
    ├─ thin, 3-4 lines: exec python3 -I -B tools/<module>.py      (10 commands)
    └─ bash logic: source common.sh (→ oasis_env.sh, config.py),
-      server_args.sh, compact.sh; then Python helpers         (17 commands)
+      server_args.sh, compact.sh; then Python helpers         (18 commands)
                                         v
- tools/*.py helpers: config.py, runtime_state.py, db_account.py, ... (27 files)
+ tools/*.py helpers: config.py, runtime_state.py, db_account.py, ... (28 files)
                                         | read
                                         v
  configuration (table below)
@@ -77,6 +77,7 @@ From `COMMANDS` in the entry point. Every file is under `tools/`.
 | | `recreate-postgres-volume` | `recreate-postgres-volume`, `db_account.py` |
 | | `create-database` | `create-database`; `--plan`: `database_plan.py`; creation: `dev_users.py`, `dev_users_runtime.py` (inside Odoo's Python) |
 | | `drop-database` | `drop-database`, `trash.py` |
+| | `adopt-database` (v0.23.0) | `adopt-database`, `adopt_database.py` (the new name; loads `trash.py`, `gc.py`, `config.py`), `trash.py` (the filestore move) |
 | | `list-databases` | `list-databases` (`common.sh` queries) |
 | Server | `start` | `start`, `server_args.sh`, `compact.sh`, `runtime_state.py` |
 | | `restart` | `restart`, `server_args.sh`, `runtime_state.py`, then `start --detach` |
@@ -108,11 +109,11 @@ grep on the v0.21.0 tree, then corrected for the files v0.22.0 removed and added
 | Module | Owns | Users |
 | --- | --- | --- |
 | `config.py` | The configuration: TOML files, series, checkout identity, git reading, missing-configuration messages | 16: the entry point, `common.sh`, `pi/extensions/oasis.ts` and 13 Python tools |
-| `common.sh` | The shell runtime: config assignments, runtime checks, database name guards, psql in the service, disposable databases, `confirm_command` | 19: 17 command scripts, `environment_checks.sh`, `test_temp.py` |
+| `common.sh` | The shell runtime: config assignments, runtime checks, database name guards, psql in the service, disposable databases, `confirm_command` | 20: 18 command scripts, `environment_checks.sh`, `test_temp.py` |
 | `runtime_state.py` | Server records, port probes, run locks, the compose lock, the menu's last action | 10: `common.sh`, `start`, `restart`, `stop`, `actions.py`, `doctor.py`, `gc.py`, `status_json.py`, `test_temp.py`, `pi/extensions/oasis.ts` |
 | `odoo_addons_path.py` | The Odoo command-line options (`-c`, `--addons-path`, `--data-dir`) and odoo.conf reading | 6: `common.sh`, `server_args.sh`, `actions.py`, `dev_users.py`, `doctor.py`, `setup.py` |
 | `db_account.py` | The database account in `.env` and odoo.conf, the probe, the compose project | 6: `common.sh`, `environment_checks.sh`, `recreate-postgres-volume`, `dev_users.py`, `doctor.py`, `setup.py` |
-| `trash.py` | Moving databases and filestores to the trash and back | 5: `drop-database`, `gc`, `trash`, `common.sh`, `status_json.py` |
+| `trash.py` | Moving databases and filestores to the trash and back (and an adopted database's filestore) | 7: `drop-database`, `adopt-database`, `adopt_database.py`, `gc`, `trash`, `common.sh`, `status_json.py` |
 | `test_temp.py` | Disposable test databases and their cleanup | 4: `test-module`, `verify-module`, `gc.py`, `trash.py` |
 | `odoo_versions.py` | What each Odoo series supports (options, Python, capabilities) | 7 direct: `config.py`, `install-module`, `test-module`, `server_args.sh`, `environment_checks.sh`, `recipe_evals.py`, `render_recipes.py` (the rest through `config.versions()`) |
 | `siblings.py` | Loading a helper next to it by path (for `python3 -I`) | 13 Python tools |
@@ -140,8 +141,8 @@ Who enforces it:
    setting file. Details: [Bash guard](bash-guard.md).
 2. **The scripts (everywhere).** A Tier B script refuses without `--confirm <exact name>`, changes
    nothing and prints the exact command to run. `common.sh` `confirm_command` builds that line. The
-   check is in `drop-database`, `create-database`, `recreate-postgres-volume`, `gc` (`--apply --trash`)
-   and `worktree_init.py`. `dev_users.py` checks it again for direct calls. `stop --database` has no
+   check is in `drop-database`, `adopt-database`, `create-database`, `recreate-postgres-volume`, `gc`
+   (`--apply --trash`) and `worktree_init.py`. `dev_users.py` checks it again for direct calls. `stop --database` has no
    `--confirm`: only a person or the dialog confirms it.
 3. **The menu.** `tools/actions.py` asks the person to type the name or `yes` and then adds `--confirm`.
    `menu` is Tier C: agents run the commands it lists ([Action menu](action-menu.md)).
@@ -189,7 +190,7 @@ Follow-ups, one line each:
 - **Tools call tools past the entry point:** `verify-module:137-156` → 4 tools, `restart:144` → `start`, `database_plan.py:227` → `create-database` (v0.22.0 removed `bootstrap` → `tools/doctor` and `environment_checks.sh` → `audit-dependencies`).
 - **Side doors:** `pi/extensions/oasis.ts` runs `tools/config.py` and `tools/runtime_state.py` directly (`CONFIG_PY`, `RUNTIME_STATE_PY`) for the status, the test summary, `agent_destructive` and the panel.
 - **Too many jobs:** `tools/setup.py` (about 2200 lines), `tools/runtime_state.py` (1123), `tools/config.py` (1125), `pi/lib/bash-guard.ts` (877), `pi/lib/menu.ts` (838), `tools/actions.py` (705), `pi/extensions/oasis.ts` (664), `tools/doctor.py` (about 600), `tools/common.sh` (520).
-- **No rule for shell or Python:** 17 commands keep their logic in bash and 10 in Python. Some rules exist in both, like the database name guards in `common.sh` and their copy in `dev_users.py:135`.
+- **No rule for shell or Python:** 18 commands keep their logic in bash and 10 in Python. Some rules exist in both, like the database name guards in `common.sh` and their copy in `dev_users.py:135`.
 - **Three ways to load a helper:** `siblings.load` (13 tools), plain `import config` under `python3 -B` (`gc.py`, `trash.py`, `test_temp.py`, `dev_users.py`) and `sys.path.insert` under `-I` (`status_json.py:32`, `database_plan.py:39`, `common.sh:365`). `siblings.py:3-5` says a tool never imports a helper.
 - **`-I` or `-B` without a rule:** most helpers run as `python3 -I -B`, but `config.py` (`common.sh:12`), `trash.py`, `gc.py`, `test_temp.py` and `dev_users.py` run as `python3 -B`.
 - **`oasis_*` tools written by hand:** 11 names in `pi/extensions/oasis.ts`, `pi/lib/activation.ts`, `pi/agent-overlays/oasis.json` (twice) and `tests/test_pi_layer.py`. None comes from `COMMANDS` or the policy table.

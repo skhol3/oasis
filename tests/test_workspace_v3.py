@@ -64,7 +64,28 @@ HEAD = "workspace_version = 3\n\n[tooling]\nagent_destructive = 'deny'\n\n"
 ONE = HEAD + SECTION_19
 TWO = HEAD + SECTION_19 + '\n' + SECTION_15
 SECTION_KEYS = ('community, enterprise, environment, config, env_file, compose, requirements, addons_paths, '
-                'db_service, dev_prefix, test_prefix, test_database, logs, data_dir, lint_rcfile, series_exceptions')
+                'db_service, dev_prefix, test_prefix, test_database, logs, data_dir, lint_rcfile, series_exceptions, '
+                'development')
+# v0.23.0 S3: a section's own development users, the shape of the top-level [development].
+DEVELOPMENT_15 = '''
+[series."15.0".development]
+administrator_login = 'admin15'
+demo_modules = ['stock']
+
+[[series."15.0".development.users]]
+login = 'clerk'
+name = 'Clerk 15'
+groups = ['example.group_clerk']
+'''
+TOP_DEVELOPMENT = '''
+[development]
+administrator_login = 'local_admin'
+
+[[development.users]]
+login = 'seller'
+name = 'Seller 19'
+groups = ['sale_19.group_seller']
+'''
 REQUIRED = ('community, environment (unless [environments] gives it), config, env_file, compose, addons_paths, '
             'db_service, dev_prefix, test_prefix, logs, data_dir')
 
@@ -501,6 +522,91 @@ class WorkspaceVersion3Tests(unittest.TestCase):
                     self.workspace.write_text(file)
                     self.assert_rejected(shop, f'Invalid series."{series}".addons_paths in {self.workspace}: use a '
                                                'list of paths.')
+
+    # -- development users per series (v0.23.0 S3) --------------------------------------------
+
+    def test_a_section_may_hold_its_own_development_users(self):
+        # The section's development table is not a [tooling] key: every assignment stays as before, and the
+        # series' table replaces the top-level [development] as a whole (no key of one fills the other).
+        self.workspace.write_text(TWO + DEVELOPMENT_15 + TOP_DEVELOPMENT)
+        shop = self.checkout('shop', checkout_file="odoo_version = '19.0'\n")
+        billing = self.checkout('billing', checkout_file="odoo_version = '15.0'\n")
+        self.assert_output(shop, self.expected(shop))
+        self.assert_output(billing, self.expected_15(billing))
+        for root, table, name in (
+                (billing, {'administrator_login': 'admin15', 'demo_modules': ['stock'],
+                           'users': [{'login': 'clerk', 'name': 'Clerk 15', 'groups': ['example.group_clerk']}]},
+                 'series."15.0".development'),
+                (shop, {'administrator_login': 'local_admin',
+                        'users': [{'login': 'seller', 'name': 'Seller 19', 'groups': ['sale_19.group_seller']}]},
+                 'development')):
+            with self.subTest(root=root.name):
+                document = self.config.configuration(root)[0]
+                self.assertNotIn('development', document['tooling'])
+                self.assertEqual(self.config.development(document), (table, name))
+        # Without a top-level [development], a series without its own has none (MISSING).
+        self.workspace.write_text(TWO + DEVELOPMENT_15)
+        document = self.config.configuration(shop)[0]
+        self.assertEqual(self.config.development(document), (self.config.MISSING, 'development'))
+
+    def test_an_invalid_section_development_table_is_refused_naming_it(self):
+        # The checks of [development] (tools/dev_users.py), in every section whichever series the checkout uses.
+        shop = self.checkout('shop', checkout_file="odoo_version = '19.0'\n")
+        file = self.workspace
+        users = '[[series."15.0".development.users]]\n'
+        prefix = f'Invalid series."15.0".development in {file}: '
+        for table, reason in (
+                ('', 'set administrator_login'),
+                ("administrator_login = 'admin15'\npassword = 'not-a-real-secret'\n",
+                 'unknown key password; it may set administrator_login, users and demo_modules'),
+                ("administrator_login = 'admin 15'\n",
+                 'the logins (administrator_login and every user login) must be distinct, of letters, digits and '
+                 '. _ @ + -'),
+                ("administrator_login = 'admin15'\ndemo_modules = 'stock'\n",
+                 'demo_modules must be a list of distinct module names'),
+                ("administrator_login = 'admin15'\ndemo_modules = ['stock', 'stock']\n",
+                 'demo_modules must be a list of distinct module names'),
+                ("administrator_login = 'admin15'\nusers = 'clerk'\n",
+                 f'users must be a list of {users.strip()} tables'),
+                (f"administrator_login = 'admin15'\n{users}login = 'clerk'\nname = 'Clerk'\ngroups = []\n",
+                 'each user sets login, name (one line of text) and groups (a non-empty list of XML ids '
+                 '<module>.<name>), nothing else'),
+                (f"administrator_login = 'admin15'\n{users}login = 'clerk'\nname = 'Clerk'\n"
+                 "groups = ['not-an-xml-id']\n", 'each user sets login, name (one line of text) and groups '
+                 '(a non-empty list of XML ids <module>.<name>), nothing else'),
+                (f"administrator_login = 'admin15'\n{users}login = 'clerk'\nname = 'Clerk'\n"
+                 "groups = ['example.group_clerk']\npassword = 'not-a-real-secret'\n", 'each user sets login, name '
+                 '(one line of text) and groups (a non-empty list of XML ids <module>.<name>), nothing else'),
+                (f"administrator_login = 'clerk'\n{users}login = 'clerk'\nname = 'Clerk'\n"
+                 "groups = ['example.group_clerk']\n",
+                 'the logins (administrator_login and every user login) must be distinct, of letters, digits and '
+                 '. _ @ + -')):
+            with self.subTest(table=table):
+                file.write_text(TWO + '\n[series."15.0".development]\n' + table)
+                self.assert_rejected(shop, prefix + reason + '.')
+        file.write_text(TWO.replace("series_exceptions = ['report_xlsx']\n",
+                                    "series_exceptions = ['report_xlsx']\ndevelopment = 'admin15'\n"))
+        self.assert_rejected(shop, prefix + 'use a table with administrator_login, and optional users and '
+                                            'demo_modules.')
+
+    def test_demo_module_names_keep_the_rule_of_development(self):
+        # config.MODULE_NAME is the [A-Za-z0-9_]+ tools/dev_users.py checked demo_modules with before v0.23.0 (L3):
+        # ASCII letters, digits and _ in any order, nothing else; the same rule in a section's own table.
+        reason = 'demo_modules must be a list of distinct module names'
+        for name in ('stock', 'l10n_ar_edi', 'Sale_2', '0_module', '_', '9'):
+            with self.subTest(accepted=name):
+                self.assertIsNone(self.config.development_problem(
+                    {'administrator_login': 'admin15', 'demo_modules': [name]}))
+        for name in ('', 'stock-x', 'stock.x', 'stock x', 'stock\n', '../stock', 'stöck'):
+            with self.subTest(rejected=name):
+                self.assertEqual(self.config.development_problem(
+                    {'administrator_login': 'admin15', 'demo_modules': [name]}), reason)
+        shop = self.checkout('shop', checkout_file="odoo_version = '19.0'\n")
+        table = "\n[series.\"15.0\".development]\nadministrator_login = 'admin15'\ndemo_modules = ['{}']\n"
+        self.workspace.write_text(TWO + table.format('l10n_ar_0'))
+        self.config.configuration(shop)
+        self.workspace.write_text(TWO + table.format('stock-x'))
+        self.assert_rejected(shop, f'Invalid series."15.0".development in {self.workspace}: {reason}.')
 
     # -- workspace_document -------------------------------------------------------------------
 

@@ -18,6 +18,30 @@ groups = ['your_module.group_planner']
 
 Replace the example group with an actual installed `res.groups` XML ID. Additional `[[development.users]]` entries declare other roles; omit them when only the administrator is needed. Every role account receives `base.group_user` plus its declared groups, limited to the initial company. The module must define its roles outside demo data. Logins must be unique and names/groups nonempty; unknown keys, including credentials, are rejected.
 
+### Development users per series
+
+The groups of the accounts are XML IDs of the series' modules, so one table may not fit every series of the workspace: users with the groups of a 19.0 module make `create-database` fail on 15.0, where that module does not exist. Since v0.23.0 a `[series."<x.y>"]` section may hold its own table, `[series."<x.y>".development]`, with the same keys and rules as `[development]` (`administrator_login`, optional `[[series."<x.y>".development.users]]` and `demo_modules`). `create-database` (its `--dry-run` and its plan included) on a checkout of that series uses it instead of `[development]`; the series without one keep the top-level `[development]`, as before. The section's table replaces `[development]` whole: none of its keys (`demo_modules` included) comes from the top-level table, so a series table without `demo_modules` installs no optional demo module. `oasis setup` never writes it, also when it appends a series section: add it yourself, below the section of its series, for example:
+
+```toml
+[development]
+administrator_login = 'local_admin'
+
+[[development.users]]
+login = 'seller'
+name = 'Development Seller'
+groups = ['your_19_module.group_seller']
+
+[series."15.0".development]
+administrator_login = 'admin'
+
+[[series."15.0".development.users]]
+login = 'clerk'
+name = 'Development Clerk'
+groups = ['your_15_module.group_clerk']
+```
+
+The workspace file checks it with the other keys of the section, whichever series the checkout uses, so a mistake in it stops every command (exit 2) with `Invalid series."<x.y>".development in <file>: <reason>.`, the reason one of: `use a table with administrator_login, and optional users and demo_modules`, `unknown key <key>; it may set administrator_login, users and demo_modules` (a password, say), `set administrator_login`, `demo_modules must be a list of distinct module names`, `users must be a list of [[series."<x.y>".development.users]] tables`, `each user sets login, name (one line of text) and groups (a non-empty list of XML ids <module>.<name>), nothing else` and `the logins (administrator_login and every user login) must be distinct, of letters, digits and . _ @ + -`. The top-level `[development]` keeps its own refusal, from `create-database` only: `ERROR: Invalid development user configuration.` The plan's `demo` question names the table it uses: `with Odoo's demo data and [series."15.0".development].demo_modules`.
+
 Run the full executable path with the actual module and a fresh database name under the series section's `dev_prefix` (a development database) or `test_prefix` (a test database, created the same way; at most 56 bytes, as the section's `test_database`, so verify-module's `_update` sibling fits), from a terminal or not. Any other name exits 2 with `ERROR: Initialization requires a named development or test database.` Creating a database is the user's decision (v0.20.0: Tier B in the [agent contract](agent-contract.md)): the command creates it only with `--confirm` naming that database:
 
 ```bash
@@ -65,7 +89,7 @@ A database is created only when the user asks for one, and the user chooses what
 - The prefixes are the series section's `dev_prefix` and `test_prefix`, shown under `inferred` (with the checkout slug of a linked worktree): changing a prefix is a workspace setting ([Workspace file](workspace-file.md)), not an answer of the plan.
 - The document holds `format` (`oasis-database-plan`), `version` (1), `command`, `checkout`, `complete`, `inferred` (`{"<key>": {"value", "origin"}}`), `questions` (each with `id`, `text`, `options` (`[{"value", "label"}]`), `recommended`, `flag`, `answer` and `origin`, as in setup's plan), `open` (the ids still unanswered), `databases` and `lines` (the text plan, which `--plan` without `--json` prints).
 - With an open question the plan lists it (`open question <id>: <text>. Answer with <flag> (no recommended answer).`) and ends with `nothing changed: answer the open questions above (docs/dev-database.md#the-plan-of-a-new-database), then run the plan again` (exit 0).
-- Once every question is answered, the plan runs `create-database --dry-run` for each database (dev first), so the database name guards decide (letters, digits and underscores, the checkout's namespace, at most 63 bytes, 56 for a test database, no trash or disposable-run suffix) and the `[development]` configuration is checked, prints it, then `run: <the exact --confirm command>` of each database (`--lang <code>` always, `--country <code>` unless `none`); `databases` lists `{"database", "kind", "command", "module", "demo", "language", "country"}` (`country` null for none). The user confirms each command; the plan itself never creates anything.
+- Once every question is answered, the plan runs `create-database --dry-run` for each database (dev first), so the database name guards decide (letters, digits and underscores, the checkout's namespace, at most 63 bytes, 56 for a test database, no trash or disposable-run suffix) and the development table of the series (its own, else `[development]`) is checked, prints it, then `run: <the exact --confirm command>` of each database (`--lang <code>` always, `--country <code>` unless `none`); `databases` lists `{"database", "kind", "command", "module", "demo", "language", "country"}` (`country` null for none). The user confirms each command; the plan itself never creates anything.
 - An unknown id, an answer outside a question's options (a question with more than 10 options says `answer one of the <n> options of the question (create-database --plan --json lists them)` instead of listing them), an answer given twice, or a name the guards refuse is refused (exit 2) with the reason, and nothing changes.
 
 ## Listing this checkout's databases
@@ -76,6 +100,74 @@ A database is created only when the user asks for one, and the user chooses what
 
 `list-databases` prints the databases of the current checkout, one name per line in name order, and nothing when there are none; it takes no arguments (exit 2 with its usage). It starts the database service like the other database commands. The menu's database choices (terminal and Gentle Shell panel) come from it. The namespace is the one `gc` uses (see [Disposable test databases](disposable-test-databases.md#cleaning-up-after-interrupted-runs)): in a checkout with a slug (a linked worktree, or a configured `checkout_slug`) only `<dev_prefix><slug>_<name>` and `<test_prefix><slug>_<name>`; in the main checkout (or a project outside git) every name under both prefixes except the namespaces of its existing linked worktrees, from `git worktree list`. The databases of a removed worktree are listed again by the checkout whose namespace holds them, usually the main checkout. PostgreSQL is asked only for the names under the two prefixes (their `_` escaped in `LIKE`); the slugs are compared outside SQL. [Trash](trash.md) entries are listed like any other name of the namespace, as before; a bare prefix (`<dev_prefix>` alone) is not a managed name and is not listed.
 
+## Adopting a database made before oasis
+
+```bash
+~/.agents/skills/oasis/oasis --project /absolute/project adopt-database <old> [<new name or suffix>] [--terminate] --confirm <old>
+```
+
+Since v0.23.0, `adopt-database` renames a database created before oasis knew this checkout (for example
+`cc15_dev_facturacion`, made before the checkout got the slug `fact`) into the name oasis expects
+(`cc15_dev_fact_facturacion`), and moves its filestore `<data_dir>/filestore/<old>` to `<data_dir>/filestore/<new>`
+with it, the way `drop-database` moves one to the [trash](trash.md). It is Tier B in the
+[agent contract](agent-contract.md): without `--confirm <old>` (the old name, exactly) it prints the plan, changes
+nothing, exits 2 and names the exact command, with the new name written out:
+
+```text
+database=cc15_dev_facturacion
+size=7.6MB
+sessions=0
+filestore=/srv/project/data/filestore/cc15_dev_facturacion
+new=cc15_dev_fact_facturacion
+ERROR: adopt-database renames cc15_dev_facturacion and its filestore to cc15_dev_fact_facturacion (Tier B: it needs explicit confirmation); nothing changed. Run: oasis --project /srv/project adopt-database cc15_dev_facturacion cc15_dev_fact_facturacion --confirm cc15_dev_facturacion
+```
+
+The new name is this checkout's dev or test namespace (`<prefix>[<slug>_]`) and a suffix:
+
+- Without a second argument, the suffix is the old name's tail after its first `_dev_` or `_test_` part (or a
+  leading `dev_` or `test_`), which also chooses the prefix: `cc15_test_x` becomes `cc15_test_fact_x`,
+  `legacy_dev_shop` becomes `cc15_dev_fact_shop`. An old name with no such part followed by a name (`shop15`) is
+  refused: `Cannot derive the new name of shop15: ...; give the new name or its suffix after it.`
+- A second argument that starts with this checkout's dev or test namespace is the whole new name
+  (`cc15_test_fact_kept`); any other is the suffix, under the prefix the old name's part chooses (dev when it has
+  none): `adopt-database shop15 shop` gives `cc15_dev_fact_shop`.
+
+The new name passes the database name guards of every command (prefix and slug, 63 bytes, no trash or disposable-run
+suffix) and must not exist (`Database already exists: <new>`). The ownership rule below applies to it too: a main
+checkout without a slug cannot adopt into a worktree's namespace, given whole or derived (`Refusing to adopt
+legacy_dev_wt_shop: the new name cc_dev_wt_shop belongs to checkout wt (cc_dev_wt_<name>).`). The old name must exist (`Database does not exist:
+<old>`) and is refused (`Refusing to adopt <old>: <reason>`) when it is:
+
+- a database of this checkout already, or of another checkout oasis knows: the checkouts of this repository
+  (`git worktree list`, the namespaces `gc` and the trash use), the main checkout without a slug included (it owns
+  every `<prefix><name>` outside its worktrees' namespaces). Checkouts of other repositories of the workspace are not
+  known: the plan names the old database before anything changes;
+- under the dev or test prefix of another series of the workspace (`cc_dev_<name> is the database prefix of series
+  19.0.`);
+- a trash name (`_trash_<YYYYMMDD>_<HHMMSS>`; `trash restore` brings one back);
+- `postgres`, `template0`, `template1`, a template database or the database the service's `psql` connects to.
+
+Every refusal exits 2 and changes nothing, and so does a filestore that cannot move (as for `drop-database`: not a
+directory, or the new path taken). When the new path is taken and the old database has no filestore, the refusal
+adds what to move back, in case an interrupted `adopt-database` left it there:
+
+```text
+Filestore path already exists: /srv/project/data/filestore/cc15_dev_fact_facturacion
+cc15_dev_facturacion has no filestore at /srv/project/data/filestore/cc15_dev_facturacion: when /srv/project/data/filestore/cc15_dev_fact_facturacion is its filestore, left there by an interrupted adopt-database, move it back (mv /srv/project/data/filestore/cc15_dev_fact_facturacion /srv/project/data/filestore/cc15_dev_facturacion), then run adopt-database again.
+```
+
+Open sessions refuse it after the plan (`Refusing to adopt database with <n> active session(s): <old>`, exit 3)
+unless `--terminate` is given: after the confirmation it closes the sessions open right before the filestore move and
+the rename, also those a client opened after the plan counted none. The filestore moves first; when the rename fails
+it moves back (`Cannot adopt <old>; its database name and filestore are unchanged.`, exit 1, with `; --terminate
+closed its <n> open session(s)` when it closed some, or, when it cannot move back, `Cannot adopt <old>; its filestore
+stays at the path of <new>.`). An interruption (Ctrl-C, `TERM` or `HUP`) between the move and the rename exits
+130, 143 or 129 once the running step returns: when the old database keeps its name, the filestore moves back
+(`Interrupted: <old> is not adopted; its database name and filestore are unchanged.`, or, when it cannot, the `mv`
+that moves it back); when the rename happened, `Interrupted after the rename: <old> is adopted as <new>, with its
+filestore.` The rename keeps the database's comment. On success it prints `Database adopted: <old> -> <new>`;
+`list-databases` lists it from then on.
+
 ## Optional native demo loading
 
 ```bash
@@ -84,7 +176,7 @@ A database is created only when the user asks for one, and the user chooses what
 
 This opts in to native Odoo demo loading for base, installed dependencies, and the selected module's manifest `demo` files. It does not generate product records or import custom scenario scripts. Demo data is module-owned; the global tool contains no customer catalog. Without the flag, no demo is loaded and optional demo environment modules are not installed.
 
-When a project's native demo XML needs optional modules not declared as addon dependencies, declare them explicitly in the same `[development]` table:
+When a project's native demo XML needs optional modules not declared as addon dependencies, declare them explicitly in the same `[development]` table (or the series' own, [above](#development-users-per-series)):
 
 ```toml
 [development]

@@ -981,6 +981,21 @@ test("setup-postgres runs and recreate-postgres-volume asks; the removed aliases
   }
 });
 
+// v0.23.0 S4: adopt-database renames a database the user owns into this checkout's namespace; every form asks (its
+// dry run is the same command without --confirm), except asking for its help.
+test("adopt-database asks through any launcher, with or without --confirm; its help runs", () => {
+  const cases: [string, string[]][] = [
+    ["oasis --project /p adopt-database cc15_dev_x", ["adopt-database"]],
+    ["oasis --project /p adopt-database cc15_dev_x cc15_dev_wt_x --terminate --confirm cc15_dev_x", ["adopt-database"]],
+    ["~/.agents/skills/oasis/tools/adopt-database cc15_dev_x", ["adopt-database"]],
+    ["oasis --project /p adopt-database --help", []],
+  ];
+  for (const [command, asks] of cases) {
+    const { programs, asks: found } = classifyBash(command);
+    assert.deepEqual([programs, found.map((action) => action.command)], [[], asks], command);
+  }
+});
+
 // v0.22.2 S3 (the v0.22.1 field run asked for `create-database --plan --json > file` as Tier B): a command is
 // classified by its arguments, not its redirections. A redirection's target is no argument, so the rules about
 // words that are not literal do not apply to it; a Tier B command with a redirection still asks.
