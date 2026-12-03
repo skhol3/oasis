@@ -937,6 +937,34 @@ test("creating a database asks; plans, dry runs, installs and test runs run", ()
     [{ command: "create-database", project: "/p" }]);
 });
 
+// v0.24.0 S3, S5: copy-database is Tier B: it asks through the entry point and its tools script, with or without
+// --confirm; its help runs. The translations export and load and scaffold are Tier A: they run.
+test("copying a database asks; translations and scaffold run", () => {
+  const cases: [string, string[]][] = [
+    ["oasis --project /p copy-database cc_dev_x cc_dev_y", ["copy-database"]],
+    ["oasis --project /p copy-database cc_dev_x cc_dev_y --terminate --confirm cc_dev_y", ["copy-database"]],
+    ["~/.agents/skills/oasis/oasis --project /p copy-database cc_dev_x cc_dev_y --confirm cc_dev_y", ["copy-database"]],
+    ["oasis --project /p copy-database $SRC $DST", ["copy-database"]],
+    ["~/.agents/skills/oasis/tools/copy-database cc_dev_x cc_dev_y --confirm cc_dev_y", ["copy-database"]],
+    ["bash ~/.agents/skills/oasis/tools/copy-database cc_dev_x cc_dev_y", ["copy-database"]],
+    ["oasis --project /p copy-database --help", []],
+    ["oasis --project /p export-translations coffee cc_dev_x", []],
+    ["oasis --project /p export-translations coffee cc_dev_x -l es -l es_AR", []],
+    ["~/.agents/skills/oasis/tools/export-translations coffee cc_dev_x -l es", []],
+    ["oasis --project /p load-translations coffee cc_dev_x -l es", []],
+    ["~/.agents/skills/oasis/tools/load-translations coffee cc_dev_x -l es", []],
+    ["oasis --project /p scaffold coffee_shop", []],
+    ["oasis --project /p scaffold coffee_shop --path addons", []],
+    ["~/.agents/skills/oasis/tools/scaffold coffee_shop", []],
+  ];
+  for (const [command, asks] of cases) {
+    const { programs, asks: found } = classifyBash(command);
+    assert.deepEqual([programs, found.map((action) => action.command)], [[], asks], command);
+  }
+  assert.deepEqual(classifyBash("oasis --project /p copy-database cc_dev_x cc_dev_y --confirm cc_dev_y").asks,
+    [{ command: "copy-database", project: "/p" }]);
+});
+
 // v0.20.0 L19 (the slice verifier's probe): create-database's Python scripts create the database themselves, so a
 // direct call asks like create-database, with any arguments and from any directory (a copy of the bundle too);
 // reading or testing them runs.
@@ -1130,4 +1158,263 @@ test("the redirection forms that write a setting file still ask; descriptor copi
   for (const command of ["tee >(psql -l)", "diff <(psql -l) x", "echo x > >(psql x)"]) {
     assert.equal(classifyBash(command).program, "psql", command);
   }
+});
+
+// v0.24.0 S8 F4 (field run): a `create-database --plan` in a for loop with variables asked although it changes
+// nothing. A command whose literal words select a Tier A form of a command with a Tier B row runs when every word
+// that is not literal is a double-quoted `$name` or `${name}` bash passes as one word, which the command cannot read as
+// an option: the value of an option that takes one (`--answers "$f"`, `--answers="$f"`), or a word that starts with a
+// literal character other than `-` (`"openalliance_odoo_dev_$x"`). Anything else keeps the command's strictest row.
+test("Tier A forms with quoted variables that cannot be options run; anything uncertain still asks (S8 F4)", () => {
+  const field = 'for x in lib libdemo; do oasis --project /p create-database --plan --answers "$f" library ' +
+    '"openalliance_odoo_dev_$x"; done';
+  const runs = [
+    field,
+    'oasis --project /p create-database --plan --answers "$f"',
+    'oasis --project /p create-database --plan --answers "${f}" --json',
+    'oasis --project /p create-database --plan --answers="$f"',
+    'oasis --project /p create-database --plan --answer "suffix=$x" --answer kind=dev',
+    'oasis --project /p create-database --plan --answer "$a"',
+    'for x in lib libdemo; do oasis --project /p create-database library "openalliance_odoo_dev_$x" --dry-run; done',
+    'oasis --project /p create-database --lang "$l" --country "${c}" library "cc_dev_$x" --dry-run',
+    'oasis --project /p create-database library "cc_dev_$x" --dry-run --confirm "$db"',
+    'while read -r x; do oasis --project /p create-database coffee "cc_dev_$x" --dry-run; done < names.txt',
+    '~/.agents/skills/oasis/tools/create-database --plan --answers "$f"',
+    'sudo -u odoo env A=1 oasis --project /p create-database --plan --answers "$f"',
+    'echo "$(oasis --project /p create-database --plan --answers "$f")"',
+    'oasis --project /p worktree-init "feat_$x" "feature/$x" --dry-run',
+    'oasis --project /p worktree-init feat feature/x --path "/work/shop-$x" --dry-run',
+    'oasis --project /p gc --trash --older-than "$days"',
+    'oasis --project /p gc --apply "cc_$x"',
+    'oasis --project /p stop "cc_$x"',
+    // Single quotes keep `$` literal.
+    "oasis --project /p create-database --plan --answers '$f'",
+  ];
+  for (const command of runs) {
+    assert.deepEqual(classifyBash(command), { program: null, programs: [], asks: [] }, command);
+  }
+  const CREATE = [{ command: "create-database", project: "/p" }];
+  const asks: [string, object[]][] = [
+    // Unquoted: bash may split it into several words (`--confirm db`) or glob it.
+    ["oasis --project /p create-database --plan $ARGS", CREATE],
+    ["oasis --project /p create-database --plan --answers $f", CREATE],
+    ['oasis --project /p create-database --plan --answers "$f" library openalliance_odoo_dev_$x', CREATE],
+    ['for x in lib libdemo; do oasis --project /p create-database --plan --answers $f library "cc_dev_$x"; done', CREATE],
+    ["oasis --project /p create-database --plan --answers *.json", CREATE],
+    ['oasis --project /p create-database --plan --answers "$f" "cc_dev_"*', CREATE],
+    // Where the command reads it as an option, a quoted word may be `--confirm`.
+    ['oasis --project /p create-database --plan "$x"', CREATE],
+    ['oasis --project /p create-database library "$x" --dry-run', CREATE],
+    ['oasis --project /p create-database "$opt" library cc_dev_x --dry-run', CREATE],
+    ['oasis --project /p create-database --plan "-$x"', CREATE],
+    ['oasis --project /p create-database --plan "--$x"', CREATE],
+    ['oasis --project /p create-database --plan --json="$x"', CREATE],
+    ['oasis --project /p create-database --plan "$x"--answers', CREATE],
+    // Substitutions, other expansions and escapes are not one known word.
+    ['oasis --project /p create-database --plan --answers "$(pick)"', CREATE],
+    ["oasis --project /p create-database --plan --answers \"`pick`\"", CREATE],
+    ["oasis --project /p create-database --plan --answers $(pick)", CREATE],
+    // A substitution inside double quotes is not literal either (before, `"$(...)"` counted as a literal word).
+    ['oasis --project /p gc --apply "$(echo --trash)"', [{ command: "gc --apply --trash", project: "/p" }]],
+    ["oasis --project /p stop \"`echo --database`\"", [{ command: "stop --database", project: "/p" }]],
+    ['oasis --project /p worktree-init f b --dry-run "$(x)"', [{ command: "worktree-init", project: "/p" }]],
+    ['oasis --project /p create-database --plan --answers "$@"', CREATE],
+    ['oasis --project /p create-database --plan --answers "${f:-x}"', CREATE],
+    ['oasis --project /p create-database --plan --answers "${a[@]}"', CREATE],
+    ['oasis --project /p create-database --plan --answers "$1"', CREATE],
+    ['oasis --project /p create-database --plan --answers "\\$f"', CREATE],
+    ["oasis --project /p create-database --plan --answers $'x'", CREATE],
+    // Lines whose words bash reads again (eval, a shell's -c, a heredoc a shell reads, watch, xargs) still ask.
+    ['eval "oasis --project /p create-database --plan --answers \\"$f\\""', CREATE],
+    ["bash -c 'oasis --project /p create-database --plan --answers \"$f\"'", CREATE],
+    ['bash <<EOF\noasis --project /p create-database --plan --answers "$f"\nEOF', CREATE],
+    ['watch oasis --project /p create-database --plan --answers "$f"', CREATE],
+    ['ls | xargs oasis --project /p create-database --plan --answers "$f"', CREATE],
+    // Tier B forms are unchanged.
+    ['oasis --project /p create-database library "cc_dev_$x" --confirm "cc_dev_$x"', CREATE],
+    ['for x in lib libdemo; do oasis --project /p create-database library "cc_dev_$x"; done', CREATE],
+    ['oasis --project /p drop-database "cc_dev_$x"', [{ command: "drop-database", database: null, project: "/p" }]],
+    ['oasis --project /p copy-database cc_dev_x "cc_dev_$x"', [{ command: "copy-database", project: "/p" }]],
+    ['oasis --project /p adopt-database "cc15_$x"', [{ command: "adopt-database", project: "/p" }]],
+    ['oasis --project /p gc --apply --trash --older-than "$d"', [{ command: "gc --apply --trash", project: "/p" }]],
+    ['oasis --project /p gc --apply "$x"', [{ command: "gc --apply --trash", project: "/p" }]],
+    ['oasis --project /p stop "$x"', [{ command: "stop --database", project: "/p" }]],
+    ['oasis --project /p worktree-init "$f" feature/x --dry-run', [{ command: "worktree-init", project: "/p" }]],
+    ['oasis --project /p worktree-init "feat_$x" "feature/$x"', [{ command: "worktree-init", project: "/p" }]],
+    ['python3 ~/.agents/skills/oasis/tools/dev_users.py /p coffee "cc_dev_$x" --dry-run', [{ command: "create-database" }]],
+  ];
+  for (const [command, expected] of asks) {
+    assert.deepEqual(classifyBash(command), { program: null, programs: [], asks: expected }, command);
+  }
+});
+
+// v0.24.0 S8 F4 review R3-001: the relaxation reads a selector word only where the tool's parser reads one. A
+// selector right after an option that takes a value (VALUE_OPTIONS: each parser takes the next word whatever it is)
+// may be that value, and create-database selects its plan only with `--plan` first (tools/create-database:39), so
+// such a line keeps the strictest row. The tools refuse every such line (exit 2, nothing changed): create-database's
+// own options refuse a value that starts with `-` (tools/create-database:66) and it refuses `--answer`, `--answers`
+// and a later `--plan` (:71); worktree-init refuses one too (tools/worktree_init.py:93).
+test("a Tier A selector a value option may take, or a --plan not first, keeps asking (S8 F4, R3-001)", () => {
+  const CREATE = [{ command: "create-database", project: "/p" }];
+  const WORKTREE = [{ command: "worktree-init", project: "/p" }];
+  const asks: [string, object[]][] = [
+    ['oasis --project /p create-database --answer --dry-run library "cc_$x"', CREATE],
+    ['oasis --project /p create-database --answers --dry-run library "cc_$x"', CREATE],
+    ['oasis --project /p create-database --lang --dry-run library "cc_dev_$x"', CREATE],
+    ['oasis --project /p create-database --country --dry-run library "cc_dev_$x"', CREATE],
+    ['oasis --project /p create-database library "cc_dev_$x" --confirm --dry-run', CREATE],
+    ['oasis --project /p create-database --answers --plan "$f"', CREATE],
+    ['oasis --project /p create-database --answers --plan library "cc_$x"', CREATE],
+    ['oasis --project /p create-database --with-demo --plan --answers "$f"', CREATE],
+    ['oasis --project /p create-database library "cc_dev_$x" --plan', CREATE],
+    ['~/.agents/skills/oasis/tools/create-database --answer --dry-run library "cc_$x"', [{ command: "create-database" }]],
+    ['oasis --project /p worktree-init "feat_$x" feature/x --path --dry-run', WORKTREE],
+    ['oasis --project /p worktree-init "feat_$x" feature/x --confirm --dry-run', WORKTREE],
+    // A redirection between them is not a word: `--dry-run` is still the word after `--answer`.
+    ['oasis --project /p create-database --answer >log --dry-run library "cc_$x"', CREATE],
+  ];
+  for (const [command, expected] of asks) {
+    assert.deepEqual(classifyBash(command), { program: null, programs: [], asks: expected }, command);
+  }
+  const runs = [
+    // The selector where the parser reads it, the values after their options.
+    'oasis --project /p create-database --plan --answer --dry-run --answers "$f"',
+    'oasis --project /p create-database --dry-run --answer x library "cc_$x"',
+    'oasis --project /p create-database --lang es library "cc_dev_$x" --dry-run',
+    'oasis --project /p worktree-init "feat_$x" feature/x --path /w/x --dry-run',
+    'oasis --project /p gc --trash --older-than "$d"',
+    // Literal lines are judged by their words as before (v0.22.2): the tools refuse these, exit 2.
+    "oasis --project /p create-database --answer --dry-run library cc_dev_x",
+    "oasis --project /p create-database --answers --plan f",
+    "oasis --project /p create-database library cc_dev_x --plan",
+  ];
+  for (const command of runs) {
+    assert.deepEqual(classifyBash(command), { program: null, programs: [], asks: [] }, command);
+  }
+});
+
+// v0.24.0 S8 F4 review R3-002: redirections next to quoted variables are not words, so the words as written stay
+// aligned with the words bash passes (commandIndexes): a value after a redirection is still its option's value, and a
+// quoted variable after one is still read where the command reads an option.
+test("redirections next to quoted variables keep each word's place (S8 F4, R3-002)", () => {
+  const runs = [
+    'oasis --project /p create-database --plan --answers "$f" > "$OUT"',
+    'oasis --project /p create-database --plan --answers "$f" 2>&1',
+    'oasis --project /p create-database --plan --answers "$f" >log',
+    'oasis --project /p create-database --plan --answers "$f">"$OUT" 2>&1',
+    'oasis --project /p create-database --plan --answers > "$OUT" "$f"',
+    'oasis --project /p create-database --plan --answers 2>&1 "$f"',
+    'oasis --project /p create-database --plan 2>"$ERR" --answers "$f" >log',
+    'oasis --project /p create-database library "cc_dev_$x" >log --dry-run',
+    'for x in a b; do oasis --project /p create-database library "cc_dev_$x" --dry-run > "out_$x" 2>&1; done',
+  ];
+  for (const command of runs) {
+    assert.deepEqual(classifyBash(command), { program: null, programs: [], asks: [] }, command);
+  }
+  const CREATE = [{ command: "create-database", project: "/p" }];
+  const asks: [string, object[]][] = [
+    ['oasis --project /p create-database --plan > "$OUT" "$x"', CREATE],
+    ['oasis --project /p create-database --plan 2>&1 "$x"', CREATE],
+    ['oasis --project /p create-database --plan "$x" >log', CREATE],
+    ['oasis --project /p create-database --plan --answers "$f" >log "$x"', CREATE],
+    ['oasis --project /p create-database --plan --answers "$f" 2>&1 "$x"', CREATE],
+    ['oasis --project /p create-database library "cc_dev_$x" > "$OUT" 2>&1', CREATE],
+  ];
+  for (const [command, expected] of asks) {
+    assert.deepEqual(classifyBash(command), { program: null, programs: [], asks: expected }, command);
+  }
+});
+
+// v0.24.0 S8 F4 independent verify: Tier A forms with quoted variables in every position the relaxation reads, and
+// the lines it must not relax (a substitution glued to an option, a quoted variable where the parser reads an option,
+// a Tier B selector after a value, lines behind env or xargs).
+test("quoted variables relax only Tier A forms whose parser cannot read them as options (S8 F4, verify)", () => {
+  const runs = [
+    'oasis --project /p create-database --plan --answers "$f" library "cc_dev_$x"',
+    'oasis --project /p create-database --dry-run --lang "$l" library cc_dev_x',
+    'oasis --project /p gc --apply --older-than "$d"',
+    'oasis --project /p gc --trash --older-than "$d" --confirm "$c"',
+    'oasis --project /p worktree-init feat b --path "$p" --confirm="$c" --dry-run',
+    'oasis --project /p stop "cc_$x"',
+  ];
+  for (const command of runs) {
+    assert.deepEqual(classifyBash(command), { program: null, programs: [], asks: [] }, command);
+  }
+  const CREATE = [{ command: "create-database", project: "/p" }];
+  const TRASH = [{ command: "gc --apply --trash", project: "/p" }];
+  const STOP = [{ command: "stop --database", project: "/p" }];
+  const asks: [string, object[]][] = [
+    ['oasis --project /p create-database "$(echo --)lang" --dry-run library cc_dev_x', CREATE],
+    ['oasis --project /p create-database --lang "$x" "$y" --dry-run library cc_dev_x', CREATE],
+    ['oasis --project /p create-database --plan --answers "$f" "$x"', CREATE],
+    ['oasis --project /p create-database --with-demo --plan --answers "$f"', CREATE],
+    ['oasis --project /p gc --apply --older-than "$d" --trash', TRASH],
+    ['oasis --project /p gc --apply --confirm "$c" --trash', TRASH],
+    ['oasis --project /p stop "--$x"', STOP],
+    ['oasis --project /p worktree-init feat b --confirm "$c"', [{ command: "worktree-init", project: "/p" }]],
+    ['env oasis --project /p create-database library "cc_dev_$x"', CREATE],
+    ['timeout 5 xargs oasis --project /p stop "cc_$x"', STOP],
+  ];
+  for (const [command, expected] of asks) {
+    assert.deepEqual(classifyBash(command), { program: null, programs: [], asks: expected }, command);
+  }
+});
+
+// v0.24.0 S8 F4 independent verify (present since before v0.24.0): an unquoted `{` or `}` inside a word was read as a
+// group, so the guard missed a brace expansion bash makes: `gc --apply {--trash,--confirm,/p}` runs `gc --apply
+// --trash --confirm /p` and classified as `gc --apply`. Only a standalone `{` (followed by a blank) and a `}` in
+// command position are group syntax; a word with an unquoted brace expansion is not literal, so the command gets its
+// strictest row, and a quiet word never relaxes it to Tier A (the expansion can add words).
+test("a brace expansion in an oasis command is not literal; { } groups and ${var} still work (S8 F4, verify)", () => {
+  const CREATE = [{ command: "create-database", project: "/p" }];
+  const TRASH = [{ command: "gc --apply --trash", project: "/p" }];
+  const STOP = [{ command: "stop --database", project: "/p" }];
+  const asks: [string, object[]][] = [
+    ["oasis --project /p gc --apply {--trash,--confirm,/p}", TRASH],
+    ["oasis --project /p gc --apply{,} --trash --confirm /p", TRASH],
+    ["oasis --project /p gc --apply --tr{ash,}", TRASH],
+    ["oasis --project /p stop {--database,}", STOP],
+    ["oasis --project /p stop --data{base,} cc_dev_x", STOP],
+    ['oasis --project /p create-database --plan --answers "$f" {1..3}', CREATE],
+    ['oasis --project /p create-database --plan --answers "$f" "cc_"{a,b}', CREATE],
+    ["oasis --project /p create-database --dry-run library cc_dev_x{,}", CREATE],
+    ['oasis --project /p create-database --plan --answers {"$f",--confirm}', CREATE],
+    ["oasis --project /p worktree-init feat b --dry-run{,}", [{ command: "worktree-init", project: "/p" }]],
+    ["oasis --project /p drop-database cc_dev_{a,b}", [{ command: "drop-database", database: null, project: "/p" }]],
+    // Groups: a standalone `{` and a `}` in command position, also after a function's `()`.
+    ["{ oasis --project /p stop --database; }", STOP],
+    ["{ oasis --project /p gc --apply --trash;}", TRASH],
+    ["{\noasis --project /p stop --database\n}", STOP],
+    ["f() { oasis --project /p stop --database; }; f", STOP],
+    ["f(){ oasis --project /p stop --database; }", STOP],
+    ["true && { oasis --project /p stop --database; } >log", STOP],
+    // `${var}` unquoted is one non-literal word, as before.
+    ["oasis --project /p stop ${DB}", STOP],
+    ["oasis --project /p gc --apply ${X}", TRASH],
+    // An escape is not literal, as before (quotedWord).
+    ["oasis --project /p create-database --plan --answers \\{a,b\\}", CREATE],
+  ];
+  for (const [command, expected] of asks) {
+    assert.deepEqual(classifyBash(command), { program: null, programs: [], asks: expected }, command);
+  }
+  const runs = [
+    "{ oasis --project /p status; }",
+    "{ oasis --project /p gc --apply; }",
+    'oasis --project /p create-database --plan --answers "${f}"',
+    // Quoted braces are literal text.
+    "oasis --project /p create-database --plan --answers '{a,b}'",
+    'oasis --project /p create-database --plan --answers "{a,b}"',
+  ];
+  for (const command of runs) {
+    assert.deepEqual(classifyBash(command), { program: null, programs: [], asks: [] }, command);
+  }
+  // A command word with a brace expansion may be `cd` (`{cd,/work/other}` runs `cd /work/other`): the directory after
+  // it is unknown, as after `$CD /work/other`.
+  assert.deepEqual(
+    classifyBash("{cd,/work/other} && oasis stop --database", at("/work/shop")),
+    { program: null, programs: [], asks: [{ command: "stop --database", project: null }] },
+  );
+  // The deny tier still sees programs in a group.
+  assert.equal(classifyBash("{ psql -l; }").program, "psql");
+  assert.equal(classifyBash("f(){ psql -l; }").program, "psql");
 });

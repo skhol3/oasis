@@ -39,12 +39,27 @@ export function moduleInfoArgs(params: { module: string; section?: string }): st
   return ["module-info", params.module, ...(params.section !== undefined ? ["--section", params.section] : [])];
 }
 
+/** v0.24.0 S5: the template without languages, else one `-l <lang>` per language (the CLI checks them). */
+export function exportTranslationsArgs(params: { module: string; database: string; languages?: string[] }): string[] {
+  return [
+    "export-translations", params.module, params.database,
+    ...(params.languages ?? []).flatMap((language) => ["-l", language]),
+  ];
+}
+
 export function keyValues(output: string): Record<string, string> {
   const values: Record<string, string> = {};
   for (const line of output.split("\n")) {
     const path = /^(stdout_log|stderr_log)=(.*)$/.exec(line);
     if (path) {
       values[path[1]] = path[2];
+      continue;
+    }
+    // v0.24.0 S8 F5: the reason Odoo logged is the rest of the line, spaces and `=` included.
+    const skipped = /^skipped=(\d+) skip_reason=(.*)$/.exec(line);
+    if (skipped) {
+      values.skipped = skipped[1];
+      values.skip_reason = skipped[2];
       continue;
     }
     for (const pair of line.split(" ")) {
@@ -85,9 +100,12 @@ export function formatTestRun(
   const unmatched = !noTests ? []
     : only ? [`no test matched only=${only}: check the class and method names`]
     : [`no tests ran: the run only ${values.mode === "update" ? "updated" : "installed"} ${module}`];
+  // Odoo passes a run whose tests it skipped (a tour without websocket-client): the core says how many and why.
+  const skipped = values.skipped !== undefined ? [`skipped: ${values.skipped} (${values.skip_reason ?? ""})`] : [];
   return [
     `module=${module} database=${values.database ?? ""} exit=${result.code}${lifecycle}`,
     summary,
+    ...skipped,
     ...unmatched,
     `logs: ${values.stdout_log} ${stderrLog}`.trimEnd(),
   ].join("\n");

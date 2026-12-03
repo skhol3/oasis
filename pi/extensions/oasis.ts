@@ -4,7 +4,7 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import {
   parseCommand, registerSubcommandAutocomplete, SUBCOMMAND_SUMMARY, type SubcommandName, subcommandCompletions, USAGE,
@@ -23,7 +23,8 @@ import { actionPanel, type ExecPurpose } from "../lib/panel.ts";
 import { readTail } from "../lib/log-tail.ts";
 import { LogPanel, MENU_ENTRY, MenuPanel, renderMenuEntry, RunFormPanel } from "../ui/menu-panel.ts";
 import {
-  formatBackgroundRun, formatPlain, formatTestRun, formatUpdateRun, moduleInfoArgs, testModuleArgs, updateModuleArgs,
+  exportTranslationsArgs, formatBackgroundRun, formatPlain, formatTestRun, formatUpdateRun, moduleInfoArgs, testModuleArgs,
+  updateModuleArgs,
   viewInfoArgs,
 } from "../lib/tools.ts";
 
@@ -385,6 +386,12 @@ export default function oasisLayer(pi: ExtensionAPI) {
   // ask tier too: bash writes to them and Pi's edit and write tool calls on them. Each ask decision
   // is a custom session entry: Pi shows it but never sends it to the model.
   pi.registerEntryRenderer(DECISION_ENTRY, renderMenuEntry);
+  // v0.24.0 S7: OASIS_SCRATCH_ALLOW and the temporary directory, read when Pi loads the extension (startup and
+  // /reload), like OASIS_MENU_KEY and the home directory below; no tool or command argument sets them. With `1`, an
+  // ask command whose projects are all under the temporary directory's real path runs without a dialog, unless that
+  // directory is relative, `/`, home or contains home (lib/destructive.ts scratchOnly, scratchArea).
+  const scratchAllow = process.env.OASIS_SCRATCH_ALLOW;
+  const scratchTmpdir = tmpdir();
   const gateEffects: GateEffects = {
     projectRoot: (cwd) => projectRoot(cwd),
     home: homedir(),
@@ -392,6 +399,8 @@ export default function oasisLayer(pi: ExtensionAPI) {
     agentDestructive: settingReader(projectConfig),
     appendEntry: (entry) => pi.appendEntry(DECISION_ENTRY, entry),
     realpath: realpathSync,
+    scratchAllow,
+    tmpdir: scratchTmpdir,
   };
   const routeToolCall = toolCallRouter(gateEffects);
   pi.on("tool_call", (event, ctx) => routeToolCall(event, ctx));
@@ -659,6 +668,27 @@ export default function oasisLayer(pi: ExtensionAPI) {
     }),
     async execute(_id, params, signal, _onUpdate, ctx) {
       return plain(ctx.cwd, ["lint-module", params.module], signal);
+    },
+  });
+
+  // v0.24.0 S5: Tier A (tools/policy.py); it writes only the module's i18n files, which git restores.
+  pi.registerTool({
+    name: "oasis_export_translations",
+    defaultActive: false,
+    label: "Odoo export translations",
+    description:
+      "Export a module's terms from a managed database where it is installed into the module in this checkout: " +
+      "without languages <module>/i18n/<module>.pot, else <module>/i18n/<lang>.po for each language. " +
+      "Prints exported=<path> for each file.",
+    parameters: Type.Object({
+      module: Type.String({ description: "Technical module name" }),
+      database: Type.String({ description: "Managed database (dev or test prefix) where the module is installed" }),
+      languages: Type.Optional(Type.Array(Type.String({
+        description: "ISO code of a language active in the database, e.g. es or es_AR",
+      }))),
+    }),
+    async execute(_id, params, signal, _onUpdate, ctx) {
+      return plain(ctx.cwd, exportTranslationsArgs(params), signal);
     },
   });
 }

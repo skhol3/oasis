@@ -63,11 +63,20 @@ OPERATIONS = (
      'oasis --project /p install-module coffee cc_dev_x'),
     ('update-module', 'A', 'oasis', 'updates a module in a managed database',
      'oasis --project /p update-module coffee cc_dev_x'),
+    ('export-translations', 'A', 'oasis',
+     "writes a module's .pot or .po files from a managed database where it is installed; git restores them",
+     'oasis --project /p export-translations coffee cc_dev_x -l es'),
+    ('load-translations', 'A', 'oasis',
+     "loads a module's .po file into a managed database, overwriting its terms, as update-module changes it",
+     'oasis --project /p load-translations coffee cc_dev_x -l es'),
     ('test-module', 'A', 'oasis', 'runs tests on a disposable database dropped afterwards',
      'oasis --project /p test-module coffee'),
     ('verify-module', 'A', 'oasis', 'lints, updates and tests a module on disposable databases',
      'oasis --project /p verify-module coffee'),
     ('lint-module', 'A', 'oasis', 'reads and reports; changes nothing', 'oasis --project /p lint-module coffee'),
+    ('scaffold', 'A', 'oasis',
+     "creates a new module with Odoo's own template in an addons path of this checkout; refused when its "
+     'directory exists', 'oasis --project /p scaffold coffee_shop'),
     ('odoo-shell', 'A', 'oasis', 'an Odoo shell on a managed database', 'oasis --project /p odoo-shell cc_dev_x'),
     ('list-databases', 'A', 'oasis', 'reads and reports; changes nothing', 'oasis --project /p list-databases'),
     ('module-status', 'A', 'oasis', 'reads and reports; changes nothing',
@@ -94,6 +103,10 @@ OPERATIONS = (
      "renames a database made before oasis, outside every known checkout's namespace, and its filestore into this "
      "checkout's namespace (without --confirm it prints the plan); whatever used the old name no longer finds it",
      'oasis --project /p adopt-database cc15_dev_x --confirm cc15_dev_x'),
+    ('copy-database', 'B', 'oasis',
+     "copies a database of this checkout and its filestore into a new database of this checkout's namespace (without "
+     '--confirm it prints the plan); writes a database and a filestore (drop-database moves the copy to the trash)',
+     'oasis --project /p copy-database cc_dev_x cc_dev_y --confirm cc_dev_y'),
     ('recreate-postgres-volume', 'B', 'oasis',
      'runs docker compose down -v for the compose project (-p), which removes its containers and networks, '
      'every named volume of its compose file and every anonymous volume of its containers (every database of its '
@@ -126,7 +139,8 @@ CONFIRM = {'drop-database': 'database name', 'gc --apply --trash': 'project root
            'worktree-init': 'worktree path',
            'recreate-postgres-volume': 'compose project',
            'create-database': 'database name',
-           'adopt-database': 'old database name'}
+           'adopt-database': 'old database name',
+           'copy-database': 'target database name'}
 
 
 def operations() -> list[dict]:

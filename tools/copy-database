@@ -1,0 +1,255 @@
+#!/usr/bin/env bash
+# Copies a database of this checkout and its filestore into a new database of this checkout's namespace (v0.24.0 S3):
+# CREATE DATABASE <target> TEMPLATE <source> (common.sh copy_managed_database), then <data_dir>/filestore/<source> to
+# <data_dir>/filestore/<target> (tools/copy_database.py). The source is only read. A failed database copy leaves no
+# target filestore (the filestore is copied after it); a failed filestore copy removes what it copied and drops the
+# new database, and so does an interruption (INT, TERM, HUP) between the two (exit 130, 143, 129); a database copy
+# that fails or is interrupted first cancels this run's CREATE DATABASE PostgreSQL may still run, then drops the new
+# database when it exists anyway. A run cancels and drops only what it started: one copy into a target runs at a
+# time (a lock), its statement is tagged with its own application_name, and a target PostgreSQL says exists already
+# (SQLSTATE 42P04) was created by something else and is left as it is. Tier B in the
+# agent policy (tools/policy.py): it runs only with --confirm <target>; without it, after the plan, it refuses naming
+# the exact command and changes nothing.
+set -Eeuo pipefail
+source "$(dirname "$0")/oasis_env.sh"
+usage() {
+  printf 'Usage: %s copy-database <source> <target> [--terminate] [--confirm <target>]\n' "$(usage_name)"
+}
+if [[ "${1:-}" == --help && $# -eq 1 ]]; then
+  usage
+  printf 'Copies a database of this checkout and its filestore (<data_dir>/filestore/<source>) into a new\n'
+  printf 'database of this checkout (CREATE DATABASE <target> TEMPLATE <source>); the source is only read.\n'
+  printf 'The source is an existing managed name of this checkout (<prefix>[<slug>_]<name>, no trash name).\n'
+  printf 'The target is a managed name of this checkout that does not exist, under the guards of\n'
+  printf 'create-database: dev or test prefix, the checkout slug, at most 63 bytes (56 for a test database),\n'
+  printf 'no _r<6 hex> or _trash_ suffix. A name in the namespace of another checkout of this repository is\n'
+  printf 'refused. Every refusal exits 2 and changes nothing; so does a filestore that cannot be copied (not a\n'
+  printf "directory, or the target's filestore path taken). Open sessions on the source refuse the copy\n"
+  printf '(exit 3) unless --terminate, which closes them right before the copy.\n'
+  printf 'Without --confirm <target> it prints the plan and the exact command, and changes nothing.\n'
+  printf 'A failed database copy leaves no target filestore; a failed filestore copy drops the new database\n'
+  printf '(exit 1 both), and so does an interruption (Ctrl-C, TERM or HUP: exit 130, 143 or 129) after\n'
+  printf "the database copy. When the database copy fails or is interrupted, this run's copy still\n"
+  printf 'running in PostgreSQL is cancelled first, and a new database that exists anyway is dropped. When\n'
+  printf 'a step cannot tell or undo what it left, the last line says what is left and how to remove it.\n'
+  printf 'One copy into a target runs at a time: another run for the same target exits 2 and changes\n'
+  printf 'nothing. A target created by something else while the copy starts (PostgreSQL: already\n'
+  printf 'exists) is left as it is (exit 1).\n'
+  printf "The copy keeps the source's database.uuid, database.secret and web.base.url\n"
+  printf "(Odoo's own duplicate renews them) and has no database comment. drop-database moves a copy to\n"
+  printf 'the trash.\n'
+  exit 0
+fi
+source "$(dirname "$0")/common.sh"
+names=()
+terminate=false
+confirm=
+confirmed=false
+usage_error=false
+arguments=("$@")
+for (( index = 0; index < ${#arguments[@]}; index++ )); do
+  argument=${arguments[index]}
+  case $argument in
+    --terminate) "$terminate" && usage_error=true; terminate=true ;;
+    --confirm|--confirm=*)
+      "$confirmed" && usage_error=true
+      confirmed=true
+      if [[ "$argument" == --confirm ]]; then
+        index=$(( index + 1 ))
+        confirm=${arguments[index]:-}
+      else
+        confirm=${argument#--confirm=}
+      fi
+      [[ -n "$confirm" && "$confirm" != -* ]] || usage_error=true ;;
+    -*) usage_error=true ;;
+    *) names+=("$argument") ;;
+  esac
+done
+if "$usage_error" || (( ${#names[@]} != 2 )); then
+  usage >&2
+  exit 2
+fi
+source_database=${names[0]}
+target=${names[1]}
+require_runtime
+require_managed_database_name "$source_database"
+# The guards of create-database: managed, no trash or disposable-run suffix, room for a test database's _update.
+require_working_database_name "$target"
+if [[ "$target" == "$TEST_PREFIX"* ]]; then
+  require_update_sibling_room "$target"
+fi
+# ASCII names only: in a UTF-8 locale common.sh's [A-Za-z0-9_] also lets letters such as é through, so the letters
+# are listed here.
+for name in "$source_database" "$target"; do
+  if [[ "$name" == *[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_]* ]]; then
+    printf 'Database name must use only letters, numbers, and underscores.\n' >&2
+    exit 2
+  fi
+done
+copy_helper() {
+  python3 -B "$(dirname "$0")/copy_database.py" "$@"
+}
+trash_helper() {
+  python3 -B "$(dirname "$0")/trash.py" "$@"
+}
+copy_helper check "$PROJECT_ROOT" "$DEV_PREFIX" "$TEST_PREFIX" "${CHECKOUT_SLUG:-}" "${CHECKOUT_KIND:-}" \
+  "${CHECKOUT_MAIN_ROOT:-}" "$source_database" "$target"
+# One copy into a target at a time: an exclusive lock of the target (copy_database.py lock-file, in the checkout's
+# runtime state directory) taken before anything is read and held for the whole run: the descriptor stays open until
+# the run ends (the processes it starts inherit it). Another run for the same target is refused here.
+lock=$(copy_helper lock-file "$PROJECT_ROOT" "$target")
+exec {lock_fd}>>"$lock"
+status=0
+copy_helper lock "$lock_fd" || status=$?
+if (( status == 3 )); then
+  printf 'Another copy to %s is running; nothing changed.\n' "$target" >&2
+  exit 2
+elif (( status != 0 )); then
+  exit "$status"
+fi
+wait_for_database >/dev/null
+if ! database_exists "$source_database"; then
+  printf 'Database does not exist: %s\n' "$source_database" >&2
+  exit 2
+fi
+if database_exists "$target"; then
+  printf 'Database already exists: %s\n' "$target" >&2
+  exit 2
+fi
+filestore=$(copy_helper filestore "$source_database" "$target")
+size=$(database_size "$source_database")
+session_count=$(managed_database_session_count "$source_database")
+printf 'source=%s\nsize=%s\nsessions=%s\nfilestore=%s\ntarget=%s\n' \
+  "$source_database" "$(trash_helper size "$size")" "$session_count" "$filestore" "$target"
+if (( session_count > 0 )) && ! "$terminate"; then
+  printf 'Refusing to copy database with %s active session(s): %s\n' "$session_count" "$source_database" >&2
+  printf 'Retry with --terminate only after confirming those sessions may be closed.\n' >&2
+  exit 3
+fi
+if [[ "$confirm" != "$target" ]]; then
+  options=()
+  if "$terminate"; then options=(--terminate); fi
+  command=$(confirm_command copy-database "$source_database" "$target" "${options[@]}" --confirm "$target")
+  if "$confirmed"; then
+    printf 'ERROR: --confirm %s does not name the new database %s; nothing changed. Run: %s\n' \
+      "$confirm" "$target" "$command" >&2
+  else
+    printf 'ERROR: copy-database copies %s and its filestore into the new database %s (Tier B: it needs explicit confirmation); nothing changed. Run: %s\n' \
+      "$source_database" "$target" "$command" >&2
+  fi
+  exit 2
+fi
+if "$terminate"; then
+  # A client may connect after the plan: --terminate closes the sessions open right before the copy.
+  terminate_managed_database_sessions "$source_database"
+fi
+# Removes what the copy left and says so after <lead>: <filestore> is `remove` (the target filestore may exist: it is
+# removed first), `removed` (none is left) or `left` (a partial target filestore could not be removed); then the new
+# database is dropped. When the drop fails, it names the drop-database command that moves the new database (and its
+# filestore) to the trash.
+roll_back() {
+  local lead=$1 filestore=$2 drop
+  if [[ "$filestore" == remove ]]; then
+    filestore=removed
+    copy_helper remove-filestore "$target" || filestore=left
+  fi
+  if drop_copied_database "$target"; then
+    if [[ "$filestore" == removed ]]; then
+      printf '%s; the new database %s was dropped and nothing changed.\n' "$lead" "$target" >&2
+    else
+      printf '%s; the new database %s was dropped, but its filestore is left: remove it by hand.\n' \
+        "$lead" "$target" >&2
+    fi
+    return
+  fi
+  drop=$(confirm_command drop-database "$target" --confirm "$target")
+  if [[ "$filestore" == removed ]]; then
+    printf '%s; the new database %s is left without its filestore: move it to the trash with: %s\n' \
+      "$lead" "$target" "$drop" >&2
+  else
+    printf '%s; the new database %s is left with part of its filestore: move both to the trash with: %s\n' \
+      "$lead" "$target" "$drop" >&2
+  fi
+}
+# Says what a database copy that did not end as planned left, after <lead> (`Interrupted: <source> was not copied to
+# <target>` or `Cannot copy <source> to <target>`), from <found>: 0 the target exists (it did not exist before,
+# checked above, no other run copies into it (the lock), and PostgreSQL did not say something else created it
+# (42P04): it is this copy's), so its filestore is removed and it is dropped (roll_back); 3 it is absent; anything
+# else: whether it was created cannot be told, so the drop-database command is named.
+report_left() {
+  local lead=$1 found=$2 prefix=$3
+  case $found in
+    0) roll_back "$lead" remove ;;
+    3) printf '%s; nothing changed.\n' "$lead" >&2 ;;
+    *) printf '%s: cannot tell whether %s was created (list-databases shows it); if it was, move it to the trash with: %s\n' \
+         "$prefix" "$target" "$(confirm_command drop-database "$target" --confirm "$target")" >&2 ;;
+  esac
+}
+# database_exists exits 1 when its query fails and returns 1 when the target is absent (mapped to 3 here).
+target_found() {
+  local found=0
+  ( database_exists "$target" || exit 3 ) || found=$?
+  printf '%s\n' "$found"
+}
+# An interruption (INT, TERM, HUP) during the filestore copy: the trap runs once the running step returns; the new
+# database and what was copied of its filestore are removed, as after a failed filestore copy.
+interrupted() {
+  trap '' INT TERM HUP
+  report_left "Interrupted: $source_database was not copied to $target" "$(target_found)" Interrupted
+  exit "$1"
+}
+# The database copy (CREATE DATABASE). A signal during it only records its exit status: the docker client may stop on
+# it and fail before the trap runs, and PostgreSQL may still run the statement. When PostgreSQL refused it because the
+# target exists (42P04, status 4), something else created the target after the check above: nothing is cancelled or
+# dropped. Whenever the step fails otherwise or a signal came, this run's statement still running (its application
+# name) is cancelled (cancel_database_copy) before the target is looked for; when it does not stop, nothing is
+# concluded. A signal the caller ignored on entry (a background job of a script) cannot be trapped: when it stops the
+# docker client, the step is a failure (exit 1), checked the same way.
+application=$(new_copy_application_name)
+signalled=
+trap 'signalled=${signalled:-130}' INT
+trap 'signalled=${signalled:-143}' TERM
+trap 'signalled=${signalled:-129}' HUP
+# The database first: when it cannot be copied, no target filestore exists yet.
+status=0
+copy_managed_database "$source_database" "$target" "$application" || status=$?
+if (( status == 4 )); then
+  trap '' INT TERM HUP
+  lead="Cannot copy $source_database to $target"
+  if [[ -n "$signalled" ]]; then
+    lead="Interrupted: $source_database was not copied to $target"
+  fi
+  printf '%s: %s was created by something else; this run changed nothing.\n' "$lead" "$target" >&2
+  exit "${signalled:-1}"
+fi
+if (( status != 0 )) || [[ -n "$signalled" ]]; then
+  trap '' INT TERM HUP
+  found=1
+  if cancel_database_copy "$application"; then
+    found=$(target_found)
+  fi
+  if [[ -n "$signalled" ]]; then
+    report_left "Interrupted: $source_database was not copied to $target" "$found" Interrupted
+    exit "$signalled"
+  fi
+  report_left "Cannot copy $source_database to $target" "$found" "Cannot copy $source_database to $target"
+  exit 1
+fi
+trap 'interrupted 130' INT
+trap 'interrupted 143' TERM
+trap 'interrupted 129' HUP
+# A failed filestore copy removes what it copied itself (exit 1), or says it could not (exit 3,
+# tools/copy_database.py).
+status=0
+copy_helper copy-filestore "$source_database" "$target" || status=$?
+if (( status != 0 )); then
+  trap '' INT TERM HUP
+  if (( status == 3 )); then
+    roll_back "Cannot copy $source_database to $target" left
+  else
+    roll_back "Cannot copy $source_database to $target" removed
+  fi
+  exit 1
+fi
+trap - INT TERM HUP
+printf 'Database copied: %s -> %s\n' "$source_database" "$target"

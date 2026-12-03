@@ -91,6 +91,7 @@ A database is created only when the user asks for one, and the user chooses what
 - With an open question the plan lists it (`open question <id>: <text>. Answer with <flag> (no recommended answer).`) and ends with `nothing changed: answer the open questions above (docs/dev-database.md#the-plan-of-a-new-database), then run the plan again` (exit 0).
 - Once every question is answered, the plan runs `create-database --dry-run` for each database (dev first), so the database name guards decide (letters, digits and underscores, the checkout's namespace, at most 63 bytes, 56 for a test database, no trash or disposable-run suffix) and the development table of the series (its own, else `[development]`) is checked, prints it, then `run: <the exact --confirm command>` of each database (`--lang <code>` always, `--country <code>` unless `none`); `databases` lists `{"database", "kind", "command", "module", "demo", "language", "country"}` (`country` null for none). The user confirms each command; the plan itself never creates anything.
 - An unknown id, an answer outside a question's options (a question with more than 10 options says `answer one of the <n> options of the question (create-database --plan --json lists them)` instead of listing them), an answer given twice, or a name the guards refuse is refused (exit 2) with the reason, and nothing changes.
+- `--plan` and its options go in any order (since v0.24.0): `create-database --answers answers.json --plan` is the plan of `create-database --plan --answers answers.json`. A line with `--plan` anywhere only plans: a word the plan does not take (a module, a database, `--dry-run`, `--confirm`, a second `--plan`) exits 2 with its usage, `Usage: <the oasis entry point> create-database --plan [--json] [--answer <id>=<value>]... [--answers <file.json>]`, and nothing changes. The usage of `create-database` itself names both forms (`... or create-database --plan [--json] [--answer <id>=<value>]... [--answers <file.json>]`).
 
 ## Listing this checkout's databases
 
@@ -167,6 +168,89 @@ stays at the path of <new>.`). An interruption (Ctrl-C, `TERM` or `HUP`) between
 that moves it back); when the rename happened, `Interrupted after the rename: <old> is adopted as <new>, with its
 filestore.` The rename keeps the database's comment. On success it prints `Database adopted: <old> -> <new>`;
 `list-databases` lists it from then on.
+
+## Copying a database with its filestore
+
+```bash
+~/.agents/skills/oasis/oasis --project /absolute/project copy-database <source> <target> [--terminate] --confirm <target>
+```
+
+Since v0.24.0, `copy-database` copies a database of this checkout into a new database of this checkout, with its
+filestore: PostgreSQL copies the database (`CREATE DATABASE <target> TEMPLATE <source>`), then oasis copies
+`<data_dir>/filestore/<source>` to `<data_dir>/filestore/<target>`. The source is only read. It is Tier B in the
+[agent contract](agent-contract.md): without `--confirm <target>` (the new name, exactly) it prints the plan, changes
+nothing, exits 2 and names the exact command:
+
+```text
+source=cc_dev_shop
+size=7.6MB
+sessions=0
+filestore=/srv/project/data/filestore/cc_dev_shop
+target=cc_dev_shop_before_upgrade
+ERROR: copy-database copies cc_dev_shop and its filestore into the new database cc_dev_shop_before_upgrade (Tier B: it needs explicit confirmation); nothing changed. Run: oasis --project /srv/project copy-database cc_dev_shop cc_dev_shop_before_upgrade --confirm cc_dev_shop_before_upgrade
+```
+
+`filestore=none` means the source has no filestore (or the series sets no `data_dir`): only the database is copied.
+Every refusal below exits 2 and changes nothing:
+
+- The source must be an existing managed name of this checkout's namespace (`<prefix>[<slug>_]<name>`, no trash
+  name): `Database does not exist: <source>`.
+- The target must not exist (`Database already exists: <target>`) and passes the name guards of `create-database`:
+  the dev or test prefix and the checkout slug, at most 63 bytes (56 for a test database, which leaves room for
+  `verify-module`'s `_update` sibling), no `_r<6 hex>` (disposable runs) or `_trash_<YYYYMMDD>_<HHMMSS>` suffix.
+- Both names use only ASCII letters, digits and `_` (`Database name must use only letters, numbers, and
+  underscores.`): a letter such as `é` is refused too.
+- A main checkout without a slug neither copies from nor into the namespace of one of its linked worktrees (`Refusing
+  to copy to cc_dev_wt_x: it belongs to checkout wt (cc_dev_wt_<name>).`), the ownership rule of `adopt-database`.
+- The source's filestore must be a directory (`Filestore of <source> is not a directory; not copied: <path>`) and the
+  target's filestore path must be free (`Filestore path already exists: <path>`).
+
+Open sessions on the source refuse the copy after the plan (`Refusing to copy database with <n> active session(s):
+<source>`, exit 3), since PostgreSQL copies a database only while nobody else is connected to it, unless
+`--terminate` is given: after the confirmation it closes the sessions open right before the copy. Stop the server
+that uses the source (`stop`) rather than closing its sessions under it.
+
+A run cancels and drops only what it started. One copy into a target runs at a time: the run holds an exclusive lock of
+the target (`copy-<target>.lock` in the checkout's private runtime directory, the one of the server record) from before
+the plan's checks to its end, and another run for the same target is refused before it reads anything (`Another copy
+to <target> is running; nothing changed.`, exit 2). Its `CREATE DATABASE` runs in a session with its own
+`application_name` (`oasis-copy-<pid>-<8 hex digits>`), so it cancels only that statement. When PostgreSQL refuses the
+copy because the target exists (SQLSTATE `42P04`: something else, such as `create-database`, created it after the
+plan's check), the target is not this run's and is left as it is with its filestore (`Cannot copy <source> to <target>:
+<target> was created by something else; this run changed nothing.`, exit 1).
+One case is left: when the docker client itself fails or is interrupted, PostgreSQL's answer does not reach the run, so
+if another tool (one that does not take this lock, such as `create-database`) created the same target in that moment,
+the run cannot tell it from its own copy and drops it as its own. Do not create a target that a copy is writing.
+
+The database is copied first. When that fails (psql shows its error with the SQLSTATE), no target filestore was written.
+A failed `CREATE DATABASE` may still run in PostgreSQL (the docker client failed, not the statement): before it decides,
+it cancels this run's `CREATE DATABASE` still running (`pg_cancel_backend`, matched on the run's `application_name`) and
+waits up to 10 seconds for it to end, then looks for the target: absent, it says `Cannot copy <source> to <target>;
+nothing changed.` (exit 1); present anyway, it drops it (`Cannot copy <source> to <target>; the new database <target>
+was dropped and nothing changed.`); when the statement does not end or the database service cannot be asked, it says
+`Cannot copy <source> to <target>: cannot tell whether <target> was created (list-databases shows it); if it was, move
+it to the trash with: <drop-database command>`. When the filestore copy fails, what it copied is removed and the new
+database is dropped (`Cannot copy <source> to <target>; the new database <target> was dropped and nothing changed.`,
+exit 1); when the partial filestore copy cannot be removed (`Cannot remove the partial filestore copy: <path>`), the
+last line says so (`... the new database <target> was dropped, but its filestore is left: remove it by hand.`); when the
+drop fails too, the message names the `drop-database` command that moves the copy (and what is left of its filestore) to
+the [trash](trash.md). An interruption (Ctrl-C, `TERM` or `HUP`) after the database copy starts waits for the running
+step, then removes the target filestore and drops the new database the same way (`Interrupted: <source> was not copied
+to <target>; the new database <target> was dropped and nothing changed.`, exit 130, 143 or 129). Ctrl-C stops the docker
+client, not PostgreSQL, and the client may stop with a failure before copy-database sees the signal: an interruption
+during the database copy is checked like a failed one (this run's running `CREATE DATABASE` is cancelled first), keeping
+the `Interrupted:` wording and exit code; when the statement does not end, or the database service cannot be asked, it
+says `Interrupted: cannot tell whether <target> was created (list-databases shows it); if it was, move it to the trash
+with: <drop-database command>`. A signal the caller ignores on entry (a background job of a script) cannot be trapped by
+the shell: when it stops the docker client, the copy ends as a failed one (exit 1), with the same cancel and check. On
+success it prints `Database copied: <source> -> <target>`; `list-databases` lists the copy, and `drop-database` moves it
+to the trash like any other database of the checkout.
+
+The copy is the source's data as it is: same users, same passwords, and the same `ir.config_parameter` values,
+including `database.uuid`, `database.secret` (which signs sessions and tokens, so they are valid on both databases)
+and `web.base.url`. Odoo's own duplicate (the database manager, `exp_duplicate_database` in `odoo/service/db.py`)
+regenerates them; `copy-database` does not. A copy used with live IAP or online bank synchronization accounts shares
+them with the source, so keep such a copy away from those services. The copy has no database comment.
 
 ## Optional native demo loading
 

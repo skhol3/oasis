@@ -5,7 +5,9 @@
 // read), so it is tested without Pi; pi/extensions/oasis.ts only adapts ctx and pi to these
 // interfaces. No Pi imports.
 import { posix } from "node:path";
-import { type AskAction, blockedEverywhere, blockReason, classifyBash } from "./bash-guard.ts";
+import {
+  type AskAction, blockedEverywhere, blockReason, classifyBash, type DirectoryChanges, directoryChanges,
+} from "./bash-guard.ts";
 import { type MenuEntry, plainLine } from "./menu.ts";
 import { CHECKOUT_NAME, findWorkspaceFile, machineFile, WORKSPACE_NAME } from "./project.ts";
 
@@ -62,6 +64,16 @@ export interface GateEffects {
   workspaceFile?(cwd: string): string | null;
   /** The environment the machine file is found from (XDG_CONFIG_HOME). Default: process.env. */
   environment?: Record<string, string | undefined>;
+  /**
+   * OASIS_SCRATCH_ALLOW as the layer read it when it loaded (v0.24.0 S7): only `1` lets an ask command on scratch
+   * projects (see scratchOnly) run without a dialog. Never from a tool or command argument. Default: unset.
+   */
+  scratchAllow?: string;
+  /**
+   * os.tmpdir() as the layer read it when it loaded; its real path holds the scratch projects, unless it is not
+   * absolute, `/`, or `home` or a directory that contains it (see scratchArea). Default: none.
+   */
+  tmpdir?: string;
   timeoutMs?: number;
 }
 
@@ -135,6 +147,65 @@ async function strictestMode(
     }
   }
   return { mode, from };
+}
+
+/**
+ * The real path of the temporary directory that holds the scratch projects (v0.24.0 S7), or null when it may hold
+ * real projects too: not absolute as the layer read it (realpath would resolve it from the process's directory),
+ * `/` as a real path, or the home directory or a directory that contains it (real paths; home as the layer read it,
+ * which must be absolute). A temporary directory inside home (a per-session TMPDIR) is a narrower scratch area.
+ */
+function scratchArea(effects: GateEffects): string | null {
+  const given = effects.tmpdir;
+  if (!given?.startsWith("/") || !effects.home.startsWith("/")) return null;
+  const real = realOf(effects);
+  const trimmed = (path: string) => posix.normalize(real(path)).replace(/\/+$/, "");
+  const tmp = trimmed(given);
+  const home = trimmed(effects.home);
+  // `/` trims to "".
+  if (!tmp.startsWith("/")) return null;
+  return home === tmp || home.startsWith(`${tmp}/`) ? null : tmp;
+}
+
+/**
+ * Whether OASIS_SCRATCH_ALLOW=1 covers one tool call's ask actions (v0.24.0 S7): no edit of a setting file, and every
+ * project the guard resolves for them (the session's, when it is an Odoo project, and each action's target) has a
+ * real path under the real path of the temporary directory (scratchArea). A target that is not literal, not an Odoo
+ * project, set elsewhere on the line (OASIS_PROJECT_ROOT) or the session's directory outside any project is not
+ * known: false. So is a line whose directory changes the guard may not follow (DirectoryChanges: a subshell, pipe,
+ * `||`, bare `&`, a cd not followed by `&&`, a relative cd that CDPATH may send elsewhere), and a target or cd
+ * directory that is not an existing directory when the guard decides (the line may create it, as a link to a real
+ * project). Any doubt is false: the caller then asks as before. It decides only an `ask` mode with it, so no
+ * project says deny.
+ */
+async function scratchOnly(
+  effects: GateEffects, asks: AskAction[], root: string | null, text: string, directories?: DirectoryChanges,
+): Promise<boolean> {
+  if (effects.scratchAllow !== "1" || !directories?.followed) return false;
+  if (asks.some((action) => action.command === "edit")) return false;
+  const tmp = scratchArea(effects);
+  if (tmp === null) return false;
+  const cdpath = (effects.environment ?? process.env).CDPATH;
+  if (directories.searched && (cdpath || /\bCDPATH\b/.test(text))) return false;
+  // `<dir>/.` exists only for a directory the shell can enter: not for a file, a missing path or a dangling link.
+  const directory = (path: string) => effects.exists(`${path.replace(/\/+$/, "")}/.`);
+  if (!directories.targets.every((dir) => dir !== null && directory(dir))) return false;
+  const real = realOf(effects);
+  const projects = root === null ? [] : [root];
+  const unknownRoot = ROOT_VARIABLE.test(text);
+  for (const action of asks) {
+    let project: string | null;
+    if (action.project === undefined) {
+      if (unknownRoot || root === null) return false;
+      project = root;
+    } else {
+      if (action.project === null || !directory(action.project)) return false;
+      project = await effects.projectRoot(action.project);
+    }
+    if (project === null) return false;
+    projects.push(project);
+  }
+  return projects.every((project) => posix.normalize(real(project)).startsWith(`${tmp}/`));
 }
 
 /** A path's real path through effects.realpath (its directory's when it does not exist), else itself. */
@@ -238,6 +309,7 @@ function asker(effects: GateEffects) {
   const seconds = Math.round(timeout / 1000);
   return async (
     asks: AskAction[], intro: string, text: string, ctx: GateContext, known?: string | null,
+    directories?: DirectoryChanges,
   ): Promise<GateResult> => {
     const record = (approved: boolean, note: string) =>
       effects.appendEntry({ label: approved ? APPROVED : REFUSED, command: text, note, output: "" });
@@ -265,6 +337,11 @@ function asker(effects: GateEffects) {
       return refuse("database name not literal",
         "drop-database needs the database name written literally as its first argument, so the user can confirm " +
           "it; nothing ran. Rewrite the command with the name, or ask the user to run it.");
+    }
+    // v0.24.0 S7: an ask command on scratch projects only, with OASIS_SCRATCH_ALLOW=1, runs without a dialog.
+    if (mode === "ask" && await scratchOnly(effects, asks, root, text, directories)) {
+      record(true, "OASIS_SCRATCH_ALLOW = 1");
+      return undefined;
     }
     if (!ctx.hasUI) {
       return refuse("no dialog",
@@ -321,7 +398,11 @@ export function agentGate(effects: GateEffects): (command: string, ctx: GateCont
     }
     const asks = await checkoutFiles(effects, found);
     if (asks.length === 0) return undefined;
-    return ask(asks, "run", shown(command), ctx, root);
+    // How the line changes directory, for OASIS_SCRATCH_ALLOW only (scratchOnly).
+    const directories = effects.scratchAllow === "1"
+      ? directoryChanges(command, { cwd: ctx.cwd, home: effects.home, exists: effects.exists })
+      : undefined;
+    return ask(asks, "run", shown(command), ctx, root, directories);
   };
 }
 

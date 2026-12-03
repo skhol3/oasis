@@ -64,7 +64,7 @@ function fixedChoices(modules: string[], databases: string[]) {
 test("parseCatalog reads the core catalog and refuses another version or malformed JSON", () => {
   assert.equal(catalog.project, "/work/a project");
   assert.deepEqual(catalog.groups.map((group) => group.id), ["server", "modules", "tests", "maintenance"]);
-  assert.equal(catalog.actions.length, 24);
+  assert.equal(catalog.actions.length, 28);
   assert.throws(() => parseCatalog(FIXTURE.replace('"catalog_version": 1', '"catalog_version": 2')),
     /^Error: unsupported catalog_version 2 \(this panel reads version 1\); update the oasis layer\.$/);
   assert.throws(() => parseCatalog("not json"), /^Error: the catalog is not JSON: /);
@@ -99,6 +99,52 @@ test("fillTemplate fills words, inputs, options, flags and compact in order", ()
     ["tail", "-n", "200", "-f", "/work/a project/logs/main/server.log"]);
   assert.deepEqual([action("server.follow").kind, action("server.follow").follow, action("server.logs").follow],
     ["log", true, false]);
+  // v0.24.0 S5: the translations export and load, scaffold and copy-database.
+  assert.deepEqual(
+    fillTemplate(action("modules.export_translations"), { module: "coffee", database: "cc_dev_x", language: "" }, true),
+    [...PREFIX, "export-translations", "coffee", "cc_dev_x"]);
+  assert.deepEqual(
+    fillTemplate(action("modules.export_translations"), { module: "coffee", database: "cc_dev_x", language: "es" }, true),
+    [...PREFIX, "export-translations", "coffee", "cc_dev_x", "-l", "es"]);
+  assert.deepEqual(
+    fillTemplate(action("modules.load_translations"), { module: "coffee", database: "cc_dev_x", language: "es_AR" }, true),
+    [...PREFIX, "load-translations", "coffee", "cc_dev_x", "-l", "es_AR"]);
+  assert.deepEqual(fillTemplate(action("modules.scaffold"), { name: "coffee_shop", path: "/work/a project" }, true),
+    [...PREFIX, "scaffold", "coffee_shop", "--path", "/work/a project"]);
+  assert.deepEqual(
+    fillTemplate(action("maintenance.copy_database"), { source: "cc_dev_x", database: "cc_dev_y", terminate: true }, true),
+    [...PREFIX, "copy-database", "cc_dev_x", "cc_dev_y", "--terminate", "--confirm", "cc_dev_y"]);
+  assert.deepEqual(
+    fillTemplate(action("maintenance.copy_database"), { source: "cc_dev_x", database: "cc_dev_y", terminate: false }, true),
+    [...PREFIX, "copy-database", "cc_dev_x", "cc_dev_y", "--confirm", "cc_dev_y"]);
+});
+
+test("askInputs asks the v0.24.0 actions in catalog order", async () => {
+  let run = scripted(["coffee", "cc_dev_coffee", ""]);
+  assert.deepEqual(
+    await askInputs(action("modules.export_translations"), run.prompter, fixedChoices(["coffee"], ["cc_dev_coffee"]).choices),
+    { module: "coffee", database: "cc_dev_coffee", language: "" });
+  assert.deepEqual(run.calls, [
+    "select Module [coffee]", "select Database [cc_dev_coffee, (type a name)]",
+    "input Language (ISO code: es, es_AR) (Enter for the .pot template)",
+  ]);
+  run = scripted(["coffee", "cc_dev_coffee", "es-AR", "es_AR"]);
+  assert.deepEqual(
+    await askInputs(action("modules.load_translations"), run.prompter, fixedChoices(["coffee"], ["cc_dev_coffee"]).choices),
+    { module: "coffee", database: "cc_dev_coffee", language: "es_AR" });
+  assert.deepEqual(run.notices, ["warning: Language must be an ISO code such as es, es_AR or sr@latin."]);
+  run = scripted(["Coffee", "coffee_shop", "/work/a project"]);
+  assert.deepEqual(await askInputs(action("modules.scaffold"), run.prompter, fixedChoices(["coffee"], []).choices),
+    { name: "coffee_shop", path: "/work/a project" });
+  assert.deepEqual(run.calls, ["input New module name", "input New module name", "select Addons path [/work/a project]"]);
+  run = scripted(["cc_dev_coffee", "cc_dev_copy", "No"]);
+  assert.deepEqual(
+    await askInputs(action("maintenance.copy_database"), run.prompter, fixedChoices([], ["cc_dev_coffee"]).choices),
+    { source: "cc_dev_coffee", database: "cc_dev_copy", terminate: false });
+  assert.deepEqual(run.calls, [
+    "select Database to copy [cc_dev_coffee, (type a name)]", "input New database name (the copy)",
+    "select Close its open sessions first (--terminate)? [No, Yes]",
+  ]);
 });
 
 test("serverLine says how the checkout's server is: running on its port and pid, stopped or unknown", () => {
@@ -251,6 +297,15 @@ test("confirmRun: typed database or yes for destructive actions, a plain confirm
     run = scripted([typed]);
     assert.equal(await confirmRun(action("maintenance.drop_database"), drop, command, run.prompter), false);
   }
+  // v0.24.0 S5: copy-database confirms the target (the new database), never the source.
+  const copy: Answers = { source: "cc_dev_x", database: "cc_dev_y", terminate: false };
+  run = scripted(["cc_dev_y"]);
+  assert.equal(await confirmRun(action("maintenance.copy_database"), copy, "c", run.prompter), true);
+  assert.deepEqual(run.calls, ["input Copy a database and its filestore\nc\nType the database name to confirm (cc_dev_y)"]);
+  for (const typed of ["cc_dev_x", "", undefined]) {
+    run = scripted([typed]);
+    assert.equal(await confirmRun(action("maintenance.copy_database"), copy, "c", run.prompter), false);
+  }
   for (const id of ["server.stop_database", "maintenance.gc_apply"]) {
     run = scripted(["yes"]);
     assert.equal(await confirmRun(action(id), {}, "c", run.prompter), true, id);
@@ -340,6 +395,10 @@ test("pickerRows lists the groups with their actions; selection skips group rows
   assert.equal(rows.find((row) => row.action?.id === "server.run")?.tag, "");
   assert.equal(rows.find((row) => row.action?.id === "server.follow")?.tag, "");
   assert.equal(rows.find((row) => row.action?.id === "modules.overview")?.tag, "");
+  assert.equal(rows.find((row) => row.action?.id === "maintenance.copy_database")?.tag, "confirm");
+  for (const id of ["modules.export_translations", "modules.load_translations", "modules.scaffold"]) {
+    assert.equal(rows.find((row) => row.action?.id === id)?.tag, "", id);
+  }
   assert.equal(moveSelection(rows, 0, 0), 1);
   const lastServer = rows.findIndex((row) => row.action?.id === "server.stop_database");
   assert.equal(rows[lastServer + 1].kind, "group");
@@ -347,9 +406,9 @@ test("pickerRows lists the groups with their actions; selection skips group rows
   assert.equal(moveSelection(rows, lastServer + 2, -1), lastServer);
   assert.equal(moveSelection(rows, 1, -1), 1);
   assert.equal(moveSelection(rows, rows.length - 1, 1), rows.length - 1);
-  // Twelve rows below the first action is the Tests group row: the selection skips it.
-  assert.equal(rows[13].kind, "group");
-  assert.equal(moveSelection(rows, 1, 12), 14);
+  // Fifteen rows below the first action is the Tests group row: the selection skips it.
+  assert.equal(rows[16].kind, "group");
+  assert.equal(moveSelection(rows, 1, 15), 17);
   assert.equal(moveSelection(rows, 1, 1000), rows.length - 1);
 });
 

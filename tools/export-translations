@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# Exports a module's terms from an existing managed database into the module in this checkout (v0.24.0 S1): the
+# template <module>/i18n/<module>.pot, or <module>/i18n/<lang>.po for each -l <lang>. The series' form of the command
+# is translations_command (tools/odoo_versions.py, tools/translations.sh).
+set -Eeuo pipefail
+source "$(dirname "$0")/oasis_env.sh"
+usage() {
+  printf 'Usage: %s export-translations <module> <database> [-l <lang>]...\n' "$(usage_name)"
+}
+if [[ ${1:-} == --help && $# == 1 ]]; then
+  usage
+  printf 'Exports the module'"'"'s terms from an existing managed database (dev_prefix/test_prefix, with the\n'
+  printf 'checkout slug in a checkout that has one) where the module is installed, into the module in this\n'
+  printf 'checkout: without -l the template <module>/i18n/<module>.pot, with -l <lang> (repeatable)\n'
+  printf '<module>/i18n/<lang>.po, replacing the file that is there. <lang> is the ISO code of a language\n'
+  printf 'active in the database (es, es_AR): the name Odoo gives its .po file.\n'
+  printf 'Prints exported=<path> for each file. A missing database, a module that is not installed and a\n'
+  printf 'language that is not active are refused before Odoo starts (docs/translations.md).\n'
+  exit 0
+fi
+module=${1:-}
+database=${2:-}
+if (( $# < 2 )) || [[ "$module" == -* || "$database" == -* ]]; then
+  usage >&2
+  exit 2
+fi
+shift 2
+languages=()
+while (( $# )); do
+  if [[ $1 != -l || $# -lt 2 ]]; then
+    usage >&2
+    exit 2
+  fi
+  # A language given twice is exported once.
+  if [[ " ${languages[*]} " != *" $2 "* ]]; then languages+=("$2"); fi
+  shift 2
+done
+source "$(dirname "$0")/common.sh"
+source "$(dirname "$0")/translations.sh"
+require_module "$module"
+for language in "${languages[@]}"; do require_language "$language"; done
+require_working_database_name "$database"
+require_runtime
+# Before Odoo starts, which would create a missing database.
+require_existing_database "$database" </dev/null
+require_installed_module "$module" "$database" </dev/null
+if (( ${#languages[@]} )); then language_codes "$database" "${languages[@]}" </dev/null; fi
+i18n=$(module_directory "$module")/i18n
+files=()
+if (( ${#languages[@]} == 0 )); then
+  files=("$i18n/$module.pot")
+else
+  for language in "${languages[@]}"; do files+=("$i18n/$language.po"); done
+fi
+case "$(translations_command)" in
+  i18n)
+    # Odoo writes <module>/i18n/<module>.pot without -l, else <iso code>.po for each language. Its -l takes every
+    # code that follows (nargs='+'), so the module goes before it.
+    if (( ${#languages[@]} == 0 )); then
+      run_odoo_i18n export -d "$database" "$module"
+    else
+      run_odoo_i18n export -d "$database" "$module" -l "${LANGUAGE_CODES[@]}"
+    fi
+    ;;
+  options)
+    # One file per run; Odoo opens the file itself, so its directory must exist.
+    mkdir -p "$i18n"
+    if (( ${#languages[@]} == 0 )); then
+      run_odoo --i18n-export="${files[0]}" --modules="$module" -d "$database" --stop-after-init
+    else
+      for index in "${!languages[@]}"; do
+        run_odoo --i18n-export="${files[$index]}" -l "${LANGUAGE_CODES[$index]}" --modules="$module" \
+          -d "$database" --stop-after-init
+      done
+    fi
+    ;;
+  *)
+    printf 'Unknown translations_command for Odoo %s.\n' "$ODOO_VERSION" >&2
+    exit 2
+    ;;
+esac
+printf 'exported=%s\n' "${files[@]}"

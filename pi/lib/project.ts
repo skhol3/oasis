@@ -171,6 +171,7 @@ const TOOL_LINES: Record<string, string> = {
   oasis_view_info: "a model's views and extensions; no XML search.",
   oasis_xmlid_info: "an XML id's definition, extensions, references.",
   oasis_module_info: "a module's models, views, menus, security, data, tests.",
+  oasis_export_translations: "export .pot/.po.",
 };
 
 /**

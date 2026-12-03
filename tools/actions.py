@@ -76,6 +76,13 @@ PORT_PATTERN = r'^(?:[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2
 PORT_ERROR = 'Port must be a number from 1 to 65535.'
 ABSOLUTE_PATTERN = r'^/.+'
 ABSOLUTE_ERROR = 'Enter an absolute path.'
+# The language rule of export-translations and load-translations (tools/translations.sh require_language).
+LANGUAGE_PATTERN = r'^[A-Za-z]{2,3}(_[A-Za-z0-9]{2,8})?(@[A-Za-z]+)?$'
+LANGUAGE_ERROR = 'Language must be an ISO code such as es, es_AR or sr@latin.'
+# The module name rule of scaffold (tools/scaffold.py).
+NEW_MODULE_PATTERN = r'^[a-z][a-z0-9_]*$'
+NEW_MODULE_ERROR = ('Module name must start with a lowercase letter, then lowercase letters, digits or '
+                    'underscores.')
 RUN_ACTION = 'server.run'
 SERVER_COMMANDS = ('start', 'restart')
 NO_CONF_DATABASE = 'No database chosen: odoo.conf sets no db_name, so Odoo starts without a database.'
@@ -121,6 +128,18 @@ def new_database():
 def only(required=True):
     return field('only', 'Test class (Class or Class.method)', 'text', required=required, pattern=CLASS_PATTERN,
                  error=CLASS_ERROR, hint=None if required else 'Enter for every test of the module')
+
+
+def language(required=True):
+    return field('language', 'Language (ISO code: es, es_AR)', 'text', required=required, pattern=LANGUAGE_PATTERN,
+                 error=LANGUAGE_ERROR, hint=None if required else 'Enter for the .pot template')
+
+
+def addons_path(roots: list[str]):
+    """scaffold's --path: a closed choice of the checkout's addons paths; Enter takes the only one."""
+    only = roots[0] if len(roots) == 1 else None
+    return field('path', 'Addons path', 'choice', default=only, hint=f'Enter for {only}' if only else None,
+                 choices=[{'value': root, 'label': root, 'warning': None} for root in roots])
 
 
 MODULE = field('module', 'Module', 'choice', source='modules')
@@ -184,6 +203,7 @@ def actions(values: dict, class_filter: bool, run: dict | None = None) -> list[d
     start / restart flow (run_action), first."""
     slug = values.get('CHECKOUT_SLUG', '')
     default_dev = f"{values['DEV_PREFIX']}{slug + '_' if slug else ''}<module>"
+    roots = list(dict.fromkeys(filter(None, values.get('ADDON_ROOTS', '').split('\n'))))
     tests = [action('tests.module', 'Test a module', 'test-module', [COMPACT, value('module')], [MODULE])]
     if class_filter:
         tests.append(action('tests.class', 'Test one class or method', 'test-module',
@@ -222,6 +242,15 @@ def actions(values: dict, class_filter: bool, run: dict | None = None) -> list[d
                ), [MODULE, new_database(), DEMO], confirm='database', terminal_only=True),
         action('modules.overview', "Show a module's overview from source", 'module-info', [value('module')],
                [MODULE]),
+        # v0.24.0 S5: last in the group, so the menu numbers of the actions above stay.
+        action('modules.export_translations', 'Export translations', 'export-translations',
+               [value('module'), value('database'), option('language', '-l')],
+               [MODULE, database(), language(required=False)]),
+        action('modules.load_translations', 'Load translations (overwrite)', 'load-translations',
+               [value('module'), value('database'), option('language', '-l')], [MODULE, database(), language()]),
+        action('modules.scaffold', 'Create a module (scaffold)', 'scaffold', [value('name'), option('path', '--path')],
+               [field('name', 'New module name', 'text', pattern=NEW_MODULE_PATTERN, error=NEW_MODULE_ERROR),
+                addons_path(roots)]),
         *tests,
         # Tier B (tools/policy.py): --confirm <exact name> after the typed confirmation.
         action('maintenance.drop_database', 'Move a database to the trash', 'drop-database',
@@ -244,6 +273,13 @@ def actions(values: dict, class_filter: bool, run: dict | None = None) -> list[d
                 field('path', 'Worktree folder (absolute; its name gives the slug)', 'text',
                       pattern=ABSOLUTE_PATTERN, error=ABSOLUTE_ERROR,
                       hint=worktree_hint(values))], user_run=True),
+        # v0.24.0 S5, Tier B (tools/policy.py): the typed confirmation is the target, passed as --confirm <target>.
+        action('maintenance.copy_database', 'Copy a database and its filestore', 'copy-database',
+               [value('source'), value('database'), flag('terminate', '--terminate'), option('database', '--confirm')],
+               [field('source', 'Database to copy', 'choice', source='databases', allow_new=True,
+                      pattern=DATABASE_PATTERN, error=DATABASE_ERROR),
+                field('database', 'New database name (the copy)', 'text', pattern=DATABASE_PATTERN,
+                      error=DATABASE_ERROR), TERMINATE], confirm='database'),
     ]
 
 

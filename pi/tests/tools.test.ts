@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  formatPlain, formatTestRun, formatUpdateRun, moduleInfoArgs, testModuleArgs, updateModuleArgs, viewInfoArgs,
+  exportTranslationsArgs, formatPlain, formatTestRun, formatUpdateRun, moduleInfoArgs, testModuleArgs, updateModuleArgs,
+  viewInfoArgs,
 } from "../lib/tools.ts";
 
 const STAMP = "2026-11-16 18:00:00,123 4242";
@@ -82,6 +83,39 @@ test("keyValues keeps log paths that contain spaces", async () => {
   });
 });
 
+test("keyValues reads the skipped line's reason whole, spaces and equal signs included", async () => {
+  const { keyValues } = await import("../lib/tools.ts");
+  assert.deepEqual(
+    keyValues(
+      "phase=tests database=cc_test_a exit=0\nstdout_log=/l/out\nstderr_log=/l/err\n" +
+        "skipped=2 skip_reason=websocket-client module is not installed (database=other)\n",
+    ),
+    {
+      phase: "tests", database: "cc_test_a", exit: "0", stdout_log: "/l/out", stderr_log: "/l/err", skipped: "2",
+      skip_reason: "websocket-client module is not installed (database=other)",
+    },
+  );
+});
+
+test("formatTestRun says when the core reported skipped tests, and why", () => {
+  // v0.24.0 S8 F5: a run with a skipped tour passes (exit 0); the report says it was skipped.
+  const stdout = "phase=tests database=cc_test_coffee exit=0\nstdout_log=/l/out\nstderr_log=/l/err\n" +
+    "skipped=1 skip_reason=websocket-client module is not installed\n";
+  const log = `${STAMP} INFO db odoo.tests.result: 0 failed, 0 error(s) of 3 tests`;
+  const report = (text: string) => formatTestRun("coffee", { code: 0, stdout: text, stderr: "" },
+    (path) => (path === "/l/out" ? log : ""), { maxFailures: 10, traceLines: 6 });
+  assert.equal(report(stdout), [
+    "module=coffee database=cc_test_coffee exit=0",
+    "result: 0 failed, 0 error(s) of 3 tests",
+    "problems: 0",
+    "log: 0 lines, 0 errors, 0 warnings",
+    "skipped: 1 (websocket-client module is not installed)",
+    "logs: /l/out /l/err",
+  ].join("\n"));
+  // Without the line (no skipped test, or a core before v0.24.0) the report is unchanged.
+  assert.ok(!report(stdout.split("skipped=")[0]).includes("skipped"));
+});
+
 test("testModuleArgs passes one class or method with --only", () => {
   assert.deepEqual(testModuleArgs({ module: "coffee" }), ["test-module", "--compact", "coffee"]);
   assert.deepEqual(testModuleArgs({ module: "coffee", only: "TestOrder.test_total" }), [
@@ -158,6 +192,23 @@ test("viewInfoArgs forwards the optional type and module filters", () => {
   assert.deepEqual(viewInfoArgs({ model: "sale.order", type: "form" }), ["view-info", "sale.order", "--type", "form"]);
   assert.deepEqual(viewInfoArgs({ model: "sale.order", module: "sale_stock", type: "list" }), [
     "view-info", "sale.order", "--type", "list", "--module", "sale_stock",
+  ]);
+});
+
+// v0.24.0 S5: oasis_export_translations runs `export-translations <module> <database> [-l <lang>]...`.
+test("exportTranslationsArgs exports the template without languages and one -l per language", () => {
+  assert.deepEqual(exportTranslationsArgs({ module: "coffee", database: "cc_dev_x" }), [
+    "export-translations", "coffee", "cc_dev_x",
+  ]);
+  assert.deepEqual(exportTranslationsArgs({ module: "coffee", database: "cc_dev_x", languages: [] }), [
+    "export-translations", "coffee", "cc_dev_x",
+  ]);
+  assert.deepEqual(exportTranslationsArgs({ module: "coffee", database: "cc_dev_x", languages: ["es", "es_AR"] }), [
+    "export-translations", "coffee", "cc_dev_x", "-l", "es", "-l", "es_AR",
+  ]);
+  // Any given language goes to the CLI, which refuses an invalid one before Odoo starts.
+  assert.deepEqual(exportTranslationsArgs({ module: "coffee", database: "cc_dev_x", languages: [""] }), [
+    "export-translations", "coffee", "cc_dev_x", "-l", "",
   ]);
 });
 

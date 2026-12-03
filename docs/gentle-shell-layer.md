@@ -26,6 +26,7 @@ The package does not bring the skills: they come from `./install.sh` into `~/.ag
 - [Test runs](#test-runs): `oasis_test_module`, `oasis_test_summary`, `oasis_module_status`,
   `oasis_check_environment` and `oasis_lint_module`.
 - [Module updates](#module-updates): `oasis_update_module`.
+- [Translations export](#translations-export): `oasis_export_translations`.
 - [Source inspection tools](#source-inspection-tools): `oasis_find_module`, `oasis_model_info`,
   `oasis_view_info`, `oasis_xmlid_info` and `oasis_module_info`.
 - [Prompt context](#prompt-context).
@@ -48,6 +49,10 @@ For a suite that takes minutes, run `oasis --project <root> test-module --compac
 
 Tool `oasis_update_module` (module, database): `oasis update-module --compact` on an existing managed database. It returns the exit code, the ERROR/CRITICAL entries with the end of each traceback, grouped warnings, the `log:` control line and the log paths; there is no test result line, since an update runs no tests.
 
+### Translations export
+
+Tool `oasis_export_translations` (module, database, optional languages): `oasis export-translations <module> <database> [-l <lang>]...` (see [Module translations](translations.md)). Without languages it writes the module's `i18n/<module>.pot`, else `i18n/<lang>.po` for each language, from a managed database where the module is installed, and returns the exit code with the `exported=<path>` lines or the refusal (capped at 60 lines). It is Tier A: it writes only the module's translation files, which git restores. Loading translations has no tool: the agent runs `oasis load-translations` like `update-module` through the CLI.
+
 ### Source inspection tools
 
 - Tool `oasis_find_module`: maps a functional name to technical module names by matching the query words against the technical name and the manifest `name`, `summary` and `category` in the workspace's addon roots, so the agent needs no `ls` or `grep`.
@@ -65,7 +70,7 @@ With the series of the project known, the context also names its recipe director
 
 ### Bash guard
 
-A bash guard blocks the agent from running some commands directly and asks the user, in a dialog, before the agent's Tier B commands (`drop-database`, `stop --database`, `gc --apply --trash`, `worktree-init`; see [Agent contract](agent-contract.md)) run, and before the agent changes the workspace file that holds `[tooling].agent_destructive` (which can make them deny or allow); see [Bash guard](bash-guard.md). It is a Pi `tool_call` handler: it checks the command of every shell tool (`bash`, and Gentle Shell's `bash_background` and `monitor`) the same way, calls nested in `codemode` scripts included, and the `edit` and `write` calls on the setting files (see [Guarded tools](bash-guard.md#guarded-tools)).
+A bash guard blocks the agent from running some commands directly and asks the user, in a dialog, before the agent's Tier B commands (`drop-database`, `copy-database`, `stop --database`, `gc --apply --trash`, `worktree-init`; see [Agent contract](agent-contract.md)) run, and before the agent changes the workspace file that holds `[tooling].agent_destructive` (which can make them deny or allow); see [Bash guard](bash-guard.md). It is a Pi `tool_call` handler: it checks the command of every shell tool (`bash`, and Gentle Shell's `bash_background` and `monitor`) the same way, calls nested in `codemode` scripts included, and the `edit` and `write` calls on the setting files (see [Guarded tools](bash-guard.md#guarded-tools)). `OASIS_SCRATCH_ALLOW=1`, read when Gentle Shell starts and on `/reload`, lets Tier B commands on projects under the temporary directory run without the dialog (see [Scratch projects](bash-guard.md#scratch-projects)).
 
 ### The /oasis command
 

@@ -9,6 +9,134 @@ names) may still change in a minor release; every such change is listed here und
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-03
+
+### Added
+
+- `oasis export-translations <module> <database> [-l <lang>]...` writes a module's terms from an existing managed
+  database where the module is installed into the module in this checkout: without `-l` the template
+  `<module>/i18n/<module>.pot`, with `-l <lang>` (repeatable) `<module>/i18n/<lang>.po`, printing
+  `exported=<path>` for each file. `oasis load-translations <module> <database> -l <lang>` loads
+  `<module>/i18n/<lang>.po` into the database, overwriting the terms already there, and prints `loaded=<path>`; a
+  missing file exits 2 with `Missing <path>; export it with: oasis --project <checkout> export-translations <module>
+  <database> -l <lang>`. `<lang>` is the ISO code of a language active in the database (the `.po` file name); oasis
+  passes Odoo its code. Refused with exit 2 before Odoo starts, as `odoo-shell`: a database that is not a managed name
+  of this checkout or does not exist, a module that is not installed (`Module <module> is not installed in <database>
+  (state: <state>); install it with: ...install-module <module> <database>`) and a language that is not active
+  (`Language <lang> is not active in <database>; its active languages by ISO code (the .po file name): ...`, then
+  `Activate it with: echo '<odoo-shell line>' | oasis --project <checkout> odoo-shell <database>`). 19.0
+  runs Odoo's `i18n export`/`i18n import -w` subcommand, 15.0 its `--i18n-export`/`--i18n-import --i18n-overwrite`
+  options (the new `translations_command` key of `tools/odoo_versions.py`). Both are Tier A rows of the policy table
+  and have `--help`; [Module translations](docs/translations.md).
+- `oasis scaffold <name> [--path <addons path>]` creates a module with Odoo's own template: the environment's
+  Python runs `odoo-bin scaffold <name> <addons path>` in one of the checkout's `addons_paths` (`--path` is required
+  only when there are several and must be one of them; a relative one resolves from the checkout root), then the
+  new `__manifest__.py` gets `version` `<series>.1.0.0` instead of the template's `'0.1'`; nothing else changes.
+  It prints `Module created: <path> (version <series>.1.0.0)`. Refused with exit 2 before anything is written or
+  run: `Invalid module name: <name>; use a lowercase letter, then lowercase letters, digits or underscores
+  (^[a-z][a-z0-9_]*$).`, `Module path already exists: <path>`, `--path <given> is not an addons path of this
+  checkout; use one of: <paths>`, `This checkout has several addons paths; pass --path with one of: <paths>` and
+  `Addons path is not a directory: <path>`. A failed odoo-bin run removes the module directory it was writing
+  (`odoo-bin scaffold failed (exit <code>); removed <path>.`) and exits with odoo-bin's code. Tier A in the policy
+  table. No project rules (prefix, author, license) yet; see [Creating a module with Odoo's scaffold](docs/scaffold.md).
+- `oasis copy-database <source> <target> [--terminate] --confirm <target>` (Tier B in `oasis policy --json`, the bash
+  guard asks before it) copies a database of this checkout into a new database of this checkout's namespace (`CREATE
+  DATABASE <target> TEMPLATE <source>`) and its filestore `<data_dir>/filestore/<source>` to
+  `<data_dir>/filestore/<target>`; the source is only read. Without `--confirm <target>` it prints the plan (`source=`,
+  `size=`, `sessions=`, `filestore=`, `target=`), names the exact command and changes nothing (exit 2). The source must
+  be an existing managed name of this checkout (`Database does not exist: <source>`); the target must not exist
+  (`Database already exists: <target>`) and passes the name guards of `create-database` (prefix, slug, 63 bytes, 56 for
+  a test database, no `_r<6 hex>` or `_trash_` suffix, ASCII letters, digits and `_` only); a main checkout refuses its
+  linked worktrees' namespaces (`Refusing to copy to <target>: it belongs to checkout <slug> (...).`). Open sessions on
+  the source refuse it (exit 3) unless `--terminate`. A failed database copy leaves no target filestore (`Cannot copy
+  <source> to <target>; nothing changed.`, exit 1); a failed filestore copy removes what it copied and drops the new
+  database (`... the new database <target> was dropped and nothing changed.`, exit 1), and so does an interruption (INT,
+  TERM, HUP) after the database copy (`Interrupted: <source> was not copied to <target>; ...`, exit 130, 143 or 129); a
+  database copy that fails or is interrupted (even when the docker client stops with a failure before copy-database sees
+  the signal) first cancels this run's `CREATE DATABASE` still running in PostgreSQL and waits for it to end, then drops
+  the target when it was created anyway (`Cannot copy <source> to <target>; the new database <target> was dropped and
+  nothing changed.`). A run cancels and drops only what it started: one copy into a target runs at a time (a lock in the
+  checkout's private runtime directory; another run for it exits 2 with `Another copy to <target> is running; nothing
+  changed.`), its `CREATE DATABASE` runs with its own `application_name` (`oasis-copy-<pid>-<8 hex>`), the only one it
+  cancels, and a target PostgreSQL says exists already (SQLSTATE 42P04: something else created it after the plan) is
+  left as it is (`Cannot copy <source> to <target>: <target> was created by something else; this run changed nothing.`,
+  exit 1). When a partial filestore copy or the database cannot be removed, or whether the database was created cannot
+  be told, the last line says what is left and names `drop-database` when it applies. The copy keeps the source's
+  `database.uuid`, `database.secret` and `web.base.url`, which Odoo's own duplicate regenerates (a copy used with live
+  IAP or online-sync accounts shares them), and has no database comment ([Copying a database with its
+  filestore](docs/dev-database.md#copying-a-database-with-its-filestore)).
+- Catalog actions for the new commands, shown by `oasis menu` and the Gentle Shell panel (new keys only,
+  `catalog_version` stays 1; each comes last in its group, so the numbers of the other actions do not change):
+  *Export translations* (`modules.export_translations`: module, database, optional language),
+  *Load translations (overwrite)* (`modules.load_translations`: module, database, language), *Create a module
+  (scaffold)* (`modules.scaffold`: name, then one of the checkout's addons paths) and *Copy a database and its
+  filestore* (`maintenance.copy_database`: source, new database, `--terminate`; it runs with `--confirm <target>`
+  after you type the new database's name). See [Action menu](docs/action-menu.md).
+- Gentle Shell tool `oasis_export_translations` (module, database, optional languages): runs `oasis
+  export-translations` and returns its exit code and output; Tier A, active in Odoo projects like the other
+  `oasis_*` tools and named in the prompt context ([Gentle Shell layer](docs/gentle-shell-layer.md#translations-export)).
+- Gentle Shell bash guard: `OASIS_SCRATCH_ALLOW=1`, read when Gentle Shell starts and on `/reload` (like
+  `OASIS_MENU_KEY`; no tool or command argument sets it), lets an agent's Tier B command run without the dialog only
+  when every project the guard resolves for it (the session's, when it is an Odoo project, and the command's target)
+  has a real path under the real path of the temporary directory (`os.tmpdir()`), none of them says
+  `agent_destructive = 'deny'` and the target is literal and known. A session outside an Odoo project (such as the
+  oasis repository) no longer forces the dialog for such a target. Every other case still asks (a real project, a
+  target that is not literal, not known or outside the temporary directory; a target or `cd` directory that does not
+  exist as a directory when the guard decides; a line whose directory changes the guard may not follow: a `cd`,
+  `pushd` or `popd` not followed directly by `&&`, or with a subshell, group, pipe, `||` or bare `&` on the line;
+  a temporary directory that is relative, `/`, the home directory or contains it); the deny tier, `deny` and the
+  setting files' dialog are unchanged, and each run is recorded as *Agent command approved* with
+  `OASIS_SCRATCH_ALLOW = 1`. Scratch is decided by the project's path, not by what its configuration points at: for
+  oasis development sessions only. Unset, empty or any value but `1` changes nothing
+  ([Scratch projects](docs/bash-guard.md#scratch-projects)).
+
+### Fixed
+
+- The Gentle Shell bash guard no longer asks for a Tier A form of a Tier B command written with quoted variables (v0.24.0
+  field run): `for x in lib libdemo; do oasis --project /p create-database --plan --answers "$f" library
+  "openalliance_odoo_dev_$x"; done` runs without a dialog, as its literal form did. Such a command (`create-database
+  --plan` or `--dry-run`, `worktree-init --dry-run`, `gc`, `gc --apply`, `gc --trash`, `stop`) runs when every word that
+  is not literal is a `$name` or `${name}` inside double quotes, which bash passes as one word, and the command cannot
+  read it as an option: the value of an option that takes one (`--answers "$f"`, `--answers="$f"`, `--lang`,
+  `--country`, `--confirm`, `--answer`; `gc`'s `--older-than` and `--confirm`; `worktree-init`'s `--path` and
+  `--confirm`), or a word that starts with a literal character other than `-` (`"cc_dev_$x"`). Anything else keeps
+  the command's strictest row and asks as before: an unquoted variable (`$ARGS`, which bash may split into `--confirm
+  <db>`), a glob, `$@`, `$1`, `${x:-y}`, an escape, a quoted variable where the command reads an option (`create-database
+  --plan "$x"`), a Tier A selector where the tool's parser does not read one (after an option that takes a value,
+  `create-database --answer --dry-run library "cc_$x"`, or a `--plan` that is not `create-database`'s first argument),
+  the Tier B forms, and lines whose words bash reads again (`eval`, `bash -c`, a heredoc a shell reads, `watch`,
+  `xargs`). Stricter than before: a substitution inside double quotes (`gc --apply "$(echo --trash)"`) is no
+  longer a literal word, so such a command asks ([Tiers](docs/bash-guard.md#tiers)).
+- The Gentle Shell bash guard reads a brace expansion in an oasis command as a word that is not literal (present
+  before v0.24.0): an unquoted `{` or `}` inside a word was taken as a group and split the command, so `oasis --project
+  /p gc --apply {--trash,--confirm,/p}`, `oasis --project /p gc --apply{,} --trash --confirm /p` (bash runs `gc
+  --apply --trash --confirm /p`) and `oasis --project /p stop {--database,}` ran without a dialog, and `drop-database
+  cc_dev_{a,b}` asked for `cc_dev_`. Now such a command gets its strictest row and asks (`drop-database` is blocked:
+  its name is not literal), never relaxed to a Tier A form; only a standalone `{` and a `}` where a command starts
+  are a group, so `{ oasis --project /p status; }` runs and `${name}` is unchanged
+  ([Tiers](docs/bash-guard.md#tiers)).
+- `oasis setup` no longer proposes a PostgreSQL port another workspace of this machine was given, running or not
+  (v0.24.0 field run: two workspaces set up one after the other, before either database service existed, both got
+  5434 and the second `setup-postgres` failed with `port is already allocated`). `setup --apply` records the port of
+  each compose file it creates in `ports.json` (mode 0600) of the oasis state directory (`$OASIS_STATE_DIR`, else
+  `$XDG_STATE_HOME/oasis`, else `~/.local/state/oasis`, as `install.sh`), and a later setup skips a recorded port
+  while its compose file exists and still publishes it; other records are ignored, and an unreadable `ports.json` is
+  replaced. When it cannot be written, `--apply` still succeeds with a `WARN: could not record port ...` line on
+  stderr. The plan, its JSON and a port answered to `db_port` are unchanged. Compose files created before this
+  version are not recorded ([One port for odoo.conf and the compose
+  file](docs/setup.md#one-port-for-odooconf-and-the-compose-file)).
+- `create-database --answers <file> --plan` (the answers before `--plan`) exited 2 with the command's usage, which
+  did not name `--answer` or `--answers`. `--plan` and its options (`--json`, `--answer`, `--answers`) now go in any
+  order, with the output of the same options after `--plan`; a line with `--plan` anywhere only plans (a word the
+  plan does not take is its usage error, exit 2, as after `--plan`). The usage error of `create-database` names
+  `[--answer <id>=<value>]... [--answers <file.json>]` and `--help` says the order does not matter. Accepted forms
+  keep their output ([The plan of a new database](docs/dev-database.md#the-plan-of-a-new-database)).
+- `test-module --compact` reported `exit=0` with no sign that Odoo skipped tests (a tour without websocket-client).
+  When the run's logs have skipped tests it now prints, after its other lines (which keep their place), `skipped=<n>
+  skip_reason=<reason>`: the number of Odoo's skip lines and the first reason the log gives (19.0's skip line, 15.0's
+  warning of the test; `not logged` without one). The exit status is unchanged. The Gentle Shell test tools add
+  `skipped: <n> (<reason>)` to their report ([Testing](docs/testing.md#ports-temporary-directory-and-browser-evidence)).
+
 ## [0.23.0] - 2026-12-01
 
 ### Added
@@ -1781,7 +1909,8 @@ First tagged release: one project checkout per Odoo project.
 - The bash guard is a guard rail, not a sandbox: piping into a shell, scripts and `ssh` are
   not detected.
 
-[Unreleased]: https://github.com/skhol3/oasis/compare/v0.23.0...HEAD
+[Unreleased]: https://github.com/skhol3/oasis/compare/v0.24.0...HEAD
+[0.24.0]: https://github.com/skhol3/oasis/releases/tag/v0.24.0
 [0.23.0]: https://github.com/skhol3/oasis/releases/tag/v0.23.0
 [0.22.2]: https://github.com/skhol3/oasis/releases/tag/v0.22.2
 [0.22.1]: https://github.com/skhol3/oasis/releases/tag/v0.22.1

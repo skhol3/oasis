@@ -220,6 +220,19 @@ An example, formatted:
   --project <checkout> setup --plan again, or answer --answer db_port=<port>` and the port is the question
   `db_port`, recommended at that free port: open without a terminal (`--apply` refuses until it is
   answered), asked on one.
+
+  Nor a port another workspace of this machine was given before its database service exists (v0.24.0: two
+  workspaces set up one after the other, before either `setup-postgres`, both got 5434 and the second service
+  failed with `port is already allocated`). `setup --apply` records the port of each compose file it creates in
+  `ports.json` of the machine's oasis state directory (the one of [install.sh](install.md): `$OASIS_STATE_DIR`,
+  else `$XDG_STATE_HOME/oasis`, else `~/.local/state/oasis`; mode 0600), and a later setup skips a recorded port.
+  A record counts only while its compose file exists and still publishes that port to 5432; otherwise it is
+  ignored, and dropped when setup records the next one. A `ports.json` that cannot be read is ignored and
+  replaced; when it cannot be written, `--apply` still succeeds and says so on stderr (`WARN: could not record
+  port <port> of <compose file> in <ports.json> (<reason>): a later setup of another workspace may propose it`).
+  The plan and its JSON are unchanged (`db_port` keeps the origin `a free port`), and a port you answer to the
+  question `db_port` is written as given. Compose files created before v0.24.0 are not recorded: a workspace
+  set up earlier whose database service never started can still share its port.
 - Only `odoo.conf` exists: the new compose file publishes its `db_port` (5432, PostgreSQL's default, when it
   has none).
 - Only the compose file exists: the new `odoo.conf` gets the port it publishes to 5432, read from a
