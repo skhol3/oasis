@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  formatPlain, formatTestRun, formatUpdateRun, moduleInfoArgs, testModuleArgs, updateModuleArgs, viewInfoArgs,
+  exportTranslationsArgs, formatPlain, formatTestRun, formatUpdateRun, moduleInfoArgs, testModuleArgs, updateModuleArgs,
+  viewInfoArgs,
 } from "../lib/tools.ts";
 
 const STAMP = "2026-11-16 18:00:00,123 4242";
@@ -158,6 +159,23 @@ test("viewInfoArgs forwards the optional type and module filters", () => {
   assert.deepEqual(viewInfoArgs({ model: "sale.order", type: "form" }), ["view-info", "sale.order", "--type", "form"]);
   assert.deepEqual(viewInfoArgs({ model: "sale.order", module: "sale_stock", type: "list" }), [
     "view-info", "sale.order", "--type", "list", "--module", "sale_stock",
+  ]);
+});
+
+// v0.24.0 S5: oasis_export_translations runs `export-translations <module> <database> [-l <lang>]...`.
+test("exportTranslationsArgs exports the template without languages and one -l per language", () => {
+  assert.deepEqual(exportTranslationsArgs({ module: "coffee", database: "cc_dev_x" }), [
+    "export-translations", "coffee", "cc_dev_x",
+  ]);
+  assert.deepEqual(exportTranslationsArgs({ module: "coffee", database: "cc_dev_x", languages: [] }), [
+    "export-translations", "coffee", "cc_dev_x",
+  ]);
+  assert.deepEqual(exportTranslationsArgs({ module: "coffee", database: "cc_dev_x", languages: ["es", "es_AR"] }), [
+    "export-translations", "coffee", "cc_dev_x", "-l", "es", "-l", "es_AR",
+  ]);
+  // Any given language goes to the CLI, which refuses an invalid one before Odoo starts.
+  assert.deepEqual(exportTranslationsArgs({ module: "coffee", database: "cc_dev_x", languages: [""] }), [
+    "export-translations", "coffee", "cc_dev_x", "-l", "",
   ]);
 });
 

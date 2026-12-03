@@ -12,6 +12,7 @@ export const OASIS_TOOLS: readonly string[] = [
   "oasis_module_status",
   "oasis_check_environment",
   "oasis_lint_module",
+  "oasis_export_translations",
 ];
 
 // Next active tool list: other tools and their order are kept; ours are appended once in an

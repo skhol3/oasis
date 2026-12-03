@@ -622,6 +622,206 @@
       "superseded_by": null
     },
     {
+      "id": "modules.export_translations",
+      "group": "modules",
+      "label": "Export translations",
+      "kind": "command",
+      "command": "export-translations",
+      "argv": [
+        "/opt/oasis/oasis",
+        "--project",
+        "/work/a project",
+        "export-translations",
+        {
+          "input": "module"
+        },
+        {
+          "input": "database"
+        },
+        {
+          "input": "language",
+          "option": "-l"
+        }
+      ],
+      "inputs": [
+        {
+          "id": "module",
+          "label": "Module",
+          "kind": "choice",
+          "source": "modules",
+          "required": true,
+          "allow_new": false,
+          "pattern": null,
+          "error": null,
+          "default": null,
+          "hint": null,
+          "choices": null
+        },
+        {
+          "id": "database",
+          "label": "Database",
+          "kind": "choice",
+          "source": "databases",
+          "required": true,
+          "allow_new": true,
+          "pattern": "^[A-Za-z0-9_]+$",
+          "error": "Database name must use only letters, numbers, and underscores.",
+          "default": null,
+          "hint": null,
+          "choices": null
+        },
+        {
+          "id": "language",
+          "label": "Language (ISO code: es, es_AR)",
+          "kind": "text",
+          "source": null,
+          "required": false,
+          "allow_new": false,
+          "pattern": "^[A-Za-z]{2,3}(_[A-Za-z0-9]{2,8})?(@[A-Za-z]+)?$",
+          "error": "Language must be an ISO code such as es, es_AR or sr@latin.",
+          "default": null,
+          "hint": "Enter for the .pot template",
+          "choices": null
+        }
+      ],
+      "destructive": false,
+      "confirm": null,
+      "user_run": false,
+      "terminal_only": false,
+      "follow": false,
+      "superseded_by": null
+    },
+    {
+      "id": "modules.load_translations",
+      "group": "modules",
+      "label": "Load translations (overwrite)",
+      "kind": "command",
+      "command": "load-translations",
+      "argv": [
+        "/opt/oasis/oasis",
+        "--project",
+        "/work/a project",
+        "load-translations",
+        {
+          "input": "module"
+        },
+        {
+          "input": "database"
+        },
+        {
+          "input": "language",
+          "option": "-l"
+        }
+      ],
+      "inputs": [
+        {
+          "id": "module",
+          "label": "Module",
+          "kind": "choice",
+          "source": "modules",
+          "required": true,
+          "allow_new": false,
+          "pattern": null,
+          "error": null,
+          "default": null,
+          "hint": null,
+          "choices": null
+        },
+        {
+          "id": "database",
+          "label": "Database",
+          "kind": "choice",
+          "source": "databases",
+          "required": true,
+          "allow_new": true,
+          "pattern": "^[A-Za-z0-9_]+$",
+          "error": "Database name must use only letters, numbers, and underscores.",
+          "default": null,
+          "hint": null,
+          "choices": null
+        },
+        {
+          "id": "language",
+          "label": "Language (ISO code: es, es_AR)",
+          "kind": "text",
+          "source": null,
+          "required": true,
+          "allow_new": false,
+          "pattern": "^[A-Za-z]{2,3}(_[A-Za-z0-9]{2,8})?(@[A-Za-z]+)?$",
+          "error": "Language must be an ISO code such as es, es_AR or sr@latin.",
+          "default": null,
+          "hint": null,
+          "choices": null
+        }
+      ],
+      "destructive": false,
+      "confirm": null,
+      "user_run": false,
+      "terminal_only": false,
+      "follow": false,
+      "superseded_by": null
+    },
+    {
+      "id": "modules.scaffold",
+      "group": "modules",
+      "label": "Create a module (scaffold)",
+      "kind": "command",
+      "command": "scaffold",
+      "argv": [
+        "/opt/oasis/oasis",
+        "--project",
+        "/work/a project",
+        "scaffold",
+        {
+          "input": "name"
+        },
+        {
+          "input": "path",
+          "option": "--path"
+        }
+      ],
+      "inputs": [
+        {
+          "id": "name",
+          "label": "New module name",
+          "kind": "text",
+          "source": null,
+          "required": true,
+          "allow_new": false,
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "error": "Module name must start with a lowercase letter, then lowercase letters, digits or underscores.",
+          "default": null,
+          "hint": null,
+          "choices": null
+        },
+        {
+          "id": "path",
+          "label": "Addons path",
+          "kind": "choice",
+          "source": null,
+          "required": true,
+          "allow_new": false,
+          "pattern": null,
+          "error": null,
+          "default": "/work/a project",
+          "hint": "Enter for /work/a project",
+          "choices": [
+            {
+              "value": "/work/a project",
+              "label": "/work/a project",
+              "warning": null
+            }
+          ]
+        }
+      ],
+      "destructive": false,
+      "confirm": null,
+      "user_run": false,
+      "terminal_only": false,
+      "follow": false,
+      "superseded_by": null
+    },
+    {
       "id": "tests.module",
       "group": "tests",
       "label": "Test a module",
@@ -1065,6 +1265,80 @@
       "destructive": false,
       "confirm": null,
       "user_run": true,
+      "terminal_only": false,
+      "follow": false,
+      "superseded_by": null
+    },
+    {
+      "id": "maintenance.copy_database",
+      "group": "maintenance",
+      "label": "Copy a database and its filestore",
+      "kind": "command",
+      "command": "copy-database",
+      "argv": [
+        "/opt/oasis/oasis",
+        "--project",
+        "/work/a project",
+        "copy-database",
+        {
+          "input": "source"
+        },
+        {
+          "input": "database"
+        },
+        {
+          "input": "terminate",
+          "flag": "--terminate"
+        },
+        {
+          "input": "database",
+          "option": "--confirm"
+        }
+      ],
+      "inputs": [
+        {
+          "id": "source",
+          "label": "Database to copy",
+          "kind": "choice",
+          "source": "databases",
+          "required": true,
+          "allow_new": true,
+          "pattern": "^[A-Za-z0-9_]+$",
+          "error": "Database name must use only letters, numbers, and underscores.",
+          "default": null,
+          "hint": null,
+          "choices": null
+        },
+        {
+          "id": "database",
+          "label": "New database name (the copy)",
+          "kind": "text",
+          "source": null,
+          "required": true,
+          "allow_new": false,
+          "pattern": "^[A-Za-z0-9_]+$",
+          "error": "Database name must use only letters, numbers, and underscores.",
+          "default": null,
+          "hint": null,
+          "choices": null
+        },
+        {
+          "id": "terminate",
+          "label": "Close its open sessions first (--terminate)",
+          "kind": "boolean",
+          "source": null,
+          "required": false,
+          "allow_new": false,
+          "pattern": null,
+          "error": null,
+          "default": false,
+          "hint": null,
+          "choices": null
+        }
+      ],
+      "destructive": true,
+      "confirm": "database",
+      "user_run": false,
       "terminal_only": false,
       "follow": false,
       "superseded_by": null

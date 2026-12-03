@@ -54,6 +54,13 @@ Every refusal exits 2 before Odoo starts, and nothing changes:
   <database> (state: <state>); install it with: oasis --project <checkout> install-module <module> <database>`;
 - the language must be a code such as `es`, `es_AR` or `sr@latin`, and active in the database.
 
+## From the menu and Gentle Shell
+
+`oasis menu` and the Gentle Shell panel list *Export translations* and *Load translations (overwrite)* under
+Modules ([Action menu](action-menu.md)). In a Gentle Shell session the agent exports with the
+`oasis_export_translations` tool (module, database, optional languages), which runs `export-translations` and returns
+its output ([Gentle Shell layer](gentle-shell-layer.md#translations-export)).
+
 ## What runs on each series
 
 The series' form is the `translations_command` key of `tools/odoo_versions.py`; Odoo gets the checkout's `odoo.conf`,

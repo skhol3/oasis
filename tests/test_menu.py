@@ -28,10 +28,11 @@ ENTRY = str((ROOT / 'oasis').resolve())
 ACTIONS = ['server.run', 'server.start', 'server.restart', 'server.stop', 'server.logs', 'server.follow', 'server.status',
            'server.stop_database',
            'modules.install', 'modules.update', 'modules.status', 'modules.create_database', 'modules.overview',
+           'modules.export_translations', 'modules.load_translations', 'modules.scaffold',
            'tests.module', 'tests.class', 'tests.reuse',
            'maintenance.drop_database', 'maintenance.trash',
            'maintenance.trash_restore', 'maintenance.trash_empty', 'maintenance.gc', 'maintenance.gc_apply', 'maintenance.doctor',
-           'maintenance.worktree']
+           'maintenance.worktree', 'maintenance.copy_database']
 ACTION_KEYS = ['argv', 'command', 'confirm', 'destructive', 'follow', 'group', 'id', 'inputs', 'kind', 'label',
                'superseded_by', 'terminal_only', 'user_run']
 INPUT_KEYS = ['allow_new', 'choices', 'default', 'error', 'hint', 'id', 'kind', 'label', 'pattern', 'required',
@@ -48,6 +49,9 @@ ONLY_INPUT = {'id': 'only', 'label': 'Test class (Class or Class.method)', 'kind
 DATABASE_PATTERN = '^[A-Za-z0-9_]+$'
 DATABASE_ERROR = 'Database name must use only letters, numbers, and underscores.'
 PORT_PATTERN = '^(?:[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])$'
+# v0.24.0 S1, S2: the language rule of tools/translations.sh require_language.
+LANGUAGE_PATTERN = '^[A-Za-z]{2,3}(_[A-Za-z0-9]{2,8})?(@[A-Za-z]+)?$'
+LANGUAGE_ERROR = 'Language must be an ISO code such as es, es_AR or sr@latin.'
 RUN_DATABASE = {'id': 'database', 'label': 'Database', 'kind': 'choice', 'source': 'databases',
                 'required': False, 'allow_new': True, 'pattern': DATABASE_PATTERN, 'error': DATABASE_ERROR,
                 'default': 'cc_dev_coffee', 'hint': 'Enter for cc_dev_coffee, - for none', 'choices': None}
@@ -342,6 +346,91 @@ class CatalogTests(MenuFixture):
             'kind': 'command', 'command': 'module-info', 'argv': [*prefix, 'module-info', {'input': 'module'}],
             'inputs': [MODULE_INPUT], 'destructive': False, 'confirm': None, 'user_run': False,
             'terminal_only': False, 'follow': False, 'superseded_by': None})
+
+    def test_catalog_lists_the_v0_24_0_commands(self):
+        # v0.24.0 S5: one action per new command, last in its group, so the menu numbers of the others stay.
+        actions = {action['id']: action for action in self.catalog()['actions']}
+        prefix = [ENTRY, '--project', self.project]
+        database = {'id': 'database', 'label': 'Database', 'kind': 'choice', 'source': 'databases', 'required': True,
+                    'allow_new': True, 'pattern': DATABASE_PATTERN, 'error': DATABASE_ERROR, 'default': None,
+                    'hint': None, 'choices': None}
+        language = {'id': 'language', 'label': 'Language (ISO code: es, es_AR)', 'kind': 'text', 'source': None,
+                    'required': True, 'allow_new': False, 'pattern': LANGUAGE_PATTERN, 'error': LANGUAGE_ERROR,
+                    'default': None, 'hint': None, 'choices': None}
+        plain = {'kind': 'command', 'destructive': False, 'confirm': None, 'user_run': False, 'terminal_only': False,
+                 'follow': False, 'superseded_by': None}
+        self.assertEqual(actions['modules.export_translations'], plain | {
+            'id': 'modules.export_translations', 'group': 'modules', 'label': 'Export translations',
+            'command': 'export-translations',
+            'argv': [*prefix, 'export-translations', {'input': 'module'}, {'input': 'database'},
+                     {'input': 'language', 'option': '-l'}],
+            'inputs': [MODULE_INPUT, database, language | {'required': False, 'hint': 'Enter for the .pot template'}]})
+        self.assertEqual(actions['modules.load_translations'], plain | {
+            'id': 'modules.load_translations', 'group': 'modules', 'label': 'Load translations (overwrite)',
+            'command': 'load-translations',
+            'argv': [*prefix, 'load-translations', {'input': 'module'}, {'input': 'database'},
+                     {'input': 'language', 'option': '-l'}],
+            'inputs': [MODULE_INPUT, database, language]})
+        self.assertEqual(actions['modules.scaffold'], plain | {
+            'id': 'modules.scaffold', 'group': 'modules', 'label': 'Create a module (scaffold)',
+            'command': 'scaffold', 'argv': [*prefix, 'scaffold', {'input': 'name'}, {'input': 'path', 'option': '--path'}],
+            'inputs': [{'id': 'name', 'label': 'New module name', 'kind': 'text', 'source': None, 'required': True,
+                        'allow_new': False, 'pattern': '^[a-z][a-z0-9_]*$',
+                        'error': 'Module name must start with a lowercase letter, then lowercase letters, digits or '
+                                 'underscores.', 'default': None, 'hint': None, 'choices': None},
+                       {'id': 'path', 'label': 'Addons path', 'kind': 'choice', 'source': None, 'required': True,
+                        'allow_new': False, 'pattern': None, 'error': None, 'default': self.project,
+                        'hint': f'Enter for {self.project}',
+                        'choices': [{'value': self.project, 'label': self.project, 'warning': None}]}]})
+        # Tier B (tools/policy.py): the typed confirmation is the target, passed as --confirm <target>.
+        self.assertEqual(actions['maintenance.copy_database'], plain | {
+            'id': 'maintenance.copy_database', 'group': 'maintenance', 'label': 'Copy a database and its filestore',
+            'command': 'copy-database',
+            'argv': [*prefix, 'copy-database', {'input': 'source'}, {'input': 'database'},
+                     {'input': 'terminate', 'flag': '--terminate'}, {'input': 'database', 'option': '--confirm'}],
+            'inputs': [database | {'id': 'source', 'label': 'Database to copy'},
+                       {'id': 'database', 'label': 'New database name (the copy)', 'kind': 'text', 'source': None,
+                        'required': True, 'allow_new': False, 'pattern': DATABASE_PATTERN, 'error': DATABASE_ERROR,
+                        'default': None, 'hint': None, 'choices': None},
+                       {'id': 'terminate', 'label': 'Close its open sessions first (--terminate)', 'kind': 'boolean',
+                        'source': None, 'required': False, 'allow_new': False, 'pattern': None, 'error': None,
+                        'default': False, 'hint': None, 'choices': None}],
+            'destructive': True, 'confirm': 'database'})
+
+    def test_v0_24_0_actions_fill_their_commands(self):
+        spec = importlib.util.spec_from_file_location('oasis_actions_under_test', ROOT / 'tools/actions.py')
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        actions = {action['id']: action for action in self.catalog()['actions']}
+        prefix = [ENTRY, '--project', self.project]
+        cases = [
+            ('modules.export_translations', {'module': 'coffee', 'database': 'cc_dev_coffee', 'language': ''},
+             ['export-translations', 'coffee', 'cc_dev_coffee']),
+            ('modules.export_translations', {'module': 'coffee', 'database': 'cc_dev_coffee', 'language': 'es_AR'},
+             ['export-translations', 'coffee', 'cc_dev_coffee', '-l', 'es_AR']),
+            ('modules.load_translations', {'module': 'coffee', 'database': 'cc_dev_coffee', 'language': 'es'},
+             ['load-translations', 'coffee', 'cc_dev_coffee', '-l', 'es']),
+            ('modules.scaffold', {'name': 'coffee_shop', 'path': self.project},
+             ['scaffold', 'coffee_shop', '--path', self.project]),
+            ('maintenance.copy_database', {'source': 'cc_dev_coffee', 'database': 'cc_dev_copy', 'terminate': False},
+             ['copy-database', 'cc_dev_coffee', 'cc_dev_copy', '--confirm', 'cc_dev_copy']),
+            ('maintenance.copy_database', {'source': 'cc_dev_coffee', 'database': 'cc_dev_copy', 'terminate': True},
+             ['copy-database', 'cc_dev_coffee', 'cc_dev_copy', '--terminate', '--confirm', 'cc_dev_copy']),
+        ]
+        for id, answers, words in cases:
+            with self.subTest(action=id, answers=answers):
+                self.assertEqual(module.build(actions[id], answers), [*prefix, *words])
+        # A language or a module name the commands would refuse is asked again (the patterns of S1, S2, S4).
+        language = actions['modules.load_translations']['inputs'][2]['pattern']
+        for value in ('es', 'es_AR', 'sr@latin', 'pt_BR'):
+            self.assertRegex(value, language)
+        for value in ('e', 'es-AR', '-l', 'es AR'):
+            self.assertNotRegex(value, language)
+        name = actions['modules.scaffold']['inputs'][0]['pattern']
+        self.assertRegex('coffee_shop2', name)
+        for value in ('Coffee', '2coffee', '_coffee', 'coffee-shop', '--path'):
+            self.assertNotRegex(value, name)
+        self.unchanged()
 
     def test_catalog_server_log_follows_the_configured_logs_directory(self):
         profile = self.root / 'oasis-workspace.toml'
@@ -713,6 +802,20 @@ class TerminalMenuTests(MenuFixture):
                          r'Restore it with: oasis trash restore \1\n\Z')
         self.assertIn('ALTER DATABASE "cc_dev_coffee" RENAME TO "cc_dev_coffee_trash_', self.log())
         self.assertNotIn('dropdb', self.log())
+
+    def test_copy_requires_typing_the_target_name(self):
+        # v0.24.0 S5: confirm 'database' is the target, the new database; the source is only listed.
+        self.env.update(FAKE_DATABASES='cc_dev_coffee cc_test_other')
+        result = self.terminal('4\n9\n1\ncc_dev_copy\ny\ncc_dev_coffee\n')
+        self.assertEqual((result.returncode, result.stderr), (1, ''), result.stdout)
+        self.assertIn('Databases and maintenance\n', result.stdout)
+        self.assertIn('  9) Copy a database and its filestore\n', result.stdout)
+        self.assertIn('Database to copy\n  1) cc_dev_coffee\n  2) cc_test_other\n', result.stdout)
+        self.assertTrue(result.stdout.endswith(
+            self.command('copy-database', 'cc_dev_coffee', 'cc_dev_copy', '--terminate', '--confirm', 'cc_dev_copy') +
+            'Type the database name to confirm: Not confirmed: nothing ran.\n'), result.stdout)
+        self.assertNotIn('TEMPLATE', self.log())
+        self.assertFalse(self.state_file().exists())
 
     def test_yes_confirmation_for_stopping_the_database_service(self):
         result = self.terminal('1\n6\nno\n')

@@ -937,6 +937,34 @@ test("creating a database asks; plans, dry runs, installs and test runs run", ()
     [{ command: "create-database", project: "/p" }]);
 });
 
+// v0.24.0 S3, S5: copy-database is Tier B: it asks through the entry point and its tools script, with or without
+// --confirm; its help runs. The translations export and load and scaffold are Tier A: they run.
+test("copying a database asks; translations and scaffold run", () => {
+  const cases: [string, string[]][] = [
+    ["oasis --project /p copy-database cc_dev_x cc_dev_y", ["copy-database"]],
+    ["oasis --project /p copy-database cc_dev_x cc_dev_y --terminate --confirm cc_dev_y", ["copy-database"]],
+    ["~/.agents/skills/oasis/oasis --project /p copy-database cc_dev_x cc_dev_y --confirm cc_dev_y", ["copy-database"]],
+    ["oasis --project /p copy-database $SRC $DST", ["copy-database"]],
+    ["~/.agents/skills/oasis/tools/copy-database cc_dev_x cc_dev_y --confirm cc_dev_y", ["copy-database"]],
+    ["bash ~/.agents/skills/oasis/tools/copy-database cc_dev_x cc_dev_y", ["copy-database"]],
+    ["oasis --project /p copy-database --help", []],
+    ["oasis --project /p export-translations coffee cc_dev_x", []],
+    ["oasis --project /p export-translations coffee cc_dev_x -l es -l es_AR", []],
+    ["~/.agents/skills/oasis/tools/export-translations coffee cc_dev_x -l es", []],
+    ["oasis --project /p load-translations coffee cc_dev_x -l es", []],
+    ["~/.agents/skills/oasis/tools/load-translations coffee cc_dev_x -l es", []],
+    ["oasis --project /p scaffold coffee_shop", []],
+    ["oasis --project /p scaffold coffee_shop --path addons", []],
+    ["~/.agents/skills/oasis/tools/scaffold coffee_shop", []],
+  ];
+  for (const [command, asks] of cases) {
+    const { programs, asks: found } = classifyBash(command);
+    assert.deepEqual([programs, found.map((action) => action.command)], [[], asks], command);
+  }
+  assert.deepEqual(classifyBash("oasis --project /p copy-database cc_dev_x cc_dev_y --confirm cc_dev_y").asks,
+    [{ command: "copy-database", project: "/p" }]);
+});
+
 // v0.20.0 L19 (the slice verifier's probe): create-database's Python scripts create the database themselves, so a
 // direct call asks like create-database, with any arguments and from any directory (a copy of the bundle too);
 // reading or testing them runs.

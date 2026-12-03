@@ -23,7 +23,8 @@ import { actionPanel, type ExecPurpose } from "../lib/panel.ts";
 import { readTail } from "../lib/log-tail.ts";
 import { LogPanel, MENU_ENTRY, MenuPanel, renderMenuEntry, RunFormPanel } from "../ui/menu-panel.ts";
 import {
-  formatBackgroundRun, formatPlain, formatTestRun, formatUpdateRun, moduleInfoArgs, testModuleArgs, updateModuleArgs,
+  exportTranslationsArgs, formatBackgroundRun, formatPlain, formatTestRun, formatUpdateRun, moduleInfoArgs, testModuleArgs,
+  updateModuleArgs,
   viewInfoArgs,
 } from "../lib/tools.ts";
 
@@ -659,6 +660,27 @@ export default function oasisLayer(pi: ExtensionAPI) {
     }),
     async execute(_id, params, signal, _onUpdate, ctx) {
       return plain(ctx.cwd, ["lint-module", params.module], signal);
+    },
+  });
+
+  // v0.24.0 S5: Tier A (tools/policy.py); it writes only the module's i18n files, which git restores.
+  pi.registerTool({
+    name: "oasis_export_translations",
+    defaultActive: false,
+    label: "Odoo export translations",
+    description:
+      "Export a module's terms from a managed database where it is installed into the module in this checkout: " +
+      "without languages <module>/i18n/<module>.pot, else <module>/i18n/<lang>.po for each language. " +
+      "Prints exported=<path> for each file.",
+    parameters: Type.Object({
+      module: Type.String({ description: "Technical module name" }),
+      database: Type.String({ description: "Managed database (dev or test prefix) where the module is installed" }),
+      languages: Type.Optional(Type.Array(Type.String({
+        description: "ISO code of a language active in the database, e.g. es or es_AR",
+      }))),
+    }),
+    async execute(_id, params, signal, _onUpdate, ctx) {
+      return plain(ctx.cwd, exportTranslationsArgs(params), signal);
     },
   });
 }
