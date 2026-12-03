@@ -4,7 +4,7 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import {
   parseCommand, registerSubcommandAutocomplete, SUBCOMMAND_SUMMARY, type SubcommandName, subcommandCompletions, USAGE,
@@ -386,6 +386,11 @@ export default function oasisLayer(pi: ExtensionAPI) {
   // ask tier too: bash writes to them and Pi's edit and write tool calls on them. Each ask decision
   // is a custom session entry: Pi shows it but never sends it to the model.
   pi.registerEntryRenderer(DECISION_ENTRY, renderMenuEntry);
+  // v0.24.0 S7: OASIS_SCRATCH_ALLOW and the temporary directory, read when Pi loads the extension (startup and
+  // /reload), like OASIS_MENU_KEY; no tool or command argument sets them. With `1`, an ask command whose projects
+  // are all under the temporary directory's real path runs without a dialog (lib/destructive.ts scratchOnly).
+  const scratchAllow = process.env.OASIS_SCRATCH_ALLOW;
+  const scratchTmpdir = tmpdir();
   const gateEffects: GateEffects = {
     projectRoot: (cwd) => projectRoot(cwd),
     home: homedir(),
@@ -393,6 +398,8 @@ export default function oasisLayer(pi: ExtensionAPI) {
     agentDestructive: settingReader(projectConfig),
     appendEntry: (entry) => pi.appendEntry(DECISION_ENTRY, entry),
     realpath: realpathSync,
+    scratchAllow,
+    tmpdir: scratchTmpdir,
   };
   const routeToolCall = toolCallRouter(gateEffects);
   pi.on("tool_call", (event, ctx) => routeToolCall(event, ctx));

@@ -62,6 +62,13 @@ export interface GateEffects {
   workspaceFile?(cwd: string): string | null;
   /** The environment the machine file is found from (XDG_CONFIG_HOME). Default: process.env. */
   environment?: Record<string, string | undefined>;
+  /**
+   * OASIS_SCRATCH_ALLOW as the layer read it when it loaded (v0.24.0 S7): only `1` lets an ask command on scratch
+   * projects (see scratchOnly) run without a dialog. Never from a tool or command argument. Default: unset.
+   */
+  scratchAllow?: string;
+  /** os.tmpdir() as the layer read it when it loaded; its real path holds the scratch projects. Default: none. */
+  tmpdir?: string;
   timeoutMs?: number;
 }
 
@@ -135,6 +142,38 @@ async function strictestMode(
     }
   }
   return { mode, from };
+}
+
+/**
+ * Whether OASIS_SCRATCH_ALLOW=1 covers one tool call's ask actions (v0.24.0 S7): no edit of a setting file, and every
+ * project the guard resolves for them (the session's, when it is an Odoo project, and each action's target) has a
+ * real path under the real path of the temporary directory. A target that is not literal, not an Odoo project, set
+ * elsewhere on the line (OASIS_PROJECT_ROOT) or the session's directory outside any project is not known: false.
+ * The caller decides only an `ask` mode with it, so no project says deny.
+ */
+async function scratchOnly(
+  effects: GateEffects, asks: AskAction[], root: string | null, text: string,
+): Promise<boolean> {
+  if (effects.scratchAllow !== "1" || !effects.tmpdir) return false;
+  if (asks.some((action) => action.command === "edit")) return false;
+  const real = realOf(effects);
+  const tmp = posix.normalize(real(effects.tmpdir)).replace(/\/+$/, "");
+  // A relative or root temporary directory holds no scratch project.
+  if (!tmp.startsWith("/")) return false;
+  const projects = root === null ? [] : [root];
+  const unknownRoot = ROOT_VARIABLE.test(text);
+  for (const action of asks) {
+    let project: string | null;
+    if (action.project === undefined) {
+      if (unknownRoot || root === null) return false;
+      project = root;
+    } else {
+      project = action.project === null ? null : await effects.projectRoot(action.project);
+    }
+    if (project === null) return false;
+    projects.push(project);
+  }
+  return projects.every((project) => posix.normalize(real(project)).startsWith(`${tmp}/`));
 }
 
 /** A path's real path through effects.realpath (its directory's when it does not exist), else itself. */
@@ -265,6 +304,11 @@ function asker(effects: GateEffects) {
       return refuse("database name not literal",
         "drop-database needs the database name written literally as its first argument, so the user can confirm " +
           "it; nothing ran. Rewrite the command with the name, or ask the user to run it.");
+    }
+    // v0.24.0 S7: an ask command on scratch projects only, with OASIS_SCRATCH_ALLOW=1, runs without a dialog.
+    if (mode === "ask" && await scratchOnly(effects, asks, root, text)) {
+      record(true, "OASIS_SCRATCH_ALLOW = 1");
+      return undefined;
     }
     if (!ctx.hasUI) {
       return refuse("no dialog",

@@ -34,7 +34,9 @@ flowchart TD
     ASK -->|yes| S{"[tooling].agent_destructive: the stricter<br/>of the session's and the target project's"}
     S -->|allow| OK
     S -->|deny| Z["Blocked: ask the user to run it"]
-    S -->|"ask (default)"| Q{"Dialog: the user types the<br/>database name or yes"}
+    S -->|"ask (default)"| T{"OASIS_SCRATCH_ALLOW=1 and every project<br/>under the temporary directory?<br/>(not a setting file)"}
+    T -->|yes| OK
+    T -->|no| Q{"Dialog: the user types the<br/>database name or yes"}
     Q -->|"typed it"| OK
     Q -->|"other answer, Esc, 2 min,<br/>no dialog (subagent, headless)"| Z
 ```
@@ -131,7 +133,7 @@ Type shop_dev_old to allow drop-database shop_dev_old. Esc, another answer or no
 - Every ask decision, approved or refused, is recorded in the session as an *Agent command
   approved* or *Agent command refused* entry with the command and the reason (`typed
   shop_dev_old`, `wrong answer`, `no answer`, `no dialog`, `database name not literal`,
-  `agent_destructive = deny`, `agent_destructive = allow`). Pi shows these entries but never sends
+  `agent_destructive = deny`, `agent_destructive = allow`, `OASIS_SCRATCH_ALLOW = 1`). Pi shows these entries but never sends
   them to the model.
 
 ## The setting
@@ -152,7 +154,8 @@ agent_destructive = 'ask'    # default: the dialog; 'deny' blocks them; 'allow' 
   or is denied when the other project says so; a refusal by the target names it (`... = "deny" in
   the configuration of <root>`). A session outside an Odoo project, a configuration that cannot be read,
   and a target that is not literal (`--project "$DIR"`), not an Odoo project, unreadable, or set
-  elsewhere on the line (`export OASIS_PROJECT_ROOT=...; <tool>`) count as `ask`.
+  elsewhere on the line (`export OASIS_PROJECT_ROOT=...; <tool>`) count as `ask` (for projects under the temporary
+  directory, see [Scratch projects](#scratch-projects)).
 - An entry point without `--project` targets the directory it runs in, as the command line tells
   it: the session's directory (the session's project alone decides), or the directory after a
   literal `cd <dir>` or `pushd <dir>` earlier on the line, `env -C <dir>` (`--chdir`) or `sudo -D
@@ -172,6 +175,34 @@ agent_destructive = 'ask'    # default: the dialog; 'deny' blocks them; 'allow' 
 - Only the user sets it: `oasis-checkout.toml` refuses the key, no tool or command argument
   changes it, and an invalid value stops every command with `Invalid tooling agent_destructive:
   use ask, deny or allow.` `oasis doctor` prints `PASS agent_destructive=<value>`.
+
+## Scratch projects
+
+`OASIS_SCRATCH_ALLOW=1` in the environment Gentle Shell starts with (v0.24.0) lets the agent run an ask command on
+throwaway projects without a dialog, such as the temporary clones of a field run while developing oasis. The layer
+reads it, with the temporary directory (`os.tmpdir()`: `TMPDIR`, else `/tmp`), when it starts and on `/reload`, like
+`OASIS_MENU_KEY`; no tool or command argument sets it, and an agent's `export` does not reach it. Example:
+`OASIS_SCRATCH_ALLOW=1 gentle-shell`.
+
+An ask command (Tier B) then runs without a dialog only when all of these hold; it is recorded as an *Agent command
+approved* entry with `OASIS_SCRATCH_ALLOW = 1`, a session without a dialog included:
+
+- every project the guard resolves for it has a real path (links resolved) under the real path of the temporary
+  directory, below it and with a path-segment boundary (`/tmp/x` is under `/tmp`, `/tmpx/x` is not, nor is the
+  temporary directory itself): the session's project, when the session is in an Odoo project, and the project the
+  command targets (`--project <dir>`, `OASIS_PROJECT_ROOT=<dir>`, a literal `cd`, `pushd`, `env -C` or `sudo -D`, or
+  the session's own project), as in [The setting](#the-setting);
+- that target is literal and known: an Odoo project the text names, not `--project "$DIR"`, `cd "$DIR"`, a directory
+  outside any project, `OASIS_PROJECT_ROOT` set elsewhere on the line, or an entry point without `--project` in a
+  session outside any project;
+- none of those projects says `agent_destructive = 'deny'` (the stricter of them is `ask`; `allow` runs as before).
+
+So a session outside an Odoo project, such as the oasis repository, no longer forces the dialog for
+`oasis --project /tmp/<clone> create-database ...`. Any other case keeps the rules above: a real project (outside the
+temporary directory) as the session's or the target, a target that is not literal or not known, or one command of
+the line outside the temporary directory still asks. Unset, empty or any value but exactly `1` changes nothing.
+Nothing else is loosened: the deny tier, `deny`, `drop-database` with a name that is not literal, and the changes to
+the setting files (see [The setting files](#the-setting-files)), which always reach the dialog, stay as they are.
 
 ## The setting files
 

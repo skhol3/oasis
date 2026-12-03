@@ -66,6 +66,15 @@ names) may still change in a minor release; every such change is listed here und
 - Gentle Shell tool `oasis_export_translations` (module, database, optional languages): runs `oasis
   export-translations` and returns its exit code and output; Tier A, active in Odoo projects like the other
   `oasis_*` tools and named in the prompt context ([Gentle Shell layer](docs/gentle-shell-layer.md#translations-export)).
+- Gentle Shell bash guard: `OASIS_SCRATCH_ALLOW=1`, read when Gentle Shell starts and on `/reload` (like
+  `OASIS_MENU_KEY`; no tool or command argument sets it), lets an agent's Tier B command run without the dialog only
+  when every project the guard resolves for it (the session's, when it is an Odoo project, and the command's target)
+  has a real path under the real path of the temporary directory (`os.tmpdir()`), none of them says
+  `agent_destructive = 'deny'` and the target is literal and known. A session outside an Odoo project (such as the
+  oasis repository) no longer forces the dialog for such a target. Every other case still asks (a real project, a
+  target that is not literal, not known or outside the temporary directory); the deny tier, `deny` and the setting
+  files' dialog are unchanged, and each run is recorded as *Agent command approved* with `OASIS_SCRATCH_ALLOW = 1`.
+  Unset, empty or any value but `1` changes nothing ([Scratch projects](docs/bash-guard.md#scratch-projects)).
 
 ## [0.23.0] - 2026-12-01
 
