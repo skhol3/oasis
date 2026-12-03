@@ -387,8 +387,9 @@ export default function oasisLayer(pi: ExtensionAPI) {
   // is a custom session entry: Pi shows it but never sends it to the model.
   pi.registerEntryRenderer(DECISION_ENTRY, renderMenuEntry);
   // v0.24.0 S7: OASIS_SCRATCH_ALLOW and the temporary directory, read when Pi loads the extension (startup and
-  // /reload), like OASIS_MENU_KEY; no tool or command argument sets them. With `1`, an ask command whose projects
-  // are all under the temporary directory's real path runs without a dialog (lib/destructive.ts scratchOnly).
+  // /reload), like OASIS_MENU_KEY and the home directory below; no tool or command argument sets them. With `1`, an
+  // ask command whose projects are all under the temporary directory's real path runs without a dialog, unless that
+  // directory is relative, `/`, home or contains home (lib/destructive.ts scratchOnly, scratchArea).
   const scratchAllow = process.env.OASIS_SCRATCH_ALLOW;
   const scratchTmpdir = tmpdir();
   const gateEffects: GateEffects = {

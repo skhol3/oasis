@@ -51,13 +51,29 @@ export interface GuardContext {
 }
 
 /**
+ * How a bash command changes the shell's directory, as far as the guard follows it (v0.24.0 S7, for
+ * OASIS_SCRATCH_ALLOW), its nested lines (`bash -c`, eval, substitutions) included. `followed` is false when a
+ * line with cd, pushd, popd or a change the text does not tell (eval, `builtin cd`) also has a subshell, group,
+ * pipe, `||` or bare `&`, or a cd, pushd or popd that is not its segment's first word or not followed directly by
+ * `&&`: then a later command may run in another directory than the tracked one. `targets` are the cd and pushd
+ * targets as resolved (null when not known); `searched`: one of them is a relative name bash may look up in CDPATH.
+ */
+export interface DirectoryChanges {
+  followed: boolean;
+  targets: (string | null)[];
+  searched: boolean;
+}
+
+/**
  * The session context and the directory the next command runs in (null when unknown). `unsure`: the
  * command is in a substitution of a line that changes directory, so `dir` may not be where it runs.
+ * `trace` collects the line's directory changes (DirectoryChanges).
  */
 interface Where {
   context: GuardContext;
   dir: string | null;
   unsure?: boolean;
+  trace?: DirectoryChanges;
 }
 // The entry point (v0.21.0 S6: only this name).
 const ENTRY_POINTS = new Set(["oasis"]);
@@ -173,15 +189,25 @@ function menuScript(word: string, where: Where | undefined): boolean {
  * home without a target, null (unknown) for `-`, `+N` or anything expanded.
  */
 function changedDirectory(args: string[], where: Where): string | null {
-  const rest = args.filter((word) => !REDIRECTION.test(word));
-  let i = 0;
-  while (i < rest.length && /^-[LPe@]+$/.test(rest[i])) i++;
-  if (rest[i] === "--") i++;
-  const target = rest[i];
+  const target = changeTarget(args);
   if (target === undefined) return where.context.home;
   if (target === "-" || /^[+-]\d+$/.test(target)) return null;
   return literalPath(target, where);
 }
+/** The target word of a `cd`/`pushd` segment's arguments (after its options and `--`), undefined without one. */
+function changeTarget(args: string[]): string | undefined {
+  const rest = args.filter((word) => !REDIRECTION.test(word));
+  let i = 0;
+  while (i < rest.length && /^-[LPe@]+$/.test(rest[i])) i++;
+  if (rest[i] === "--") i++;
+  return rest[i];
+}
+
+/** Whether bash may look a cd target up in CDPATH: a relative name whose first component is not `.` or `..`. */
+function searchedTarget(target: string | undefined): boolean {
+  return target !== undefined && !/^(?:[/~]|\.\.?(?:\/|$))/.test(target);
+}
+
 /**
  * Whether a `#` at `index` starts a comment: at the start of a word, which an escaped character
  * (`a\ #b`, with the escaped one at `escapedAt`) does not begin.
@@ -351,6 +377,12 @@ function heredocs(command: string): { text: string; data: string[] } {
 interface Segment {
   words: string[];
   redirections: Set<number>;
+  /**
+   * The control operators before and after it, as written up to the previous and next segment (or the line's start
+   * and end): `&&`, `;`, `|`, `(`, a line break, ...; blanks between two operators kept as one space (`& &`).
+   */
+  before: string;
+  after: string;
 }
 
 /**
@@ -366,6 +398,8 @@ function parseSegments(command: string): Segment[] {
   let inWord = false;
   // How many leading characters of the word were written without quotes or escapes.
   let plain = 0;
+  // The control operators since the last segment.
+  let operators = "";
   const endWord = () => {
     if (inWord) {
       const operator = OPERATOR.exec(word);
@@ -378,7 +412,11 @@ function parseSegments(command: string): Segment[] {
   };
   const endSegment = () => {
     endWord();
-    if (words.length) result.push({ words, redirections });
+    if (words.length) {
+      if (result.length) result[result.length - 1].after = operators;
+      result.push({ words, redirections, before: operators, after: "" });
+      operators = "";
+    }
     words = [];
     redirections = new Set();
   };
@@ -410,13 +448,16 @@ function parseSegments(command: string): Segment[] {
       add(c, false); // `>|`
     } else if (";&|\n(){}".includes(c)) {
       endSegment();
+      operators += c;
     } else if (c === " " || c === "\t") {
       endWord();
+      if (words.length === 0 && operators && !operators.endsWith(" ")) operators += " ";
     } else {
       add(c, false);
     }
   }
   endSegment();
+  if (result.length) result[result.length - 1].after = operators;
   return result;
 }
 
@@ -834,6 +875,13 @@ export function classifyBash(
   return { program: programs[0] ?? null, programs, asks };
 }
 
+/** How a bash command changes the shell's directory from the session's, as classifyBash follows it (DirectoryChanges). */
+export function directoryChanges(command: string, context: GuardContext): DirectoryChanges {
+  const directories: DirectoryChanges = { followed: true, targets: [], searched: false };
+  findingsIn(command, { context, dir: context.cwd, trace: directories });
+  return directories;
+}
+
 /** The index of the command words[] runs, after its assignments and reserved words. */
 function commandIndex(words: string[]): number {
   let i = 0;
@@ -876,6 +924,21 @@ function untrackedChange(words: string[], index: number): boolean {
   return SHELL_RUNNERS.has(word) || unknownCommand(word);
 }
 
+/**
+ * Whether a line's directory changes run as findingsIn follows them (see DirectoryChanges): no subshell, group,
+ * pipe, `||` or bare `&` anywhere on it, and each cd, pushd or popd its segment's first word, followed directly by
+ * `&&` (a line break after it allowed) and a further command, so a change that fails stops what follows it.
+ */
+function followable(parsed: Segment[], lines: string[][]): boolean {
+  const operators = [parsed[0]?.before ?? "", ...parsed.map((segment) => segment.after)];
+  if (operators.some((text) => /[(){}|]/.test(text) || text.replace(/&&/g, "").includes("&"))) return false;
+  return lines.every((words, k) => {
+    const i = commandIndex(words);
+    if (!CHANGE_DIRECTORY.has(words[i] ?? "") && words[i] !== "popd") return true;
+    return i === 0 && /^&&\s*$/.test(parsed[k].after) && k + 1 < parsed.length;
+  });
+}
+
 /** Every finding of a command in the order bash would reach it: substitutions first, then the segments. */
 function findingsIn(command: string, start: Where | undefined): Finding[] {
   const findings: Finding[] = [];
@@ -890,6 +953,7 @@ function findingsIn(command: string, start: Where | undefined): Finding[] {
     const word = words[commandIndex(words)] ?? "";
     return CHANGE_DIRECTORY.has(word) || word === "popd" || untrackedChange(words, commandIndex(words));
   });
+  if (start?.trace && moves && !followable(parsed, lines)) start.trace.followed = false;
   const substituted = start && moves ? { ...start, unsure: true } : start;
   for (const body of inner) findings.push(...findingsIn(body, substituted));
   let where = start;
@@ -903,11 +967,16 @@ function findingsIn(command: string, start: Where | undefined): Finding[] {
     // A literal `cd`/`pushd` moves the later segments; `popd` makes the directory unknown.
     const i = commandIndex(words);
     if (where && CHANGE_DIRECTORY.has(words[i] ?? "")) {
-      where = { context: where.context, dir: changedDirectory(words.slice(i + 1), where), unsure: where.unsure };
+      const dir = changedDirectory(words.slice(i + 1), where);
+      if (where.trace) {
+        where.trace.targets.push(dir);
+        if (searchedTarget(changeTarget(words.slice(i + 1)))) where.trace.searched = true;
+      }
+      where = { ...where, dir };
       continue;
     }
     if (where && words[i] === "popd") {
-      where = { context: where.context, dir: null, unsure: where.unsure };
+      where = { ...where, dir: null };
       continue;
     }
     // A segment of redirections alone (`> file`, `2>&1`) has no words: i is 0, words[i] undefined, it runs and moves
@@ -915,7 +984,7 @@ function findingsIn(command: string, start: Where | undefined): Finding[] {
     if (words.length) findings.push(...classifySegment(words, where));
     findings.push(...settingWrites(own, where, target === undefined ? undefined : all[0]));
     // After a change the text does not tell (`builtin cd`, `eval`, `source`, `$CD`), the directory is unknown.
-    if (where && untrackedChange(words, i)) where = { context: where.context, dir: null, unsure: where.unsure };
+    if (where && untrackedChange(words, i)) where = { ...where, dir: null };
   }
   return findings;
 }

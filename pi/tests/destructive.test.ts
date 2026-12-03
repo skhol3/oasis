@@ -34,6 +34,10 @@ interface Setup {
   scratch?: string;
   /** os.tmpdir() as the layer read it (S7); default: /tmp. */
   tmpdir?: string;
+  /** The file check (existsSync); default: nothing exists. */
+  exists?: (path: string) => boolean;
+  /** The home directory as the layer read it; default: /home/u. */
+  home?: string;
 }
 
 function harness(options: Setup = {}) {
@@ -43,8 +47,8 @@ function harness(options: Setup = {}) {
   const answers = [...(options.answers ?? [])];
   const effects: GateEffects = {
     projectRoot: async (dir) => (options.roots ? options.roots(dir) : options.root === undefined ? ROOT : options.root),
-    home: "/home/u",
-    exists: () => false,
+    home: options.home ?? "/home/u",
+    exists: options.exists ?? (() => false),
     agentDestructive: async (root) => {
       settingsRead.push(root);
       if (options.settings && root in options.settings) return options.settings[root];
@@ -1079,6 +1083,12 @@ const scratchRoots = (dir: string) =>
 const scratchLinks = (path: string) =>
   path.startsWith(LINK_IN) ? `/tmp/oasis-s7-real${path.slice(LINK_IN.length)}`
     : path.startsWith(LINK_OUT) ? `${OTHER}${path.slice(LINK_OUT.length)}` : path;
+// The directories that exist when the guard decides; `<dir>/.` exists only for a directory (what the guard asks).
+const SCRATCH_DIRS = new Set([
+  SCRATCH_A, `${SCRATCH_A}/addons`, SCRATCH_B, SIBLING, LINK_IN, LINK_OUT, ROOT, `${ROOT}/addons`, OTHER,
+  "/private/tmp/oasis-s7", OUTSIDE_CWD, "/tmp", "/home/u",
+]);
+const scratchExists = (path: string) => SCRATCH_DIRS.has(path.replace(/\/\.$/, ""));
 const NO_DIALOG = (label: string) =>
   `${label} needs the user's confirmation in a dialog, and this session has none (a subagent or a headless run); ` +
     "nothing ran. Ask the user to run it or to confirm it from an interactive session.";
@@ -1102,7 +1112,7 @@ test("OASIS_SCRATCH_ALLOW=1 runs an ask command on a scratch project without a d
   for (const [command, cwd] of fromOutside) {
     for (const hasUI of [true, false]) {
       // No answers: any dialog fails the test.
-      const run = harness({ roots: scratchRoots, realpath: scratchLinks, cwd, scratch: "1", hasUI });
+      const run = harness({ roots: scratchRoots, exists: scratchExists, realpath: scratchLinks, cwd, scratch: "1", hasUI });
       assert.equal(await run.gate(command), undefined, `${command} from ${cwd}`);
       assert.deepEqual(run.prompts, [], command);
       assert.deepEqual(run.entries, [{ label: "Agent command approved", command, note: SCRATCH_NOTE, output: "" }], command);
@@ -1110,7 +1120,7 @@ test("OASIS_SCRATCH_ALLOW=1 runs an ask command on a scratch project without a d
   }
   // The temporary directory is compared by its real path too (a linked /tmp, as on macOS).
   const linkedTmp = harness({
-    roots: scratchRoots, cwd: OUTSIDE_CWD, scratch: "1", hasUI: false,
+    roots: scratchRoots, exists: scratchExists, cwd: OUTSIDE_CWD, scratch: "1", hasUI: false,
     realpath: (path) => (path === "/tmp" ? "/private/tmp" : path),
   });
   assert.equal(await linkedTmp.gate("oasis --project /private/tmp/oasis-s7 stop --database"), undefined);
@@ -1120,10 +1130,10 @@ test("OASIS_SCRATCH_ALLOW=1 runs an ask command on a scratch project without a d
 test("without OASIS_SCRATCH_ALLOW=1 exactly, a scratch project still asks (S7)", async () => {
   const command = `oasis --project ${SCRATCH_A} create-database --confirm oasis_s7_dev_lib`;
   for (const scratch of [undefined, "", "0", "true", "yes", " 1", "1 ", "01", "on"]) {
-    const run = harness({ roots: scratchRoots, cwd: OUTSIDE_CWD, scratch, hasUI: false });
+    const run = harness({ roots: scratchRoots, exists: scratchExists, cwd: OUTSIDE_CWD, scratch, hasUI: false });
     assert.deepEqual(await run.gate(command), { block: true, reason: NO_DIALOG("create-database") }, String(scratch));
     assert.deepEqual(run.entries.map((entry) => entry.note), ["no dialog"], String(scratch));
-    const asked = harness({ roots: scratchRoots, cwd: OUTSIDE_CWD, scratch, answers: ["yes"] });
+    const asked = harness({ roots: scratchRoots, exists: scratchExists, cwd: OUTSIDE_CWD, scratch, answers: ["yes"] });
     assert.equal(await asked.gate(command), undefined, String(scratch));
     assert.equal(asked.prompts.length, 1, String(scratch));
     assert.deepEqual(asked.entries.map((entry) => entry.note), ["typed yes"], String(scratch));
@@ -1159,70 +1169,190 @@ test("OASIS_SCRATCH_ALLOW=1 keeps asking for a real, unknown, non-literal or out
       "stop --database"],
   ];
   for (const [command, cwd, label] of cases) {
-    const run = harness({ roots: scratchRoots, realpath: scratchLinks, cwd, scratch: "1", hasUI: false });
+    const run = harness({ roots: scratchRoots, exists: scratchExists, realpath: scratchLinks, cwd, scratch: "1", hasUI: false });
     assert.deepEqual(await run.gate(command), { block: true, reason: NO_DIALOG(label) }, `${command} from ${cwd}`);
     assert.deepEqual(run.entries.map((entry) => entry.note), ["no dialog"], command);
   }
   // The temporary directory itself is not under it.
-  const itself = harness({ roots: scratchRoots, cwd: OUTSIDE_CWD, scratch: "1", hasUI: false, tmpdir: SCRATCH_A });
+  const itself = harness({ roots: scratchRoots, exists: scratchExists, cwd: OUTSIDE_CWD, scratch: "1", hasUI: false, tmpdir: SCRATCH_A });
   assert.equal((await itself.gate(`oasis --project ${SCRATCH_A} stop --database`))?.block, true);
   // No temporary directory given to the guard: nothing is a scratch project.
-  const none = harness({ roots: scratchRoots, cwd: OUTSIDE_CWD, scratch: "1", hasUI: false, tmpdir: "" });
+  const none = harness({ roots: scratchRoots, exists: scratchExists, cwd: OUTSIDE_CWD, scratch: "1", hasUI: false, tmpdir: "" });
   assert.equal((await none.gate(`oasis --project ${SCRATCH_A} stop --database`))?.block, true);
 });
 
 test("OASIS_SCRATCH_ALLOW=1 loosens nothing else: deny, allow, the deny tier and the setting files (S7)", async () => {
   // deny in the scratch target, or in the scratch session's project, still denies.
-  const target = harness({ roots: scratchRoots, cwd: OUTSIDE_CWD, scratch: "1", settings: { [SCRATCH_A]: "deny" } });
+  const target = harness({ roots: scratchRoots, exists: scratchExists, cwd: OUTSIDE_CWD, scratch: "1", settings: { [SCRATCH_A]: "deny" } });
   assert.deepEqual(await target.gate(`oasis --project ${SCRATCH_A} stop --database`), {
     block: true,
     reason: `stop --database is denied to agents by [tooling].agent_destructive = "deny" in the configuration of ` +
       `${SCRATCH_A}; nothing ran. Ask the user to run it.`,
   });
-  const session = harness({ roots: scratchRoots, cwd: `${SCRATCH_A}/addons`, scratch: "1", settings: { [SCRATCH_A]: "deny" } });
+  const session = harness({ roots: scratchRoots, exists: scratchExists, cwd: `${SCRATCH_A}/addons`, scratch: "1", settings: { [SCRATCH_A]: "deny" } });
   assert.match((await session.gate(`oasis --project ${SCRATCH_B} stop --database`) as { reason: string }).reason,
     /in this project's configuration; nothing ran/);
   for (const run of [target, session]) {
     assert.deepEqual([run.prompts, run.entries.map((entry) => entry.note)], [[], ["agent_destructive = deny"]]);
   }
   // allow keeps its own record.
-  const allowed = harness({ roots: scratchRoots, cwd: `${SCRATCH_A}/addons`, scratch: "1", setting: "allow" });
+  const allowed = harness({ roots: scratchRoots, exists: scratchExists, cwd: `${SCRATCH_A}/addons`, scratch: "1", setting: "allow" });
   assert.equal(await allowed.gate("oasis stop --database"), undefined);
   assert.deepEqual(allowed.entries.map((entry) => entry.note), ["agent_destructive = allow"]);
   // drop-database still needs its name literal.
-  const name = harness({ roots: scratchRoots, cwd: OUTSIDE_CWD, scratch: "1" });
+  const name = harness({ roots: scratchRoots, exists: scratchExists, cwd: OUTSIDE_CWD, scratch: "1" });
   assert.equal((await name.gate(`oasis --project ${SCRATCH_A} drop-database $NAME`))?.block, true);
   assert.deepEqual(name.entries.map((entry) => entry.note), ["database name not literal"]);
   // The deny tier is unchanged.
-  const denied = harness({ roots: scratchRoots, cwd: `${SCRATCH_A}/addons`, scratch: "1" });
+  const denied = harness({ roots: scratchRoots, exists: scratchExists, cwd: `${SCRATCH_A}/addons`, scratch: "1" });
   assert.deepEqual(await denied.gate("psql -l"), { block: true, reason: blockReason("psql", SCRATCH_A) });
   assert.deepEqual(await denied.gate(`oasis --project ${SCRATCH_A} menu`), { block: true, reason: blockReason("menu", "") });
   // A setting file in a scratch project still reaches the dialog, alone or with an ask command.
   for (const command of [`echo x > ${SCRATCH_A}/oasis-workspace.toml`,
     `oasis --project ${SCRATCH_A} stop --database; echo x > ${SCRATCH_A}/oasis-workspace.toml`]) {
-    const run = harness({ roots: scratchRoots, cwd: `${SCRATCH_A}/addons`, scratch: "1", hasUI: false });
+    const run = harness({ roots: scratchRoots, exists: scratchExists, cwd: `${SCRATCH_A}/addons`, scratch: "1", hasUI: false });
     assert.equal((await run.gate(command))?.block, true, command);
     assert.deepEqual(run.entries.map((entry) => entry.note), ["no dialog"], command);
   }
-  const edit = harness({ roots: scratchRoots, cwd: `${SCRATCH_A}/addons`, scratch: "1", hasUI: false });
+  const edit = harness({ roots: scratchRoots, exists: scratchExists, cwd: `${SCRATCH_A}/addons`, scratch: "1", hasUI: false });
   assert.equal((await edit.file("edit", `${SCRATCH_A}/oasis-workspace.toml`))?.block, true);
   assert.deepEqual(edit.entries.map((entry) => entry.note), ["no dialog"]);
 });
 
-test("the layer reads OASIS_SCRATCH_ALLOW and the temporary directory once, when it loads, for the guard (S7)", async () => {
-  const { readFileSync } = await import("node:fs");
-  const source = readFileSync(new URL("../extensions/oasis.ts", import.meta.url), "utf8");
-  const flat = source.split(/\s+/).join(" ");
-  for (const part of [
-    "const scratchAllow = process.env.OASIS_SCRATCH_ALLOW;",
-    "const scratchTmpdir = tmpdir();",
-    "scratchAllow, tmpdir: scratchTmpdir, };",
-  ]) {
-    assert.ok(flat.includes(part), part);
+test("the guard reads OASIS_SCRATCH_ALLOW only from what the layer passed it, never from the environment (S7)", async () => {
+  // The layer's own reading, when it loads, is observed in scratch-wiring.test.ts.
+  const saved = process.env.OASIS_SCRATCH_ALLOW;
+  process.env.OASIS_SCRATCH_ALLOW = "1";
+  try {
+    const run = harness({ roots: scratchRoots, exists: scratchExists, cwd: OUTSIDE_CWD, hasUI: false });
+    assert.deepEqual(await run.gate(`oasis --project ${SCRATCH_A} stop --database`),
+      { block: true, reason: NO_DIALOG("stop --database") });
+    assert.deepEqual(run.entries.map((entry) => entry.note), ["no dialog"]);
+  } finally {
+    if (saved === undefined) delete process.env.OASIS_SCRATCH_ALLOW;
+    else process.env.OASIS_SCRATCH_ALLOW = saved;
   }
-  // Read in one place only: no tool or command argument sets it.
-  assert.equal(source.match(/process\.env\.OASIS_SCRATCH_ALLOW/g)?.length, 1);
-  assert.equal(source.match(/\bscratchAllow\b/g)?.length, 2);
-  const lib = readFileSync(new URL("../lib/destructive.ts", import.meta.url), "utf8");
-  assert.ok(!lib.includes("process.env.OASIS_SCRATCH_ALLOW"));
+});
+
+// Verifier finding 1 (reproduced): from a session outside an Odoo project, lines whose `cd` the tracker cannot follow
+// ran without a dialog in a real project. A line with cd, pushd or popd counts only when each of them is followed
+// directly by `&&` and the line has no subshell, group, pipe, `||` or bare `&`, nested lines included.
+test("OASIS_SCRATCH_ALLOW=1 asks for a line whose directory changes the guard may not follow (S7)", async () => {
+  const cases: [string, string][] = [
+    // The verifier's lines: the command runs in OTHER (a real project) while the tracker says SCRATCH_A.
+    [`cd ${OTHER} && (cd ${SCRATCH_A} && true); oasis stop --database`, OUTSIDE_CWD],
+    [`cd ${OTHER}; false && cd ${SCRATCH_A}; oasis stop --database`, OUTSIDE_CWD],
+    [`cd ${OTHER}; cd ${SCRATCH_A} | cat; oasis stop --database`, OUTSIDE_CWD],
+    [`cd ${OTHER}; cd ${SCRATCH_A} & oasis stop --database`, OUTSIDE_CWD],
+    [`cd ${OTHER}; cd ${SCRATCH_A}/typo; oasis stop --database`, OUTSIDE_CWD],
+    // The same from a scratch project's session.
+    [`cd ${OTHER}; cd ${SCRATCH_B} | cat; oasis stop --database`, `${SCRATCH_A}/addons`],
+    [`cd ${OTHER} && (cd ${SCRATCH_B} && true); oasis stop --database`, `${SCRATCH_A}/addons`],
+    // A cd, pushd or popd not followed directly by `&&`, or not the segment's first word.
+    [`cd ${SCRATCH_A}; oasis stop --database`, OUTSIDE_CWD],
+    [`cd ${SCRATCH_A}\noasis stop --database`, OUTSIDE_CWD],
+    [`pushd ${SCRATCH_A}; oasis stop --database`, OUTSIDE_CWD],
+    [`cd ${SCRATCH_A} && popd; oasis --project ${SCRATCH_B} stop --database`, OUTSIDE_CWD],
+    [`cd ${SCRATCH_A} || oasis --project ${SCRATCH_B} stop --database`, OUTSIDE_CWD],
+    [`! cd ${SCRATCH_A} && oasis stop --database`, OUTSIDE_CWD],
+    [`if cd ${SCRATCH_A} && oasis stop --database; then :; fi`, OUTSIDE_CWD],
+    [`cd ${SCRATCH_A} && oasis stop --database && cd`, OUTSIDE_CWD],
+    // A subshell, group, pipe, `||` or bare `&` on a line with a cd.
+    [`{ cd ${SCRATCH_A} && oasis stop --database; }`, OUTSIDE_CWD],
+    [`(cd ${SCRATCH_A} && oasis stop --database)`, OUTSIDE_CWD],
+    [`cd ${SCRATCH_A} && oasis stop --database | cat`, OUTSIDE_CWD],
+    [`cd ${SCRATCH_A} && oasis stop --database || true`, OUTSIDE_CWD],
+    [`cd ${SCRATCH_A} && oasis stop --database &`, OUTSIDE_CWD],
+    [`cd ${SCRATCH_A} && oasis stop --database & wait`, OUTSIDE_CWD],
+    // Nested lines: a shell's -c text, eval, a substitution.
+    [`bash -c "cd ${OTHER}; cd ${SCRATCH_A} | cat; oasis stop --database"`, OUTSIDE_CWD],
+    [`eval "cd ${OTHER} && (cd ${SCRATCH_A} && true); oasis stop --database"`, OUTSIDE_CWD],
+    [`echo $(cd ${OTHER}; cd ${SCRATCH_A} & oasis stop --database)`, OUTSIDE_CWD],
+  ];
+  for (const [command, cwd] of cases) {
+    const run = harness({ roots: scratchRoots, exists: scratchExists, cwd, scratch: "1", hasUI: false });
+    assert.deepEqual(await run.gate(command), { block: true, reason: NO_DIALOG("stop --database") }, `${command} from ${cwd}`);
+    assert.deepEqual(run.entries.map((entry) => entry.note), ["no dialog"], command);
+  }
+  // Lines it follows still run without a dialog: each cd directly followed by `&&`, a line break after `&&` included.
+  for (const command of [
+    `cd ${SCRATCH_A} && cd addons && oasis stop --database`,
+    `cd ${SCRATCH_A} &&\n  oasis stop --database`,
+    `ls; cd ${SCRATCH_A} && oasis stop --database`,
+  ]) {
+    const run = harness({ roots: scratchRoots, exists: scratchExists, cwd: OUTSIDE_CWD, scratch: "1", hasUI: false });
+    assert.equal(await run.gate(command), undefined, command);
+    assert.deepEqual(run.entries.map((entry) => entry.note), [SCRATCH_NOTE], command);
+  }
+});
+
+// Review R1-001: a line can create a link under a scratch project and target it; the guard decides before it runs.
+test("OASIS_SCRATCH_ALLOW=1 asks when a target or cd directory does not exist when the guard decides (S7)", async () => {
+  const link = `${SCRATCH_A}/link`;
+  const cases = [
+    `ln -s ${OTHER} ${link} && oasis --project ${link} stop --database`,
+    `ln -s ${OTHER} ${link} && cd ${link} && oasis stop --database`,
+    `ln -s ${OTHER} ${link} && OASIS_PROJECT_ROOT=${link} ~/.agents/skills/oasis/tools/stop --database`,
+    `ln -s ${OTHER} ${link} && env -C ${link} oasis stop --database`,
+    // A cd that fails (no such directory, or a file) leaves the shell where it was.
+    `cd ${SCRATCH_A}/typo && oasis --project ${SCRATCH_B} stop --database`,
+    `cd ${SCRATCH_A}/README.md && oasis --project ${SCRATCH_B} stop --database`,
+  ];
+  // A file exists, but is not a directory: `<file>/.` does not exist.
+  const exists = (path: string) => scratchExists(path) || path === `${SCRATCH_A}/README.md`;
+  for (const command of cases) {
+    for (const cwd of [OUTSIDE_CWD, `${SCRATCH_A}/addons`]) {
+      const run = harness({ roots: scratchRoots, exists, cwd, scratch: "1", hasUI: false });
+      assert.deepEqual(await run.gate(command), { block: true, reason: NO_DIALOG("stop --database") }, `${command} from ${cwd}`);
+      assert.deepEqual(run.entries.map((entry) => entry.note), ["no dialog"], command);
+    }
+  }
+  // A relative cd that CDPATH may send elsewhere.
+  for (const [command, environment] of [
+    [`cd ${SCRATCH_A} && cd addons && oasis stop --database`, { CDPATH: OTHER }],
+    [`export CDPATH=${OTHER}; cd ${SCRATCH_A} && cd addons && oasis stop --database`, {}],
+  ] as [string, Record<string, string>][]) {
+    const run = harness({ roots: scratchRoots, exists: scratchExists, cwd: OUTSIDE_CWD, scratch: "1", hasUI: false, environment });
+    assert.equal((await run.gate(command))?.block, true, command);
+    assert.deepEqual(run.entries.map((entry) => entry.note), ["no dialog"], command);
+  }
+});
+
+// Verifier findings 3-4, review R3-002: a relative temporary directory (realpath resolves it from the process's
+// directory), `/`, the home directory or one that contains it holds real projects too.
+test("OASIS_SCRATCH_ALLOW=1 asks when the temporary directory is relative, `/`, home or contains home (S7)", async () => {
+  const identity = (path: string) => path;
+  const cases: [string, (path: string) => string, string, string][] = [
+    // [tmpdir, realpath, home, target]
+    ["tmp", (path) => (path === "tmp" ? "/tmp" : path), "/home/u", SCRATCH_A],
+    ["/", identity, "/home/u", "/oasis-s7"],
+    ["/tmp", (path) => (path === "/tmp" ? "/" : path), "/home/u", SCRATCH_A],
+    ["/home/u", identity, "/home/u", "/home/u/oasis-s7"],
+    ["/home/u/", identity, "/home/u", "/home/u/oasis-s7"],
+    ["/home", identity, "/home/u", "/home/u/oasis-s7"],
+    ["/tmp", identity, "/tmp/u", SCRATCH_A],
+    ["/tmp", (path) => (path === "/home/u" ? "/tmp/u" : path), "/home/u", SCRATCH_A],
+    ["/scratch", (path) => path.replace(/^\/scratch(?=\/|$)/, "/home"), "/home/u", "/scratch/oasis-s7"],
+    ["/tmp", identity, "relative", SCRATCH_A],
+  ];
+  for (const [tmpdir, realpath, home, target] of cases) {
+    const run = harness({
+      roots: (dir) => (dir === target ? target : null), exists: () => true, realpath, home, tmpdir,
+      cwd: OUTSIDE_CWD, scratch: "1", hasUI: false,
+    });
+    const command = `oasis --project ${target} stop --database`;
+    assert.deepEqual(await run.gate(command), { block: true, reason: NO_DIALOG("stop --database") },
+      `${tmpdir} (home ${home})`);
+    assert.deepEqual(run.entries.map((entry) => entry.note), ["no dialog"], tmpdir);
+  }
+  // A temporary directory inside home (a per-session TMPDIR) narrows the scratch area to it.
+  const inside = "/home/u/tmp/session";
+  const narrowed = harness({
+    roots: (dir) => (dir.startsWith(`${inside}/`) || dir === "/home/u/proj" ? dir : null), exists: () => true,
+    tmpdir: inside, cwd: OUTSIDE_CWD, scratch: "1", hasUI: false,
+  });
+  assert.equal(await narrowed.gate(`oasis --project ${inside}/clone stop --database`), undefined);
+  assert.equal((await narrowed.gate("oasis --project /home/u/proj stop --database"))?.block, true);
+  assert.equal((await narrowed.gate(`oasis --project ${SCRATCH_A} stop --database`))?.block, true);
+  assert.deepEqual(narrowed.entries.map((entry) => entry.note), [SCRATCH_NOTE, "no dialog", "no dialog"]);
 });

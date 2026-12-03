@@ -184,6 +184,14 @@ reads it, with the temporary directory (`os.tmpdir()`: `TMPDIR`, else `/tmp`), w
 `OASIS_MENU_KEY`; no tool or command argument sets it, and an agent's `export` does not reach it. Example:
 `OASIS_SCRATCH_ALLOW=1 gentle-shell`.
 
+Scratch is decided by the project's path only, never by what its configuration points at: a workspace file under the
+temporary directory can name any compose file, database service or prefix, so a command on a "scratch" project can
+reach real databases. The setting is meant for oasis development sessions only (field runs on temporary clones),
+never for a session that works on real projects. The temporary directory must not be a parent of real projects
+(such as `~/Projects`), and it may not be `/`, a relative path, the home directory or one that contains it (then
+nothing counts as scratch). A per-session temporary directory (`TMPDIR=$(mktemp -d) OASIS_SCRATCH_ALLOW=1
+gentle-shell`) narrows the scratch area to it.
+
 An ask command (Tier B) then runs without a dialog only when all of these hold; it is recorded as an *Agent command
 approved* entry with `OASIS_SCRATCH_ALLOW = 1`, a session without a dialog included:
 
@@ -195,7 +203,17 @@ approved* entry with `OASIS_SCRATCH_ALLOW = 1`, a session without a dialog inclu
 - that target is literal and known: an Odoo project the text names, not `--project "$DIR"`, `cd "$DIR"`, a directory
   outside any project, `OASIS_PROJECT_ROOT` set elsewhere on the line, or an entry point without `--project` in a
   session outside any project;
-- none of those projects says `agent_destructive = 'deny'` (the stricter of them is `ask`; `allow` runs as before).
+- none of those projects says `agent_destructive = 'deny'` (the stricter of them is `ask`; `allow` runs as before);
+- every target and every `cd` or `pushd` directory of the line is an existing directory when the guard decides: the
+  guard decides before the line runs, so a path the line creates (`ln -s <real project> /tmp/<clone>/x && oasis
+  --project /tmp/<clone>/x ...`), a missing one (`cd /tmp/<clone>/typo`) or a file asks;
+- the guard can follow the line's directory changes: on a line with `cd`, `pushd` or `popd` (or a change it cannot
+  read, such as `eval` or `builtin cd`), each `cd`, `pushd` and `popd` is the first word of its command and is
+  followed directly by `&&` and a further command, and the line has no subshell `( )`, group `{ }`, pipe `|`, `||`
+  or bare `&`; nested lines (`bash -c`, `eval`, `$(...)`) count the same. So `cd /tmp/<clone> && oasis stop
+  --database` runs, while `cd /tmp/<clone>; oasis ...`, `cd <real> && (cd /tmp/<clone> && true); oasis ...` and
+  `cd /tmp/<clone> | cat; oasis ...` ask. A relative `cd` target bash may look up in `CDPATH` (`cd addons`, not
+  `cd ./addons`) asks when `CDPATH` is set or the line names it.
 
 So a session outside an Odoo project, such as the oasis repository, no longer forces the dialog for
 `oasis --project /tmp/<clone> create-database ...`. Any other case keeps the rules above: a real project (outside the

@@ -72,9 +72,14 @@ names) may still change in a minor release; every such change is listed here und
   has a real path under the real path of the temporary directory (`os.tmpdir()`), none of them says
   `agent_destructive = 'deny'` and the target is literal and known. A session outside an Odoo project (such as the
   oasis repository) no longer forces the dialog for such a target. Every other case still asks (a real project, a
-  target that is not literal, not known or outside the temporary directory); the deny tier, `deny` and the setting
-  files' dialog are unchanged, and each run is recorded as *Agent command approved* with `OASIS_SCRATCH_ALLOW = 1`.
-  Unset, empty or any value but `1` changes nothing ([Scratch projects](docs/bash-guard.md#scratch-projects)).
+  target that is not literal, not known or outside the temporary directory; a target or `cd` directory that does not
+  exist as a directory when the guard decides; a line whose directory changes the guard may not follow: a `cd`,
+  `pushd` or `popd` not followed directly by `&&`, or with a subshell, group, pipe, `||` or bare `&` on the line;
+  a temporary directory that is relative, `/`, the home directory or contains it); the deny tier, `deny` and the
+  setting files' dialog are unchanged, and each run is recorded as *Agent command approved* with
+  `OASIS_SCRATCH_ALLOW = 1`. Scratch is decided by the project's path, not by what its configuration points at: for
+  oasis development sessions only. Unset, empty or any value but `1` changes nothing
+  ([Scratch projects](docs/bash-guard.md#scratch-projects)).
 
 ## [0.23.0] - 2026-12-01
 
