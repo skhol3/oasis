@@ -405,6 +405,63 @@ class DevelopmentUsersTests(unittest.TestCase):
                                         '[--answer <id>=<value>]... [--answers <file.json>]\n')
         self.assertFalse(self.commands.exists())
 
+    def test_the_plan_options_go_in_any_order(self):
+        # v0.24.0 S8 F2: --answers <file> before --plan exited 2 with the usage; --plan may come anywhere, and the
+        # output is the one of the same options after --plan.
+        self.base_data()
+        answers = self.root / 'answers.json'
+        answers.write_text(json.dumps({'suffix': 'shop', 'kind': 'dev', 'module': 'coffee', 'demo': 'no',
+                                       'language': 'en_US', 'country': 'none'}))
+        expected = self.invoke('--plan', '--answers', str(answers), confirm=False)
+        self.assertEqual((expected.returncode, expected.stderr), (0, ''), expected.stdout)
+        self.assertIn('run: ' + self.confirmation('--lang', 'en_US', 'coffee', 'cc_dev_shop', '--confirm',
+                                                  'cc_dev_shop') + '\n', expected.stdout)
+        for args in (('--answers', str(answers), '--plan'), (f'--answers={answers}', '--plan')):
+            with self.subTest(args=args):
+                result = self.invoke(*args, confirm=False)
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (0, expected.stdout, ''))
+        expected = self.invoke('--plan', '--json', *self.ANSWERS, '--answer', 'kind=test', confirm=False)
+        self.assertEqual((expected.returncode, expected.stderr), (0, ''), expected.stdout)
+        for args in (('--json', '--plan', *self.ANSWERS, '--answer', 'kind=test'),
+                     (*self.ANSWERS, '--plan', '--json', '--answer', 'kind=test'),
+                     (*self.ANSWERS, '--answer', 'kind=test', '--json', '--plan')):
+            with self.subTest(args=args):
+                result = self.invoke(*args, confirm=False)
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (0, expected.stdout, ''))
+        self.assertFalse(self.state.exists())
+        self.assertFalse(self.commands.exists())
+
+    def test_plan_anywhere_never_creates(self):
+        # v0.24.0 S8 F2: a line with --plan is a plan; options it does not take are its usage error, as after --plan.
+        usage = (f'Usage: {(ROOT / "oasis").resolve()} create-database --plan [--json] '
+                 '[--answer <id>=<value>]... [--answers <file.json>]\n')
+        for args in (('coffee', 'cc_dev_x', '--plan'), ('coffee', 'cc_dev_x', '--confirm', 'cc_dev_x', '--plan'),
+                     ('--dry-run', '--plan'), ('--plan', '--dry-run'), ('--json', '--plan', '--plan')):
+            with self.subTest(args=args):
+                result = self.invoke(*args, confirm=False)
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (2, '', usage))
+                self.assertFalse(self.state.exists())
+                self.assertFalse(self.commands.exists())
+
+    def test_dry_run_and_confirm_go_before_or_after_the_names(self):
+        # PRESERVE (v0.24.0 S8 F2): without --plan, --dry-run and --confirm still go anywhere among the module and
+        # the database, with the output of the same options after them.
+        expected = self.invoke('coffee', 'cc_dev_coffee', '--dry-run', confirm=False)
+        self.assertEqual((expected.returncode, expected.stderr), (0, ''), expected.stdout)
+        for args in (('--dry-run', 'coffee', 'cc_dev_coffee'), ('coffee', '--dry-run', 'cc_dev_coffee')):
+            with self.subTest(args=args):
+                result = self.invoke(*args, confirm=False)
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (0, expected.stdout, ''))
+        expected = self.invoke('coffee', 'cc_dev_coffee', '--confirm', 'cc_dev_other', confirm=False)
+        self.assertEqual(expected.returncode, 2, expected.stderr)
+        for args in (('--confirm', 'cc_dev_other', 'coffee', 'cc_dev_coffee'),
+                     ('coffee', '--confirm=cc_dev_other', 'cc_dev_coffee')):
+            with self.subTest(args=args):
+                result = self.invoke(*args, confirm=False)
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (2, '', expected.stderr))
+        self.assertFalse(self.state.exists())
+        self.assertFalse(self.commands.exists())
+
     def test_the_language_and_the_country_reach_odoo(self):
         # v0.20.0 S12: exp_create_database gets them (both series take country_code); without the options, en_US
         # and no country, as before.
@@ -526,7 +583,8 @@ class DevelopmentUsersTests(unittest.TestCase):
 
     def test_requires_explicit_module_and_database(self):
         usage = ('Usage: create-database [--with-demo] [--lang <code>] [--country <code>] <module> <database>\n'
-                 '       ... <module> <database> --dry-run | --confirm <database>; or create-database --plan [--json]\n')
+                 '       ... <module> <database> --dry-run | --confirm <database>; or create-database --plan [--json]'
+                 ' [--answer <id>=<value>]... [--answers <file.json>]\n')
         for args in (('coffee',), ('coffee', 'cc_dev_coffee', '--bogus'), ('coffee', 'cc_dev_coffee', '--confirm'),
                      ('coffee', 'cc_dev_coffee', 'extra'), ('--lang', 'coffee', 'cc_dev_coffee'),
                      ('--lang', 'en_US', '--lang', 'en_US', 'coffee', 'cc_dev_coffee'),
@@ -703,6 +761,10 @@ class DevelopmentUsersTests(unittest.TestCase):
         self.assertIn('native Odoo demo loader', result.stdout)
         self.assertIn("The administrator keeps Odoo's default password", result.stdout)
         self.assertIn('ODOO_ADMIN_PASSWORD', result.stdout)
+        # v0.24.0 S8 F2: the help names the plan's options and that they go in any order.
+        self.assertIn('       create-database --plan [--json] [--answer <id>=<value>]... [--answers <file.json>]\n',
+                      result.stdout)
+        self.assertIn('--plan and its options go in any order.\n', result.stdout)
         # v0.23.0 S3: a series may hold its own development users.
         self.assertIn("Requires [development] configuration, or the series' own [series.\"<x.y>\".development], which "
                       'replaces it\nwhole for that series', result.stdout)

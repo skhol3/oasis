@@ -123,6 +123,17 @@ names) may still change in a minor release; every such change is listed here und
   stderr. The plan, its JSON and a port answered to `db_port` are unchanged. Compose files created before this
   version are not recorded ([One port for odoo.conf and the compose
   file](docs/setup.md#one-port-for-odooconf-and-the-compose-file)).
+- `create-database --answers <file> --plan` (the answers before `--plan`) exited 2 with the command's usage, which
+  did not name `--answer` or `--answers`. `--plan` and its options (`--json`, `--answer`, `--answers`) now go in any
+  order, with the output of the same options after `--plan`; a line with `--plan` anywhere only plans (a word the
+  plan does not take is its usage error, exit 2, as after `--plan`). The usage error of `create-database` names
+  `[--answer <id>=<value>]... [--answers <file.json>]` and `--help` says the order does not matter. Accepted forms
+  keep their output ([The plan of a new database](docs/dev-database.md#the-plan-of-a-new-database)).
+- `test-module --compact` reported `exit=0` with no sign that Odoo skipped tests (a tour without websocket-client).
+  When the run's logs have skipped tests it now prints, after its other lines (which keep their place), `skipped=<n>
+  skip_reason=<reason>`: the number of Odoo's skip lines and the first reason the log gives (19.0's skip line, 15.0's
+  warning of the test; `not logged` without one). The exit status is unchanged. The Gentle Shell test tools add
+  `skipped: <n> (<reason>)` to their report ([Testing](docs/testing.md#ports-temporary-directory-and-browser-evidence)).
 
 ## [0.23.0] - 2026-12-01
 

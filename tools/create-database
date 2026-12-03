@@ -9,8 +9,8 @@
 # with another name, it refuses (exit 2) naming the exact command once the configuration is checked, and nothing
 # changes.
 # --dry-run prints what it would create and changes nothing. --plan (tools/database_plan.py, v0.20.0 S6, S12) asks
-# the name, the kind, the module, the demo data, the language and the country first. Named init-dev-database before
-# v0.20.0 (S12): that name is gone, with no alias.
+# the name, the kind, the module, the demo data, the language and the country first; it goes anywhere among its
+# options (v0.24.0 S8 F2). Named init-dev-database before v0.20.0 (S12): that name is gone, with no alias.
 set -Eeuo pipefail
 usage_line='Usage: create-database [--with-demo] [--lang <code>] [--country <code>] <module> <database>'
 if [[ ${1:-} == --help && $# == 1 ]]; then
@@ -24,6 +24,7 @@ if [[ ${1:-} == --help && $# == 1 ]]; then
     'the module, the demo data, the language and the country and changes nothing. --plan asks the name (the suffix' \
     'after the dev or test prefix), dev, test or both, the module, the demo data, the language and the country,' \
     'then prints the dry run and the --confirm command of each database (docs/dev-database.md).' \
+    '--plan and its options go in any order.' \
     "--lang <code> is one of the Odoo source's languages (en_US without it); --country <code> one of its countries," \
     "which sets the company's country and currency (none without it)." \
     "Requires [development] configuration, or the series' own [series.\"<x.y>\".development], which replaces it" \
@@ -35,9 +36,13 @@ if [[ ${1:-} == --help && $# == 1 ]]; then
   exit 0
 fi
 source "$(dirname "$0")/common.sh"
-if [[ ${1:-} == --plan ]]; then
-  exec python3 -I -B "$(dirname "$0")/database_plan.py" create-database "${@:2}"
-fi
+# v0.24.0 S8 F2: --plan anywhere makes the line a plan, which never creates anything; the plan gets the other
+# arguments in their order (its options go in any order, a word it does not take is its usage error).
+for (( index = 1; index <= $#; index++ )); do
+  if [[ ${!index} == --plan ]]; then
+    exec python3 -I -B "$(dirname "$0")/database_plan.py" create-database "${@:1:index-1}" "${@:index+1}"
+  fi
+done
 with_demo=false
 demo_option=()
 if [[ ${1:-} == --with-demo ]]; then
@@ -80,7 +85,8 @@ for (( index = 1; index <= $#; index++ )); do
 done
 if "$usage_error" || (( ${#arguments[@]} != 2 )); then
   printf '%s\n' "$usage_line" >&2
-  printf '       ... <module> <database> --dry-run | --confirm <database>; or create-database --plan [--json]\n' >&2
+  printf '       ... <module> <database> --dry-run | --confirm <database>; or create-database --plan [--json]%s\n' \
+    ' [--answer <id>=<value>]... [--answers <file.json>]' >&2
   exit 2
 fi
 module=${arguments[0]}
