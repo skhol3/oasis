@@ -16,7 +16,7 @@ usage_name() {
   printf '%s' "${entrypoint:-$0}"
 }
 
-# The program a help or message tells the user to run (`oasis gc`): `oasis`, also through a
+# The program a help or message tells the user to run (`oasis prune-test-databases`): `oasis`, also through a
 # project wrapper or an entry point under another file name.
 program_name() {
   printf 'oasis'

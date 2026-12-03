@@ -49,7 +49,7 @@ v0.16.0 S3 (docs/setup.md#questions-and-answers): --plan --json prints the plan 
 (plan_document); --answer <id>=<value> and --answers <file.json> answer the questions by id (answered).
 v0.16.0 S6: a new workspace file asks
 the question development (development_choice) and gets [development] with administrator_login = 'admin' unless
-the answer is none; the next steps name setup-postgres, never the docker compose command with the env file.
+the answer is none; the next steps name start-postgres, never the docker compose command with the env file.
 """
 import configparser
 import copy
@@ -225,7 +225,7 @@ $XDG_STATE_HOME/oasis, else ~/.local/state/oasis). setup never starts docker: wh
 socket would start it on demand, or it does not answer, the plan says the port is unchecked and asks
 it (the question db_port, --answer db_port=<port>, recommended at that free port).
 The series comes from the module manifests (<series>.x.y.z), else --series. It ends with the next steps;
-the database service step is setup-postgres, which names no env file (an agent harness may refuse a
+the database service step is start-postgres, which names no env file (an agent harness may refuse a
 command that names one).
 
 On a workspace_version 1 or 2 file the plan is its conversion to version 3, the only plan setup offers
@@ -2105,8 +2105,8 @@ def apply_plan(plan: dict) -> int:
     # is the user's to create (v0.22.0 S5), with their own tool.
     environment = Path(values['PROJECT_ENVIRONMENT'])
     steps = [] if (environment / 'pyvenv.cfg').is_file() else [ENVIRONMENT_STEP.format(environment=environment)]
-    # setup-postgres names no env file: an agent harness may refuse a command that does (v0.16.0 S6).
-    steps += [f'{program} --project {root} setup-postgres', f'{program} --project {root} doctor']
+    # start-postgres names no env file: an agent harness may refuse a command that does (v0.16.0 S6).
+    steps += [f'{program} --project {root} start-postgres', f'{program} --project {root} doctor']
     # create-database needs the role accounts of [development] (tools/dev_users.py). A workspace
     # file that cannot be read now gets no edit advice: doctor reports the configuration.
     workspace_file = Path(values['WORKSPACE_ROOT']) / config.WORKSPACE_NAME

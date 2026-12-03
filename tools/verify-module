@@ -7,7 +7,7 @@ if [[ ${1:-} == --help ]]; then
   printf 'Without a test_database argument or test_database key both are disposable: a new\n'
   printf 'test_prefix + module + _r<6 hex> database (with slug_ after the prefix in a checkout with a\n'
   printf 'slug) and its _update sibling, dropped with their filestores at the end, also on failure or\n'
-  printf 'Ctrl+C; %s gc drops what a killed run left behind. Otherwise both are reset and reused:\n' "$(program_name)"
+  printf 'Ctrl+C; %s prune-test-databases drops what a killed run left behind. Otherwise both are reset and reused:\n' "$(program_name)"
   printf 'the test_database key and its _update sibling, or the explicit names. Explicit names must\n'
   printf 'use the checkout namespace and may not end in _r<6 hex> (reserved for disposable runs).\n'
   printf 'A test database with an _update sibling is limited to 56 bytes.\n'
@@ -81,7 +81,7 @@ discard_disposable_pair() {
     printf 'database_lifecycle=disposable dropped=%s\n' "$dropped"
   fi
   if [[ "$dropped" == no ]]; then
-    printf 'Cannot drop the disposable databases %s and %s; run %s gc --apply later.\n' \
+    printf 'Cannot drop the disposable databases %s and %s; run %s prune-test-databases --apply later.\n' \
       "$test_database" "$update_database" "$(program_name)" >&2
     if (( status == 0 )); then status=1; fi
   fi
@@ -152,5 +152,5 @@ printf '\n=== verification summary ===\n'
 printf 'module=%s\ntests_database=%s\nupdate_database=%s\nupdate_baseline=current_code_fresh_install\n' "$module" "$test_database" "$update_database"
 printf 'tests_exit=%s\nprepare_update_database_exit=%s\nfresh_install_exit=%s\ncurrent_code_update_exit=%s\n' "$test_exit" "$prepare_exit" "$install_exit" "$update_exit"
 if (( test_exit != 0 || prepare_exit != 0 || install_exit != 0 || update_exit != 0 )); then exit 1; fi
-"$(dirname "$0")/module-status" "$module" "$test_database"
-"$(dirname "$0")/module-status" "$module" "$update_database"
+"$(dirname "$0")/module-state" "$module" "$test_database"
+"$(dirname "$0")/module-state" "$module" "$update_database"

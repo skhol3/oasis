@@ -321,7 +321,7 @@
         "--project",
         "/work/a project",
         "stop",
-        "--database"
+        "--postgres"
       ],
       "inputs": [],
       "destructive": true,
@@ -462,12 +462,12 @@
       "group": "modules",
       "label": "Show a module's state",
       "kind": "command",
-      "command": "module-status",
+      "command": "module-state",
       "argv": [
         "/opt/oasis/oasis",
         "--project",
         "/work/a project",
-        "module-status",
+        "module-state",
         {
           "input": "module"
         },
@@ -1138,12 +1138,12 @@
       "group": "maintenance",
       "label": "List leftover test databases",
       "kind": "command",
-      "command": "gc",
+      "command": "prune-test-databases",
       "argv": [
         "/opt/oasis/oasis",
         "--project",
         "/work/a project",
-        "gc"
+        "prune-test-databases"
       ],
       "inputs": [],
       "destructive": false,
@@ -1158,12 +1158,12 @@
       "group": "maintenance",
       "label": "Drop leftover test databases",
       "kind": "command",
-      "command": "gc",
+      "command": "prune-test-databases",
       "argv": [
         "/opt/oasis/oasis",
         "--project",
         "/work/a project",
-        "gc",
+        "prune-test-databases",
         "--apply"
       ],
       "inputs": [],

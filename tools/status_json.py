@@ -12,7 +12,7 @@ server; `next` is the command of the first one that is not ready (null when all 
                     the workspace directory of one, in the first checkout below it or /path/to/a/checkout),
                     doctor (a configuration that does not load)
   environment       doctor, whose fix says to create it with the user's own tool (oasis never creates one)
-  database_service  setup-postgres, which starts it (stopped or starting) and names no env file (an agent harness
+  database_service  start-postgres, which starts it (stopped or starting) and names no env file (an agent harness
                     may refuse a command that does; list-databases would start it too, but the policy says it only
                     reads), doctor when it is unhealthy or its state cannot be read
   databases         create-database --plan --json, the plan of the one command that creates a database: creating
@@ -38,7 +38,7 @@ import trash  # noqa: E402
 CHECKS = ('workspace', 'environment', 'database_service', 'databases', 'server')
 PSQL = ('set -eu\nexport PGPASSWORD="$ODOO_DB_PASSWORD"\n'
         'exec psql -U "$ODOO_DB_USER" -d "$POSTGRES_DB" "$@"\n')
-# The database service states whose next command starts it (setup-postgres waits until it is healthy).
+# The database service states whose next command starts it (start-postgres waits until it is healthy).
 STARTS = ('stopped', 'starting')
 
 
@@ -148,7 +148,7 @@ def report(root: Path) -> dict:
     if not checks['environment']['ready']:
         return done(command('doctor'))
     if not checks['database_service']['ready']:
-        return done(command('setup-postgres') if service in STARTS else command('doctor'))
+        return done(command('start-postgres') if service in STARTS else command('doctor'))
     if not checks['databases']['ready']:
         if isinstance(checks['databases']['detail'], str):
             return done(command('doctor'))

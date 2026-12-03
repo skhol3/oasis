@@ -2,12 +2,12 @@
 set -Eeuo pipefail
 source "$(dirname "$0")/oasis_env.sh"
 usage() {
-  printf 'Usage: %s [--database | --force]\n' "$(usage_name)"
+  printf 'Usage: %s [--postgres | --force]\n' "$(usage_name)"
 }
 case $# in
   0) mode=server ;;
   1) case $1 in
-       --database) mode=database ;;
+       --postgres) mode=database ;;
        --force) mode=force ;;
        --help)
          usage
@@ -15,7 +15,7 @@ case $# in
          printf 'when it does not stop in time, exits 1 and suggests --force).\n'
          printf -- '--force then sends SIGKILL to the server and every process of its session that is\n'
          printf 'still running, and removes its record.\n'
-         printf -- '--database stops the Compose database service, only when no other checkout has\n'
+         printf -- '--postgres stops the Compose database service, only when no other checkout has\n'
          printf 'a running Odoo server. It never stops another checkout'\''s Odoo.\n'
          exit 0 ;;
        *) usage >&2; exit 2 ;;

@@ -226,14 +226,14 @@ def actions(values: dict, class_filter: bool, run: dict | None = None) -> list[d
         action('server.logs', 'Show the end of the server log', None, kind='log'),
         action('server.follow', 'Follow the server log', None, kind='log', follow=True),
         action('server.status', 'Show the server and database service status', 'status'),
-        action('server.stop_database', 'Stop the database service', 'stop', ['--database'], confirm='yes'),
+        action('server.stop_database', 'Stop the database service', 'stop', ['--postgres'], confirm='yes'),
         # v0.20.0 S12: install-module installs into an existing database only; create_database creates databases.
         action('modules.install', 'Install a module', 'install-module',
                [flag('demo', '--with-demo'), value('module'), value('database')],
                [MODULE, database(required=False, hint=f'Enter for {default_dev}'), DEMO]),
         action('modules.update', 'Update a module', 'update-module', [COMPACT, value('module'), value('database')],
                [MODULE, database()]),
-        action('modules.status', "Show a module's state", 'module-status', [value('module'), value('database')],
+        action('modules.status', "Show a module's state", 'module-state', [value('module'), value('database')],
                [MODULE, database()]),
         # The one command that creates a database (v0.20.0 S12), Tier B (tools/policy.py, v0.20.0 S5): --confirm
         # <exact name> after the typed confirmation.
@@ -264,8 +264,9 @@ def actions(values: dict, class_filter: bool, run: dict | None = None) -> list[d
                ['empty', option('older_than', '--older-than'), '--confirm', values['PROJECT_ROOT']],
                [field('older_than', 'Dropped at least this many days ago', 'text', required=False,
                       pattern=DAYS_PATTERN, error=DAYS_ERROR, hint='Enter for 7')], confirm='yes'),
-        action('maintenance.gc', 'List leftover test databases', 'gc'),
-        action('maintenance.gc_apply', 'Drop leftover test databases', 'gc', ['--apply'], confirm='yes'),
+        action('maintenance.gc', 'List leftover test databases', 'prune-test-databases'),
+        action('maintenance.gc_apply', 'Drop leftover test databases', 'prune-test-databases', ['--apply'],
+               confirm='yes'),
         action('maintenance.doctor', 'Check the environment (doctor)', 'doctor'),
         action('maintenance.worktree', 'Create a linked worktree', 'worktree-init',
                [value('feature'), value('branch'), option('path', '--path'), option('path', '--confirm')],

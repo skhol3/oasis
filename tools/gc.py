@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Orphaned disposable test databases for `oasis gc` (internal CLI behind tools/gc).
+"""Orphaned disposable test databases for `oasis prune-test-databases` (internal CLI behind tools/prune-test-databases).
 
 Usage:
   gc.py orphans <project_root> <test_prefix> <slug> <checkout|all> [<test_database>]

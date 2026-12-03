@@ -35,7 +35,7 @@ refuse such names (require_managed_database_name).
 The database keeps the comment `oasis-trash original=<original>` while it is in the trash (set
 in the same statement list as the rename). An entry is this checkout's trash when its name has
 the suffix, lies in this checkout's namespace (not in the namespace of another existing
-checkout, as gc decides), and its comment names an original of the same namespace whose trash
+checkout, as prune-test-databases decides), and its comment names an original of the same namespace whose trash
 name for that drop time is exactly this name. Other names are never listed, restored or purged.
 """
 from datetime import datetime, timedelta, timezone

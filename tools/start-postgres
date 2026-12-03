@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Starts this checkout's database service, its PostgreSQL (v0.16.0 S1, S6; v0.20.0 S13 renamed it from start-database,
-# whose alias v0.21.0 S7 removed): `docker compose up -d --wait` of
+# whose alias v0.21.0 S7 removed; v0.25.0 S9 renamed it from setup-postgres): `docker compose up -d --wait` of
 # the series section's db_service with the compose file and the env file of the checkout's series, under the
 # cross-checkout lock, exactly as every database command starts it (common.sh wait_for_database), and
-# prints one line. Tier A in the agent policy (tools/policy.py): an agent runs it alone; `stop --database`
+# prints one line. Tier A in the agent policy (tools/policy.py): an agent runs it alone; `stop --postgres`
 # stops the service again. It is the command setup's next steps, `status --json` and doctor name, because an
 # agent harness may refuse a command that names an env file: no output of this command names the env file's
 # path. docker compose's own output is printed only when it fails, with that path replaced by
@@ -17,7 +17,7 @@ if [[ $# == 1 && ${1:-} == --help ]]; then
   usage
   printf '%s\n' 'Starts the database service of this checkout (docker compose up -d --wait of the series section'"'"'s db_service, with' \
     'the compose file and the env file of its configuration, under the lock the checkouts sharing that compose' \
-    'file take) and waits until it runs; prints one line, and names no env file. stop --database stops it.'
+    'file take) and waits until it runs; prints one line, and names no env file. stop --postgres stops it.'
   exit 0
 fi
 if (( $# != 0 )); then

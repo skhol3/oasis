@@ -374,7 +374,7 @@ def check_connection(report: Report, values: dict, program: str):
     """Odoo's account logs in to the PostgreSQL odoo.conf names (v0.16.0 S2): tools/db_account.py probe with
     the environment's Python and psycopg2. Refused credentials FAIL with what fixes them (odoo.conf's own
     values that differ from the env file's, else the Tier B volume recreate); a service that does not answer is a
-    WARN followed by the fix setup-postgres, and a probe that cannot run is a WARN."""
+    WARN followed by the fix start-postgres, and a probe that cannot run is a WARN."""
     helper = Path(__file__).with_name('db_account.py')
     output = probe([values['PYTHON'], '-I', '-B', str(helper), 'probe', values['ODOO_CONFIG'], values['ENV_FILE']])
     outcome = (output or '').strip()
@@ -387,7 +387,7 @@ def check_connection(report: Report, values: dict, program: str):
     if outcome == 'not_running':
         # Nothing answered: the oasis command that starts the service, which names no env file (v0.16.0 S6).
         report.warn('postgres_connection', 'not_running')
-        print(f'  fix: {shlex.join([program, "--project", values["PROJECT_ROOT"], "setup-postgres"])}')
+        print(f'  fix: {shlex.join([program, "--project", values["PROJECT_ROOT"], "start-postgres"])}')
         return True
     return report.warn('postgres_connection', 'unchecked')
 
@@ -468,7 +468,7 @@ the compose file's top-level name, the env file (exists, and the database accoun
 whether odoo.conf holds a db_password (a WARN naming setup --apply, which moves it to the env file), the
 logs and data directories,
 and the HTTP port, and that Odoo's database account logs in to the PostgreSQL odoo.conf names (a refused
-account names its fix; a service that does not answer is a WARN whose fix is setup-postgres). With workspace_version 2 or 3: the checkout's series and where it came from, its
+account names its fix; a service that does not answer is a WARN whose fix is start-postgres). With workspace_version 2 or 3: the checkout's series and where it came from, its
 series exceptions, and that the workspace's series share no database port, prefixes, compose
 project or env file.
 Prints PASS|WARN|FAIL <check>[=<value>] per check, `  fix: <command or action>` after each FAIL,
@@ -481,7 +481,7 @@ its Python version (any one passes), what Odoo's odoo-bin --version reports, the
 is missing, by name (Odoo's requirements.txt, the requirement files of the requirements directory and the
 modules' external_dependencies, read the way the series' Odoo reads them; nothing is installed, the fix names
 an install command for you to run) and the compose config;
---full also checks that the database service runs (when it does not, the fix is setup-postgres) and
+--full also checks that the database service runs (when it does not, the fix is start-postgres) and
 logs in to PostgreSQL with Odoo's account. Prints PASS|FAIL|SKIP <check>=<value> per check, then
 environment_mode=<quick|full> and environment_failures=<n>; exit 1 when n > 0.
 '''
