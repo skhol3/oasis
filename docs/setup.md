@@ -222,8 +222,8 @@ An example, formatted:
   answered), asked on one.
 
   Nor a port another workspace of this machine was given before its database service exists (v0.24.0: two
-  workspaces set up one after the other, before either `setup-postgres`, both got 5434 and the second service
-  failed with `port is already allocated`). `setup --apply` records the port of each compose file it creates in
+  workspaces set up one after the other, before either `setup-postgres` (now `start-postgres`), both got 5434 and
+  the second service failed with `port is already allocated`). `setup --apply` records the port of each compose file it creates in
   `ports.json` of the machine's oasis state directory (the one of [install.sh](install.md): `$OASIS_STATE_DIR`,
   else `$XDG_STATE_HOME/oasis`, else `~/.local/state/oasis`; mode 0600), and a later setup skips a recorded port.
   A record counts only while its compose file exists and still publishes that port to 5432; otherwise it is
@@ -677,7 +677,7 @@ report](checking-environment.md#the-doctor-report)).
   publishes it (the service itself then cannot start), or none does (another process listens there), the fix
   names it and the port to change (`... it is not the service of <compose file>: port <port> is published by
   the container <name> (compose project <project>): stop it, or publish another free port to 5432 in
-  <compose file> and set the same db_port in <odoo.conf>; then run oasis --project <checkout> setup-postgres
+  <compose file> and set the same db_port in <odoo.conf>; then run oasis --project <checkout> start-postgres
   and oasis doctor again`); when docker does not answer, it names both fixes. oasis reads the
   published port only from short entries such as `- '127.0.0.1:6001:5432'`; when the compose file cannot
   be read, publishes several ports to 5432, or has another entry for it under `ports:` (the long syntax
@@ -696,13 +696,14 @@ report](checking-environment.md#the-doctor-report)).
   one. Without `--confirm` and the compose project (the top-level `name:` of the compose file) it changes
   nothing and names the exact command. When `down -v` fails, or the service does not start again after
   it, the command exits 1, says the volume may already be gone (or is), and names the command that starts
-  the service again: `oasis --project <checkout> setup-postgres` (v0.16.0; it runs the same compose project,
+  the service again: `oasis --project <checkout> start-postgres` (v0.16.0; it runs the same compose project,
   since a `COMPOSE_PROJECT_NAME` that selects another one was refused first, and names no environment file).
 - Names (v0.20.0): `setup-postgres` was `start-database` and `recreate-postgres-volume` was
   `recreate-database-volume`, since "database" names an Odoo database (`create-database`, `drop-database`,
   `list-databases`). The old names were deprecated aliases until v0.21.0, which removed them: each exits 2 with
   `ERROR: Unsupported oasis command: <old>`, like any unknown command. Run the new names (`recreate-postgres-volume`
-  takes the same `--confirm <compose project>`).
+  takes the same `--confirm <compose project>`). v0.25.0 renamed `setup-postgres` to `start-postgres`, with no
+  alias: `setup-postgres` exits 2 the same way.
 
 ## Next steps
 
@@ -711,7 +712,7 @@ After `--apply`, setup prints what is left, numbered, for example:
 ```text
 next steps:
   1. create the environment <environment> with your own tool (uv or pip); doctor then says what it is missing
-  2. oasis --project <checkout> setup-postgres
+  2. oasis --project <checkout> start-postgres
   3. oasis --project <checkout> doctor
   4. oasis --project <checkout> create-database --plan
 ```
@@ -720,7 +721,7 @@ The first step is there only when the environment does not exist ([The environme
 
 Nothing asks for an account: setup generated it, unless you set it in the environment file first
 ([The database account](#the-database-account)).
-`setup-postgres` starts the service as every database command does and names no environment file, so an
+`start-postgres` starts the service as every database command does and names no environment file, so an
 agent harness that refuses a command naming one runs it. A workspace without a `[development]` table (an
 existing one, or the answer `none`) gets a step before `create-database` that names the exact lines. The
 last step is the plan of a new development database, never a name chosen for you: creating a database is

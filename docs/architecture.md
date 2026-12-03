@@ -73,7 +73,7 @@ From `COMMANDS` in the entry point. Every file is under `tools/`.
 | Setup and environment | `setup` | `setup`, `setup.py` |
 | | `doctor` | `doctor`, `doctor.py`; `--environment`: `environment_checks.sh`, `dependencies.py` (run by the environment's Python), `db_account.py` |
 | | `worktree-init` | `worktree-init`, `worktree_init.py` |
-| Database | `setup-postgres` | `setup-postgres` (`compose up` of the service) |
+| Database | `start-postgres` | `start-postgres` (`compose up` of the service) |
 | | `recreate-postgres-volume` | `recreate-postgres-volume`, `db_account.py` |
 | | `create-database` | `create-database`; `--plan`: `database_plan.py`; creation: `dev_users.py`, `dev_users_runtime.py` (inside Odoo's Python) |
 | | `drop-database` | `drop-database`, `trash.py` |
@@ -87,16 +87,16 @@ From `COMMANDS` in the entry point. Every file is under `tools/`.
 | | `odoo-shell` | `odoo-shell` (odoo-bin shell) |
 | Modules and tests | `install-module` | `install-module`, `odoo_versions.py` |
 | | `update-module` | `update-module`, `compact.sh` |
-| | `module-status` | `module-status` |
+| | `module-state` | `module-state` |
 | | `export-translations`, `load-translations` (v0.24.0) | `export-translations`, `load-translations`, `translations.sh` (the series' form: `odoo_versions.py`) |
 | | `test-module` | `test-module`, `test_temp.py`, `compact.sh`, `odoo_versions.py` |
-| | `verify-module` | `verify-module`, `test_temp.py`; runs `test-module`, `install-module`, `update-module`, `module-status` |
+| | `verify-module` | `verify-module`, `test_temp.py`; runs `test-module`, `install-module`, `update-module`, `module-state` |
 | | `lint-module` | `lint-module`, `lint_module.py` |
 | | `scaffold` (v0.24.0) | `scaffold` (odoo-bin scaffold), `scaffold.py` (the checks and the manifest version) |
 | Inspection (no Odoo started) | `model-info` | `model-info`, `model_info.py` |
 | | `module-info` | `module-info`, `module_info.py` (loads `model_info.py`, `xml_info.py`) |
 | | `view-info`, `xmlid-info` | `view-info`, `xmlid-info`, `xml_info.py` |
-| Maintenance and interface | `gc` | `gc`, `gc.py`, `test_temp.py` |
+| Maintenance and interface | `prune-test-databases` | `prune-test-databases`, `gc.py`, `test_temp.py` |
 | | `trash` (`trash empty` since v0.25.0) | `trash`, `trash.py` |
 | | `policy` | `policy`, `policy.py` |
 | | `menu` | `menu`, `actions.py` |
@@ -145,7 +145,7 @@ Who enforces it:
 2. **The scripts (everywhere).** A Tier B script refuses without `--confirm <exact name>`, changes
    nothing and prints the exact command to run. `common.sh` `confirm_command` builds that line. The
    check is in `drop-database`, `adopt-database`, `create-database`, `recreate-postgres-volume`, `trash`
-   (`empty --confirm`) and `worktree_init.py`. `dev_users.py` checks it again for direct calls. `stop --database` has no
+   (`empty --confirm`) and `worktree_init.py`. `dev_users.py` checks it again for direct calls. `stop --postgres` has no
    `--confirm`: only a person or the dialog confirms it.
 3. **The menu.** `tools/actions.py` asks the person to type the name or `yes` and then adds `--confirm`.
    `menu` is Tier C: agents run the commands it lists ([Action menu](action-menu.md)).
@@ -198,5 +198,5 @@ Follow-ups, one line each:
 - **`-I` or `-B` without a rule:** most helpers run as `python3 -I -B`, but `config.py` (`common.sh:12`), `trash.py`, `gc.py`, `test_temp.py` and `dev_users.py` run as `python3 -B`.
 - **`oasis_*` tools written by hand:** 11 names in `pi/extensions/oasis.ts`, `pi/lib/activation.ts`, `pi/agent-overlays/oasis.json` (twice) and `tests/test_pi_layer.py`. None comes from `COMMANDS` or the policy table.
 - **Command list copied:** `COMMANDS` in `oasis` and `PUBLIC` in `tests/test_global_cli.py`.
-- **Usage lines without the command:** `usage_name()` (`tools/oasis_env.sh:13`) prints the path of the entry point. So `verify-module`, `drop-database`, `stop` and 7 more bash tools print `Usage: /…/oasis <module> …`. `gc`, `restart`, `start` (v0.22.0), `trash` and the Python tools add the command;
+- **Usage lines without the command:** `usage_name()` (`tools/oasis_env.sh:13`) prints the path of the entry point. So `verify-module`, `drop-database`, `stop` and 7 more bash tools print `Usage: /…/oasis <module> …`. `prune-test-databases`, `restart`, `start` (v0.22.0), `trash` and the Python tools add the command;
   `install-module` and `create-database` print the bare command name instead.

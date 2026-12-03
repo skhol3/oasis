@@ -72,6 +72,12 @@ What a project from an earlier version runs:
 - A `<database>.logins` next to the env file holds the passwords versions before 0.20.0 generated: delete it once
   you no longer need them.
 
+A project coming from v0.24.0 or earlier runs four commands under their v0.25.0 names, with the same arguments, in
+its scripts and project wrappers: `module-status` is `module-state`, `setup-postgres` is `start-postgres`, `gc` is
+`prune-test-databases` and `stop --database` is `stop --postgres`; the old names have no alias and exit 2. The two
+trash options of `gc` are gone too: `gc --trash` is `trash empty`, and `gc --apply --trash --confirm <project root>`
+is `trash empty --confirm <project root>`.
+
 A project configured before v0.22.0 converts its workspace file with `oasis setup`, run in one of its checkouts (not
 in the folder that holds the workspace file): `cd /path/to/a/checkout && oasis setup --plan`, then `oasis setup
 --apply` there. What a project configured before v0.22.0 runs, once, from any of its checkouts (a clone, not the

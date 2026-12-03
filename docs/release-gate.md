@@ -18,7 +18,7 @@ no machine file is read: setup asks the Odoo source of each series.
    `oasis setup --answers <file> --apply`. Since v0.22.0 setup never creates the environment: create it at the
    answered path with uv or pip (`uv venv --python <x.y> <environment>`, then Odoo's `requirements.txt`), run
    `oasis doctor --environment` and install what it lists as missing with the command its `fix:` line names.
-3. Run the next steps setup printed: `oasis setup-postgres`, `oasis doctor` (expect `doctor_failures=0`).
+3. Run the next steps setup printed: `oasis start-postgres`, `oasis doctor` (expect `doctor_failures=0`).
 4. `oasis test-module --compact <module>` (expect `exit=0`, the disposable database dropped).
 5. `oasis worktree-init <feature> <branch> --dry-run`, then the same with `--confirm <path>` (the one
    genuine decision: Tier B).

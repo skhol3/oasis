@@ -36,7 +36,8 @@ names) may still change in a minor release; every such change is listed here und
   filestores (was `oasis gc --apply --trash [--older-than <days>] --confirm <project root>`): the same lines, exit
   codes and Tier B confirmation. A `--confirm` without a value or with another value than the project root exits 2
   and names the exact `trash empty` command. `gc --trash` and `gc --apply --trash` are gone, with no alias: `gc`
-  refuses them like any unknown option (exit 2, its usage `gc [--apply] [--all-checkouts]`). A script that ran
+  (now `prune-test-databases`, see below) refuses them like any unknown option (exit 2, its usage
+  `prune-test-databases [--apply] [--all-checkouts]`). A script that ran
   `oasis --project <root> gc --apply --trash --confirm <root>` now runs `oasis --project <root> trash empty
   --confirm <root>`, and one that ran `gc --trash` runs `trash empty`. The policy rows `gc --trash` and `gc --apply
   --trash` are now `trash empty` (Tier A) and `trash empty --confirm` (Tier B, confirmed with the project root),
@@ -47,6 +48,20 @@ names) may still change in a minor release; every such change is listed here und
   earlier version runs (the v0.21.0 and v0.22.0 upgrade steps) moved to `docs/install.md` (*From an earlier
   version*), and the README's agent contract names the commands of `CONFIRM` in `tools/policy.py` instead of the
   removed `migrate`. The facts only the README held are added to their version's section below.
+- Contract change: four names change, with no transition. `oasis module-status` is `oasis module-state`, `oasis
+  setup-postgres` is `oasis start-postgres`, `oasis gc` is `oasis prune-test-databases` and `oasis stop --database`
+  is `oasis stop --postgres`; their arguments, other options, output, exit codes and tiers are unchanged. The old
+  names have no alias, no warning and no pointer: `module-status`, `setup-postgres` and `gc` exit 2 with `ERROR:
+  Unsupported oasis command: <name>` like any unknown command, and `stop --database` exits 2 with stop's usage
+  (`[--postgres | --force]`) like any unknown option, stopping nothing. A script or a project wrapper that called
+  an old name runs the new one with the same arguments: `oasis --project <root> module-state <module> <database>`,
+  `oasis --project <root> start-postgres`, `oasis --project <root> prune-test-databases [--apply]
+  [--all-checkouts]` and `oasis --project <root> stop --postgres`. The messages that named them (setup's next
+  steps, the `next` of `status --json`, the `fix:` lines of doctor, the hints of `test-module`, `verify-module` and
+  `recreate-postgres-volume`), the policy rows and command summaries, the menu (its action ids
+  `server.stop_database`, `maintenance.gc` and `maintenance.gc_apply` stay), the Gentle Shell guard (it asks for
+  `stop --postgres`), the docs and the skills use the new names. The Gentle Shell tool `oasis_module_status` keeps
+  its name and runs `module-state`.
 
 ## [0.24.0] - 2026-12-03
 

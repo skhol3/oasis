@@ -73,14 +73,14 @@ SHA-256 of the original name, then `_trash_<YYYYMMDD>_<HHMMSS>`: exactly 63 byte
   command exits 2 (`Database prefix and checkout slug leave no room for a trash name: <namespace>`).
 - The suffix `_trash_` + 8 digits + `_` + 6 digits is reserved. Every command that takes a
   database (`install-module`, `update-module`, `odoo-shell`, `start -d`/`--database`,
-  `create-database`, `test-module`, `verify-module`, `module-status` and
+  `create-database`, `test-module`, `verify-module`, `module-state` and
   `drop-database` itself) refuses such a name with `Database names ending in
   _trash_<YYYYMMDD>_<HHMMSS> are reserved for the trash: <name>` (exit 2, nothing runs). Only
   `trash restore` and `trash empty` take them.
 - The original name comes from the comment, not from the name, so a shortened name restores to
   its full original. An entry belongs to this checkout's trash when its name has the suffix and
   lies in this checkout's namespace (the main checkout skips the namespaces of its existing
-  linked worktrees, as `gc` does), and its comment names an original in the same namespace whose
+  linked worktrees, as `prune-test-databases` does), and its comment names an original in the same namespace whose
   trash name for that drop time is exactly this name. Anything else is never listed, restored
   or dropped by the trash commands.
 
@@ -124,8 +124,9 @@ value that is not a whole number up to 36500, a second `--confirm` and any other
 usage (exit 2) before any database query.
 
 Since v0.25.0 the trash is emptied under `trash` only: `gc --trash` and `gc --apply --trash` are gone, with
-no alias (`gc` refuses them like any unknown option, exit 2 with its usage). `gc` and `gc --apply` never
-touch the trash: they handle only orphaned disposable test databases (see
+no alias, and so is the name `gc` (exit 2 like any unknown command). `prune-test-databases` and
+`prune-test-databases --apply` (`gc` and `gc --apply` before v0.25.0) never touch the trash: they handle only
+orphaned disposable test databases, and refuse `--trash` like any unknown option (exit 2 with their usage; see
 [Disposable test databases](disposable-test-databases.md)).
 
 The [action menu](action-menu.md) has *Move a database to the trash*, *List trash*, *Restore

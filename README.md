@@ -77,12 +77,12 @@ checkout, database or install; passing them does not authorize an operation on a
    fix it); `doctor --environment` lists, by name, the dependencies the environment is missing. The
    database account is in the environment file, which the service and Odoo both read: set it there before
    `--apply`, or else setup generates it; no step needs a password read, copied or typed
-   ([The database account](docs/setup.md#the-database-account)). `setup-postgres` starts the
+   ([The database account](docs/setup.md#the-database-account)). `start-postgres` starts the
    service the way every database command does and names no environment file, so an agent harness
    that refuses commands naming one runs it too:
 
    ```bash
-   oasis setup-postgres
+   oasis start-postgres
    oasis doctor
    oasis doctor --environment
    ```
@@ -140,7 +140,7 @@ a series is a question whose id is its key (`config`, `env_file`, `compose`, `ad
 `data_dir`, `environment`, `community`, `enterprise`). Without a terminal an unanswered question is listed in
 the plan and `--apply` refuses, naming its flag.
 `oasis status --json` says what is ready, what is missing and the next oasis command to run
-(`setup-postgres` for a stopped database service). A new workspace gets the `[development]` table
+(`start-postgres` for a stopped database service). A new workspace gets the `[development]` table
 `create-database` needs (the question `development`, recommended `add`: `administrator_login =
 'admin'`, its password generated), so no step edits the workspace file by hand.
 [Docs →](docs/setup.md#questions-and-answers)
@@ -153,7 +153,7 @@ logs; `worktree-init` prepares a new worktree. [Docs →](docs/checkouts-and-wor
 ### Tests and databases
 
 Disposable test databases dropped after each run, a reusable destination when you want one,
-`--only` and `--reuse` while fixing a test, `gc` for what interrupted runs leave, and
+`--only` and `--reuse` while fixing a test, `prune-test-databases` for what interrupted runs leave, and
 [development databases with role accounts](docs/dev-database.md). [Docs →](docs/testing.md)
 
 - Development users per series (v0.23.0): a `[series."<x.y>".development]` table replaces `[development]` whole for
@@ -201,7 +201,7 @@ The [changelog](CHANGELOG.md) has each change in full, and
 
 | Version | What changed |
 | --- | --- |
-| v0.25.0 | `gc --trash` and `gc --apply --trash` are gone, with no alias (exit 2, like any unknown option): `trash empty [--older-than <days>] [--confirm <project root>]` replaces them, and `gc` handles only disposable test databases. |
+| v0.25.0 | `gc --trash` and `gc --apply --trash` are gone, with no alias (exit 2, like any unknown option): `trash empty [--older-than <days>] [--confirm <project root>]` replaces them, and `gc` handles only disposable test databases. Four names changed with no alias (the old ones exit 2 like any unknown command or option): `module-status` is `module-state`, `setup-postgres` is `start-postgres`, `gc` is `prune-test-databases` and `stop --database` is `stop --postgres`. |
 | v0.23.0 | `odoo-shell`'s usage line names `[--script <file.py>]`, the refusal of an unknown series key ends with `development`, and `doctor --environment` has an optional `debugpy` line. |
 | v0.22.1 | `./install.sh` links `~/.local/bin/oasis` to the entry point, and a command run in the folder that holds `oasis-workspace.toml` says it is the workspace directory and names the checkouts below it. |
 | v0.22.0 | The workspace file is `workspace_version = 3` (setup converts 1 and 2), oasis no longer manages the Python environment (`bootstrap`, `audit-dependencies` and `code_python` are gone), and `start --help`, `restart`, setup's ports and the messages naming the series keys changed. |
@@ -242,7 +242,7 @@ the `oasis_*` name; `/oasis setup` updates an outdated overlay.
 | [Servers and ports](docs/servers-and-ports.md) | `start`, `stop`, `status` and ports per checkout; `odoo-shell` and `--script` |
 | [Debugging Odoo with an editor](docs/debugging.md) | `start --debug[=port]` runs Odoo under debugpy; attaching from VS Code and Zed |
 | [Tests and test databases](docs/testing.md) | `test-module`, `verify-module`, `--only`, `--reuse` |
-| [Disposable test databases](docs/disposable-test-databases.md) | Per-run databases and `gc` |
+| [Disposable test databases](docs/disposable-test-databases.md) | Per-run databases and `prune-test-databases` |
 | [Module translations](docs/translations.md) | `export-translations` and `load-translations`: a module's `.pot` and `.po` files and a database |
 | [Database trash](docs/trash.md) | `drop-database` moves to the trash; `trash restore`, `trash empty` |
 | [Development database](docs/dev-database.md) | `create-database` with role accounts and demo data; development users per series; `adopt-database` for a database made before oasis |

@@ -20,10 +20,10 @@ One topic per file. Start from the group that matches what you are doing; the
 | Documentation | Purpose |
 | --- | --- |
 | [Action menu](action-menu.md) | `oasis menu` and the Gentle Shell panel (`alt+o`) |
-| [Servers and ports per checkout](servers-and-ports.md) | `start`, `restart`, `stop`, `status`, ports, the database service (`setup-postgres`) and `odoo-shell` (`--script`) |
+| [Servers and ports per checkout](servers-and-ports.md) | `start`, `restart`, `stop`, `status`, ports, the database service (`start-postgres`) and `odoo-shell` (`--script`) |
 | [Debugging Odoo with an editor](debugging.md) | `start --debug[=port]` runs Odoo under debugpy; `restart` keeps it; attaching from VS Code and Zed |
 | [Tests and test databases](testing.md) | `test-module`, `verify-module`, `--only`, `--reuse` and compact evidence |
-| [Disposable test databases](disposable-test-databases.md) | Per-run databases and `gc` after interrupted runs |
+| [Disposable test databases](disposable-test-databases.md) | Per-run databases and `prune-test-databases` after interrupted runs |
 | [Module translations](translations.md) | `export-translations` writes a module's `.pot` or `.po` files from a database; `load-translations` loads a `.po` file into one |
 | [Database trash](trash.md) | `drop-database` moves to the trash; `trash`, `trash restore` and `trash empty` |
 | [Fresh development database with role accounts](dev-database.md) | `create-database`, demo data and credentials; development users per series; `adopt-database` for a database made before oasis; `copy-database` copies a database with its filestore |

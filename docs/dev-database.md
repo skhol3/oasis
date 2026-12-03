@@ -99,7 +99,7 @@ A database is created only when the user asks for one, and the user chooses what
 ~/.agents/skills/oasis/oasis --project /absolute/project list-databases
 ```
 
-`list-databases` prints the databases of the current checkout, one name per line in name order, and nothing when there are none; it takes no arguments (exit 2 with its usage). It starts the database service like the other database commands. The menu's database choices (terminal and Gentle Shell panel) come from it. The namespace is the one `gc` uses (see [Disposable test databases](disposable-test-databases.md#cleaning-up-after-interrupted-runs)): in a checkout with a slug (a linked worktree, or a configured `checkout_slug`) only `<dev_prefix><slug>_<name>` and `<test_prefix><slug>_<name>`; in the main checkout (or a project outside git) every name under both prefixes except the namespaces of its existing linked worktrees, from `git worktree list`. The databases of a removed worktree are listed again by the checkout whose namespace holds them, usually the main checkout. PostgreSQL is asked only for the names under the two prefixes (their `_` escaped in `LIKE`); the slugs are compared outside SQL. [Trash](trash.md) entries are listed like any other name of the namespace, as before; a bare prefix (`<dev_prefix>` alone) is not a managed name and is not listed.
+`list-databases` prints the databases of the current checkout, one name per line in name order, and nothing when there are none; it takes no arguments (exit 2 with its usage). It starts the database service like the other database commands. The menu's database choices (terminal and Gentle Shell panel) come from it. The namespace is the one `prune-test-databases` uses (see [Disposable test databases](disposable-test-databases.md#cleaning-up-after-interrupted-runs)): in a checkout with a slug (a linked worktree, or a configured `checkout_slug`) only `<dev_prefix><slug>_<name>` and `<test_prefix><slug>_<name>`; in the main checkout (or a project outside git) every name under both prefixes except the namespaces of its existing linked worktrees, from `git worktree list`. The databases of a removed worktree are listed again by the checkout whose namespace holds them, usually the main checkout. PostgreSQL is asked only for the names under the two prefixes (their `_` escaped in `LIKE`); the slugs are compared outside SQL. [Trash](trash.md) entries are listed like any other name of the namespace, as before; a bare prefix (`<dev_prefix>` alone) is not a managed name and is not listed.
 
 ## Adopting a database made before oasis
 
@@ -140,7 +140,7 @@ legacy_dev_wt_shop: the new name cc_dev_wt_shop belongs to checkout wt (cc_dev_w
 <old>`) and is refused (`Refusing to adopt <old>: <reason>`) when it is:
 
 - a database of this checkout already, or of another checkout oasis knows: the checkouts of this repository
-  (`git worktree list`, the namespaces `gc` and the trash use), the main checkout without a slug included (it owns
+  (`git worktree list`, the namespaces `prune-test-databases` and the trash use), the main checkout without a slug included (it owns
   every `<prefix><name>` outside its worktrees' namespaces). Checkouts of other repositories of the workspace are not
   known: the plan names the old database before anything changes;
 - under the dev or test prefix of another series of the workspace (`cc_dev_<name> is the database prefix of series

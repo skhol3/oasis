@@ -66,9 +66,10 @@ alias); the `create-database <name>` of earlier versions, which created an empty
 disposable databases of `test-module` and `verify-module`, and their kept test database (`--reuse`,
 the section's `test_database`), stay Tier A: they are part of testing.
 
-Decision (v0.16.0): `stop --database` stays Tier B. It stops the database service every checkout
+Decision (v0.16.0): `stop --postgres` stays Tier B. It stops the database service every checkout
 shares, which ends the sessions of a running server on that database (the command already refuses
 while another checkout's server runs). It takes no `--confirm`: the Gentle Shell dialog confirms it.
+(It was `stop --database` until v0.25.0, which refuses that option like any unknown one.)
 
 ## The table
 
@@ -84,8 +85,8 @@ while another checkout's server runs). It takes no `--confirm`: the Gentle Shell
 | `restart` | A | restarts this checkout's Odoo server |  |
 | `stop` | A | stops this checkout's Odoo server; start runs it again |  |
 | `status` | A | reads and reports; changes nothing |  |
-| `setup-postgres` | A | starts the database service (PostgreSQL) every checkout shares, as every database command does; names no env file |  |
-| `stop --database` | B | stops the database service every checkout shares, ending the sessions of a server on it |  |
+| `start-postgres` | A | starts the database service (PostgreSQL) every checkout shares, as every database command does; names no env file |  |
+| `stop --postgres` | B | stops the database service every checkout shares, ending the sessions of a server on it |  |
 | `install-module` | A | installs a module in an existing managed database; it never creates one (create-database does) |  |
 | `update-module` | A | updates a module in a managed database |  |
 | `export-translations` | A | writes a module's .pot or .po files from a managed database where it is installed; git restores them |  |
@@ -96,7 +97,7 @@ while another checkout's server runs). It takes no `--confirm`: the Gentle Shell
 | `scaffold` | A | creates a new module with Odoo's own template in an addons path of this checkout; refused when its directory exists |  |
 | `odoo-shell` | A | an Odoo shell on a managed database |  |
 | `list-databases` | A | reads and reports; changes nothing |  |
-| `module-status` | A | reads and reports; changes nothing |  |
+| `module-state` | A | reads and reports; changes nothing |  |
 | `model-info` | A | reads source; changes nothing |  |
 | `module-info` | A | reads source; changes nothing |  |
 | `view-info` | A | reads source; changes nothing |  |
@@ -104,8 +105,8 @@ while another checkout's server runs). It takes no `--confirm`: the Gentle Shell
 | `doctor` | A | reads and reports; changes nothing |  |
 | `doctor --environment` | A | checks the environment, the Odoo runtime and the database service; reads and reports, changes nothing |  |
 | `policy` | A | prints this policy table; changes nothing |  |
-| `gc` | A | lists leftover disposable test databases; changes nothing |  |
-| `gc --apply` | A | drops disposable test databases no live run holds; rebuildable |  |
+| `prune-test-databases` | A | lists leftover disposable test databases; changes nothing |  |
+| `prune-test-databases --apply` | A | drops disposable test databases no live run holds; rebuildable |  |
 | `drop-database` | B | takes a database (and its filestore) out of use; only trash restore brings it back | database name |
 | `adopt-database` | B | renames a database made before oasis, outside every known checkout's namespace, and its filestore into this checkout's namespace (without --confirm it prints the plan); whatever used the old name no longer finds it | old database name |
 | `copy-database` | B | copies a database of this checkout and its filestore into a new database of this checkout's namespace (without --confirm it prints the plan); writes a database and a filestore (drop-database moves the copy to the trash) | target database name |

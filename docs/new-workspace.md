@@ -98,13 +98,13 @@ an agent runs `setup --apply` alone (it creates only what is missing). Inside th
    generates it (see [The database account](setup.md#the-database-account)). No step needs a password read,
    copied or typed, and none is printed. Never commit that file.
 
-4. Start the database service. `setup-postgres` runs `docker compose up -d --wait` of the
+4. Start the database service. `start-postgres` runs `docker compose up -d --wait` of the
    service with the compose file and the environment file of the configuration, as every database
    command does, prints one line and names no environment file (an agent harness may refuse a
    command that names one).
 
    ```bash
-   ~/.agents/skills/oasis/oasis setup-postgres
+   ~/.agents/skills/oasis/oasis start-postgres
    ```
 
 5. Run `doctor` until it prints `doctor_failures=0`. Each `FAIL` line is followed by a `fix:`
