@@ -526,12 +526,49 @@ rename_database() {
 
 # copy-database (v0.24.0 S3): CREATE DATABASE <target> TEMPLATE <source>, the source only read. PostgreSQL refuses it
 # while another session is connected to the source or when the target exists; the copy has no database comment.
+# <application> (new_copy_application_name) is the application_name of the session that runs it (PGAPPNAME of the
+# exec), so pg_stat_activity tells this run's statement from any other (cancel_database_copy). psql's error output
+# (VERBOSITY=verbose: with the SQLSTATE) goes to stderr once the statement ends. Returns 4 when PostgreSQL refused it
+# because the target exists (SQLSTATE 42P04): something else created it and this statement created nothing. Any other
+# failure returns another non-zero status (a 4 of docker or psql becomes 1).
 copy_managed_database() {
-  local source=$1 target=$2
+  local source=$1 target=$2 application=$3 output status=0
   require_managed_database_name "$source" || return $?
   require_working_database_name "$target" || return $?
+  require_copy_application_name "$application" || return $?
   wait_for_database >/dev/null || return $?
-  database_psql -v ON_ERROR_STOP=1 -qc "$(database_copy_statement "$source" "$target")" >/dev/null
+  output=$(compose exec -T -e "PGAPPNAME=$application" "$DB_SERVICE" sh -c '
+    set -eu
+    export PGPASSWORD="$ODOO_DB_PASSWORD"
+    exec psql -U "$ODOO_DB_USER" -d "$POSTGRES_DB" "$@"
+  ' sh -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -qc "$(database_copy_statement "$source" "$target")" 2>&1 >/dev/null) ||
+    status=$?
+  if [[ -n "$output" ]]; then
+    printf '%s\n' "$output" >&2
+  fi
+  if (( status != 0 )) && [[ "$output" == *':  42P04: '* ]]; then
+    return 4
+  fi
+  if (( status == 4 )); then
+    return 1
+  fi
+  return "$status"
+}
+
+# A new application_name for copy-database's statement: oasis-copy-<pid of the run>-<8 random hex digits>.
+new_copy_application_name() {
+  local random
+  random=$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n') || return 1
+  require_copy_application_name "oasis-copy-$$-$random" || return $?
+  printf 'oasis-copy-%s-%s\n' "$$" "$random"
+}
+
+# The digits are listed: in a UTF-8 locale a range such as [0-9] may match other characters.
+require_copy_application_name() {
+  if [[ ! "$1" =~ ^oasis-copy-[0123456789]+-[0123456789abcdef]{8}$ ]]; then
+    printf 'Invalid copy application name: %s\n' "$1" >&2
+    return 2
+  fi
 }
 
 # The statement copy_managed_database sends (pg_stat_activity.query holds this exact text while it runs).
@@ -540,22 +577,20 @@ database_copy_statement() {
 }
 
 # copy-database after copy_managed_database did not succeed (it failed or was interrupted): Ctrl-C (or TERM, HUP)
-# stops the docker CLI, not psql in the container, so the statement may still run and commit later. Cancels every
-# other active backend running a CREATE DATABASE of the quoted target (pg_cancel_backend; the match is on the
-# statement text, `create database` in any case, and the quoted target name, so it does not depend on how the rest
-# of the statement is spelled) and polls until none runs, at most OASIS_COPY_CANCEL_TIMEOUT seconds (10; the tests
-# set it). 0 when none runs; 1 when one still runs at the end or a query fails: whether the database was created
-# cannot be told yet. The names are the guarded managed names, so they hold only letters, digits and `_`.
+# stops the docker CLI, not psql in the container, so the statement may still run and commit later. Cancels the active
+# backend of this run's statement only: the one whose application_name is <application>, the name copy_managed_database
+# gave it (pg_cancel_backend; never this query's own backend, never another run's or tool's statement), and polls
+# until none runs, at most OASIS_COPY_CANCEL_TIMEOUT seconds (10; the tests set it). 0 when none runs; 1 when it still
+# runs at the end or a query fails: whether the database was created cannot be told yet.
 cancel_database_copy() {
-  local source=$1 target=$2 timeout=10 configured running attempt
-  require_managed_database_name "$source" || return $?
-  require_working_database_name "$target" || return $?
+  local application=$1 timeout=10 configured running attempt
+  require_copy_application_name "$application" || return $?
   configured=$(oasis_variable COPY_CANCEL_TIMEOUT)
   if [[ "$configured" =~ ^[0-9]+$ ]]; then
     timeout=$configured
   fi
   for (( attempt = 0; ; attempt++ )); do
-    running=$(database_psql -Atqc "SELECT count(pg_cancel_backend(pid)) FROM pg_stat_activity WHERE state = 'active' AND pid <> pg_backend_pid() AND query ~* '^\\s*create\\s+database\\s' AND position('\"$target\"' in query) > 0") || return 1
+    running=$(database_psql -Atqc "SELECT count(pg_cancel_backend(pid)) FROM pg_stat_activity WHERE application_name = '$application' AND state = 'active' AND pid <> pg_backend_pid()") || return 1
     if [[ "$running" == 0 ]]; then
       return 0
     fi

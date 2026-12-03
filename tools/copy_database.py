@@ -15,6 +15,13 @@ Usage:
   copy_database.py remove-filestore <target>
       removes <data_dir>/filestore/<target> (tools/test_temp.py remove_filestore): the rollback of an interrupted
       copy; exit 1 when it is left
+  copy_database.py lock-file <project_root> <target>
+      prints the lock file of copies into <target>: copy-<target>.lock (0600, created when missing) in the checkout's
+      runtime state directory (tools/runtime_state.py state_dir, the one of server.json and menu.json)
+  copy_database.py lock <descriptor>
+      takes an exclusive lock (flock, non-blocking) of the lock file open at <descriptor>, which the caller holds
+      for its whole run: the lock belongs to the open file, so it outlives this process and ends when the caller's
+      descriptor (and every copy its children inherited) is closed; exit 3 when another run holds it
 
 common.sh's guards already limited both names to this checkout's namespace (prefix and slug). In a main checkout
 without a slug that namespace also holds its linked worktrees' namespaces: the ownership rule of adopt-database
@@ -23,18 +30,25 @@ refuses those names. Filestores are <DATA_DIR>/filestore/<database> (tools/test_
 filestore is only read, and a symbolic link inside it is copied as a link.
 """
 from pathlib import Path
+import fcntl
 import os
+import re
 import shutil
 import stat
 import sys
 
 import adopt_database
+import runtime_state
 import trash
 
 config = trash.config
 test_temp = trash.test_temp
 USAGE = ('Usage: copy_database.py check <root> <dev> <test> <slug> <kind> <main root> <source> <target> | '
-         'filestore <source> <target> | copy-filestore <source> <target> | remove-filestore <target>')
+         'filestore <source> <target> | copy-filestore <source> <target> | remove-filestore <target> | '
+         'lock-file <root> <target> | lock <descriptor>')
+# The guarded database names (common.sh): ASCII letters, digits and `_` only.
+NAME = re.compile(r'[A-Za-z0-9_]+')
+HELD = 3
 
 
 def check(root, dev, test, slug, kind, main_root, source, target):
@@ -96,6 +110,43 @@ def copy_filestore(source, target):
     return 0
 
 
+def check_lock(descriptor, path):
+    """The lock file open at descriptor is a regular file of the current user, 0600."""
+    info = os.fstat(descriptor)
+    if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
+        raise runtime_state.StateError(f'Copy lock is not a regular file of the current user: {path}')
+    if stat.S_IMODE(info.st_mode) != 0o600:
+        os.fchmod(descriptor, 0o600)
+
+
+def lock_file(root, target):
+    """The path of the lock of copies into target (see the module usage), created 0600 when missing."""
+    if not NAME.fullmatch(target):
+        raise trash.Refused('Database name must use only letters, numbers, and underscores.')
+    path = runtime_state.state_dir(root, create=True) / f'copy-{target}.lock'
+    try:
+        descriptor = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    except OSError as exc:
+        raise runtime_state.StateError(f'Cannot open the copy lock: {path}') from exc
+    try:
+        check_lock(descriptor, path)
+    finally:
+        os.close(descriptor)
+    return path
+
+
+def lock(descriptor):
+    """0 when the lock of the file open at descriptor is taken, HELD when another open file holds it."""
+    try:
+        check_lock(descriptor, f'descriptor {descriptor}')
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return HELD
+    except OSError as exc:
+        raise runtime_state.StateError(f'Cannot lock the copy lock (descriptor {descriptor}): {exc}') from exc
+    return 0
+
+
 def main(argv):
     command, args = (argv[0], argv[1:]) if argv else ('', [])
     try:
@@ -110,8 +161,16 @@ def main(argv):
             return copy_filestore(*args)
         if command == 'remove-filestore' and len(args) == 1:
             return 0 if test_temp.remove_filestore(args[0]) else 1
+        if command == 'lock-file' and len(args) == 2:
+            print(lock_file(Path(args[0]), args[1]))
+            return 0
+        if command == 'lock' and len(args) == 1 and args[0].isdigit():
+            return lock(int(args[0]))
     except trash.Refused as exc:
         print(exc, file=sys.stderr)
+        return 2
+    except runtime_state.StateError as exc:
+        print(f'ERROR: {exc}', file=sys.stderr)
         return 2
     except config.InvalidConfig as exc:
         print(f'ERROR: {exc}', file=sys.stderr)

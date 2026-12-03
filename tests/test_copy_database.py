@@ -4,13 +4,18 @@ plan and refuses naming the exact command; nothing changes. Fixtures: tests/test
 extended with the copy statement copy-database sends.
 """
 import oasis_test_env  # noqa: F401  first: XDG_CONFIG_HOME is scratch (tests/oasis_test_env.py)
+import hashlib
 import json
 import os
+import re
 import shlex
+from pathlib import Path
 import shutil
 import signal
+import stat
 import subprocess
 import sys
+import time
 import unittest
 
 import test_lifecycle as lifecycle
@@ -29,19 +34,28 @@ ANCHOR = "if sql.startswith('ALTER DATABASE'):"
 # running: the copy commits later (finish_running) unless pg_cancel_backend cancels it first;
 # FAKE_COPY_UNCANCELLABLE: cancelling does not stop it. FAKE_COPY_FAILS_AFTER: the copy commits, then the client
 # fails (exit 1). FAKE_EXISTS_FAILS_AFTER_COPY: once the copy is made, the existence query of any database fails.
-# pg_cancel_backend: pg_stat_activity.query holds the exact text psql sent, so the WHERE clause (its `query ~*`
-# pattern and `position(... in query)` needle) is applied to that text, as PostgreSQL would.
+# pg_cancel_backend: pg_stat_activity holds, for each active statement, the exact text psql sent (query) and the
+# application_name of its session (PGAPPNAME of the exec, `psql` without it); the WHERE clause (its `query ~*` pattern,
+# `position(... in query)` needle and `application_name = '...'`) is applied to each of them, as PostgreSQL would. The
+# statements: this run's (FAKE_COPY_RUNS) and the ones in state['others'] (another run's, seeded by a test).
+# FAKE_COPY_WAITS=<directory>: the copy writes <directory>/started, then waits for <directory>/release.
+# FAKE_TARGET_APPEARS: something else creates the target (and its filestore) right before the copy, which then fails
+# as PostgreSQL does (SQLSTATE 42P04, shown with psql's VERBOSITY=verbose).
 COPY_BRANCH = r'''def interrupt(name):
+    # The run itself: the outermost copy-database process above this one (a subshell of it runs the client).
     import signal, subprocess
-    pid = os.getppid()
+    pid, found = os.getppid(), None
     while pid > 1:
         ppid, args = subprocess.run(['ps', '-o', 'ppid=,args=', '-p', str(pid)], capture_output=True,
                                     text=True).stdout.strip().split(None, 1)
         if 'tools/copy-database' in args:
-            os.kill(pid, getattr(signal, 'SIG' + name))
-            return
+            found = pid
+        elif found:
+            break
         pid = int(ppid)
-    raise SystemExit('no copy-database process')
+    if found is None:
+        raise SystemExit('no copy-database process')
+    os.kill(found, getattr(signal, 'SIG' + name))
 def stop_client(name):
     import signal, subprocess, time
     leader = subprocess.run(['ps', '-o', 'args=', '-p', str(os.getpgid(0))], capture_output=True, text=True).stdout
@@ -54,9 +68,33 @@ def stop_client(name):
     os.killpg(os.getpgid(0), number)
     time.sleep(10)
     raise SystemExit('the client was not stopped')
+def activity():
+    rows = list(state.get('others', []))
+    if state.get('running'):
+        target, source, application = state['running']
+        rows.insert(0, {'query': f'CREATE DATABASE "{target}" TEMPLATE "{source}"', 'application': application,
+                        'own': True})
+    return rows
 if sql.startswith('CREATE DATABASE'):
     found = re.fullmatch(r'CREATE DATABASE "(\w+)" TEMPLATE "(\w+)"', sql)
+    application = next((arg.split('=', 1)[1] for arg in argv[:argv.index('sh')] if arg.startswith('PGAPPNAME=')),
+                       'psql')
     signal_name = os.environ.get('FAKE_COPY_SIGNALS')
+    if os.environ.get('FAKE_COPY_WAITS'):
+        import time
+        waits = os.environ['FAKE_COPY_WAITS']
+        open(os.path.join(waits, 'started'), 'w').close()
+        for _ in range(400):
+            if os.path.exists(os.path.join(waits, 'release')):
+                break
+            time.sleep(0.05)
+        with open(state_path) as stream:
+            state = json.load(stream)
+        databases = state['databases']
+    if found and os.environ.get('FAKE_TARGET_APPEARS'):
+        databases[found.group(1)] = {'size': 1, 'comment': 'someone else', 'sessions': 1}
+        save()
+        os.makedirs(os.path.join(os.environ['FAKE_TARGET_APPEARS'], found.group(1), 'zz'))
     if signal_name and os.environ.get('FAKE_COPY_SIGNALS_BEFORE'):
         interrupt(signal_name)
         raise SystemExit(1)
@@ -64,11 +102,15 @@ if sql.startswith('CREATE DATABASE'):
         print('ERROR:  copy failed', file=sys.stderr)
         raise SystemExit(1)
     target, source = found.groups()
-    if source not in databases or target in databases or databases[source]['sessions']:
+    if target in databases:
+        code = '42P04: ' if 'VERBOSITY=verbose' in rest else ''
+        print(f'ERROR:  {code}database "{target}" already exists', file=sys.stderr)
+        raise SystemExit(1)
+    if source not in databases or databases[source]['sessions']:
         print('ERROR:  cannot copy', file=sys.stderr)
         raise SystemExit(1)
     if os.environ.get('FAKE_COPY_RUNS'):
-        state['running'] = [target, source]
+        state['running'] = [target, source, application]
         save()
         if signal_name:
             stop_client(signal_name)
@@ -89,14 +131,25 @@ if sql.startswith('CREATE DATABASE'):
 elif 'pg_cancel_backend' in sql:
     pattern = re.search(r"query ~\* '((?:[^']|'')*)'", sql)
     needle = re.search(r"position\('((?:[^']|'')*)' in query\)", sql)
-    text = 'CREATE DATABASE "{}" TEMPLATE "{}"'.format(*state['running']) if state.get('running') else ''
-    running = bool(text and pattern and needle and "state = 'active'" in sql and 'pid <> pg_backend_pid()' in sql
-                   and re.search(pattern.group(1).replace("''", "'"), text, re.I)
-                   and needle.group(1).replace("''", "'") in text)
-    if running and not os.environ.get('FAKE_COPY_UNCANCELLABLE'):
-        del state['running']
+    named = re.search(r"application_name = '((?:[^']|'')*)'", sql)
+    def matches(row):
+        checks = []
+        if pattern:
+            checks.append(bool(re.search(pattern.group(1).replace("''", "'"), row['query'], re.I)))
+        if needle:
+            checks.append(needle.group(1).replace("''", "'") in row['query'])
+        if named:
+            checks.append(named.group(1).replace("''", "'") == row['application'])
+        return bool(checks) and all(checks)
+    valid = "state = 'active'" in sql and 'pid <> pg_backend_pid()' in sql
+    cancelled = [row for row in activity() if valid and matches(row)]
+    if cancelled and not os.environ.get('FAKE_COPY_UNCANCELLABLE'):
+        if any(row.get('own') for row in cancelled):
+            del state['running']
+        if 'others' in state:
+            state['others'] = [row for row in state['others'] if row not in cancelled]
         save()
-    print(int(running))
+    print(len(cancelled))
 elif 'SELECT 1 FROM pg_database' in sql and state.get('exists_fails'):
     print('psql: error: connection refused', file=sys.stderr)
     raise SystemExit(2)
@@ -108,9 +161,12 @@ STATEMENT = 'CREATE DATABASE "cc_dev_tea" TEMPLATE "cc_dev_coffee"'
 ENTRY = {'size': 8_000_000, 'comment': None, 'sessions': 0}
 SIGNALS = (('INT', 130), ('TERM', 143), ('HUP', 129))
 NAME = 'Database name must use only letters, numbers, and underscores.\n'
-# How cancel_database_copy finds the CREATE DATABASE of cc_dev_tea in pg_stat_activity.
-CANCEL = ("SELECT count(pg_cancel_backend(pid)) FROM pg_stat_activity WHERE state = 'active' AND pid <> "
-          "pg_backend_pid() AND query ~* '^\\s*create\\s+database\\s' AND position('\"cc_dev_tea\"' in query) > 0")
+# The application_name a run gives its CREATE DATABASE (PGAPPNAME): its pid and 8 random hex digits.
+APPLICATION = re.compile(r'oasis-copy-[0-9]+-[0-9a-f]{8}')
+# How cancel_database_copy finds this run's CREATE DATABASE in pg_stat_activity: its application_name only.
+CANCEL = ("SELECT count(pg_cancel_backend(pid)) FROM pg_stat_activity WHERE application_name = '{}' AND state = "
+          "'active' AND pid <> pg_backend_pid()")
+OTHER = {'query': 'CREATE DATABASE "cc_dev_tea" TEMPLATE "cc_dev_milk"', 'application': 'oasis-copy-1-0badc0de'}
 
 
 class CopyFixture(trash.TrashFixture):
@@ -133,6 +189,18 @@ class CopyFixture(trash.TrashFixture):
         return subprocess.run([sys.executable, '-B', str(trash.CLI), '--project', str(root or self.root), *args],
                               cwd=root or self.root, env=self.env, capture_output=True, text=True, input='',
                               start_new_session=True, preexec_fn=entry)
+
+    def application(self):
+        """The application_name (PGAPPNAME of the exec) of the copy statement of the last run."""
+        [create] = [argv for argv in self.calls() if ' '.join(argv).endswith(STATEMENT)][-1:]
+        names = [arg.split('=', 1)[1] for arg in create[:create.index('sh')] if arg.startswith('PGAPPNAME=')]
+        self.assertEqual(len(names), 1, create)
+        self.assertRegex(names[0], APPLICATION.pattern + '$')
+        return names[0]
+
+    def assert_cancel(self, text):
+        """text is the cancel query of this run's own statement, matched on its application_name only."""
+        self.assertTrue(text.endswith(CANCEL.format(self.application())), text)
 
     def checks_after(self, statement):
         """The calls after the copy statement: the cancel and existence queries that decide what is left."""
@@ -159,7 +227,7 @@ class CopyFixture(trash.TrashFixture):
         """PostgreSQL ends the CREATE DATABASE nobody cancelled (FAKE_COPY_RUNS): the copy commits."""
         state = json.loads(self.state.read_text())
         if 'running' in state:
-            target, source = state.pop('running')
+            target, source = state.pop('running')[:2]
             state['databases'][target] = {**state['databases'][source], 'comment': None, 'sessions': 0}
             self.state.write_text(json.dumps(state, indent=1, sort_keys=True))
 
@@ -315,7 +383,7 @@ class CopyDatabaseTests(CopyFixture):
         self.assertEqual(self.snapshot(), before)
         self.assertEqual(self.filestores(), ['cc_dev_coffee'])
         cancel, exists = self.checks_after(STATEMENT)
-        self.assertTrue(cancel.endswith(CANCEL), cancel)
+        self.assert_cancel(cancel)
         self.assertIn("FROM pg_database WHERE datname = 'cc_dev_tea'", exists)
         self.assertEqual([text for text in self.mutations() if 'dropdb' in text], [])
 
@@ -333,7 +401,7 @@ class CopyDatabaseTests(CopyFixture):
             'Cannot copy cc_dev_coffee to cc_dev_tea; nothing changed.\n'))
         self.assertEqual(self.snapshot(), before)
         cancel, *rest = self.checks_after(STATEMENT)
-        self.assertTrue(cancel.endswith(CANCEL), cancel)
+        self.assert_cancel(cancel)
         self.assertIn("FROM pg_database WHERE datname = 'cc_dev_tea'", rest[-1])
 
     def test_a_failed_database_copy_that_was_created_anyway_drops_it(self):
@@ -349,7 +417,7 @@ class CopyDatabaseTests(CopyFixture):
         self.assertEqual(self.filestores(), ['cc_dev_coffee'])
         statement, cancel, terminate, drop = self.mutations()
         self.assertTrue(statement.endswith(STATEMENT), statement)
-        self.assertTrue(cancel.endswith(CANCEL), cancel)
+        self.assert_cancel(cancel)
         self.assertIn("datname = 'cc_dev_tea'", terminate)
         self.assertTrue(drop.endswith(' cc_dev_tea'), drop)
 
@@ -433,7 +501,7 @@ class CopyDatabaseTests(CopyFixture):
                 self.assertEqual(self.tree('cc_dev_coffee'), source)
                 statement, cancel, terminate, drop = self.mutations()
                 self.assertTrue(statement.endswith(STATEMENT), statement)
-                self.assertTrue(cancel.endswith(CANCEL), cancel)
+                self.assert_cancel(cancel)
                 self.assertIn("datname = 'cc_dev_tea'", terminate)
                 self.assertTrue(drop.endswith(' cc_dev_tea'), drop)
 
@@ -496,6 +564,7 @@ class CopyDatabaseTests(CopyFixture):
     def test_an_interruption_during_the_database_copy_cancels_the_statement_still_running(self):
         # The signal reaches the whole process group: the docker client stops first (exit 1), then copy-database
         # sees the signal; the statement still runs in PostgreSQL until it is cancelled.
+        applications = set()
         for name, code in SIGNALS:
             with self.subTest(signal=name):
                 if self.commands.exists():
@@ -515,7 +584,97 @@ class CopyDatabaseTests(CopyFixture):
                 self.assertTrue(statement.endswith(STATEMENT), statement)
                 self.assertEqual(len(cancels), 2, cancels)
                 for cancel in cancels:
-                    self.assertTrue(cancel.endswith(CANCEL), cancel)
+                    self.assert_cancel(cancel)
+                applications.add(self.application())
+        # Each run tags its statement with its own application_name.
+        self.assertEqual(len(applications), len(SIGNALS), applications)
+
+    def test_a_second_run_for_the_same_target_is_refused_while_the_first_copies(self):
+        # Review R1-001/R4-001: one copy per target at a time. The second run, with or without --confirm, is refused
+        # before any query and changes nothing; a copy to another target is not held by it.
+        self.seed({'cc_dev_coffee': {}})
+        store = self.filestore('cc_dev_coffee')
+        waits = self.root.parent / 'waits'
+        waits.mkdir()
+        first = subprocess.Popen(
+            [sys.executable, '-B', str(trash.CLI), '--project', str(self.root), 'copy-database', 'cc_dev_coffee',
+             'cc_dev_tea', '--confirm', 'cc_dev_tea'], cwd=self.root, env={**self.env, 'FAKE_COPY_WAITS': str(waits)},
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            start_new_session=True)
+        self.addCleanup(lambda: first.poll() is None and (first.kill(), first.communicate()))
+        self.addCleanup(lambda: (waits / 'release').touch())
+        for _ in range(400):
+            if (waits / 'started').exists() or first.poll() is not None:
+                break
+            time.sleep(0.05)
+        self.assertTrue((waits / 'started').exists(), 'the first copy did not start')
+        calls, before = self.calls(), self.snapshot()
+        for args in (('--confirm', 'cc_dev_tea'), ()):
+            with self.subTest(args=args):
+                result = self.cli('copy-database', 'cc_dev_coffee', 'cc_dev_tea', *args)
+                self.assertEqual((result.returncode, result.stdout, result.stderr),
+                                 (2, '', 'Another copy to cc_dev_tea is running; nothing changed.\n'))
+        self.assertEqual(self.calls(), calls)
+        self.assertEqual(self.snapshot(), before)
+        # The lock is a 0600 file of the checkout's runtime state directory (the one of server.json and menu.json).
+        [lock] = (Path(self.runtime.name) / f'oasis-{os.getuid()}').glob('*/copy-cc_dev_tea.lock')
+        self.assertEqual(lock.parent.name, hashlib.sha256(os.path.realpath(self.root).encode()).hexdigest()[:16])
+        self.assertEqual(stat.S_IMODE(lock.stat().st_mode), 0o600)
+        other = self.cli('copy-database', 'cc_dev_coffee', 'cc_dev_milk', '--confirm', 'cc_dev_milk')
+        self.assertEqual((other.returncode, other.stderr), (0, ''))
+        (waits / 'release').touch()
+        stdout, stderr = first.communicate(timeout=60)
+        self.assertEqual((first.returncode, stdout, stderr), (
+            0, self.plan('cc_dev_coffee', 'cc_dev_tea', filestore=store)
+            + 'Database copied: cc_dev_coffee -> cc_dev_tea\n', ''))
+        self.assertEqual(sorted(self.databases()), ['cc_dev_coffee', 'cc_dev_milk', 'cc_dev_tea'])
+        # Once it ended, the target is no longer held: the next run is refused only because it exists.
+        self.commands.unlink()
+        self.assert_refused(('cc_dev_coffee', 'cc_dev_tea', '--confirm', 'cc_dev_tea'),
+                            'Database already exists: cc_dev_tea\n')
+
+    def test_a_failed_database_copy_cancels_only_its_own_statement(self):
+        # Review R1-001/R4-001: a CREATE DATABASE of the same target that another session runs (another
+        # application_name) is not cancelled; this run's is.
+        self.seed({'cc_dev_coffee': {}, 'cc_dev_milk': {}})
+        state = json.loads(self.state.read_text())
+        state['others'] = [OTHER]
+        self.state.write_text(json.dumps(state))
+        store = self.filestore('cc_dev_coffee')
+        self.env['FAKE_COPY_RUNS'] = '1'
+        result = self.cli('copy-database', 'cc_dev_coffee', 'cc_dev_tea', '--confirm', 'cc_dev_tea')
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (
+            1, self.plan('cc_dev_coffee', 'cc_dev_tea', filestore=store),
+            'Cannot copy cc_dev_coffee to cc_dev_tea; nothing changed.\n'))
+        state = json.loads(self.state.read_text())
+        self.assertNotIn('running', state)
+        self.assertEqual(state['others'], [OTHER])
+        self.assertEqual(sorted(state['databases']), ['cc_dev_coffee', 'cc_dev_milk'])
+        *cancels, exists = self.checks_after(STATEMENT)
+        self.assertEqual(len(cancels), 2, cancels)
+        for cancel in cancels:
+            self.assert_cancel(cancel)
+        self.assertIn("FROM pg_database WHERE datname = 'cc_dev_tea'", exists)
+        self.assertEqual([text for text in self.mutations() if 'dropdb' in text], [])
+
+    def test_a_target_created_by_something_else_during_the_copy_is_left_as_it_is(self):
+        # Review R1-001/R4-001: PostgreSQL refuses the copy because the target exists (SQLSTATE 42P04): it is not this
+        # run's, so nothing is cancelled, dropped or removed.
+        self.seed({'cc_dev_coffee': {}})
+        store = self.filestore('cc_dev_coffee')
+        self.env['FAKE_TARGET_APPEARS'] = str(self.data / 'filestore')
+        result = self.cli('copy-database', 'cc_dev_coffee', 'cc_dev_tea', '--confirm', 'cc_dev_tea')
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (
+            1, self.plan('cc_dev_coffee', 'cc_dev_tea', filestore=store),
+            'ERROR:  42P04: database "cc_dev_tea" already exists\n'
+            'Cannot copy cc_dev_coffee to cc_dev_tea: cc_dev_tea was created by something else; this run changed '
+            'nothing.\n'))
+        self.assertEqual(self.databases(), {
+            'cc_dev_coffee': ENTRY, 'cc_dev_tea': {'size': 1, 'comment': 'someone else', 'sessions': 1}})
+        self.assertEqual(self.filestores(), ['cc_dev_coffee', 'cc_dev_tea'])
+        self.assertEqual(self.tree('cc_dev_tea'), [('zz', None)])
+        [statement] = self.mutations()
+        self.assertTrue(statement.endswith(STATEMENT), statement)
 
     def test_an_interruption_whose_database_copy_keeps_running_cannot_tell_and_names_drop_database(self):
         self.seed({'cc_dev_coffee': {}})
@@ -587,7 +746,8 @@ class CopyDatabaseTests(CopyFixture):
         result = self.cli('copy-database', '--help')
         self.assertEqual((result.returncode, result.stderr), (0, ''))
         self.assertTrue(result.stdout.startswith(usage), result.stdout)
-        for text in ('--confirm <target>', '--terminate', 'TEMPLATE', 'filestore', 'exit 3'):
+        for text in ('--confirm <target>', '--terminate', 'TEMPLATE', 'filestore', 'exit 3',
+                     'One copy into a target runs at a time', 'created by something else'):
             self.assertIn(text, result.stdout)
         self.assertEqual(self.calls(), [])
 

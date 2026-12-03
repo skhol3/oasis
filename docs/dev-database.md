@@ -209,27 +209,36 @@ Open sessions on the source refuse the copy after the plan (`Refusing to copy da
 `--terminate` is given: after the confirmation it closes the sessions open right before the copy. Stop the server
 that uses the source (`stop`) rather than closing its sessions under it.
 
-The database is copied first. When that fails, no target filestore was written. A failed `CREATE DATABASE` may still run
-in PostgreSQL (the docker client failed, not the statement): before it decides, it cancels the `CREATE DATABASE` still
-running for the target (`pg_cancel_backend`, matched on the statement text and the quoted target name) and waits up to
-10 seconds for it to end, then looks for the target: absent, it says `Cannot copy <source> to <target>; nothing
-changed.` (exit 1); present anyway, it drops it (`Cannot copy <source> to <target>; the new database <target> was
-dropped and nothing changed.`); when the statement does not end or the database service cannot be asked, it says `Cannot
-copy <source> to <target>: cannot tell whether <target> was created (list-databases shows it); if it was, move it to the
-trash with: <drop-database command>`. When the filestore copy fails, what it copied is removed and the new database is
-dropped (`Cannot copy <source> to <target>; the new database <target> was dropped and nothing changed.`, exit 1); when
-the partial filestore copy cannot be removed (`Cannot remove the partial filestore copy: <path>`), the last line says so
-(`... the new database <target> was dropped, but its filestore is left: remove it by hand.`); when the drop fails too,
-the message names the `drop-database` command that moves the copy (and what is left of its filestore) to the
-[trash](trash.md). An interruption (Ctrl-C, `TERM` or `HUP`) after the database copy starts waits for the running step,
-then removes the target filestore and drops the new database the same way (`Interrupted: <source> was not copied to
-<target>; the new database <target> was dropped and nothing changed.`, exit 130, 143 or 129). Ctrl-C stops the docker
+A run cancels and drops only what it started. One copy into a target runs at a time: the run holds an exclusive lock of
+the target (`copy-<target>.lock` in the checkout's private runtime directory, the one of the server record) from before
+the plan's checks to its end, and another run for the same target is refused before it reads anything (`Another copy
+to <target> is running; nothing changed.`, exit 2). Its `CREATE DATABASE` runs in a session with its own
+`application_name` (`oasis-copy-<pid>-<8 hex digits>`), so it cancels only that statement. When PostgreSQL refuses the
+copy because the target exists (SQLSTATE `42P04`: something else, such as `create-database`, created it after the
+plan's check), the target is not this run's and is left as it is with its filestore (`Cannot copy <source> to <target>:
+<target> was created by something else; this run changed nothing.`, exit 1).
+
+The database is copied first. When that fails (psql shows its error with the SQLSTATE), no target filestore was written.
+A failed `CREATE DATABASE` may still run in PostgreSQL (the docker client failed, not the statement): before it decides,
+it cancels this run's `CREATE DATABASE` still running (`pg_cancel_backend`, matched on the run's `application_name`) and
+waits up to 10 seconds for it to end, then looks for the target: absent, it says `Cannot copy <source> to <target>;
+nothing changed.` (exit 1); present anyway, it drops it (`Cannot copy <source> to <target>; the new database <target>
+was dropped and nothing changed.`); when the statement does not end or the database service cannot be asked, it says
+`Cannot copy <source> to <target>: cannot tell whether <target> was created (list-databases shows it); if it was, move
+it to the trash with: <drop-database command>`. When the filestore copy fails, what it copied is removed and the new
+database is dropped (`Cannot copy <source> to <target>; the new database <target> was dropped and nothing changed.`,
+exit 1); when the partial filestore copy cannot be removed (`Cannot remove the partial filestore copy: <path>`), the
+last line says so (`... the new database <target> was dropped, but its filestore is left: remove it by hand.`); when the
+drop fails too, the message names the `drop-database` command that moves the copy (and what is left of its filestore) to
+the [trash](trash.md). An interruption (Ctrl-C, `TERM` or `HUP`) after the database copy starts waits for the running
+step, then removes the target filestore and drops the new database the same way (`Interrupted: <source> was not copied
+to <target>; the new database <target> was dropped and nothing changed.`, exit 130, 143 or 129). Ctrl-C stops the docker
 client, not PostgreSQL, and the client may stop with a failure before copy-database sees the signal: an interruption
-during the database copy is checked like a failed one (the running `CREATE DATABASE` is cancelled first), keeping the
-`Interrupted:` wording and exit code; when the statement does not end, or the database service cannot be asked, it says
-`Interrupted: cannot tell whether <target> was created (list-databases shows it); if it was, move it to the trash with:
-<drop-database command>`. A signal the caller ignores on entry (a background job of a script) cannot be trapped by the
-shell: when it stops the docker client, the copy ends as a failed one (exit 1), with the same cancel and check. On
+during the database copy is checked like a failed one (this run's running `CREATE DATABASE` is cancelled first), keeping
+the `Interrupted:` wording and exit code; when the statement does not end, or the database service cannot be asked, it
+says `Interrupted: cannot tell whether <target> was created (list-databases shows it); if it was, move it to the trash
+with: <drop-database command>`. A signal the caller ignores on entry (a background job of a script) cannot be trapped by
+the shell: when it stops the docker client, the copy ends as a failed one (exit 1), with the same cancel and check. On
 success it prints `Database copied: <source> -> <target>`; `list-databases` lists the copy, and `drop-database` moves it
 to the trash like any other database of the checkout.
 

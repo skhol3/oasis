@@ -4,8 +4,10 @@
 # <data_dir>/filestore/<target> (tools/copy_database.py). The source is only read. A failed database copy leaves no
 # target filestore (the filestore is copied after it); a failed filestore copy removes what it copied and drops the
 # new database, and so does an interruption (INT, TERM, HUP) between the two (exit 130, 143, 129); a database copy
-# that fails or is interrupted first cancels the CREATE DATABASE PostgreSQL may still run, then drops the new
-# database when it exists anyway. Tier B in the
+# that fails or is interrupted first cancels this run's CREATE DATABASE PostgreSQL may still run, then drops the new
+# database when it exists anyway. A run cancels and drops only what it started: one copy into a target runs at a
+# time (a lock), its statement is tagged with its own application_name, and a target PostgreSQL says exists already
+# (SQLSTATE 42P04) was created by something else and is left as it is. Tier B in the
 # agent policy (tools/policy.py): it runs only with --confirm <target>; without it, after the plan, it refuses naming
 # the exact command and changes nothing.
 set -Eeuo pipefail
@@ -27,9 +29,12 @@ if [[ "${1:-}" == --help && $# -eq 1 ]]; then
   printf 'Without --confirm <target> it prints the plan and the exact command, and changes nothing.\n'
   printf 'A failed database copy leaves no target filestore; a failed filestore copy drops the new database\n'
   printf '(exit 1 both), and so does an interruption (Ctrl-C, TERM or HUP: exit 130, 143 or 129) after\n'
-  printf 'the database copy. When the database copy fails or is interrupted, the copy still running in\n'
-  printf 'PostgreSQL is cancelled first, and a new database that exists anyway is dropped. When a step\n'
-  printf 'cannot tell or undo what it left, the last line says what is left and how to remove it.\n'
+  printf "the database copy. When the database copy fails or is interrupted, this run's copy still\n"
+  printf 'running in PostgreSQL is cancelled first, and a new database that exists anyway is dropped. When\n'
+  printf 'a step cannot tell or undo what it left, the last line says what is left and how to remove it.\n'
+  printf 'One copy into a target runs at a time: another run for the same target exits 2 and changes\n'
+  printf 'nothing. A target created by something else while the copy starts (PostgreSQL: already\n'
+  printf 'exists) is left as it is (exit 1).\n'
   printf "The copy keeps the source's database.uuid, database.secret and web.base.url\n"
   printf "(Odoo's own duplicate renews them) and has no database comment. drop-database moves a copy to\n"
   printf 'the trash.\n'
@@ -89,6 +94,19 @@ trash_helper() {
 }
 copy_helper check "$PROJECT_ROOT" "$DEV_PREFIX" "$TEST_PREFIX" "${CHECKOUT_SLUG:-}" "${CHECKOUT_KIND:-}" \
   "${CHECKOUT_MAIN_ROOT:-}" "$source_database" "$target"
+# One copy into a target at a time: an exclusive lock of the target (copy_database.py lock-file, in the checkout's
+# runtime state directory) taken before anything is read and held for the whole run: the descriptor stays open until
+# the run ends (the processes it starts inherit it). Another run for the same target is refused here.
+lock=$(copy_helper lock-file "$PROJECT_ROOT" "$target")
+exec {lock_fd}>>"$lock"
+status=0
+copy_helper lock "$lock_fd" || status=$?
+if (( status == 3 )); then
+  printf 'Another copy to %s is running; nothing changed.\n' "$target" >&2
+  exit 2
+elif (( status != 0 )); then
+  exit "$status"
+fi
 wait_for_database >/dev/null
 if ! database_exists "$source_database"; then
   printf 'Database does not exist: %s\n' "$source_database" >&2
@@ -154,9 +172,10 @@ roll_back() {
   fi
 }
 # Says what a database copy that did not end as planned left, after <lead> (`Interrupted: <source> was not copied to
-# <target>` or `Cannot copy <source> to <target>`), from <found>: 0 the target exists (whatever has its name is this
-# copy's: it did not exist before, checked above), so its filestore is removed and it is dropped (roll_back); 3 it is
-# absent; anything else: whether it was created cannot be told, so the drop-database command is named.
+# <target>` or `Cannot copy <source> to <target>`), from <found>: 0 the target exists (it did not exist before,
+# checked above, no other run copies into it (the lock), and PostgreSQL did not say something else created it
+# (42P04): it is this copy's), so its filestore is removed and it is dropped (roll_back); 3 it is absent; anything
+# else: whether it was created cannot be told, so the drop-database command is named.
 report_left() {
   local lead=$1 found=$2 prefix=$3
   case $found in
@@ -180,21 +199,33 @@ interrupted() {
   exit "$1"
 }
 # The database copy (CREATE DATABASE). A signal during it only records its exit status: the docker client may stop on
-# it and fail before the trap runs, and PostgreSQL may still run the statement. Whenever the step fails or a signal
-# came, the statement still running for the target is cancelled (cancel_database_copy) before the target is looked
-# for; when it does not stop, nothing is concluded. A signal the caller ignored on entry (a background job of a
-# script) cannot be trapped: when it stops the docker client, the step is a failure (exit 1), checked the same way.
+# it and fail before the trap runs, and PostgreSQL may still run the statement. When PostgreSQL refused it because the
+# target exists (42P04, status 4), something else created the target after the check above: nothing is cancelled or
+# dropped. Whenever the step fails otherwise or a signal came, this run's statement still running (its application
+# name) is cancelled (cancel_database_copy) before the target is looked for; when it does not stop, nothing is
+# concluded. A signal the caller ignored on entry (a background job of a script) cannot be trapped: when it stops the
+# docker client, the step is a failure (exit 1), checked the same way.
+application=$(new_copy_application_name)
 signalled=
 trap 'signalled=${signalled:-130}' INT
 trap 'signalled=${signalled:-143}' TERM
 trap 'signalled=${signalled:-129}' HUP
 # The database first: when it cannot be copied, no target filestore exists yet.
 status=0
-copy_managed_database "$source_database" "$target" || status=$?
+copy_managed_database "$source_database" "$target" "$application" || status=$?
+if (( status == 4 )); then
+  trap '' INT TERM HUP
+  lead="Cannot copy $source_database to $target"
+  if [[ -n "$signalled" ]]; then
+    lead="Interrupted: $source_database was not copied to $target"
+  fi
+  printf '%s: %s was created by something else; this run changed nothing.\n' "$lead" "$target" >&2
+  exit "${signalled:-1}"
+fi
 if (( status != 0 )) || [[ -n "$signalled" ]]; then
   trap '' INT TERM HUP
   found=1
-  if cancel_database_copy "$source_database" "$target"; then
+  if cancel_database_copy "$application"; then
     found=$(target_found)
   fi
   if [[ -n "$signalled" ]]; then
