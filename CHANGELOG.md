@@ -21,7 +21,8 @@ names) may still change in a minor release; every such change is listed here und
   passes Odoo its code. Refused with exit 2 before Odoo starts, as `odoo-shell`: a database that is not a managed name
   of this checkout or does not exist, a module that is not installed (`Module <module> is not installed in <database>
   (state: <state>); install it with: ...install-module <module> <database>`) and a language that is not active
-  (`Language <lang> is not active in <database>; its active languages by ISO code (the .po file name): ...`). 19.0
+  (`Language <lang> is not active in <database>; its active languages by ISO code (the .po file name): ...`, then
+  `Activate it with: echo '<odoo-shell line>' | oasis --project <checkout> odoo-shell <database>`). 19.0
   runs Odoo's `i18n export`/`i18n import -w` subcommand, 15.0 its `--i18n-export`/`--i18n-import --i18n-overwrite`
   options (the new `translations_command` key of `tools/odoo_versions.py`). Both are Tier A rows of the policy table
   and have `--help`; [Module translations](docs/translations.md).
@@ -49,8 +50,10 @@ names) may still change in a minor release; every such change is listed here und
   target filestore (`Cannot copy <source> to <target>; nothing changed.`, exit 1); a failed filestore copy removes
   what it copied and drops the new database (`... the new database <target> was dropped and nothing changed.`, exit
   1), and so does an interruption (INT, TERM, HUP) after the database copy (`Interrupted: <source> was not copied to
-  <target>; ...`, exit 130, 143 or 129); an interruption during the database copy first cancels the `CREATE DATABASE`
-  still running in PostgreSQL and waits for it to end. When a partial filestore copy or the database cannot be
+  <target>; ...`, exit 130, 143 or 129); a database copy that fails or is interrupted (even when the docker client
+  stops with a failure before copy-database sees the signal) first cancels the `CREATE DATABASE` still running in
+  PostgreSQL for the target and waits for it to end, then drops the target when it was created anyway (`Cannot copy
+  <source> to <target>; the new database <target> was dropped and nothing changed.`). When a partial filestore copy or the database cannot be
   removed, or whether the database was created cannot be told, the last line says what is left and names
   `drop-database` when it applies. The copy keeps the source's `database.uuid`, `database.secret` and
   `web.base.url`, which Odoo's own duplicate regenerates (a copy used with live IAP or online-sync accounts shares
