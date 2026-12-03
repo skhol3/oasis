@@ -68,17 +68,17 @@ test("an abbreviation or `=` form of a Tier B option gets that option's row; one
     ["oasis --project /p trash empty --conf /p", "trash empty --confirm"],
     ["oasis --project /p trash empty --c /p", "trash empty --confirm"],
     ["oasis --project /p trash empty --confirm=/p", "trash empty --confirm"],
-    ["oasis --project /p stop --d", "stop --database"],
-    ["oasis --project /p stop --datab", "stop --database"],
-    ["oasis --project /p stop --database=x", "stop --database"],
+    ["oasis --project /p stop --p", "stop --postgres"],
+    ["oasis --project /p stop --postg", "stop --postgres"],
+    ["oasis --project /p stop --postgres=x", "stop --postgres"],
     ["oasis --project /p worktree-init feat feature/x --dry", "worktree-init"],
     ["oasis --project /p worktree-init feat feature/x --dry-run=1", "worktree-init"],
   ];
   for (const [command, operation] of cases) {
     assert.deepEqual(classifyBash(command).asks.map((ask) => ask.command), [operation], command);
   }
-  for (const command of ["oasis --project /p setup --ap", "oasis --project /p setup --apply=x", "oasis --project /p gc --ap",
-    "oasis --project /p stop"]) {
+  for (const command of ["oasis --project /p setup --ap", "oasis --project /p setup --apply=x",
+    "oasis --project /p prune-test-databases --ap", "oasis --project /p stop"]) {
     assert.deepEqual(classifyBash(command), { program: null, programs: [], asks: [] }, command);
   }
 });
@@ -537,10 +537,10 @@ test("the extension passes the session cwd, the home directory and a file check 
     /classifyBash\(command, \{\s+cwd: ctx\.cwd, home: effects\.home, exists: effects\.exists, settingFile: settingFiles\(effects, ctx\.cwd\),\s+\}\)/);
 });
 
-// S3 tiers: the ask commands (drop-database, stop --database, trash empty --confirm) through the entry
+// S3 tiers: the ask commands (drop-database, stop --postgres, trash empty --confirm) through the entry
 // points and the oasis tools, judged like the deny tier's commands.
 const DROP = (database: string | null) => ({ command: "drop-database", database });
-const STOP = { command: "stop --database" };
+const STOP = { command: "stop --postgres" };
 const PURGE = { command: "trash empty --confirm" };
 // An ask command with the project it targets: the entry point's --project, a tool script's
 // OASIS_PROJECT_ROOT (v0.21.0 S6: not ODOO19_PROJECT_ROOT); null when the text does not tell it.
@@ -560,12 +560,12 @@ test("classifyBash finds the ask commands through the entry points and their lau
     ["oasis --project /p drop-database \"$(cat name)\"", [AT(DROP(null), "/p")]],
     ["oasis --project /p drop-database", [AT(DROP(null), "/p")]],
     ["oasis --project /p drop-database --terminate", [AT(DROP(null), "/p")]],
-    ["oasis --project /p stop --database", [AT(STOP, "/p")]],
-    ["env A=1 python3 oasis --project /p stop --database", [AT(STOP, "/p")]],
+    ["oasis --project /p stop --postgres", [AT(STOP, "/p")]],
+    ["env A=1 python3 oasis --project /p stop --postgres", [AT(STOP, "/p")]],
     ["oasis --project /p trash empty --confirm /p", [AT(PURGE, "/p")]],
     ["oasis --project /p trash empty --older-than 0 --confirm /p", [AT(PURGE, "/p")]],
     ["sudo -u me oasis --project /p trash empty --confirm /p --older-than 3", [AT(PURGE, "/p")]],
-    ["oasis --project /p drop-database a_dev_x && oasis --project /p stop --database", [AT(DROP("a_dev_x"), "/p"), AT(STOP, "/p")]],
+    ["oasis --project /p drop-database a_dev_x && oasis --project /p stop --postgres", [AT(DROP("a_dev_x"), "/p"), AT(STOP, "/p")]],
   ];
   for (const [command, asks] of cases) {
     assert.deepEqual(classifyBash(command), { program: null, programs: [], asks }, command);
@@ -576,26 +576,26 @@ test("classifyBash names the project an ask command targets, as the entry point 
   const OTHER = "/work/other";
   const cases: [string, object[]][] = [
     ["oasis --project /work/other drop-database cc_dev_x", [AT(DROP("cc_dev_x"), OTHER)]],
-    ["oasis --project=/work/other stop --database", [AT(STOP, OTHER)]],
+    ["oasis --project=/work/other stop --postgres", [AT(STOP, OTHER)]],
     // argparse takes an unambiguous prefix of --project, and the last one given.
     ["oasis --proj /work/other trash empty --confirm /work/other", [AT(PURGE, OTHER)]],
     ["oasis --p=/work/other drop-database cc_dev_x", [AT(DROP("cc_dev_x"), OTHER)]],
-    ["oasis --project /work/shop --project /work/other stop --database", [AT(STOP, OTHER)]],
-    ["oasis --project /work/other/./addons/.. stop --database", [AT(STOP, OTHER)]],
-    ["oasis --project ~/shop stop --database", [AT(STOP, "/home/u/shop")]],
+    ["oasis --project /work/shop --project /work/other stop --postgres", [AT(STOP, OTHER)]],
+    ["oasis --project /work/other/./addons/.. stop --postgres", [AT(STOP, OTHER)]],
+    ["oasis --project ~/shop stop --postgres", [AT(STOP, "/home/u/shop")]],
     ["oasis --project $P drop-database cc_dev_x", [AT(DROP("cc_dev_x"), null)]],
-    ["oasis --project \"$(pwd)\" stop --database", [AT(STOP, null)]],
-    ["oasis --project=~/shop stop --database", [AT(STOP, null)]],
+    ["oasis --project \"$(pwd)\" stop --postgres", [AT(STOP, null)]],
+    ["oasis --project=~/shop stop --postgres", [AT(STOP, null)]],
     ["oasis --project", []],
-    ["oasis stop --database", [STOP]],
+    ["oasis stop --postgres", [STOP]],
     ["ODOO19_PROJECT_ROOT=/work/other ~/.agents/skills/oasis/tools/drop-database cc_dev_x", [DROP("cc_dev_x")]],
-    ["env OASIS_PROJECT_ROOT=/work/other ~/.agents/skills/oasis/tools/stop --database", [AT(STOP, OTHER)]],
+    ["env OASIS_PROJECT_ROOT=/work/other ~/.agents/skills/oasis/tools/stop --postgres", [AT(STOP, OTHER)]],
     ["OASIS_PROJECT_ROOT= ODOO19_PROJECT_ROOT=/work/other bash ~/.agents/skills/oasis/tools/trash empty --confirm /p",
       [PURGE]],
-    ["ODOO19_PROJECT_ROOT=/work/shop OASIS_PROJECT_ROOT=/work/other ~/.agents/skills/oasis/tools/stop --database",
+    ["ODOO19_PROJECT_ROOT=/work/shop OASIS_PROJECT_ROOT=/work/other ~/.agents/skills/oasis/tools/stop --postgres",
       [AT(STOP, OTHER)]],
-    ["OASIS_PROJECT_ROOT=\"$P\" ~/.agents/skills/oasis/tools/stop --database", [AT(STOP, null)]],
-    ["OASIS_PROJECT_ROOT=../other ~/.agents/skills/oasis/tools/stop --database", [AT(STOP, OTHER)]],
+    ["OASIS_PROJECT_ROOT=\"$P\" ~/.agents/skills/oasis/tools/stop --postgres", [AT(STOP, null)]],
+    ["OASIS_PROJECT_ROOT=../other ~/.agents/skills/oasis/tools/stop --postgres", [AT(STOP, OTHER)]],
     ["~/.agents/skills/oasis/tools/drop-database cc_dev_x", [DROP("cc_dev_x")]],
   ];
   for (const [command, asks] of cases) {
@@ -609,33 +609,33 @@ test("without --project an entry point targets the directory it runs in: the ses
   const OTHER = "/work/other";
   const cases: [string, object[]][] = [
     ["oasis drop-database cc_dev_x", [DROP("cc_dev_x")]],
-    ["oasis stop --database", [STOP]],
+    ["oasis stop --postgres", [STOP]],
     ["cd /work/shop && oasis trash empty --confirm /work/shop", [PURGE]],
     ["cd /work/other && oasis drop-database cc_dev_x", [AT(DROP("cc_dev_x"), OTHER)]],
-    ["cd ../other; oasis stop --database", [AT(STOP, OTHER)]],
+    ["cd ../other; oasis stop --postgres", [AT(STOP, OTHER)]],
     ["pushd /work/other && oasis trash empty --confirm /work/other", [AT(PURGE, OTHER)]],
-    ["cd addons && oasis stop --database", [AT(STOP, "/work/shop/addons")]],
-    ["cd && oasis stop --database", [AT(STOP, "/home/u")]],
-    ["cd $DIR && oasis stop --database", [AT(STOP, null)]],
-    ["cd - && oasis stop --database", [AT(STOP, null)]],
-    ["pushd /work/other; popd; oasis stop --database", [AT(STOP, null)]],
+    ["cd addons && oasis stop --postgres", [AT(STOP, "/work/shop/addons")]],
+    ["cd && oasis stop --postgres", [AT(STOP, "/home/u")]],
+    ["cd $DIR && oasis stop --postgres", [AT(STOP, null)]],
+    ["cd - && oasis stop --postgres", [AT(STOP, null)]],
+    ["pushd /work/other; popd; oasis stop --postgres", [AT(STOP, null)]],
     // Wrappers that change the directory of the command they run.
-    ["env -C /work/other oasis stop --database", [AT(STOP, OTHER)]],
-    ["env --chdir=/work/other oasis stop --database", [AT(STOP, OTHER)]],
-    ["env --chdir /work/other A=1 oasis stop --database", [AT(STOP, OTHER)]],
-    ["sudo -D /work/other oasis stop --database", [AT(STOP, OTHER)]],
-    ["sudo --chdir=/work/other oasis stop --database", [AT(STOP, OTHER)]],
-    ["env -C $D oasis stop --database", [AT(STOP, null)]],
+    ["env -C /work/other oasis stop --postgres", [AT(STOP, OTHER)]],
+    ["env --chdir=/work/other oasis stop --postgres", [AT(STOP, OTHER)]],
+    ["env --chdir /work/other A=1 oasis stop --postgres", [AT(STOP, OTHER)]],
+    ["sudo -D /work/other oasis stop --postgres", [AT(STOP, OTHER)]],
+    ["sudo --chdir=/work/other oasis stop --postgres", [AT(STOP, OTHER)]],
+    ["env -C $D oasis stop --postgres", [AT(STOP, null)]],
     // A shell command starts where the line is; a substitution on a line that changes directory is unknown.
-    ["cd /work/other && bash -c 'oasis stop --database'", [AT(STOP, OTHER)]],
-    ["bash -c 'cd /work/other && oasis stop --database'", [AT(STOP, OTHER)]],
-    ["cd /work/other && echo $(oasis stop --database)", [AT(STOP, null)]],
-    ["echo $(oasis stop --database)", [STOP]],
+    ["cd /work/other && bash -c 'oasis stop --postgres'", [AT(STOP, OTHER)]],
+    ["bash -c 'cd /work/other && oasis stop --postgres'", [AT(STOP, OTHER)]],
+    ["cd /work/other && echo $(oasis stop --postgres)", [AT(STOP, null)]],
+    ["echo $(oasis stop --postgres)", [STOP]],
     // --project still names the target, wherever the line runs.
-    ["cd /work/other && oasis --project /work/shop stop --database", [AT(STOP, "/work/shop")]],
-    ["env -C /work/shop oasis --project /work/other stop --database", [AT(STOP, OTHER)]],
+    ["cd /work/other && oasis --project /work/shop stop --postgres", [AT(STOP, "/work/shop")]],
+    ["env -C /work/shop oasis --project /work/other stop --postgres", [AT(STOP, OTHER)]],
     // A tool script reads its root variable, not the directory: unchanged.
-    ["cd /work/other && ~/.agents/skills/oasis/tools/stop --database", [STOP]],
+    ["cd /work/other && ~/.agents/skills/oasis/tools/stop --postgres", [STOP]],
   ];
   for (const [command, asks] of cases) {
     assert.deepEqual(classifyBash(command, at("/work/shop")), { program: null, programs: [], asks }, command);
@@ -646,49 +646,49 @@ test("a directory change the guard cannot follow makes the target of an entry po
   // L7 R1-guard-cd-variants: never the session's project after a change the text does not tell.
   const OTHER = "/work/other";
   const unknown: string[] = [
-    "builtin cd /work/other && oasis stop --database",
-    "command cd /work/other && oasis stop --database",
-    "command -p cd /work/other; oasis stop --database",
+    "builtin cd /work/other && oasis stop --postgres",
+    "command cd /work/other && oasis stop --postgres",
+    "command -p cd /work/other; oasis stop --postgres",
     // L10 R3-001: `--` ends the runner's options; the forms with it change the directory too.
-    "command -- cd /work/other && oasis stop --database",
-    "builtin -- cd /work/other && oasis stop --database",
-    "command -p -- cd /work/other; oasis stop --database",
-    "time -p cd /work/other && oasis stop --database",
-    "time -p -- cd /work/other && oasis stop --database",
-    "command -- popd; oasis stop --database",
+    "command -- cd /work/other && oasis stop --postgres",
+    "builtin -- cd /work/other && oasis stop --postgres",
+    "command -p -- cd /work/other; oasis stop --postgres",
+    "time -p cd /work/other && oasis stop --postgres",
+    "time -p -- cd /work/other && oasis stop --postgres",
+    "command -- popd; oasis stop --postgres",
     // Only command's own options look a program up: a later -v is cd's argument (a directory).
-    "command cd -- -v && oasis stop --database",
-    "command -- cd -- -V; oasis stop --database",
-    "builtin pushd /work/other && oasis stop --database",
-    "command popd; oasis stop --database",
-    "time cd /work/other && oasis stop --database",
-    "eval cd /work/other && oasis stop --database",
-    "eval \"cd /work/other\"; oasis stop --database",
-    "eval \"$GO\" && oasis stop --database",
-    "source ./go.sh && oasis stop --database",
-    ". ./go.sh; oasis stop --database",
-    "$CD /work/other && oasis stop --database",
-    "\"$(echo cd)\" /work/other && oasis stop --database",
-    "c? /work/other && oasis stop --database",
-    "if builtin cd /work/other; then oasis stop --database; fi",
-    "A=1 builtin cd /work/other && oasis stop --database",
+    "command cd -- -v && oasis stop --postgres",
+    "command -- cd -- -V; oasis stop --postgres",
+    "builtin pushd /work/other && oasis stop --postgres",
+    "command popd; oasis stop --postgres",
+    "time cd /work/other && oasis stop --postgres",
+    "eval cd /work/other && oasis stop --postgres",
+    "eval \"cd /work/other\"; oasis stop --postgres",
+    "eval \"$GO\" && oasis stop --postgres",
+    "source ./go.sh && oasis stop --postgres",
+    ". ./go.sh; oasis stop --postgres",
+    "$CD /work/other && oasis stop --postgres",
+    "\"$(echo cd)\" /work/other && oasis stop --postgres",
+    "c? /work/other && oasis stop --postgres",
+    "if builtin cd /work/other; then oasis stop --postgres; fi",
+    "A=1 builtin cd /work/other && oasis stop --postgres",
     // A substitution on a line with such a change does not know where it runs either.
-    "builtin cd /work/other && echo $(oasis stop --database)",
+    "builtin cd /work/other && echo $(oasis stop --postgres)",
   ];
   for (const command of unknown) {
     assert.deepEqual(classifyBash(command, at("/work/shop")), { program: null, programs: [], asks: [AT(STOP, null)] }, command);
   }
   // Unchanged: what the guard follows, what only looks a program up, and --project.
   const kept: [string, object[]][] = [
-    ["command -v oasis && oasis stop --database", [STOP]],
-    ["command -pv cd && oasis stop --database", [STOP]],
-    ["command -p -V cd; oasis stop --database", [STOP]],
-    ["[ -d addons ] && oasis stop --database", [STOP]],
-    ["[[ -d addons ]] && oasis stop --database", [STOP]],
-    ["echo cd /work/other && oasis stop --database", [STOP]],
-    ["eval \"cd /work/other && oasis stop --database\"", [AT(STOP, OTHER)]],
-    ["builtin cd /work/other && oasis --project /work/shop stop --database", [AT(STOP, "/work/shop")]],
-    ["eval cd /x; oasis --project /work/other stop --database", [AT(STOP, OTHER)]],
+    ["command -v oasis && oasis stop --postgres", [STOP]],
+    ["command -pv cd && oasis stop --postgres", [STOP]],
+    ["command -p -V cd; oasis stop --postgres", [STOP]],
+    ["[ -d addons ] && oasis stop --postgres", [STOP]],
+    ["[[ -d addons ]] && oasis stop --postgres", [STOP]],
+    ["echo cd /work/other && oasis stop --postgres", [STOP]],
+    ["eval \"cd /work/other && oasis stop --postgres\"", [AT(STOP, OTHER)]],
+    ["builtin cd /work/other && oasis --project /work/shop stop --postgres", [AT(STOP, "/work/shop")]],
+    ["eval cd /x; oasis --project /work/other stop --postgres", [AT(STOP, OTHER)]],
     ["cd /work/other && oasis drop-database cc_dev_x", [AT(DROP("cc_dev_x"), OTHER)]],
   ];
   for (const [command, asks] of kept) {
@@ -716,10 +716,10 @@ test("the entry point's --project abbreviations do not hide its command from eit
 test("classifyBash finds the ask commands through the oasis tool scripts, judged like the menu's", () => {
   const cases: [string, string, object[]][] = [
     ["/work/shop", "~/.agents/skills/oasis/tools/drop-database cc_dev_x", [DROP("cc_dev_x")]],
-    ["/work/shop", "bash ~/.agents/skills/oasis/tools/stop --database", [STOP]],
+    ["/work/shop", "bash ~/.agents/skills/oasis/tools/stop --postgres", [STOP]],
     ["/work/shop", "$HOME/.agents/skills/oasis/tools/trash empty --confirm /work/shop", [PURGE]],
     ["/work/shop", "cd ~/.agents/skills/oasis && tools/drop-database cc_dev_x", [DROP("cc_dev_x")]],
-    [BUNDLE, "./tools/stop --database", [STOP]],
+    [BUNDLE, "./tools/stop --postgres", [STOP]],
     [SOURCE, "bash tools/trash empty --confirm /work/shop", [PURGE]],
     [`${SOURCE}/tools`, "./drop-database cc_dev_x", [DROP("cc_dev_x")]],
   ];
@@ -727,17 +727,17 @@ test("classifyBash finds the ask commands through the oasis tool scripts, judged
     assert.deepEqual(classifyBash(command, at(cwd)), { program: null, programs: [], asks }, `${cwd}: ${command}`);
   }
   // Without the session context only the installed bundle's spelling counts, as for the menu.
-  assert.deepEqual(classifyBash("~/.agents/skills/oasis/tools/stop --database"), { program: null, programs: [], asks: [STOP] });
-  assert.deepEqual(classifyBash("./tools/stop --database"), { program: null, programs: [], asks: [] });
+  assert.deepEqual(classifyBash("~/.agents/skills/oasis/tools/stop --postgres"), { program: null, programs: [], asks: [STOP] });
+  assert.deepEqual(classifyBash("./tools/stop --postgres"), { program: null, programs: [], asks: [] });
 });
 
 test("classifyBash allows every other oasis command, help alone and unrelated scripts", () => {
   const allowed: [string, string][] = [
     ["/work/shop", "oasis --project /p test-module coffee"],
     ["/work/shop", "oasis --project /p verify-module coffee"],
-    ["/work/shop", "oasis --project /p gc"],
-    ["/work/shop", "oasis --project /p gc --apply"],
-    ["/work/shop", "oasis --project /p gc --apply --all-checkouts"],
+    ["/work/shop", "oasis --project /p prune-test-databases"],
+    ["/work/shop", "oasis --project /p prune-test-databases --apply"],
+    ["/work/shop", "oasis --project /p prune-test-databases --apply --all-checkouts"],
     ["/work/shop", "oasis --project /p trash empty"],
     ["/work/shop", "oasis --project /p trash empty --older-than 0"],
     ["/work/shop", "oasis --project /p stop"],
@@ -760,13 +760,13 @@ test("classifyBash allows every other oasis command, help alone and unrelated sc
     ["/work/shop", "oasis --project /p start --detach"],
     ["/work/shop", "oasis --project /p drop-database --help"],
     ["/work/shop", "oasis --project /p stop -h"],
-    ["/work/shop", "oasis --project /p gc --help 2>&1 | head"],
+    ["/work/shop", "oasis --project /p prune-test-databases --help 2>&1 | head"],
     ["/work/shop", "oasis --project /p test-module drop-database"],
-    ["/work/shop", "oasis --project /p model-info stop.database --field gc"],
+    ["/work/shop", "oasis --project /p model-info stop.database --field prune-test-databases"],
     ["/work/shop", "grep -n drop-database tools/drop-database"],
-    ["/work/shop", "cat ~/.agents/skills/oasis/tools/gc"],
+    ["/work/shop", "cat ~/.agents/skills/oasis/tools/prune-test-databases"],
     ["/work/shop", "git commit -m 'oasis drop-database cc_dev_x'"],
-    ["/work/shop", "tools/stop --database"],
+    ["/work/shop", "tools/stop --postgres"],
     ["/work/shop", "./tools/trash empty --confirm /p"],
     ["/work/shop", "docker compose stop db"],
     ["/work/shop", "~/.agents/skills/oasis/tools/drop-database --help"],
@@ -797,7 +797,7 @@ test("agents may run start and restart --print-command: neither tier blocks or a
 test("the deny tier is unchanged: classifyBash's program ignores the ask commands and still finds the denied ones", () => {
   for (const command of [
     "oasis --project /p drop-database cc_dev_x",
-    "oasis --project /p stop --database",
+    "oasis --project /p stop --postgres",
     "oasis --project /p trash empty --confirm /p",
     "~/.agents/skills/oasis/tools/drop-database cc_dev_x",
   ]) {
@@ -806,7 +806,7 @@ test("the deny tier is unchanged: classifyBash's program ignores the ask command
   }
   const denied: [string, string][] = [
     ["oasis --project /p drop-database cc_dev_x; psql -l", "psql"],
-    ["oasis --project /p menu && oasis --project /p stop --database", "menu"],
+    ["oasis --project /p menu && oasis --project /p stop --postgres", "menu"],
     ["dropdb x; oasis --project /p menu", "dropdb"],
     ["oasis --project /p trash empty --confirm /p | oasis --project /p menu", "menu"],
   ];
@@ -866,7 +866,7 @@ test("classifyBash finds bash writes to the setting files: redirection, tee, sed
     ["cd .. && echo x > oasis-workspace.toml", [workspace]],
     ["bash -c 'echo x > /work/shop/oasis-workspace.toml'", [workspace]],
     ["echo x > $ROOT/oasis-workspace.toml", [EDIT("$ROOT/oasis-workspace.toml")]],
-    ["oasis --project /p stop --database > ../oasis-workspace.toml", [AT(STOP, "/p"), workspace]],
+    ["oasis --project /p stop --postgres > ../oasis-workspace.toml", [AT(STOP, "/p"), workspace]],
   ];
   for (const [command, asks] of cases) {
     assert.deepEqual(classifyBash(command, guarded("/work/shop/addons")), { program: null, programs: [], asks }, command);
@@ -990,11 +990,34 @@ test("calling create-database's scripts directly asks like create-database", () 
     [{ command: "create-database", project: "/p" }]);
 });
 
-// v0.20.0 S13: setup-postgres runs and recreate-postgres-volume asks. v0.21.0 S7: their deprecated aliases are gone,
-// so no form of them asks (the entry point refuses them like any unknown command).
-test("setup-postgres runs and recreate-postgres-volume asks; the removed aliases are no oasis commands", () => {
+// v0.25.0 S9: module-status, setup-postgres and gc are module-state, start-postgres and prune-test-databases, and stop
+// --database is stop --postgres, with no alias: the new names get the old rows, and the old ones ask for nothing (the
+// entry point refuses an old command like any unknown one, and stop refuses --database like any unknown option).
+test("the renamed commands keep their rows and the old names ask for nothing (v0.25.0 S9)", () => {
   const cases: [string, string[]][] = [
+    ["oasis --project /p stop --postgres", ["stop --postgres"]],
+    ["~/.agents/skills/oasis/tools/stop --postgres", ["stop --postgres"]],
+    ["oasis --project /p start-postgres", []],
+    ["oasis --project /p module-state coffee cc_dev_x", []],
+    ["oasis --project /p prune-test-databases --apply --all-checkouts", []],
+    ["oasis --project /p stop --database", []],
+    ["~/.agents/skills/oasis/tools/stop --database", []],
     ["oasis --project /p setup-postgres", []],
+    ["oasis --project /p module-status coffee cc_dev_x", []],
+    ["oasis --project /p gc --apply", []],
+    ["~/.agents/skills/oasis/tools/gc --apply", []],
+  ];
+  for (const [command, asks] of cases) {
+    const { programs, asks: found } = classifyBash(command);
+    assert.deepEqual([programs, found.map((action) => action.command)], [[], asks], command);
+  }
+});
+
+// v0.20.0 S13: setup-postgres runs and recreate-postgres-volume asks. v0.21.0 S7: their deprecated aliases are gone,
+// so no form of them asks (the entry point refuses them like any unknown command). v0.25.0 S9: start-postgres.
+test("start-postgres runs and recreate-postgres-volume asks; the removed aliases are no oasis commands", () => {
+  const cases: [string, string[]][] = [
+    ["oasis --project /p start-postgres", []],
     ["oasis --project /p recreate-postgres-volume --confirm cc-shop", ["recreate-postgres-volume"]],
     ["~/.agents/skills/oasis/tools/recreate-postgres-volume", ["recreate-postgres-volume"]],
     ["oasis --project /p recreate-postgres-volume --help", []],
@@ -1064,7 +1087,7 @@ test("a Tier B command with a redirection still asks, also when the redirection 
     ["2>/dev/null oasis --project /p drop-database cc_dev_x", [AT(DROP("cc_dev_x"), "/p")]],
     ["oasis --project /p trash empty --confirm>log /p", [AT(PURGE, "/p")]],
     ["oasis --project /p trash empty --confirm /p 2>&1 | tail", [AT(PURGE, "/p")]],
-    ["oasis --project /p stop --database>/dev/null", [AT(STOP, "/p")]],
+    ["oasis --project /p stop --postgres>/dev/null", [AT(STOP, "/p")]],
     // A quoted `>` is an argument, not a redirection: the word after it stays one too.
     ["oasis --project /p trash empty \">\" --confirm /p", [AT(PURGE, "/p")]],
     ["oasis --project /p trash empty '2>' --confirm /p", [AT(PURGE, "/p")]],
@@ -1188,7 +1211,7 @@ test("Tier A forms with quoted variables that cannot be options run; anything un
     'oasis --project /p trash restore "cc_$x"',
     // trash restore takes the next word as the trash name whatever it is (VALUE_OPTIONS): it never selects empty.
     'oasis --project /p trash restore "$name"',
-    'oasis --project /p gc --apply "cc_$x"',
+    'oasis --project /p prune-test-databases --apply "cc_$x"',
     'oasis --project /p stop "cc_$x"',
     // Single quotes keep `$` literal.
     "oasis --project /p create-database --plan --answers '$f'",
@@ -1219,7 +1242,7 @@ test("Tier A forms with quoted variables that cannot be options run; anything un
     ["oasis --project /p create-database --plan --answers $(pick)", CREATE],
     // A substitution inside double quotes is not literal either (before, `"$(...)"` counted as a literal word).
     ['oasis --project /p trash empty "$(echo --confirm)" /p', [{ command: "trash empty --confirm", project: "/p" }]],
-    ["oasis --project /p stop \"`echo --database`\"", [{ command: "stop --database", project: "/p" }]],
+    ["oasis --project /p stop \"`echo --postgres`\"", [{ command: "stop --postgres", project: "/p" }]],
     ['oasis --project /p worktree-init f b --dry-run "$(x)"', [{ command: "worktree-init", project: "/p" }]],
     ['oasis --project /p create-database --plan --answers "$@"', CREATE],
     ['oasis --project /p create-database --plan --answers "${f:-x}"', CREATE],
@@ -1241,7 +1264,7 @@ test("Tier A forms with quoted variables that cannot be options run; anything un
     ['oasis --project /p adopt-database "cc15_$x"', [{ command: "adopt-database", project: "/p" }]],
     ['oasis --project /p trash empty --confirm /p --older-than "$d"', [{ command: "trash empty --confirm", project: "/p" }]],
     ['oasis --project /p trash empty "$x"', [{ command: "trash empty --confirm", project: "/p" }]],
-    ['oasis --project /p stop "$x"', [{ command: "stop --database", project: "/p" }]],
+    ['oasis --project /p stop "$x"', [{ command: "stop --postgres", project: "/p" }]],
     ['oasis --project /p worktree-init "$f" feature/x --dry-run', [{ command: "worktree-init", project: "/p" }]],
     ['oasis --project /p worktree-init "feat_$x" "feature/$x"', [{ command: "worktree-init", project: "/p" }]],
     ['python3 ~/.agents/skills/oasis/tools/dev_users.py /p coffee "cc_dev_$x" --dry-run', [{ command: "create-database" }]],
@@ -1335,7 +1358,7 @@ test("quoted variables relax only Tier A forms whose parser cannot read them as 
   const runs = [
     'oasis --project /p create-database --plan --answers "$f" library "cc_dev_$x"',
     'oasis --project /p create-database --dry-run --lang "$l" library cc_dev_x',
-    'oasis --project /p gc --apply --older-than "$d"',
+    'oasis --project /p prune-test-databases --apply --older-than "$d"',
     'oasis --project /p trash empty --older-than "$d"',
     'oasis --project /p worktree-init feat b --path "$p" --confirm="$c" --dry-run',
     'oasis --project /p stop "cc_$x"',
@@ -1345,7 +1368,7 @@ test("quoted variables relax only Tier A forms whose parser cannot read them as 
   }
   const CREATE = [{ command: "create-database", project: "/p" }];
   const TRASH = [{ command: "trash empty --confirm", project: "/p" }];
-  const STOP = [{ command: "stop --database", project: "/p" }];
+  const STOP = [{ command: "stop --postgres", project: "/p" }];
   const asks: [string, object[]][] = [
     ['oasis --project /p create-database "$(echo --)lang" --dry-run library cc_dev_x', CREATE],
     ['oasis --project /p create-database --lang "$x" "$y" --dry-run library cc_dev_x', CREATE],
@@ -1373,13 +1396,13 @@ test("quoted variables relax only Tier A forms whose parser cannot read them as 
 test("a brace expansion in an oasis command is not literal; { } groups and ${var} still work (S8 F4, verify)", () => {
   const CREATE = [{ command: "create-database", project: "/p" }];
   const TRASH = [{ command: "trash empty --confirm", project: "/p" }];
-  const STOP = [{ command: "stop --database", project: "/p" }];
+  const STOP = [{ command: "stop --postgres", project: "/p" }];
   const asks: [string, object[]][] = [
     ["oasis --project /p trash empty {--confirm,/p}", TRASH],
     ["oasis --project /p trash empty{,} --confirm /p", TRASH],
     ["oasis --project /p trash empty --conf{irm,} /p", TRASH],
-    ["oasis --project /p stop {--database,}", STOP],
-    ["oasis --project /p stop --data{base,} cc_dev_x", STOP],
+    ["oasis --project /p stop {--postgres,}", STOP],
+    ["oasis --project /p stop --post{gres,} cc_dev_x", STOP],
     ['oasis --project /p create-database --plan --answers "$f" {1..3}', CREATE],
     ['oasis --project /p create-database --plan --answers "$f" "cc_"{a,b}', CREATE],
     ["oasis --project /p create-database --dry-run library cc_dev_x{,}", CREATE],
@@ -1387,12 +1410,12 @@ test("a brace expansion in an oasis command is not literal; { } groups and ${var
     ["oasis --project /p worktree-init feat b --dry-run{,}", [{ command: "worktree-init", project: "/p" }]],
     ["oasis --project /p drop-database cc_dev_{a,b}", [{ command: "drop-database", database: null, project: "/p" }]],
     // Groups: a standalone `{` and a `}` in command position, also after a function's `()`.
-    ["{ oasis --project /p stop --database; }", STOP],
+    ["{ oasis --project /p stop --postgres; }", STOP],
     ["{ oasis --project /p trash empty --confirm /p;}", TRASH],
-    ["{\noasis --project /p stop --database\n}", STOP],
-    ["f() { oasis --project /p stop --database; }; f", STOP],
-    ["f(){ oasis --project /p stop --database; }", STOP],
-    ["true && { oasis --project /p stop --database; } >log", STOP],
+    ["{\noasis --project /p stop --postgres\n}", STOP],
+    ["f() { oasis --project /p stop --postgres; }; f", STOP],
+    ["f(){ oasis --project /p stop --postgres; }", STOP],
+    ["true && { oasis --project /p stop --postgres; } >log", STOP],
     // `${var}` unquoted is one non-literal word, as before.
     ["oasis --project /p stop ${DB}", STOP],
     ["oasis --project /p trash empty ${X}", TRASH],
@@ -1404,7 +1427,7 @@ test("a brace expansion in an oasis command is not literal; { } groups and ${var
   }
   const runs = [
     "{ oasis --project /p status; }",
-    "{ oasis --project /p gc --apply; }",
+    "{ oasis --project /p prune-test-databases --apply; }",
     'oasis --project /p create-database --plan --answers "${f}"',
     // Quoted braces are literal text.
     "oasis --project /p create-database --plan --answers '{a,b}'",
@@ -1416,8 +1439,8 @@ test("a brace expansion in an oasis command is not literal; { } groups and ${var
   // A command word with a brace expansion may be `cd` (`{cd,/work/other}` runs `cd /work/other`): the directory after
   // it is unknown, as after `$CD /work/other`.
   assert.deepEqual(
-    classifyBash("{cd,/work/other} && oasis stop --database", at("/work/shop")),
-    { program: null, programs: [], asks: [{ command: "stop --database", project: null }] },
+    classifyBash("{cd,/work/other} && oasis stop --postgres", at("/work/shop")),
+    { program: null, programs: [], asks: [{ command: "stop --postgres", project: null }] },
   );
   // The deny tier still sees programs in a group.
   assert.equal(classifyBash("{ psql -l; }").program, "psql");

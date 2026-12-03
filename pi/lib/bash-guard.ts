@@ -26,7 +26,7 @@ const MENU = "menu";
 // it is an oasis menu script (see menuScript). Without one, only the installed bundle's spelling
 // counts (MENU_SCRIPT).
 const MENU_NAMES = new Set([MENU, "actions.py"]);
-// The other oasis tool scripts, recognized like the menu's (see oasisScript): `stop`, `gc`, `setup`
+// The other oasis tool scripts, recognized like the menu's (see oasisScript): `stop`, `start`, `setup`
 // and `setup.py` are common names too.
 const SCRIPT_NAMES = new Set([...COMMANDS, "setup.py"]);
 // A managed database name as the tools accept it; anything else is not known from the text.

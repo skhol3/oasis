@@ -378,7 +378,7 @@ export default function oasisLayer(pi: ExtensionAPI) {
   // policy table (lib/policy.ts). Deny tier (C): direct odoo-bin/dropdb/psql bypass the core's database
   // guards (Odoo projects), and the user's interactive menu is denied in every session. Ask tier (B):
   // every Tier B row of the policy table (create-database, drop-database, adopt-database, copy-database,
-  // recreate-postgres-volume, stop --database, trash empty --confirm, worktree-init) runs after the user types the
+  // recreate-postgres-volume, stop --postgres, trash empty --confirm, worktree-init) runs after the user types the
   // name the row confirms or `yes` in a dialog, unless
   // [tooling].agent_destructive (read through config.py, never from a tool argument) says deny or
   // allow: the stricter of the session project's and the target project's (`--project`, or a tool
@@ -641,7 +641,7 @@ export default function oasisLayer(pi: ExtensionAPI) {
       database: Type.String({ description: "Managed database (dev or test prefix)" }),
     }),
     async execute(_id, params, signal, _onUpdate, ctx) {
-      return plain(ctx.cwd, ["module-status", params.module, params.database], signal);
+      return plain(ctx.cwd, ["module-state", params.module, params.database], signal);
     },
   });
 
