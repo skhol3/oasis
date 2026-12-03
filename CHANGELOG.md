@@ -9,6 +9,33 @@ names) may still change in a minor release; every such change is listed here und
 
 ## [Unreleased]
 
+### Added
+
+- `oasis --help` prints one line per command after the `Commands:` list, with what the command does; `oasis policy
+  --json` holds the same summaries in a new top-level `commands` object (`version` stays 1).
+
+### Fixed
+
+- The policy reasons of `test-module` and `verify-module` say that an explicit or configured test database is reset
+  and kept (only the default is a disposable database dropped afterwards), and `verify-module` no longer claims to
+  lint.
+- The Gentle Shell layer page lists every Tier B command (`create-database`, `adopt-database` and
+  `recreate-postgres-volume` were missing).
+
+### Removed
+
+- `./install.sh` no longer copies the CI workflow (`.github/`) into the install target; nothing installed reads it.
+- The plans of released versions under `odd/tasks/` (repository only; git keeps them) and the `odoo19` log
+  directory history in the `odoo-environment` project contract reference.
+
+### Changed
+
+- The README's contract-change history (v0.12.0 to v0.23.0) is now a short `## Contract changes` index: one line
+  per version, pointing to this changelog, and the v0.17.0 note about the `odoo19` name. What a project from an
+  earlier version runs (the v0.21.0 and v0.22.0 upgrade steps) moved to `docs/install.md` (*From an earlier
+  version*), and the README's agent contract names the commands of `CONFIRM` in `tools/policy.py` instead of the
+  removed `migrate`. The facts only the README held are added to their version's section below.
+
 ## [0.24.0] - 2026-12-03
 
 ### Added
@@ -208,7 +235,9 @@ names) may still change in a minor release; every such change is listed here und
 
 - `odoo-shell`'s usage line is `Usage: <entry point> <database> [--script <file.py>]` (was `Usage: <entry point>
   <database>`), and its arguments are checked before the Odoo runtime: a wrong argument now prints that usage line
-  (exit 2) also where the runtime would be refused. Contract change: see the README note of v0.23.0.
+  (exit 2) also where the runtime would be refused. Contract change: see the README note of v0.23.0. A project
+  needs no change; a script that compared the old usage line or the old key list below word for word compares the
+  new one.
 - The refusal of an unknown key in a series section ends its list with `development`: `Unknown key
   series."<v>".<key> in <file>; a workspace_version 3 series section may set: community, enterprise, environment,
   config, env_file, compose, requirements, addons_paths, db_service, dev_prefix, test_prefix, test_database, logs,
@@ -291,7 +320,9 @@ names) may still change in a minor release; every such change is listed here und
   `db_service`, `dev_prefix`, `test_prefix`, `logs`, `data_dir`; optional `requirements`, `test_database`,
   `lint_rcfile`, `series_exceptions`). No series lives at the top level, no path is derived from where a file is or
   defaulted, `{series}` is not replaced, and several sections without the checkout's series (no `odoo_version` in
-  `oasis-checkout.toml`, no module manifest of a configured series) are refused, naming `odoo_version`.
+  `oasis-checkout.toml`, no module manifest of a configured series) are refused, naming `odoo_version`. The top
+  level keeps only `workspace_version`, `[tooling]` with only `agent_destructive`, `[development]`, named
+  `[environments]` and the advisory tables.
 - `setup` converts a `workspace_version` 1 or 2 file to version 3: the plan shows the whole new file (`convert
   <file> from workspace_version <v> to workspace_version 3 ...`, JSON change kind `convert`), and `--apply` rewrites
   that file only, after checking that every series and named environment resolves as before. Nothing is moved; the
@@ -370,7 +401,9 @@ names) may still change in a minor release; every such change is listed here und
 
 - Contract change: `oasis bootstrap` and `oasis audit-dependencies`, their tool scripts and their policy rows
   `bootstrap` and `audit-dependencies`: each exits 2 with `ERROR: Unsupported oasis command: <name>`. Create and sync
-  the environment with your own tool; `doctor --environment` names what it is missing.
+  the environment with your own tool; `doctor --environment` names what it is missing. Instead of `bootstrap
+  --apply`, for example `uv venv --python <x.y> <environment>` and `uv pip install --python <environment>/bin/python
+  -r <community>/requirements.txt`, or `uv pip sync` of locks you keep.
 - Contract change: `setup --python`, `--config-dir` (a usage error) and the answer ids `python`, `python_ldap`,
   `requirement:<name>` and `requirements` (refused as unknown); `--answer environment=create` is refused (`Invalid
   answer create for environment: setup never creates an environment (v0.22.0); ...`). setup no longer creates an
@@ -378,14 +411,16 @@ names) may still change in a minor release; every such change is listed here und
   `lock.sha256` or the `.oasis-created` mark, proposes python-ldap or module requirement overrides, warns about the
   code's Python, sets `UV_LEGACY_TAR_BACKEND`, nor adopts a series folder, adds a section to, fills or writes a
   version 1 or 2 file or the machine file. Files that exist are left alone. Its JSON `changes` never hold `compile`
-  nor `environment`.
+  nor `environment`. A script that passed `--answer environment=create --python <x.y>` passes `--environment
+  <path>`.
 - Contract change: `doctor`'s `code_python` check (every `code_python` line) and `FAIL python=<found>
   expected=<version>`.
 - Contract change: `doctor --environment`'s lines `file:<path>` and `missing_file:<path>` of the requirement files
   and locks, `dependency_locks`, `virtualenv`, `virtualenv_prefix_mismatch`, `uv`, `package_compatibility`,
   `locked_environment` (with `locked_packages`, `missing_package`, `version_mismatch`, `missing_packages`,
   `version_mismatches`), `dependency_audit`, and `SKIP locked_environment=use_--full` and `SKIP
-  dependency_audit=use_--full`.
+  dependency_audit=use_--full`. A script that read those lines reads `environment_failures=<n>` and the new lines
+  (see Added).
 - `tools/locks.py`, `tools/known_problems.py`, `tools/code_python.py`, `tools/check_environment.py`,
   `tools/audit_dependencies.py`, `tools/environment_origin.py` and the `ldap_override` key of `tools/odoo_versions.py`.
 
@@ -436,11 +471,15 @@ names) may still change in a minor release; every such change is listed here und
   (run `doctor --environment [--quick|--full]`): their tool scripts, the `dev/scripts/check-environment` project
   wrapper, the entry point's command list and its *Deprecated aliases* help line, and their rows of the policy
   table and of the bash guard. Each old name exits 2 (`Unsupported oasis command: <name>`), like any unknown
-  command. `bootstrap --apply` runs its trailing `doctor --environment --full` through `tools/doctor`.
+  command. `bootstrap --apply` runs its trailing `doctor --environment --full` through `tools/doctor`. The
+  `oasis_check_environment` tool keeps its name and runs `doctor --environment`.
 - Contract change: the project wrapper templates (`project-wrappers/`: 13 commands plus `common.sh`,
   `check_environment.py` and `audit_dependencies.py`), which ran `~/.agents/skills/oasis/tools/<command>` without the
   entry point; the bundle no longer ships them. A project's existing copies in `dev/scripts/` keep working while the
   tool names exist: call `oasis --project <checkout> <command>` instead and delete the copies when convenient.
+  Each copy runs its tool (or the one in `OASIS_TOOLS_DIR`) for the project two levels above it, the bash guard
+  treats the copies as plain programs, as before, and `oasis --project <checkout> <command>` runs the same tool with
+  the same lines and exit codes, its usage line naming the entry point instead of the copy.
 - `install.sh` no longer installs the plans of released versions (`odd/`) nor the test suites (`tests/`,
   `pi/tests/`): nothing installed reads them. Run the suites from this repository; the bundle's
   `<install>/tests` (the removed `docs/verification.md`) is gone.
@@ -455,7 +494,9 @@ names) may still change in a minor release; every such change is listed here und
   environment's own interpreter compiles every `.py` file once, with a time limit that scales with the number
   of files. It reports the first file it cannot load, the lowest Python the code needs (best-effort) and the
   fix; a syntax error in the code is a WARN that does not blame the environment. Every doctor report gains a
-  `code_python` line.
+  `code_python` line: `PASS code_python=<x.y> files=<n>`, `FAIL code_python=<x.y> <file>:<line>: <message>; needs
+  Python <a.b> or newer (best-effort)`, `WARN code_python=syntax_error` for a file oasis's own Python rejects too,
+  or a `WARN` for a timeout or no answer; no `.pyc` is written.
 - `setup` warns in its plan when the code does not parse with the grammar of the Python of an environment it
   adopts or plans (best-effort; the adopted Python is not run). It also reports syntax errors in the code;
   neither blocks `--apply`.
@@ -464,10 +505,13 @@ names) may still change in a minor release; every such change is listed here und
 
 - Contract change: `start-database` is renamed `setup-postgres` and `recreate-database-volume` is renamed
   `recreate-postgres-volume`; the old names are deprecated aliases that print one stderr line naming the new
-  name. Next steps, doctor fixes, `status --json`, the menu, the policy and the docs use the new names.
+  name. Next steps, doctor fixes, `status --json`, the menu, the policy and the docs use the new names. The
+  aliases keep the output, exit codes, tier and `--confirm` of the new names after the stderr line `WARNING: <old>
+  is a deprecated alias of <new>: run <new> instead.`
 - Contract change: `start` and `restart` check that each database Odoo would open exists (`-d`, else `odoo.conf`'s
   `db_name` list) and refuse a missing one with exit 2, naming `create-database --plan`, before Odoo starts or
-  the running server is stopped.
+  the running server is stopped. Odoo's database manager (`/web/database/manager`) and its selector stay
+  available when `start` runs without a database, by choice: a database created there is outside oasis.
 - Contract change: `init-dev-database` no longer writes `<database>.logins` and never asks the administrator's
   password: the administrator keeps Odoo's default password (`admin`), or `ODOO_ADMIN_PASSWORD` of the env file
   when it sets a non-empty one (read as `ODOO_DB_PASSWORD` is; a value with compose interpolation or a
@@ -483,7 +527,11 @@ names) may still change in a minor release; every such change is listed here und
   `--confirm` command; it creates test databases too and takes `--lang` and `--country`. `install-module`
   refuses a missing database (exit 2, naming the plan) and has no `--confirm` or `--dry-run`; `update-module`
   and `odoo-shell` name the same plan. The bash guard asks for `init-dev-database`; the menu passes `--confirm`;
-  `status --json` `next` and `setup`'s next steps name the plan instead of a `<dev_prefix>manual` name.
+  `status --json` `next` and `setup`'s next steps name the plan instead of a `<dev_prefix>manual` name. The plan
+  recommends the language `en_US` and takes `none` or a code for the country, a test database is named
+  `<test_prefix>[<slug>_]<suffix>`, `oasis init-dev-database` exits 2 (`Unsupported oasis command`), `install-module`
+  refuses with `Database <name> does not exist; create it with: oasis --project <checkout> create-database --plan`,
+  and `test-module` and `verify-module` (`--reuse`, `[tooling].test_database`) are unchanged.
 - Contract change: `bootstrap --apply` exits with the result of its own work, the locks and the sync: 0 once
   they succeeded, also when its trailing `doctor --environment --full` fails outside the sync (before, exit 1, for
   example with PostgreSQL not running yet). The doctor's lines are printed as they are, then `sync=succeeded`,
@@ -502,7 +550,8 @@ names) may still change in a minor release; every such change is listed here und
   environment=create`, `--environment <dir>` or `--python <x.y>`, which answers both. The JSON question
   `environment` has the flag `--answer environment=create | --environment <dir>`, and an answer by `--python` or
   `--answer python=<x.y>` has the origin `from --python` or `from --answer python` (before: `recommended (no
-  terminal)`). On a terminal the questions are asked as before.
+  terminal)`). On a terminal the questions are asked as before. A script or agent that ran `setup --apply`
+  without a terminal adds `--answer environment=create --python <x.y>`, the recommended answers its plan lists.
 - `setup`: a new series section whose `[tooling]` environment is an adopted one (no `.oasis-created` mark) gets an
   environment named after the project, `<name><major>` like its prefixes, in that environment's folder when it is
   in the workspace directory, else in the workspace's; before, `<that environment>-<x.y>`, named after what may be
@@ -585,7 +634,9 @@ names) may still change in a minor release; every such change is listed here und
   Shell tools and `/odoo19` are removed (only `oasis`, `oasis_*` and `/oasis` remain). The project wrapper
   templates call `~/.agents/skills/oasis/tools`; `doctor` FAILs `project_wrappers=old_install_dir` for a
   project wrapper that still calls the old directory and names the edit. Update a project: replace
-  `.agents/skills/odoo19/` with `.agents/skills/oasis/` in its `dev/scripts` wrappers.
+  `.agents/skills/odoo19/` with `.agents/skills/oasis/` in its `dev/scripts` wrappers. `./install.sh` moves the
+  `~/.agents/skills/odoo19` install only when it holds `.oasis-install.json`; anything else there is left and
+  named in a warning.
 - Skills per series (contract change): the six skills are named `odoo-<topic>` (`odoo-backend`,
   `odoo-environment`, `odoo-module-lifecycle`, `odoo-security`, `odoo-testing`, `odoo-views-frontend`). Each
   SKILL.md is common to every series and points to `references/15.0.md` and `references/19.0.md` for what
@@ -673,7 +724,8 @@ names) may still change in a minor release; every such change is listed here und
   stays as a deprecated alias with the same lines, exit codes and usage line through `oasis`, `odoo19`,
   the project wrappers and the tool script (S5). `doctor`'s usage line names `--environment`. setup,
   bootstrap and migrate stay three commands (no alias would behave identically): docs/setup.md says which
-  one to run when.
+  one to run when. The help of `oasis`, `doctor --help` and the policy table (both Tier A) say so, and the
+  `oasis_check_environment` tool runs `doctor --environment`.
 - `oasis setup` in a clone at `<project>/code/<repo>` or `<project>/codigo/<repo>` puts a new workspace in
   `<project>` (the new question `workspace`; its recommended answer applies without a terminal);
   `--workspace <clone>` keeps the old default.

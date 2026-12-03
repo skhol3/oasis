@@ -47,7 +47,7 @@ LEGACY_MENTIONS = {'README.md', 'docs/bash-guard.md', 'docs/install.md'}
 ODOO19_KEPT = re.compile(r'\.odoo19-agent|logs/odoo19|logs>/odoo19')
 ODOO19_MENTIONS = {'AGENTS.md', 'README.md', 'docs/bash-guard.md', 'docs/gentle-shell-layer.md', 'docs/install.md'}
 # Repository-only paths: install.sh does not install them, so no installed document may link to them.
-NOT_INSTALLED = ('AGENTS.md', '.gitignore', 'install.sh', 'odd', 'tests', 'pi/tests')
+NOT_INSTALLED = ('AGENTS.md', '.gitignore', 'install.sh', 'odd', 'tests', 'pi/tests', '.github')
 
 
 def documents(root):

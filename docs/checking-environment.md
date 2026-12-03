@@ -55,7 +55,7 @@ is the environment check above and the [missing dependencies](#missing-dependenc
   lines and `tools/code_python.py`), its `FAIL python=<found> expected=<version>` (any version passes), and the
   `machine:<machine file>` origin of the `*_from` lines.
 - The commands `oasis bootstrap` and `oasis audit-dependencies`, which exit 2 with `ERROR: Unsupported oasis
-  command: <name>` like any unknown command (the [README](../README.md) contract note of v0.22.0 says what to run
+  command: <name>` like any unknown command (the [changelog](../CHANGELOG.md) of 0.22.0 says what to run
   instead), and `tools/locks.py`, `tools/check_environment.py`, `tools/audit_dependencies.py`,
   `tools/known_problems.py` and `tools/environment_origin.py`.
 
