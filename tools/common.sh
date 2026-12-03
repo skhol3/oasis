@@ -531,7 +531,36 @@ copy_managed_database() {
   require_managed_database_name "$source" || return $?
   require_working_database_name "$target" || return $?
   wait_for_database >/dev/null || return $?
-  database_psql -v ON_ERROR_STOP=1 -qc "CREATE DATABASE \"$target\" TEMPLATE \"$source\"" >/dev/null
+  database_psql -v ON_ERROR_STOP=1 -qc "$(database_copy_statement "$source" "$target")" >/dev/null
+}
+
+# The statement copy_managed_database sends, as pg_stat_activity.query shows it while it runs.
+database_copy_statement() {
+  printf 'CREATE DATABASE "%s" TEMPLATE "%s"' "$2" "$1"
+}
+
+# copy-database interrupted during copy_managed_database: Ctrl-C (or TERM, HUP) stops the docker CLI, not psql in the
+# container, so the statement may still run and commit later. Cancels every backend running it (pg_cancel_backend)
+# and polls until none runs, at most OASIS_COPY_CANCEL_TIMEOUT seconds (10; the tests set it). 0 when none runs; 1
+# when one still runs at the end or a query fails: whether the database was created cannot be told yet.
+cancel_database_copy() {
+  local source=$1 target=$2 timeout=10 configured running attempt
+  require_managed_database_name "$source" || return $?
+  require_working_database_name "$target" || return $?
+  configured=$(oasis_variable COPY_CANCEL_TIMEOUT)
+  if [[ "$configured" =~ ^[0-9]+$ ]]; then
+    timeout=$configured
+  fi
+  for (( attempt = 0; ; attempt++ )); do
+    running=$(database_psql -Atqc "SELECT count(pg_cancel_backend(pid)) FROM pg_stat_activity WHERE query = '$(database_copy_statement "$source" "$target")' AND state = 'active' AND pid <> pg_backend_pid()") || return 1
+    if [[ "$running" == 0 ]]; then
+      return 0
+    fi
+    if (( attempt >= timeout * 5 )); then
+      return 1
+    fi
+    sleep 0.2
+  done
 }
 
 # Closes the sessions of the database copy-database just created and drops it, when its filestore could not be

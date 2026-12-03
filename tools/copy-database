@@ -3,7 +3,8 @@
 # CREATE DATABASE <target> TEMPLATE <source> (common.sh copy_managed_database), then <data_dir>/filestore/<source> to
 # <data_dir>/filestore/<target> (tools/copy_database.py). The source is only read. A failed database copy leaves no
 # target filestore (the filestore is copied after it); a failed filestore copy removes what it copied and drops the
-# new database, and so does an interruption (INT, TERM, HUP) between the two (exit 130, 143, 129). Tier B in the
+# new database, and so does an interruption (INT, TERM, HUP) between the two (exit 130, 143, 129); an interruption
+# during the database copy first cancels the CREATE DATABASE PostgreSQL may still run. Tier B in the
 # agent policy (tools/policy.py): it runs only with --confirm <target>; without it, after the plan, it refuses naming
 # the exact command and changes nothing.
 set -Eeuo pipefail
@@ -25,7 +26,9 @@ if [[ "${1:-}" == --help && $# -eq 1 ]]; then
   printf 'Without --confirm <target> it prints the plan and the exact command, and changes nothing.\n'
   printf 'A failed database copy leaves no target filestore; a failed filestore copy drops the new database\n'
   printf '(exit 1 both), and so does an interruption (Ctrl-C, TERM or HUP: exit 130, 143 or 129) after\n'
-  printf "the database copy. The copy keeps the source's database.uuid, database.secret and web.base.url\n"
+  printf 'the database copy; during it, the copy still running in PostgreSQL is cancelled first. When a\n'
+  printf 'step cannot tell or undo what it left, the last line says what is left and how to remove it.\n'
+  printf "The copy keeps the source's database.uuid, database.secret and web.base.url\n"
   printf "(Odoo's own duplicate renews them) and has no database comment. drop-database moves a copy to\n"
   printf 'the trash.\n'
   exit 0
@@ -120,38 +123,57 @@ if "$terminate"; then
   # A client may connect after the plan: --terminate closes the sessions open right before the copy.
   terminate_managed_database_sessions "$source_database"
 fi
-# Removes what the copy left (the target filestore when $2 is true, then the new database) and says so after <lead>;
-# when the drop fails, it names the drop-database command that moves the new database to the trash.
+# Removes what the copy left and says so after <lead>: <filestore> is `remove` (the target filestore may exist: it is
+# removed first), `removed` (none is left) or `left` (a partial target filestore could not be removed); then the new
+# database is dropped. When the drop fails, it names the drop-database command that moves the new database (and its
+# filestore) to the trash.
 roll_back() {
-  local lead=$1 remove=$2 removed=true
-  if "$remove" && ! copy_helper remove-filestore "$target"; then removed=false; fi
+  local lead=$1 filestore=$2 drop
+  if [[ "$filestore" == remove ]]; then
+    filestore=removed
+    copy_helper remove-filestore "$target" || filestore=left
+  fi
   if drop_copied_database "$target"; then
-    if "$removed"; then
+    if [[ "$filestore" == removed ]]; then
       printf '%s; the new database %s was dropped and nothing changed.\n' "$lead" "$target" >&2
     else
       printf '%s; the new database %s was dropped, but its filestore is left: remove it by hand.\n' \
         "$lead" "$target" >&2
     fi
-  else
+    return
+  fi
+  drop=$(confirm_command drop-database "$target" --confirm "$target")
+  if [[ "$filestore" == removed ]]; then
     printf '%s; the new database %s is left without its filestore: move it to the trash with: %s\n' \
-      "$lead" "$target" "$(confirm_command drop-database "$target" --confirm "$target")" >&2
+      "$lead" "$target" "$drop" >&2
+  else
+    printf '%s; the new database %s is left with part of its filestore: move both to the trash with: %s\n' \
+      "$lead" "$target" "$drop" >&2
   fi
 }
 # An interruption (INT, TERM, HUP) between CREATE DATABASE and the end of the filestore copy: the trap runs once the
 # running step returns; when the new database exists, its filestore is removed and it is dropped, as after a failed
-# filestore copy. The target did not exist before (checked above), so whatever has its name is this copy's.
+# filestore copy. The target did not exist before (checked above), so whatever has its name is this copy's. During the
+# database copy, the statement may still run in PostgreSQL: it is cancelled before the target is looked for, and when
+# it does not stop, nothing is concluded. database_exists exits 1 when its query fails and returns 1 when the target
+# is absent (mapped to 3 here).
 interrupted() {
   trap '' INT TERM HUP
   local lead="Interrupted: $source_database was not copied to $target" found=0
-  ( database_exists "$target" || exit 3 ) || found=$?
+  if [[ "$step" == database ]] && ! cancel_database_copy "$source_database" "$target"; then
+    found=1
+  else
+    ( database_exists "$target" || exit 3 ) || found=$?
+  fi
   case $found in
-    0) roll_back "$lead" true ;;
+    0) roll_back "$lead" remove ;;
     3) printf '%s; nothing changed.\n' "$lead" >&2 ;;
     *) printf 'Interrupted: cannot tell whether %s was created (list-databases shows it); if it was, move it to the trash with: %s\n' \
          "$target" "$(confirm_command drop-database "$target" --confirm "$target")" >&2 ;;
   esac
   exit "$1"
 }
+step=database
 trap 'interrupted 130' INT
 trap 'interrupted 143' TERM
 trap 'interrupted 129' HUP
@@ -161,10 +183,18 @@ if ! copy_managed_database "$source_database" "$target"; then
   printf 'Cannot copy %s to %s; nothing changed.\n' "$source_database" "$target" >&2
   exit 1
 fi
-# A failed filestore copy removes what it copied itself (tools/copy_database.py).
-if ! copy_helper copy-filestore "$source_database" "$target"; then
+step=filestore
+# A failed filestore copy removes what it copied itself (exit 1), or says it could not (exit 3,
+# tools/copy_database.py).
+status=0
+copy_helper copy-filestore "$source_database" "$target" || status=$?
+if (( status != 0 )); then
   trap '' INT TERM HUP
-  roll_back "Cannot copy $source_database to $target" false
+  if (( status == 3 )); then
+    roll_back "Cannot copy $source_database to $target" left
+  else
+    roll_back "Cannot copy $source_database to $target" removed
+  fi
   exit 1
 fi
 trap - INT TERM HUP

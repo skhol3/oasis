@@ -49,7 +49,10 @@ names) may still change in a minor release; every such change is listed here und
   target filestore (`Cannot copy <source> to <target>; nothing changed.`, exit 1); a failed filestore copy removes
   what it copied and drops the new database (`... the new database <target> was dropped and nothing changed.`, exit
   1), and so does an interruption (INT, TERM, HUP) after the database copy (`Interrupted: <source> was not copied to
-  <target>; ...`, exit 130, 143 or 129). The copy keeps the source's `database.uuid`, `database.secret` and
+  <target>; ...`, exit 130, 143 or 129); an interruption during the database copy first cancels the `CREATE DATABASE`
+  still running in PostgreSQL and waits for it to end. When a partial filestore copy or the database cannot be
+  removed, or whether the database was created cannot be told, the last line says what is left and names
+  `drop-database` when it applies. The copy keeps the source's `database.uuid`, `database.secret` and
   `web.base.url`, which Odoo's own duplicate regenerates (a copy used with live IAP or online-sync accounts shares
   them), and has no database comment ([Copying a database with its
   filestore](docs/dev-database.md#copying-a-database-with-its-filestore)).
