@@ -78,6 +78,7 @@ From `COMMANDS` in the entry point. Every file is under `tools/`.
 | | `create-database` | `create-database`; `--plan`: `database_plan.py`; creation: `dev_users.py`, `dev_users_runtime.py` (inside Odoo's Python) |
 | | `drop-database` | `drop-database`, `trash.py` |
 | | `adopt-database` (v0.23.0) | `adopt-database`, `adopt_database.py` (the new name; loads `trash.py`, `gc.py`, `config.py`), `trash.py` (the filestore move) |
+| | `copy-database` (v0.24.0) | `copy-database`, `copy_database.py` (the ownership check and the filestore copy; loads `adopt_database.py`, `trash.py`), `common.sh` (`CREATE DATABASE ... TEMPLATE`) |
 | | `list-databases` | `list-databases` (`common.sh` queries) |
 | Server | `start` | `start`, `server_args.sh`, `compact.sh`, `runtime_state.py` |
 | | `restart` | `restart`, `server_args.sh`, `runtime_state.py`, then `start --detach` |
@@ -111,11 +112,11 @@ grep on the v0.21.0 tree, then corrected for the files v0.22.0 removed and added
 | Module | Owns | Users |
 | --- | --- | --- |
 | `config.py` | The configuration: TOML files, series, checkout identity, git reading, missing-configuration messages | 16: the entry point, `common.sh`, `pi/extensions/oasis.ts` and 13 Python tools |
-| `common.sh` | The shell runtime: config assignments, runtime checks, database name guards, psql in the service, disposable databases, `confirm_command` | 23: 21 command scripts, `environment_checks.sh`, `test_temp.py` |
+| `common.sh` | The shell runtime: config assignments, runtime checks, database name guards, psql in the service, disposable databases, `confirm_command` | 24: 22 command scripts, `environment_checks.sh`, `test_temp.py` |
 | `runtime_state.py` | Server records, port probes, run locks, the compose lock, the menu's last action | 10: `common.sh`, `start`, `restart`, `stop`, `actions.py`, `doctor.py`, `gc.py`, `status_json.py`, `test_temp.py`, `pi/extensions/oasis.ts` |
 | `odoo_addons_path.py` | The Odoo command-line options (`-c`, `--addons-path`, `--data-dir`) and odoo.conf reading | 6: `common.sh`, `server_args.sh`, `actions.py`, `dev_users.py`, `doctor.py`, `setup.py` |
 | `db_account.py` | The database account in `.env` and odoo.conf, the probe, the compose project | 6: `common.sh`, `environment_checks.sh`, `recreate-postgres-volume`, `dev_users.py`, `doctor.py`, `setup.py` |
-| `trash.py` | Moving databases and filestores to the trash and back (and an adopted database's filestore) | 7: `drop-database`, `adopt-database`, `adopt_database.py`, `gc`, `trash`, `common.sh`, `status_json.py` |
+| `trash.py` | Moving databases and filestores to the trash and back (and an adopted database's filestore) | 8: `drop-database`, `adopt-database`, `adopt_database.py`, `copy-database`, `gc`, `trash`, `common.sh`, `status_json.py` |
 | `test_temp.py` | Disposable test databases and their cleanup | 4: `test-module`, `verify-module`, `gc.py`, `trash.py` |
 | `odoo_versions.py` | What each Odoo series supports (options, Python, capabilities) | 8 direct: `config.py`, `install-module`, `test-module`, `server_args.sh`, `translations.sh`, `environment_checks.sh`, `recipe_evals.py`, `render_recipes.py` (the rest through `config.versions()`) |
 | `siblings.py` | Loading a helper next to it by path (for `python3 -I`) | 13 Python tools |

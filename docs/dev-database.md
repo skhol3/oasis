@@ -168,6 +168,53 @@ that moves it back); when the rename happened, `Interrupted after the rename: <o
 filestore.` The rename keeps the database's comment. On success it prints `Database adopted: <old> -> <new>`;
 `list-databases` lists it from then on.
 
+## Copying a database with its filestore
+
+```bash
+~/.agents/skills/oasis/oasis --project /absolute/project copy-database <source> <target> [--terminate] --confirm <target>
+```
+
+Since v0.24.0, `copy-database` copies a database of this checkout into a new database of this checkout, with its
+filestore: PostgreSQL copies the database (`CREATE DATABASE <target> TEMPLATE <source>`), then oasis copies
+`<data_dir>/filestore/<source>` to `<data_dir>/filestore/<target>`. The source is only read. It is Tier B in the
+[agent contract](agent-contract.md): without `--confirm <target>` (the new name, exactly) it prints the plan, changes
+nothing, exits 2 and names the exact command:
+
+```text
+source=cc_dev_shop
+size=7.6MB
+sessions=0
+filestore=/srv/project/data/filestore/cc_dev_shop
+target=cc_dev_shop_before_upgrade
+ERROR: copy-database copies cc_dev_shop and its filestore into the new database cc_dev_shop_before_upgrade (Tier B: it needs explicit confirmation); nothing changed. Run: oasis --project /srv/project copy-database cc_dev_shop cc_dev_shop_before_upgrade --confirm cc_dev_shop_before_upgrade
+```
+
+`filestore=none` means the source has no filestore (or the series sets no `data_dir`): only the database is copied.
+Every refusal below exits 2 and changes nothing:
+
+- The source must be an existing managed name of this checkout's namespace (`<prefix>[<slug>_]<name>`, no trash
+  name): `Database does not exist: <source>`.
+- The target must not exist (`Database already exists: <target>`) and passes the name guards of `create-database`:
+  the dev or test prefix and the checkout slug, at most 63 bytes (56 for a test database, which leaves room for
+  `verify-module`'s `_update` sibling), no `_r<6 hex>` (disposable runs) or `_trash_<YYYYMMDD>_<HHMMSS>` suffix.
+- A main checkout without a slug neither copies from nor into the namespace of one of its linked worktrees (`Refusing
+  to copy to cc_dev_wt_x: it belongs to checkout wt (cc_dev_wt_<name>).`), the ownership rule of `adopt-database`.
+- The source's filestore must be a directory (`Filestore of <source> is not a directory; not copied: <path>`) and the
+  target's filestore path must be free (`Filestore path already exists: <path>`).
+
+Open sessions on the source refuse the copy after the plan (`Refusing to copy database with <n> active session(s):
+<source>`, exit 3), since PostgreSQL copies a database only while nobody else is connected to it, unless
+`--terminate` is given: after the confirmation it closes the sessions open right before the copy. Stop the server
+that uses the source (`stop`) rather than closing its sessions under it.
+
+The database is copied first. When that fails, no target filestore was written (`Cannot copy <source> to <target>;
+nothing changed.`, exit 1). When the filestore copy fails, what it copied is removed and the new database is dropped
+(`Cannot copy <source> to <target>; the new database <target> was dropped and nothing changed.`, exit 1); when the
+drop fails too, the message names the `drop-database` command that moves the copy to the [trash](trash.md). On
+success it prints `Database copied: <source> -> <target>`; `list-databases` lists the copy, and `drop-database` moves
+it to the trash like any other database of the checkout. The copy is the source's data as it is: same users, same
+passwords, same database UUID.
+
 ## Optional native demo loading
 
 ```bash

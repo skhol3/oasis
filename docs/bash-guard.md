@@ -45,7 +45,7 @@ flowchart TD
 | Tier | Agent bash command | What happens |
 | --- | --- | --- |
 | A (allow) | `setup`, `setup --apply`, `create-database --plan`, `create-database --dry-run`, `start`, `restart`, `stop`, `status`, `setup-postgres`, `install-module`, `update-module`, `export-translations`, `load-translations`, `test-module`, `verify-module`, `lint-module`, `scaffold`, `odoo-shell`, `list-databases`, `module-status`, `model-info`, `module-info`, `view-info`, `xmlid-info`, `doctor`, `doctor --environment`, `policy`, `gc`, `gc --apply`, `gc --trash`, `trash`, `worktree-init --dry-run` | Runs |
-| B (ask) | `create-database`, `stop --database`, `gc --apply --trash`, `drop-database`, `adopt-database`, `recreate-postgres-volume`, `worktree-init` | Runs after the user confirms it in a dialog (see [The dialog](#the-dialog)), unless `[tooling].agent_destructive` says `deny` or `allow`; so do changes to the setting files (see [The setting files](#the-setting-files)), which `allow` never skips |
+| B (ask) | `create-database`, `stop --database`, `gc --apply --trash`, `drop-database`, `adopt-database`, `copy-database`, `recreate-postgres-volume`, `worktree-init` | Runs after the user confirms it in a dialog (see [The dialog](#the-dialog)), unless `[tooling].agent_destructive` says `deny` or `allow`; so do changes to the setting files (see [The setting files](#the-setting-files)), which `allow` never skips |
 | C (deny) | `menu`, `odoo-bin`, `dropdb`, `psql` | Blocked; only the user runs it (`odoo-bin`, `dropdb` and `psql` only in Odoo projects) |
 
 An oasis command's operation is the table row whose words all appear in its arguments, the most

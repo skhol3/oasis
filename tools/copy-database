@@ -1,0 +1,126 @@
+#!/usr/bin/env bash
+# Copies a database of this checkout and its filestore into a new database of this checkout's namespace (v0.24.0 S3):
+# CREATE DATABASE <target> TEMPLATE <source> (common.sh copy_managed_database), then <data_dir>/filestore/<source> to
+# <data_dir>/filestore/<target> (tools/copy_database.py). The source is only read. A failed database copy leaves no
+# target filestore (the filestore is copied after it); a failed filestore copy removes what it copied and drops the
+# new database. Tier B in the agent policy (tools/policy.py): it runs only with --confirm <target>; without it, after
+# the plan, it refuses naming the exact command and changes nothing.
+set -Eeuo pipefail
+source "$(dirname "$0")/oasis_env.sh"
+usage() {
+  printf 'Usage: %s copy-database <source> <target> [--terminate] [--confirm <target>]\n' "$(usage_name)"
+}
+if [[ "${1:-}" == --help && $# -eq 1 ]]; then
+  usage
+  printf 'Copies a database of this checkout and its filestore (<data_dir>/filestore/<source>) into a new\n'
+  printf 'database of this checkout (CREATE DATABASE <target> TEMPLATE <source>); the source is only read.\n'
+  printf 'The source is an existing managed name of this checkout (<prefix>[<slug>_]<name>, no trash name).\n'
+  printf 'The target is a managed name of this checkout that does not exist, under the guards of\n'
+  printf 'create-database: dev or test prefix, the checkout slug, at most 63 bytes (56 for a test database),\n'
+  printf 'no _r<6 hex> or _trash_ suffix. A name in the namespace of another checkout of this repository is\n'
+  printf 'refused. Every refusal exits 2 and changes nothing; so does a filestore that cannot be copied (not a\n'
+  printf "directory, or the target's filestore path taken). Open sessions on the source refuse the copy\n"
+  printf '(exit 3) unless --terminate, which closes them right before the copy.\n'
+  printf 'Without --confirm <target> it prints the plan and the exact command, and changes nothing.\n'
+  printf 'A failed database copy leaves no target filestore; a failed filestore copy drops the new database\n'
+  printf '(exit 1 both). drop-database moves a copy to the trash.\n'
+  exit 0
+fi
+source "$(dirname "$0")/common.sh"
+names=()
+terminate=false
+confirm=
+confirmed=false
+usage_error=false
+arguments=("$@")
+for (( index = 0; index < ${#arguments[@]}; index++ )); do
+  argument=${arguments[index]}
+  case $argument in
+    --terminate) "$terminate" && usage_error=true; terminate=true ;;
+    --confirm|--confirm=*)
+      "$confirmed" && usage_error=true
+      confirmed=true
+      if [[ "$argument" == --confirm ]]; then
+        index=$(( index + 1 ))
+        confirm=${arguments[index]:-}
+      else
+        confirm=${argument#--confirm=}
+      fi
+      [[ -n "$confirm" && "$confirm" != -* ]] || usage_error=true ;;
+    -*) usage_error=true ;;
+    *) names+=("$argument") ;;
+  esac
+done
+if "$usage_error" || (( ${#names[@]} != 2 )); then
+  usage >&2
+  exit 2
+fi
+source_database=${names[0]}
+target=${names[1]}
+require_runtime
+require_managed_database_name "$source_database"
+# The guards of create-database: managed, no trash or disposable-run suffix, room for a test database's _update.
+require_working_database_name "$target"
+if [[ "$target" == "$TEST_PREFIX"* ]]; then
+  require_update_sibling_room "$target"
+fi
+copy_helper() {
+  python3 -B "$(dirname "$0")/copy_database.py" "$@"
+}
+trash_helper() {
+  python3 -B "$(dirname "$0")/trash.py" "$@"
+}
+copy_helper check "$PROJECT_ROOT" "$DEV_PREFIX" "$TEST_PREFIX" "${CHECKOUT_SLUG:-}" "${CHECKOUT_KIND:-}" \
+  "${CHECKOUT_MAIN_ROOT:-}" "$source_database" "$target"
+wait_for_database >/dev/null
+if ! database_exists "$source_database"; then
+  printf 'Database does not exist: %s\n' "$source_database" >&2
+  exit 2
+fi
+if database_exists "$target"; then
+  printf 'Database already exists: %s\n' "$target" >&2
+  exit 2
+fi
+filestore=$(copy_helper filestore "$source_database" "$target")
+size=$(database_size "$source_database")
+session_count=$(managed_database_session_count "$source_database")
+printf 'source=%s\nsize=%s\nsessions=%s\nfilestore=%s\ntarget=%s\n' \
+  "$source_database" "$(trash_helper size "$size")" "$session_count" "$filestore" "$target"
+if (( session_count > 0 )) && ! "$terminate"; then
+  printf 'Refusing to copy database with %s active session(s): %s\n' "$session_count" "$source_database" >&2
+  printf 'Retry with --terminate only after confirming those sessions may be closed.\n' >&2
+  exit 3
+fi
+if [[ "$confirm" != "$target" ]]; then
+  options=()
+  if "$terminate"; then options=(--terminate); fi
+  command=$(confirm_command copy-database "$source_database" "$target" "${options[@]}" --confirm "$target")
+  if "$confirmed"; then
+    printf 'ERROR: --confirm %s does not name the new database %s; nothing changed. Run: %s\n' \
+      "$confirm" "$target" "$command" >&2
+  else
+    printf 'ERROR: copy-database copies %s and its filestore into the new database %s (Tier B: it needs explicit confirmation); nothing changed. Run: %s\n' \
+      "$source_database" "$target" "$command" >&2
+  fi
+  exit 2
+fi
+if "$terminate"; then
+  # A client may connect after the plan: --terminate closes the sessions open right before the copy.
+  terminate_managed_database_sessions "$source_database"
+fi
+# The database first: when it cannot be copied, no target filestore exists yet.
+if ! copy_managed_database "$source_database" "$target"; then
+  printf 'Cannot copy %s to %s; nothing changed.\n' "$source_database" "$target" >&2
+  exit 1
+fi
+if ! copy_helper copy-filestore "$source_database" "$target"; then
+  if drop_copied_database "$target"; then
+    printf 'Cannot copy %s to %s; the new database %s was dropped and nothing changed.\n' \
+      "$source_database" "$target" "$target" >&2
+  else
+    printf 'Cannot copy %s to %s; the new database %s is left without its filestore: move it to the trash with: %s\n' \
+      "$source_database" "$target" "$target" "$(confirm_command drop-database "$target" --confirm "$target")" >&2
+  fi
+  exit 1
+fi
+printf 'Database copied: %s -> %s\n' "$source_database" "$target"

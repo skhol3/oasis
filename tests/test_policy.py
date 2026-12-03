@@ -77,6 +77,18 @@ class PolicyTableTests(unittest.TestCase):
             row = rows[name]
             self.assertEqual((row['tier'], row['kind'], row['confirm'], row['example']), ('A', 'oasis', None, example))
 
+    def test_copying_a_database_is_tier_b_v0_24_0(self):
+        # v0.24.0 S3: copy-database writes a new database and filestore from one of this checkout: one Tier B row,
+        # confirmed with the target database name; without it, it prints the plan only.
+        rows = {row['operation']: row for row in policy.operations()}
+        self.assertEqual([operation for operation in rows if operation.split()[0] == 'copy-database'],
+                         ['copy-database'])
+        row = rows['copy-database']
+        self.assertEqual((row['tier'], row['kind'], row['confirm']), ('B', 'oasis', 'target database name'))
+        self.assertEqual(row['example'], 'oasis --project /p copy-database cc_dev_x cc_dev_y --confirm cc_dev_y')
+        self.assertIn('`copy-database <source> <target> [--terminate]`',
+                      (ROOT / 'docs/agent-contract.md').read_text(encoding='utf-8'))
+
     def test_the_deprecated_aliases_have_no_row(self):
         # v0.21.0 S7: check-environment, start-database and recreate-database-volume are gone; the commands they
         # named keep their rows, tiers and --confirm.
