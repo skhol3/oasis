@@ -138,6 +138,8 @@ class MenuFixture(unittest.TestCase):
         docker.write_text(docker.read_text().replace(
             'esac\n', '  *"SELECT datname FROM pg_database"*) for name in ${FAKE_DATABASES:-}; do '
             'echo "$name"; done ;;\nesac\n', 1))
+        # v0.25.0 S10: the compose project stop --postgres is confirmed with (the top-level name: of the compose file).
+        (self.root / 'dev/compose.yml').write_text('name: cc-shop\n')
 
     def oasis(self, *args, program='oasis'):
         return subprocess.run([sys.executable, '-B', str(ROOT / program), '--project', str(self.root), *args],
@@ -305,6 +307,9 @@ class CatalogTests(MenuFixture):
         self.assertEqual((actions['maintenance.drop_database']['confirm'], actions['maintenance.gc_apply']['confirm'],
                           actions['server.stop_database']['confirm'], actions['maintenance.trash_empty']['confirm']),
                          ('database', 'yes', 'yes', 'yes'))
+        # v0.25.0 S10: stop --postgres is Tier B with --confirm <compose project>, passed after the typed yes.
+        self.assertEqual(actions['server.stop_database']['argv'],
+                         [*prefix, 'stop', '--postgres', '--confirm', 'cc-shop'])
         # The trash (S2): drop moves to it; list, restore and empty it.
         self.assertEqual(actions['maintenance.drop_database']['label'], 'Move a database to the trash')
         self.assertEqual(actions['maintenance.trash'], {
@@ -820,13 +825,28 @@ class TerminalMenuTests(MenuFixture):
     def test_yes_confirmation_for_stopping_the_database_service(self):
         result = self.terminal('1\n6\nno\n')
         self.assertEqual((result.returncode, result.stderr), (1, ''), result.stdout)
-        self.assertIn(self.command('stop', '--postgres'), result.stdout)
+        # v0.25.0 S10: the command carries --confirm <compose project>; it runs only after the typed yes.
+        self.assertIn(self.command('stop', '--postgres', '--confirm', 'cc-shop'), result.stdout)
         self.assertIn('Type yes to confirm: ', result.stdout)
         self.assertTrue(result.stdout.endswith('Not confirmed: nothing ran.\n'))
         self.unchanged()
         result = self.terminal('1\n6\nyes\n')
         self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
         self.assertTrue(self.log().endswith(' stop db\n'), self.log())
+
+    def test_stopping_the_database_service_without_a_compose_name_passes_no_confirm_v0_25_0(self):
+        # v0.25.0 S10: without a top-level name there is no compose project to confirm: the action is stop --postgres
+        # alone, which the command refuses (exit 2, naming the missing name) and the service keeps running.
+        (self.root / 'dev/compose.yml').write_text('services: {}\n')
+        listed = self.oasis('menu', '--catalog')
+        self.assertEqual((listed.returncode, listed.stderr), (0, ''))
+        actions = {action['id']: action for action in json.loads(listed.stdout)['actions']}
+        self.assertEqual(actions['server.stop_database']['argv'], [ENTRY, '--project', self.project, 'stop', '--postgres'])
+        result = self.terminal('1\n6\nyes\n')
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertEqual(result.stderr, f'ERROR: {self.root}/dev/compose.yml has no top-level name: add one (oasis '
+                                        'doctor checks it), then run stop --postgres again.\n')
+        self.assertNotIn(' stop db', self.log())
 
     def test_missing_server_log(self):
         for answers in ('1\n3\n', '1\n4\n'):

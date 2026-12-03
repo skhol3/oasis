@@ -26,6 +26,7 @@ import unittest
 from unittest import mock
 
 import test_lifecycle as lifecycle
+from shlex import quote as shlex_quote
 import test_shared_conf as shared
 
 STATE = lifecycle.STAGE / 'tools' / 'runtime_state.py'
@@ -905,6 +906,9 @@ class ServerLifecycleTests(unittest.TestCase):
 
     def test_stop_terminates_only_this_checkout_and_database_waits_for_others(self):
         self.linked_layout()
+        # v0.25.0 S10: stop --postgres needs --confirm <compose project>; the refusal while another checkout serves
+        # comes first, with or without it.
+        (self.config_dir / 'compose.yml').write_text('name: cc-shop\n')
         main = self.serve(self.main)
         linked = self.serve(self.linked)
         linked_port = self.record(self.linked)['port']
@@ -931,7 +935,7 @@ class ServerLifecycleTests(unittest.TestCase):
         result = self.invoke(self.main, 'stop')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(main.wait(5), -signal.SIGTERM)
-        result = self.invoke(self.linked, 'stop', '--postgres')
+        result = self.invoke(self.linked, 'stop', '--postgres', '--confirm', 'cc-shop')
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, '', ''))
         self.assertTrue(self.commands.read_text().endswith(
             f'docker compose --env-file {self.config_dir}/runtime-env -f {self.config_dir}/compose.yml stop db\n'))
@@ -940,13 +944,17 @@ class ServerLifecycleTests(unittest.TestCase):
         # v0.25.0 S9: stop --database is stop --postgres, with no transition. The old option is refused like any
         # unknown option of stop (its usage, exit 2) and the database service keeps running; the new one stops it.
         result = self.invoke(self.root, 'stop', '--database')
-        self.assertEqual((result.returncode, result.stdout, result.stderr),
-                         (2, '', f'Usage: {(lifecycle.STAGE / "oasis").resolve()} [--postgres | --force]\n'))
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (2, '', self.stop_usage()))
         self.unchanged()
-        result = self.invoke(self.root, 'stop', '--postgres')
+        # v0.25.0 S10: with --confirm <compose project>.
+        (self.root / 'dev/compose.yml').write_text('name: cc-shop\n')
+        result = self.invoke(self.root, 'stop', '--postgres', '--confirm', 'cc-shop')
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, '', ''))
         self.assertTrue(self.commands.read_text().endswith(
             f'docker compose --env-file {self.root}/dev/.env -f {self.root}/dev/compose.yml stop db\n'))
+
+    def stop_usage(self):
+        return f'Usage: {(lifecycle.STAGE / "oasis").resolve()} [--postgres --confirm <compose project> | --force]\n'
 
     def test_stop_usage(self):
         for args in (('--all',), ('--force', '--postgres'), ('--postgres', '--force'), ('--force', '--force')):
@@ -954,13 +962,71 @@ class ServerLifecycleTests(unittest.TestCase):
                 result = self.invoke(self.root, 'stop', *args)
                 self.assertEqual((result.returncode, result.stdout), (2, ''))
                 self.assertIn('Usage: ', result.stderr)
-                self.assertIn('[--postgres | --force]', result.stderr)
+                self.assertIn('[--postgres --confirm <compose project> | --force]', result.stderr)
                 self.unchanged()
         result = self.invoke(self.root, 'stop', '--help')
         self.assertEqual((result.returncode, result.stderr), (0, ''))
-        self.assertIn('[--postgres | --force]', result.stdout)
+        self.assertIn('[--postgres --confirm <compose project> | --force]', result.stdout)
         self.assertIn('--force', result.stdout.split('\n', 1)[1])
+        self.assertIn('--postgres --confirm <compose project> stops the Compose database service', result.stdout)
         self.unchanged()
+
+    def test_stop_postgres_runs_only_with_the_compose_project_v0_25_0(self):
+        # v0.25.0 S10: Tier B like recreate-postgres-volume: --confirm <compose project> (the top-level name: of the
+        # compose file). Without it, or with another value: exit 2, the exact command, and the service keeps running.
+        (self.root / 'dev/compose.yml').write_text("name: 'cc-shop'\nservices:\n  db:\n    image: postgres:17\n")
+        self.env.pop('COMPOSE_PROJECT_NAME', None)
+        command = f'oasis --project {shlex_quote(str(self.root))} stop --postgres --confirm cc-shop'
+        stop = f'docker compose --env-file {self.root}/dev/.env -f {self.root}/dev/compose.yml stop db'
+
+        def log():
+            return self.commands.read_text() if self.commands.exists() else ''
+
+        result = self.invoke(self.root, 'stop', '--postgres')
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (2, '', (
+            'ERROR: stop --postgres stops the database service db of compose project cc-shop, which every checkout '
+            f'shares (Tier B: it needs explicit confirmation); nothing changed. Run: {command}\n')))
+        self.assertNotIn(' stop db', log())
+        for args in (('--confirm', 'other'), ('--confirm=other',)):
+            with self.subTest(args=args):
+                result = self.invoke(self.root, 'stop', '--postgres', *args)
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (2, '', (
+                    'ERROR: --confirm other does not name the compose project cc-shop; nothing changed. Run: '
+                    f'{command}\n')))
+                self.assertNotIn(' stop db', log())
+        # Usage errors change nothing either: --confirm without --postgres, with --force, without a value, twice.
+        for args in (('--confirm', 'cc-shop'), ('--force', '--confirm', 'cc-shop'), ('--postgres', '--confirm'),
+                     ('--postgres', '--confirm='), ('--postgres', '--confirm', '--force'),
+                     ('--postgres', '--confirm', 'cc-shop', '--confirm', 'cc-shop'), ('--postgres', '--postgres'),
+                     ('--postgres', '--conf', 'cc-shop'), ('--postgres', 'cc-shop')):
+            with self.subTest(args=args):
+                result = self.invoke(self.root, 'stop', *args)
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (2, '', self.stop_usage()))
+                self.assertNotIn(' stop db', log())
+        # A COMPOSE_PROJECT_NAME that selects another project is refused, as recreate-postgres-volume refuses it.
+        self.env['COMPOSE_PROJECT_NAME'] = 'other'
+        result = self.invoke(self.root, 'stop', '--postgres', '--confirm', 'cc-shop')
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (2, '', (
+            'ERROR: COMPOSE_PROJECT_NAME in the environment makes docker compose use the compose project other, not '
+            f'cc-shop (the top-level name: of {self.root}/dev/compose.yml); nothing changed: unset it or set it to '
+            'cc-shop, then run stop --postgres again.\n')))
+        del self.env['COMPOSE_PROJECT_NAME']
+        self.assertNotIn(' stop db', log())
+        # The right value, in both forms, stops the service.
+        for args in (('--postgres', '--confirm', 'cc-shop'), ('--confirm=cc-shop', '--postgres')):
+            with self.subTest(args=args):
+                self.commands.unlink(missing_ok=True)
+                result = self.invoke(self.root, 'stop', *args)
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (0, '', ''))
+                self.assertTrue(log().endswith(stop + '\n'), log())
+        # A compose file without a top-level name cannot be confirmed: refused, nothing stopped.
+        self.commands.unlink()
+        (self.root / 'dev/compose.yml').write_text('services:\n  db:\n    image: postgres:17\n')
+        result = self.invoke(self.root, 'stop', '--postgres', '--confirm', 'cc-shop')
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (2, '', (
+            f'ERROR: {self.root}/dev/compose.yml has no top-level name: add one (oasis doctor checks it), then run '
+            'stop --postgres again.\n')))
+        self.assertNotIn(' stop db', log())
 
     def running(self, pid):
         """Whether pid still runs this test's fake odoo-bin (a zombie does not run)."""

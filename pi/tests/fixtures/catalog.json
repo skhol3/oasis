@@ -321,7 +321,9 @@
         "--project",
         "/work/a project",
         "stop",
-        "--postgres"
+        "--postgres",
+        "--confirm",
+        "cc-shop"
       ],
       "inputs": [],
       "destructive": true,

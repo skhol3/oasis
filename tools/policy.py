@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
 """The oasis agent policy: every operation, its tier and why (one table, for any agent or harness).
 
-Tiers:
-  A  the agent does it alone: reversible or rebuildable;
-  B  the agent proposes it and a person confirms it explicitly: data loss or hard to undo;
+Tiers classify the operations; a harness applies them to its agent (HARNESS: allow, ask, deny):
+  A  reversible or rebuildable: the agent runs it;
+  B  data loss or hard to undo: a person confirms it before the agent runs it;
   C  only a person does it.
+
+The CLI enforces no tier. The `--confirm <exact name>` of a Tier B command (CONFIRM) marks a deliberate step and
+names exactly what changes; it is no guarantee, since an agent can pass it itself. The Gentle Shell guard applies the
+tiers (pi/lib/destructive.ts) and [tooling].agent_destructive (ask, deny, allow) is its one switch; another harness, or
+a mode that skips its permission prompts, applies them only as far as it is set up to (v0.25.0 S10).
 
 The table is the contract. Docs (docs/agent-contract.md, docs/bash-guard.md), skills, messages and
 any harness guard follow it; changing a tier is a contract change (README, CHANGELOG). The Gentle
@@ -24,15 +29,17 @@ import sys
 
 VERSION = 1
 TIERS = {
-    'A': 'The agent does it alone: reversible or rebuildable.',
-    'B': 'The agent proposes it and a person confirms it explicitly: data loss or hard to undo.',
-    'C': 'Only a person does it.',
+    'A': 'Reversible or rebuildable: a harness lets the agent run it.',
+    'B': 'Data loss or hard to undo: a harness asks a person before the agent runs it.',
+    'C': 'Only a person does it: a harness denies it to the agent.',
 }
 # What a harness does with each tier for its agent: run it, confirm it with the person, refuse it.
 HARNESS = {'A': 'allow', 'B': 'ask', 'C': 'deny'}
 # kind: `oasis` an oasis command (through the entry points or their tool scripts); `program` a
-# program outside oasis; `action` something that is not one command. example: a command line the
-# Gentle Shell guard classifies as this operation (pi/tests/policy.test.ts runs every one).
+# program outside oasis; `action` something that is not one command, which a harness guard enforces (the Gentle
+# Shell guard asks for the setting files; v0.25.0 S10 removed the rows nothing enforced). example: a command line the
+# Gentle Shell guard classifies as this operation (pi/tests/policy.test.ts runs every one); a Tier B oasis example
+# carries its --confirm, the form that changes something.
 OPERATIONS = (
     ('setup', 'A', 'oasis', 'prints the plan of the configuration; changes nothing',
      'oasis --project /p setup'),
@@ -58,7 +65,7 @@ OPERATIONS = (
      'file', 'oasis --project /p start-postgres'),
     ('stop --postgres', 'B', 'oasis',
      'stops the database service every checkout shares, ending the sessions of a server on it',
-     'oasis --project /p stop --postgres'),
+     'oasis --project /p stop --postgres --confirm odoo'),
     ('install-module', 'A', 'oasis',
      'installs a module in an existing managed database; it never creates one (create-database does)',
      'oasis --project /p install-module coffee cc_dev_x'),
@@ -98,7 +105,7 @@ OPERATIONS = (
     ('prune-test-databases --apply', 'A', 'oasis', 'drops disposable test databases no live run holds; rebuildable',
      'oasis --project /p prune-test-databases --apply'),
     ('drop-database', 'B', 'oasis', 'takes a database (and its filestore) out of use; only trash restore brings it back',
-     'oasis --project /p drop-database cc_dev_x'),
+     'oasis --project /p drop-database cc_dev_x --confirm cc_dev_x'),
     ('adopt-database', 'B', 'oasis',
      "renames a database made before oasis, outside every known checkout's namespace, and its filestore into this "
      "checkout's namespace (without --confirm it prints the plan); whatever used the old name no longer finds it",
@@ -110,7 +117,7 @@ OPERATIONS = (
     ('recreate-postgres-volume', 'B', 'oasis',
      'runs docker compose down -v for the compose project (-p), which removes its containers and networks, '
      'every named volume of its compose file and every anonymous volume of its containers (every database of its '
-     'PostgreSQL), then starts the service again', 'oasis --project /p recreate-postgres-volume'),
+     'PostgreSQL), then starts the service again', 'oasis --project /p recreate-postgres-volume --confirm odoo'),
     ('trash', 'A', 'oasis', 'lists the trash; trash restore brings an entry back', 'oasis --project /p trash'),
     ('trash empty', 'A', 'oasis', 'lists the expired trash entries; changes nothing',
      'oasis --project /p trash empty'),
@@ -119,7 +126,7 @@ OPERATIONS = (
     ('worktree-init --dry-run', 'A', 'oasis', 'prints the worktree plan; changes nothing',
      'oasis --project /p worktree-init feat feature/x --dry-run'),
     ('worktree-init', 'B', 'oasis', 'adds a git worktree and, when it does not exist, a new branch',
-     'oasis --project /p worktree-init feat feature/x'),
+     'oasis --project /p worktree-init feat feature/x --confirm /p-feat'),
     ('menu', 'C', 'oasis', 'the interactive menu for a person at a terminal; agents run the commands it lists',
      'oasis --project /p menu'),
     ('odoo-bin', 'C', 'program', 'in an Odoo project it bypasses the database prefix guards: use the oasis commands',
@@ -128,13 +135,11 @@ OPERATIONS = (
      'dropdb x'),
     ('psql', 'C', 'program', 'in an Odoo project it bypasses the database prefix guards: use the oasis commands',
      'psql -l'),
-    ('create a branch', 'B', 'action', "adds a branch to the person's repository", None),
     ('edit a setting file', 'B', 'action',
      'the files that hold [tooling].agent_destructive, a checkout\'s oasis-checkout.toml and the machine file '
      '(setup copies its Odoo source paths into a converted workspace file) '
      "change the agent's own permission, a database namespace or the Odoo source",
      None),
-    ('type a password', 'C', 'action', 'only when the person wants their own; no oasis workflow needs one', None),
 )
 KEYS = ('operation', 'tier', 'kind', 'reason', 'example')
 # What each command of the entry point does, in one line (`oasis --help` prints them after its command list): the
@@ -173,11 +178,12 @@ SUMMARIES = {
     'worktree-init': 'add a linked git worktree with its branch for a feature',
     'xmlid-info': 'where an XML id is defined, extended and referenced, read from source',
 }
-# What `--confirm` takes for a Tier B oasis command (its refusal names the exact command); a Tier B
-# operation without one is confirmed only by a person or a harness dialog (stop --postgres).
+# What `--confirm` takes for a Tier B oasis command (its refusal names the exact command): every one has an entry
+# (v0.25.0 S10 added stop --postgres). Without it the command changes nothing; with it, it runs whoever passed it.
 CONFIRM = {'drop-database': 'database name', 'trash empty --confirm': 'project root',
            'worktree-init': 'worktree path',
            'recreate-postgres-volume': 'compose project',
+           'stop --postgres': 'compose project',
            'create-database': 'database name',
            'adopt-database': 'old database name',
            'copy-database': 'target database name'}
@@ -225,8 +231,9 @@ def as_guard() -> str:
     lines = ['| Tier | Agent bash command | What happens |', '| --- | --- | --- |']
     happens = {'A': 'Runs',
                'B': 'Runs after the user confirms it in a dialog (see [The dialog](#the-dialog)), unless '
-                    '`[tooling].agent_destructive` says `deny` or `allow`; so do changes to the setting files '
-                    '(see [The setting files](#the-setting-files)), which `allow` never skips',
+                    '`[tooling].agent_destructive` says `deny` or `allow`; a form without its `--confirm` runs '
+                    'without a dialog (see [Without --confirm](#without---confirm)); changes to the setting files '
+                    '(see [The setting files](#the-setting-files)) ask too, and `allow` never skips them',
                'C': 'Blocked; only the user runs it (`odoo-bin`, `dropdb` and `psql` only in Odoo projects)'}
     for key in TIERS:
         names = ', '.join(f'`{row["operation"]}`' for row in operations()
@@ -244,8 +251,9 @@ def main(argv: list[str]) -> int:
         'Usage: policy.py --json | --typescript | --markdown | --guard'
     if argv in (['--help'], ['-h']):
         print(usage)
-        print('Prints the oasis agent policy as JSON: every operation, its tier (A: the agent alone; '
-              'B: the agent proposes, a person confirms; C: a person only), its kind, reason and an example; '
+        print('Prints the oasis agent policy as JSON: every operation, its tier (a classification a harness '
+              'applies; A: the agent runs it; B: a person confirms it first; C: a person only), its kind, reason and '
+              'an example; '
               'and commands, what each command does in one line.')
         return 0
     if len(argv) != 1 or argv[0] not in outputs:

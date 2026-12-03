@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Create a linked git worktree next to the main checkout, or at --path, for the same workspace file.
 
-Tier B in the agent policy (tools/policy.py): an agent proposes it and a person confirms it; its
+Tier B in the agent policy (tools/policy.py): it runs only with --confirm (a harness asks a person first); its
 --dry-run is Tier A. The new worktree reads the
 workspace file the main checkout reads (above it, or through git: tools/config.py
 workspace_file), so only `git worktree add` runs: nothing is copied or linked. Nothing is deleted.

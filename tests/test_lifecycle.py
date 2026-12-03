@@ -274,7 +274,7 @@ exit 0
     def test_tier_b_flags_are_never_abbreviated_or_valued(self):
         # v0.16.0 S1 review: stop --postgres and drop-database --confirm take only their exact spelling
         # (no argparse abbreviations); the guard asks for the other spellings anyway (pi/lib/bash-guard.ts).
-        stop = 'Usage: ' + str(STAGE / 'oasis') + ' [--postgres | --force]\n'
+        stop = 'Usage: ' + str(STAGE / 'oasis') + ' [--postgres --confirm <compose project> | --force]\n'
         for args in (('--p',), ('--postg',), ('--postgres=x',), ('--postgres', '--postgres')):
             with self.subTest(args=args):
                 result = self.invoke('stop', *args)

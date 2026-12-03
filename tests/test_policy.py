@@ -31,9 +31,41 @@ class PolicyTableTests(unittest.TestCase):
                           'test-module', 'verify-module', 'worktree-init --dry-run'):
             self.assertEqual(table[operation], 'A', operation)
         for operation in ('worktree-init', 'drop-database', 'trash empty --confirm',
-                          'recreate-postgres-volume', 'create a branch'):
+                          'recreate-postgres-volume'):
             self.assertEqual(table[operation], 'B', operation)
-        self.assertEqual(table['type a password'], 'C')
+
+    def test_the_tiers_are_a_classification_a_harness_applies_v0_25_0(self):
+        # v0.25.0 S10: a tier classifies an operation and a harness applies it (HARNESS); the CLI's --confirm marks a
+        # deliberate step and is no guarantee. The rows nothing enforced (create a branch, type a password) are gone;
+        # the setting files stay (the Gentle Shell guard asks for them). stop --postgres takes --confirm <compose
+        # project> like recreate-postgres-volume, so every Tier B oasis row has a CONFIRM entry.
+        rows = {row['operation']: row for row in policy.operations()}
+        for name in ('create a branch', 'type a password'):
+            self.assertNotIn(name, rows)
+            self.assertNotIn(name, policy.as_json())
+            self.assertNotIn(name, policy.as_markdown())
+        self.assertEqual([operation for operation, row in rows.items() if row['kind'] == 'action'],
+                         ['edit a setting file'])
+        self.assertEqual(rows['edit a setting file']['tier'], 'B')
+        self.assertEqual({key: rows['stop --postgres'][key] for key in ('tier', 'confirm', 'example')},
+                         {'tier': 'B', 'confirm': 'compose project',
+                          'example': 'oasis --project /p stop --postgres --confirm odoo'})
+        self.assertEqual(policy.CONFIRM['stop --postgres'], 'compose project')
+        self.assertEqual(policy.TIERS, {
+            'A': 'Reversible or rebuildable: a harness lets the agent run it.',
+            'B': 'Data loss or hard to undo: a harness asks a person before the agent runs it.',
+            'C': 'Only a person does it: a harness denies it to the agent.',
+        })
+        self.assertEqual(policy.HARNESS, {'A': 'allow', 'B': 'ask', 'C': 'deny'})
+        for phrase in ('a harness applies them', 'no guarantee', '[tooling].agent_destructive'):
+            self.assertIn(phrase, policy.__doc__)
+        data = json.loads(policy.as_json())
+        self.assertEqual((data['version'], sorted(data)), (1, ['commands', 'harness', 'operations', 'tiers', 'version']))
+        # Every Tier B oasis example carries its --confirm: the command a harness asks for is the one that changes
+        # something (pi/tests/policy.test.ts runs each example through the guard).
+        for row in rows.values():
+            if row['tier'] == 'B' and row['kind'] == 'oasis':
+                self.assertIn('--confirm', row['example'], row['operation'])
 
     def test_creating_a_database_is_tier_b_v0_20_0(self):
         # v0.20.0 S5, S12: create-database, the one command that creates a database, is Tier B; its plan and dry
@@ -149,10 +181,9 @@ class PolicyTableTests(unittest.TestCase):
             self.assertTrue(row['reason'] and not row['reason'].endswith('.'), row)
             self.assertEqual(row['example'] is None, row['kind'] == 'action', row)
         self.assertEqual(policy.HARNESS, {'A': 'allow', 'B': 'ask', 'C': 'deny'})
-        # Every Tier B oasis command takes --confirm <exact name>, except stop --postgres (a decision).
+        # Every Tier B oasis command takes --confirm <exact name> (v0.25.0 S10: stop --postgres too).
         self.assertEqual({row['operation'] for row in rows if row['confirm']},
-                         {row['operation'] for row in rows if row['tier'] == 'B' and row['kind'] == 'oasis'}
-                         - {'stop --postgres'})
+                         {row['operation'] for row in rows if row['tier'] == 'B' and row['kind'] == 'oasis'})
 
     def test_every_entry_point_command_has_a_row(self):
         # The guard and the docs read the table: a command the entry point runs without a row would
@@ -228,6 +259,8 @@ class PolicyTableTests(unittest.TestCase):
         self.assertEqual(tiers()['stop --postgres'], 'B')
         contract = (ROOT / 'docs/agent-contract.md').read_text(encoding='utf-8')
         self.assertIn('Decision (v0.16.0): `stop --postgres` stays Tier B', contract)
+        # v0.25.0 S10: it takes --confirm <compose project>, like recreate-postgres-volume.
+        self.assertIn('Decision (v0.25.0): `stop --postgres` takes `--confirm <compose project>`', contract)
 
     def test_usage_error(self):
         result = subprocess.run([sys.executable, '-B', str(ROOT / 'tools/policy.py')],

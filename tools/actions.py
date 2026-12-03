@@ -40,7 +40,7 @@ default is the value an empty answer takes (null: nothing); a text input's defau
 (an empty answer leaves the option out, so the command applies its own rule).
 confirm is `database` (type the chosen database name), `yes` (type yes) or null; destructive is
 true exactly when confirm is set. user_run actions are never offered for Repeat (Tier B in the
-agent policy, tools/policy.py: an agent proposes them, the user confirms them);
+agent policy, tools/policy.py: the person confirms them here, then the command runs with its --confirm);
 terminal_only actions need a terminal (create-database asks for passwords).
 
 argv is a template; fill it in order (build below):
@@ -198,9 +198,20 @@ def run_action(running: bool, default_database, dev: list[dict], port, dev_optio
     return action(RUN_ACTION, 'Start / restart the server', 'start', ['--detach', *template], inputs)
 
 
+def compose_project(values: dict):
+    """The compose project stop --postgres is confirmed with (db_account.py compose_project: the top-level name: of
+    the compose file), or None when it has none or cannot be read: then the action passes no --confirm and the
+    command refuses, naming why."""
+    try:
+        return sibling('db_account').compose_project(values.get('COMPOSE_FILE', ''))
+    except (OSError, UnicodeError):
+        return None
+
+
 def actions(values: dict, class_filter: bool, run: dict | None = None) -> list[dict]:
     """The catalog's actions in menu order, argv still without the entry point prefix; run is the
     start / restart flow (run_action), first."""
+    project = compose_project(values)
     slug = values.get('CHECKOUT_SLUG', '')
     default_dev = f"{values['DEV_PREFIX']}{slug + '_' if slug else ''}<module>"
     roots = list(dict.fromkeys(filter(None, values.get('ADDON_ROOTS', '').split('\n'))))
@@ -226,7 +237,9 @@ def actions(values: dict, class_filter: bool, run: dict | None = None) -> list[d
         action('server.logs', 'Show the end of the server log', None, kind='log'),
         action('server.follow', 'Follow the server log', None, kind='log', follow=True),
         action('server.status', 'Show the server and database service status', 'status'),
-        action('server.stop_database', 'Stop the database service', 'stop', ['--postgres'], confirm='yes'),
+        # v0.25.0 S10, Tier B (tools/policy.py): --confirm <compose project> after the typed yes.
+        action('server.stop_database', 'Stop the database service', 'stop',
+               ['--postgres', *(['--confirm', project] if project else [])], confirm='yes'),
         # v0.20.0 S12: install-module installs into an existing database only; create_database creates databases.
         action('modules.install', 'Install a module', 'install-module',
                [flag('demo', '--with-demo'), value('module'), value('database')],

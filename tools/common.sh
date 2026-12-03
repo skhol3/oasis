@@ -76,6 +76,35 @@ confirm_command() {
   python3 -I -c 'import shlex, sys; print(shlex.join(sys.argv[1:]))' "$(program_name)" --project "$PROJECT_ROOT" "$@"
 }
 
+# confirmed_compose_project <command>: prints the compose project a Tier B command confirmed with
+# --confirm <compose project> acts on (recreate-postgres-volume, stop --postgres; v0.25.0 S10): the top-level name: of
+# the compose file. Fails (status 2, nothing changed) when the file has none, or when a COMPOSE_PROJECT_NAME (in the
+# environment, else in the env file) makes docker compose use another project; <command> is what the refusal tells
+# the user to run again. Call it in an assignment (`project=$(confirmed_compose_project ...)`), so errexit stops there.
+confirmed_compose_project() {
+  local again=$1 helper project selected where='in the environment'
+  helper="$(dirname "${BASH_SOURCE[0]}")/db_account.py"
+  project=$(python3 -I -B "$helper" compose-project "$COMPOSE_FILE") || return $?
+  if [[ -z "$project" ]]; then
+    printf 'ERROR: %s has no top-level name: add one (%s doctor checks it), then run %s again.\n' \
+      "$COMPOSE_FILE" "$(program_name)" "$again" >&2
+    return 2
+  fi
+  # docker compose ranks COMPOSE_PROJECT_NAME (the environment's, else the env file's) above the top-level
+  # name: the other oasis commands then run another project, which the confirmed command must not leave behind.
+  selected=${COMPOSE_PROJECT_NAME:-}
+  if [[ -z "$selected" && -e "$ENV_FILE" ]]; then
+    selected=$(python3 -I -B "$helper" compose-project-name "$ENV_FILE") || return $?
+    where="in $ENV_FILE"
+  fi
+  if [[ -n "$selected" && "$selected" != "$project" ]]; then
+    printf 'ERROR: COMPOSE_PROJECT_NAME %s makes docker compose use the compose project %s, not %s (the top-level name: of %s); nothing changed: unset it or set it to %s, then run %s again.\n' \
+      "$where" "$selected" "$project" "$COMPOSE_FILE" "$project" "$again" >&2
+    return 2
+  fi
+  printf '%s\n' "$project"
+}
+
 require_runtime() {
   local odoo_version series
   require_runtime_paths
