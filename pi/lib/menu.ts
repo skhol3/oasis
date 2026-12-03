@@ -58,7 +58,7 @@ export interface CatalogAction {
   terminal_only: boolean;
   /** A log action that keeps showing what the server writes (the panel's live view). */
   follow: boolean;
-  /** The action that replaces this one in the menus (v0.12.0): not listed, kept for older panels. */
+  /** The action that replaces this one in the menus (v0.12.0): tools/actions.py sets it and leaves this one out of the list. */
   superseded_by?: string | null;
 }
 

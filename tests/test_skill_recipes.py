@@ -27,7 +27,7 @@ def load(name):
 
 odoo_versions = load('odoo_versions')
 
-# odd/tasks/v0.18.0.md L5: the recipe files of each code skill.
+# v0.18.0: the recipe files of each code skill.
 RECIPES = {
     'odoo-backend': ('module.md', 'model.md', 'compute-constraint.md', 'inheritance.md'),
     'odoo-views-frontend': ('views.md', 'actions-menus.md', 'view-inheritance.md', 'owl-component.md'),

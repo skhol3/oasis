@@ -11,7 +11,7 @@ series a tool takes when it must pick one. config.py emits the Odoo options of t
 test_enable from test_tags without stop_after_init:534), odoo/tools/debugger.py:8 (the debuggers),
 odoo/service/server.py:28-47 and 1340 (reload), odoo/tests/common.py:2842 (the class filter) and
 odoo/addons/base/models/res_users.py:367 (groups_id). PostgreSQL: the source enforces no minimum;
-12 is the documented one found (odd/tasks/v0.15.0.md L3), 14 the PostgreSQL of the user's 15.0
+12 is the documented one found, 14 the PostgreSQL of the user's 15.0
 compose file.
 
 Keys:
@@ -61,7 +61,7 @@ Keys:
   each after the source's requirements, below a comment with its reason (v0.15.0 S9). 19.0: none.
   15.0: setuptools<81, since Odoo 15 imports pkg_resources without listing setuptools, an environment
   uv creates has none and uv pip sync removes it from one that has it (without it odoo-bin stops with
-  "No module named 'pkg_resources'"; odd/tasks/v0.15.0.md L24); setuptools' deprecation warning for
+  "No module named 'pkg_resources'", seen in a field run); setuptools' deprecation warning for
   pkg_resources says to pin Setuptools<81 to keep it.
 - manifest_names: the manifest file names Odoo reads in a module directory, in its order; doctor
   --environment reads the external_dependencies of the first one a module of the checkout's
