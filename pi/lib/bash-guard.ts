@@ -36,13 +36,19 @@ const DATABASE_NAME = /^[A-Za-z0-9_]+$/;
 const NOT_LITERAL = /[$*?[\]{}`\\]/;
 const CHANGE_DIRECTORY = new Set(["cd", "pushd"]);
 // The options that take the next word as their value (or their value after `=`), of the commands with a Tier A form
-// of a command that has a Tier B row (v0.24.0 S8 F4, see quietArguments): each tool's own parser consumes the next
+// of a command that has a Tier B row (v0.24.0 S8 F4, see quietSelectors): each tool's own parser consumes the next
 // word whatever it is. create-database: its own options and its plan's (tools/create-database,
-// tools/database_plan.py); gc (tools/gc); worktree-init (tools/worktree_init.py). stop takes none.
+// tools/database_plan.py); gc (tools/gc); worktree-init (tools/worktree_init.py). stop takes none. A selector word
+// such an option may take (`--answer --dry-run`) is its value, not a selector (review R3-001).
 const VALUE_OPTIONS: Record<string, Set<string>> = {
   "create-database": new Set(["--lang", "--country", "--confirm", "--answer", "--answers"]),
   gc: new Set(["--older-than", "--confirm"]),
   "worktree-init": new Set(["--path", "--confirm"]),
+};
+// Selector words a tool reads only as its first argument: create-database runs its plan only with `--plan` first
+// (tools/create-database); anywhere else it is a usage error, not the plan.
+const FIRST_ONLY: Record<string, Set<string>> = {
+  "create-database": new Set(["--plan"]),
 };
 // A variable bash expands inside double quotes to exactly one word: `$name` or `${name}`.
 const QUOTED_VARIABLE = /^\$(?:[A-Za-z_][A-Za-z0-9_]*|\{[A-Za-z_][A-Za-z0-9_]*\})/;
@@ -633,16 +639,21 @@ function quotedWord(raw: string, word: string): { prefix: string; expanded: bool
 }
 
 /**
- * Whether the arguments of an oasis command (`raws` as written) that are not literal cannot change which row of the
- * policy table it runs (v0.24.0 S8 F4): each is one word bash passes as written (quotedWord), and the command cannot
- * read it as an option: the value of the option before it (VALUE_OPTIONS, each tool's parser takes the next word
- * whatever it is), an option of VALUE_OPTIONS written with its value (`--answers="$f"`), or a word that starts with
- * a literal character other than `-` (`"cc_dev_$x"`). The rows differ only by options, so such a word cannot select
- * another one. Lines whose words bash reads again (eval, `sh -c`, a heredoc a shell reads, watch, xargs) never get
- * here (findingsIn `once`).
+ * The words an oasis command reads as selectors (`raws` as written), when its arguments that are not literal cannot
+ * change which row of the policy table it runs (v0.24.0 S8 F4); null otherwise. Each such argument is one word bash
+ * passes as written (quotedWord), and the command cannot read it as an option: the value of the option before it
+ * (VALUE_OPTIONS, each tool's parser takes the next word whatever it is), an option of VALUE_OPTIONS written with its
+ * value (`--answers="$f"`), or a word that starts with a literal character other than `-` (`"cc_dev_$x"`). The rows
+ * differ only by options, so such a word cannot select another one. The selectors are the other words, read as the
+ * tool's parser reads them (review R3-001): without the values of VALUE_OPTIONS, whatever they look like (`--answer
+ * --dry-run`: `--dry-run` is a value), and without a FIRST_ONLY word that is not first (`create-database library x
+ * --plan`). Lines whose words bash reads again (eval, `sh -c`, a heredoc a shell reads, watch, xargs) never get here
+ * (findingsIn `once`).
  */
-function quietArguments(tool: string, args: string[], raws: string[]): boolean {
+function quietSelectors(tool: string, args: string[], raws: string[]): string[] | null {
   const values = VALUE_OPTIONS[tool] ?? new Set<string>();
+  const first = FIRST_ONLY[tool] ?? new Set<string>();
+  const selectors: string[] = [];
   let value = false;
   for (let k = 0; k < args.length; k++) {
     const word = args[k];
@@ -650,20 +661,22 @@ function quietArguments(tool: string, args: string[], raws: string[]): boolean {
     value = false;
     const literal = !SUBSTITUTED.test(word) && !NOT_LITERAL.test(word);
     const shape = literal ? { prefix: word, expanded: false } : quotedWord(raws[k], word);
-    if (shape === null) return false;
+    if (shape === null) return null;
+    // The option's value, whatever it is.
+    if (taken) continue;
     if (!shape.expanded) {
       // Literal (single quotes keep `$` literal): what the command reads, as without quotes.
-      if (!taken && values.has(word)) value = true;
+      if (values.has(word)) value = true;
+      else if (k === 0 || !first.has(word)) selectors.push(word);
       continue;
     }
-    if (taken) continue;
-    if (shape.prefix === "") return false;
+    if (shape.prefix === "") return null;
     if (shape.prefix.startsWith("-")) {
       const equals = shape.prefix.indexOf("=");
-      if (equals < 0 || !values.has(shape.prefix.slice(0, equals))) return false;
+      if (equals < 0 || !values.has(shape.prefix.slice(0, equals))) return null;
     }
   }
-  return true;
+  return selectors;
 }
 
 /**
@@ -776,11 +789,15 @@ function toolFinding(words: string[], index: number, where?: Where, raws?: strin
     ? strictestPresent(words.slice(index + 1).filter((word) => !REDIRECTION.test(word)))
     : operationOf(tool, rest, literal);
   // v0.24.0 S8 F4: a Tier A form (`create-database --plan`) with quoted variables the command cannot read as options
-  // (quietArguments) runs; any other reading keeps the strictest row, as before.
-  if (!creating && !undetermined && !literal && entry !== null && entry.tier !== "A" && restWritten
-      && quietArguments(tool, rest, restWritten)) {
-    const read = operationOf(tool, rest, true);
-    if (read?.tier === "A") entry = read;
+  // runs when both its words and the selectors its parser reads (quietSelectors) give a Tier A row; any other reading
+  // keeps the strictest row, as before.
+  const selectors = !creating && !undetermined && !literal && entry !== null && entry.tier !== "A" && restWritten
+    ? quietSelectors(tool, rest, restWritten)
+    : null;
+  if (selectors) {
+    const words = operationOf(tool, rest, true);
+    const read = operationOf(tool, selectors, true);
+    if (words && read && stricter(words, read).tier === "A") entry = read;
   }
   if (entry === null || entry.tier === "A") return [];
   if (entry.tier === "C") return [{ program: entry.operation }];
@@ -922,7 +939,7 @@ function wrapperDirectory(words: string[], index: number, next: number, where: W
 
 /**
  * What one simple command runs: at most one finding, or the findings of a command it runs (eval, sh -c). `raws`: its
- * words as written, when bash passes them as written (see quietArguments); text bash reads again (eval, sh -c, watch,
+ * words as written, when bash passes them as written (see quietSelectors); text bash reads again (eval, sh -c, watch,
  * xargs, find -exec) goes without them.
  */
 function classifySegment(words: string[], start?: Where, raws?: string[]): Finding[] {
@@ -1073,7 +1090,7 @@ function followable(parsed: Segment[], lines: string[][]): boolean {
  * Every finding of a command in the order bash would reach it: substitutions first, then the segments. `once`: bash
  * expands the command's words once, as written (false for text another command reads again: eval, `sh -c`, and a
  * heredoc body a shell reads, where an unquoted heredoc's expansions become code), so a quoted variable is one word
- * (see quietArguments).
+ * (see quietSelectors).
  */
 function findingsIn(command: string, start: Where | undefined, once = true): Finding[] {
   const findings: Finding[] = [];

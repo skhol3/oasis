@@ -100,8 +100,10 @@ names) may still change in a minor release; every such change is listed here und
   `--confirm`), or a word that starts with a literal character other than `-` (`"cc_dev_$x"`). Anything else keeps
   the command's strictest row and asks as before: an unquoted variable (`$ARGS`, which bash may split into `--confirm
   <db>`), a glob, `$@`, `$1`, `${x:-y}`, an escape, a quoted variable where the command reads an option (`create-database
-  --plan "$x"`), the Tier B forms, and lines whose words bash reads again (`eval`, `bash -c`, a heredoc a shell reads,
-  `watch`, `xargs`). Stricter than before: a substitution inside double quotes (`gc --apply "$(echo --trash)"`) is no
+  --plan "$x"`), a Tier A selector where the tool's parser does not read one (after an option that takes a value,
+  `create-database --answer --dry-run library "cc_$x"`, or a `--plan` that is not `create-database`'s first argument),
+  the Tier B forms, and lines whose words bash reads again (`eval`, `bash -c`, a heredoc a shell reads, `watch`,
+  `xargs`). Stricter than before: a substitution inside double quotes (`gc --apply "$(echo --trash)"`) is no
   longer a literal word, so such a command asks ([Tiers](docs/bash-guard.md#tiers)).
 
 ## [0.23.0] - 2026-12-01

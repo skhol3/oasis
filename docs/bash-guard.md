@@ -58,9 +58,14 @@ applies: `oasis worktree-init f b --dry-run $EXTRA` asks, `oasis setup $ARGS` ru
 `-h` alone runs.
 
 Except for quoted variables the command cannot read as options (v0.24.0): when every argument that is not literal is
-such a word, the command is judged by its words as for a literal line, and a Tier A row (`create-database --plan` or
-`--dry-run`, `worktree-init --dry-run`, `gc`, `gc --apply`, `gc --trash`, `stop`) runs; a Tier B row still asks, as
-before. A quiet word:
+such a word, the command is judged by its words as for a literal line and by the selectors its parser reads, and when
+both give a Tier A row (`create-database --plan` or `--dry-run`, `worktree-init --dry-run`, `gc`, `gc --apply`, `gc
+--trash`, `stop`) it runs; a Tier B row still asks, as before. The selectors are the words without the values of the
+options below, whatever those values look like, and `create-database`'s `--plan` counts only as its first argument,
+as the tool reads it: `create-database --answer --dry-run library "cc_$x"` (`--dry-run` may be `--answer`'s value),
+`create-database --lang --dry-run library "cc_dev_$x"`, `create-database --answers --plan "$f"`, `create-database
+library "cc_dev_$x" --plan` and `worktree-init "feat_$x" b --path --dry-run` ask. A literal line is judged by its
+words as before: the tools refuse those forms (exit 2, nothing changed). A quiet word:
 
 - is one word bash passes as written: each `$` is a `$name` or `${name}` inside double quotes (`"$f"`, `"${f}"`,
   `"cc_dev_$x"`); not `$@`, `$1`, `${x:-y}`, `${a[@]}`, a substitution (`"$(...)"`, backticks), a backslash or
