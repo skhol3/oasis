@@ -4,7 +4,9 @@
 // Only programs in command position count, so searching or printing their
 // names stays allowed. This is a guard rail for agents, not a sandbox.
 import { posix } from "node:path";
-import { COMMANDS, findEntry, operationOf, policyEntry, type PolicyEntry, PROGRAMS, stricter, tierOf } from "./policy.ts";
+import {
+  COMMANDS, findEntry, operationOf, policyEntry, type PolicyEntry, PROGRAMS, rowWords, stricter, tierOf,
+} from "./policy.ts";
 
 // The tiers come from the core policy table (tools/policy.py, see lib/policy.ts): a Tier C program or
 // oasis command is denied, a Tier B one asks, a Tier A one runs.
@@ -70,6 +72,12 @@ export interface GuardContext {
   cwd: string;
   home: string;
   exists(path: string): boolean;
+  /**
+   * realpathSync: the real path of an existing path; throws when it does not exist. With it, a tool script word whose
+   * path is not in an oasis tree also counts when its real path is (a project's `tools` linked to the installed
+   * bundle, v0.25.0 S10). Default: links are not followed.
+   */
+  realpath?(path: string): string;
   settingFile?(path: string | null, word: string): string | null;
 }
 
@@ -199,8 +207,22 @@ function oasisScript(word: string, names: Set<string>, where: Where | undefined)
   if (bundled || !where) return bundled;
   const path = literalPath(word, where);
   if (path === null) return spelledIn(word, "tools") && insideOasisTree(where.context.cwd, where.context);
+  if (inOasisTools(path, where.context)) return true;
+  // v0.25.0 S10: a link (the script, or a directory on its path) that reaches an oasis tree's tools.
+  if (!where.context.realpath) return false;
+  let real: string;
+  try {
+    real = posix.normalize(where.context.realpath(path));
+  } catch {
+    return false;
+  }
+  return real !== path && (BUNDLE_TOOLS.some((directory) => spelledIn(real, directory)) || inOasisTools(real, where.context));
+}
+
+/** Whether an absolute path is a file of an oasis tree's `tools` directory. */
+function inOasisTools(path: string, context: GuardContext): boolean {
   const tools = posix.dirname(path);
-  return posix.basename(tools) === "tools" && oasisTree(posix.dirname(tools), where.context);
+  return posix.basename(tools) === "tools" && oasisTree(posix.dirname(tools), context);
 }
 
 function menuScript(word: string, where: Where | undefined): boolean {
@@ -424,7 +446,8 @@ const CLOSERS = new Set(["done", "fi", "esac"]);
  * operator belongs to it (`2>&1`, `>&2`, `&>out`, `>|out`) instead of ending the command. `{` and `}` are group
  * syntax only as words of their own: `{` followed by a blank (or a metacharacter), `}` where a command starts
  * (after `;`, a line break, `)` or `done`). Anywhere else they belong to the word (v0.24.0 S8 F4 verify), so a
- * brace expansion (`--apply{,}`, `{--confirm,/p}`, `{1..3}`) and `${name}` stay one word that is not literal.
+ * brace expansion (`--apply{,}`, `{--confirm,/p}`, `{1..3}`) and `${name}` stay one word that is not literal. A
+ * backslash-newline outside single quotes is a line continuation bash removes (v0.25.0 S10).
  */
 function parseSegments(command: string): Segment[] {
   const result: Segment[] = [];
@@ -475,8 +498,14 @@ function parseSegments(command: string): Segment[] {
     if (c === "'" || c === '"') {
       const end = command.indexOf(c, i + 1);
       const stop = end < 0 ? command.length : end;
-      add(command.slice(i + 1, stop), true, command.slice(i, stop + 1));
+      // v0.25.0 S10: bash removes a backslash-newline inside double quotes too (single quotes keep it).
+      const text = command.slice(i + 1, stop);
+      add(c === '"' ? text.replace(/\\\n/g, "") : text, true, command.slice(i, stop + 1));
       i = stop;
+    } else if (c === "\\" && command[i + 1] === "\n") {
+      // v0.25.0 S10: a line continuation: bash removes it, so the words around it are one line (and one word when it
+      // splits one).
+      i++;
     } else if (c === "\\" && i + 1 < command.length) {
       add(command[++i], true, `\\${command[i]}`);
     } else if (c === "<" || c === ">") {
@@ -686,6 +715,8 @@ function quietSelectors(tool: string, args: string[], raws: string[]): string[] 
       continue;
     }
     if (shape.prefix === "") return null;
+    // v0.25.0 S10: a word whose literal start may complete to a word of a row (`e"$x"` may be `empty`) may select it.
+    if (rowWords(tool).some((row) => row.startsWith(shape.prefix))) return null;
     if (shape.prefix.startsWith("-")) {
       const equals = shape.prefix.indexOf("=");
       if (equals < 0 || !values.has(shape.prefix.slice(0, equals))) return null;
@@ -710,8 +741,9 @@ function scriptCommand(word: string, where: Where | undefined): string | null {
 
 /**
  * An ask-tier command, a Tier B operation of the policy table (drop-database, trash empty --confirm,
- * worktree-init, ...; `command` is the operation): the user confirms it before it
- * runs (the extension's dialog), unless the project's `[tooling].agent_destructive` says otherwise.
+ * worktree-init, ...; `command` is the operation, or UNNAMED_COMMAND): the user confirms it before it
+ * runs (the extension's dialog), unless the project's `[tooling].agent_destructive` says otherwise. A Tier B command
+ * whose line cannot carry its `--confirm` is no ask command (lib/policy.ts PLAN_WITHOUT_CONFIRM, v0.25.0 S10).
  * `database` is drop-database's first argument when it is a literal database name, else null (the
  * user could not confirm it).
  */
@@ -768,6 +800,13 @@ function targetOf(words: string[], index: number, where: Where | undefined): Tar
 type Finding = { program: string } | { ask: AskAction };
 
 /**
+ * The ask command of an entry point whose command word is not literal (`$C`, `"$C"`, `$(...)`), when no literal
+ * command word of the line gives a Tier B or C row (v0.25.0 S10): the word may be any oasis command, so the line takes
+ * the strictest row a person can confirm, and the dialog says the line does not name it.
+ */
+export const UNNAMED_COMMAND = "an oasis command the line does not name";
+
+/**
  * What the oasis command words[index] runs (through an entry point or its tool script) is, by its
  * tier in the policy table (see operationOf): nothing (A), an ask command (B) or a denied program
  * (C, the operation). Asking only for help (`--help` or `-h` as the single argument) runs nothing.
@@ -803,6 +842,10 @@ function toolFinding(words: string[], index: number, where?: Where, raws?: strin
     : undetermined
     ? strictestPresent(words.slice(index + 1).filter((word) => !REDIRECTION.test(word)))
     : operationOf(tool, rest, literal);
+  // v0.25.0 S10: a command word that is not literal may be any command: it asks unless a stricter row decided.
+  if (undetermined && (NOT_LITERAL.test(tool) || SUBSTITUTED.test(tool) || tool === "_") && (entry === null || entry.tier === "A")) {
+    return [{ ask: { command: UNNAMED_COMMAND, ...targetOf(words, index, where) } }];
+  }
   // v0.24.0 S8 F4: a Tier A form (`create-database --plan`) with quoted variables the command cannot read as options
   // runs when both its words and the selectors its parser reads (quietSelectors) give a Tier A row; any other reading
   // keeps the strictest row, as before.
@@ -811,7 +854,8 @@ function toolFinding(words: string[], index: number, where?: Where, raws?: strin
     : null;
   if (selectors) {
     const words = operationOf(tool, rest, true);
-    const read = operationOf(tool, selectors, true);
+    // v0.25.0 S10: `--confirm` is looked for in every argument, also when it is an option the selectors leave out.
+    const read = operationOf(tool, selectors, true, rest);
     if (words && read && stricter(words, read).tier === "A") entry = read;
   }
   if (entry === null || entry.tier === "A") return [];

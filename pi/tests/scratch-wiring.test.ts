@@ -69,7 +69,8 @@ test("the layer reads OASIS_SCRATCH_ALLOW when it loads, and the guard decides w
     mkdirSync(project);
     mkdirSync(outside);
     writeFileSync(join(project, "oasis-workspace.toml"), "");
-    const command = `oasis --project ${project} stop --postgres`;
+    // v0.25.0 S10: with its --confirm (without it the command only refuses and runs unasked).
+    const command = `oasis --project ${project} stop --postgres --confirm clone`;
 
     process.env.OASIS_SCRATCH_ALLOW = "1";
     const allowed = await load();
@@ -84,7 +85,7 @@ test("the layer reads OASIS_SCRATCH_ALLOW when it loads, and the guard decides w
     assert.equal((await asked.gate(command, outside) as { block?: boolean })?.block, true);
     assert.deepEqual(asked.entries.map((entry) => entry.data.note), ["no dialog"]);
     // A missing path still asks with the setting on (the boundary itself is pinned in destructive.test.ts).
-    assert.equal((await allowed.gate("oasis --project /nonexistent-oasis-s7 stop --postgres", outside) as
+    assert.equal((await allowed.gate("oasis --project /nonexistent-oasis-s7 stop --postgres --confirm x", outside) as
       { block?: boolean })?.block, true);
   } finally {
     if (saved === undefined) delete process.env.OASIS_SCRATCH_ALLOW;

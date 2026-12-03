@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { classifyBash } from "../lib/bash-guard.ts";
 import { POLICY } from "../lib/policy.generated.ts";
-import { tierOf } from "../lib/policy.ts";
+import { PLAN_WITHOUT_CONFIRM, tierOf } from "../lib/policy.ts";
 
 // What the guard does with each tier (tools/policy.py HARNESS): A runs, B asks, C is denied.
 const HARNESS = { A: "allow", B: "ask", C: "deny" } as const;
@@ -40,11 +40,23 @@ test("Tier A operations an agent was denied before now run", () => {
 
 test("Tier B worktree-init asks instead of being denied", () => {
   const cases: [string, object[]][] = [
-    ["oasis --project /p worktree-init feat feature/x", [{ command: "worktree-init", project: "/p" }]],
-    ["tools/worktree-init feat x", [{ command: "worktree-init" }]],
+    // v0.25.0 S10: with its --confirm; without it, it prints the plan and refuses, and runs.
+    ["oasis --project /p worktree-init feat feature/x --confirm /p-feat", [{ command: "worktree-init", project: "/p" }]],
+    ["tools/worktree-init feat x --confirm /x", [{ command: "worktree-init" }]],
+    ["oasis --project /p worktree-init feat feature/x", []],
     ["python3 -I -B tools/worktree_init.py feat x --dry-run $MORE", [{ command: "worktree-init" }]],
   ];
   for (const [command, asks] of cases) {
     assert.deepEqual(classifyBash(command), { program: null, programs: [], asks }, command);
   }
+});
+
+// v0.25.0 S10: the plan-only forms are the proven Tier B rows of the table, each with its --confirm entry.
+test("PLAN_WITHOUT_CONFIRM names Tier B oasis rows with a --confirm entry, and the action rows nothing enforced are gone", () => {
+  for (const operation of PLAN_WITHOUT_CONFIRM) {
+    const entry = POLICY.find((row) => row.operation === operation);
+    assert.ok(entry, operation);
+    assert.deepEqual([entry.tier, entry.kind, entry.confirm !== null], ["B", "oasis", true], operation);
+  }
+  assert.deepEqual(POLICY.filter((row) => row.kind === "action").map((row) => row.operation), ["edit a setting file"]);
 });

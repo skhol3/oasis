@@ -387,6 +387,7 @@ export function agentGate(effects: GateEffects): (command: string, ctx: GateCont
     // The menu's scripts and the ask tools are judged by the file they resolve to from the session's directory.
     const { programs, asks: found } = classifyBash(command, {
       cwd: ctx.cwd, home: effects.home, exists: effects.exists, settingFile: settingFiles(effects, ctx.cwd),
+      realpath: effects.realpath,
     });
     let root: string | null | undefined;
     if (programs.length > 0) {
