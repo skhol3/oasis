@@ -30,16 +30,44 @@ PROGRAM = 'oasis'
 UNCONFIGURED_COMMANDS = ('doctor', 'policy', 'setup')
 
 
-def configuration_reader(tools: Path):
-    """tools/config.py as a module (its finder and messages, not a copy), or None when missing."""
-    reader = tools / 'config.py'
+def tool_module(tools: Path, file_name: str, module_name: str):
+    """tools/<file_name> as a module (its own definitions, not a copy), or None when missing."""
+    reader = tools / file_name
     if not reader.is_file():
         return None
     sys.dont_write_bytecode = True  # never leave __pycache__ in the installed bundle
-    spec = importlib.util.spec_from_file_location('oasis_config', reader)
-    config = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(config)
-    return config
+    spec = importlib.util.spec_from_file_location(module_name, reader)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def configuration_reader(tools: Path):
+    """tools/config.py as a module (its finder and messages, not a copy), or None when missing."""
+    return tool_module(tools, 'config.py', 'oasis_config')
+
+
+def command_summaries(tools: Path) -> str:
+    """One aligned `  <command>  <summary>` line per command, from tools/policy.py SUMMARIES (v0.25.0 S7); empty
+    when tools/policy.py is missing, so help prints the command list alone."""
+    policy = tool_module(tools, 'policy.py', 'oasis_policy')
+    if policy is None:
+        return ''
+    width = max(map(len, COMMANDS))
+    return ''.join(f'  {name.ljust(width)}  {policy.SUMMARIES[name]}\n' for name in COMMANDS)
+
+
+class HelpParser(argparse.ArgumentParser):
+    """Reads the command summaries only when it prints the help: a dispatch never loads tools/policy.py."""
+
+    def __init__(self, *args, tools: Path, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.tools = tools
+
+    def format_help(self) -> str:
+        commands = 'Commands: ' + ', '.join(COMMANDS) + '\n'
+        self.epilog = self.epilog.replace(commands, commands + command_summaries(self.tools), 1)
+        return super().format_help()
 
 
 def current_project(config) -> tuple[Path | None, str]:
@@ -64,7 +92,8 @@ def current_project(config) -> tuple[Path | None, str]:
 
 def main() -> int:
     prog = PROGRAM
-    parser = argparse.ArgumentParser(
+    tools = Path(__file__).resolve().parent / 'tools'
+    parser = HelpParser(
         prog=prog,
         description=('Run an installed oasis tool for a project: --project, else the checkout of the '
                      'current directory.'),
@@ -74,6 +103,7 @@ def main() -> int:
                 f'Example: {prog} --project /absolute/project doctor --environment --quick\n'
                 f'Example: cd /absolute/project && {prog} doctor --environment --quick'),
         formatter_class=argparse.RawDescriptionHelpFormatter,
+        tools=tools,
     )
     parser.add_argument('--project', metavar='/absolute/project',
                         help=('absolute path to an existing checkout at or below an oasis-workspace.toml '
@@ -90,7 +120,6 @@ def main() -> int:
     arguments = sys.argv[sys.argv.index(args.command, 1) + 1:]
     unconfigured = (args.command in UNCONFIGURED_COMMANDS
                     and not (args.command == 'doctor' and arguments[:1] == ['--environment']))
-    tools = Path(__file__).resolve().parent / 'tools'
     if args.project is not None and (not args.project or not Path(args.project).is_absolute()
                                      or not Path(args.project).is_dir()):
         print('ERROR: --project requires an absolute existing project directory.', file=sys.stderr)

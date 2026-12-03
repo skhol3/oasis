@@ -142,13 +142,50 @@ class PolicyTableTests(unittest.TestCase):
         self.assertEqual(sorted(rows - set(commands)), [], 'policy rows for no oasis command')
         self.assertEqual(tiers()['policy'], 'A')
 
+    def test_every_entry_point_command_has_one_summary_v0_25_0(self):
+        # v0.25.0 S7: `oasis --help` and `oasis policy --json` give one summary per command of the entry point, and
+        # none for a name it does not run; each is one line of at most 80 characters.
+        tree = ast.parse((ROOT / 'oasis').read_text(encoding='utf-8'))
+        [commands] = [ast.literal_eval(node.value) for node in tree.body if isinstance(node, ast.Assign)
+                      and [target.id for target in node.targets if isinstance(target, ast.Name)] == ['COMMANDS']]
+        self.assertEqual(sorted(set(commands) - set(policy.SUMMARIES)), [], 'oasis COMMANDS without a summary')
+        self.assertEqual(sorted(set(policy.SUMMARIES) - set(commands)), [], 'summaries for no oasis command')
+        for name, summary in policy.SUMMARIES.items():
+            self.assertTrue(summary and summary == summary.strip(), name)
+            self.assertNotIn('\n', summary, name)
+            self.assertLessEqual(len(summary), 80, name)
+
+    def test_the_test_commands_name_the_reset_of_an_explicit_or_configured_database_v0_25_0(self):
+        # v0.25.0 S6: the disposable database is only the default; an explicit or configured one is reset and kept.
+        rows = {row['operation']: row for row in policy.operations()}
+        self.assertEqual(rows['test-module']['reason'],
+                         'runs tests on a disposable database dropped afterwards, or on an explicit or configured '
+                         'test database it resets and keeps')
+        self.assertEqual(rows['verify-module']['reason'],
+                         'tests a module, then installs and updates it on a second database: disposable databases '
+                         'dropped afterwards, or explicit or configured test databases it resets and keeps')
+        for operation in ('test-module', 'verify-module'):
+            self.assertEqual((rows[operation]['tier'], rows[operation]['confirm']), ('A', None), operation)
+
+    def test_oasis_policy_json_holds_the_command_summaries_v0_25_0(self):
+        # v0.25.0 S7: an added top-level `commands` object; version stays 1.
+        env = {**os.environ, 'PYTHONDONTWRITEBYTECODE': '1', 'GIT_CEILING_DIRECTORIES': tempfile.gettempdir()}
+        with tempfile.TemporaryDirectory() as scratch:
+            result = subprocess.run([sys.executable, '-B', str(ROOT / 'oasis'), '--project', scratch, 'policy',
+                                     '--json'], capture_output=True, text=True, env=env, timeout=30)
+        self.assertEqual((result.returncode, result.stderr), (0, ''))
+        data = json.loads(result.stdout)
+        self.assertEqual(data['version'], 1)
+        self.assertEqual(data['commands'], policy.SUMMARIES)
+
     def test_json_export_is_the_table(self):
         result = subprocess.run([sys.executable, '-B', str(ROOT / 'tools/policy.py'), '--json'],
                                 capture_output=True, text=True, timeout=30)
         self.assertEqual((result.returncode, result.stderr), (0, ''))
         data = json.loads(result.stdout)
+        # v0.25.0 S7: `commands`, the summary of each entry point command, is an added field.
         self.assertEqual(data, {'version': 1, 'tiers': policy.TIERS, 'harness': policy.HARNESS,
-                                'operations': policy.operations()})
+                                'operations': policy.operations(), 'commands': policy.SUMMARIES})
 
     def test_oasis_policy_json_through_both_entry_points(self):
         env = {**os.environ, 'PYTHONDONTWRITEBYTECODE': '1', 'GIT_CEILING_DIRECTORIES': tempfile.gettempdir()}

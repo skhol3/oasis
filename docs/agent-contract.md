@@ -11,7 +11,9 @@ It runs anywhere, also before a workspace file exists. The output holds `version
 each tier means), `harness` (what a harness does with each tier for its agent: `allow`, `ask`,
 `deny`) and `operations`, one object per row with `operation`, `tier`, `kind` (`oasis` command,
 `program` outside oasis, or `action`), `reason`, `example` (a command line of that operation, `null`
-for an action) and `confirm` (what `--confirm` takes, `null` when the command takes none).
+for an action) and `confirm` (what `--confirm` takes, `null` when the command takes none), and
+`commands`, an object from each command of the entry point to what it does in one line (the summary
+`oasis --help` prints after its command list).
 
 ## Tiers
 
@@ -88,8 +90,8 @@ while another checkout's server runs). It takes no `--confirm`: the Gentle Shell
 | `update-module` | A | updates a module in a managed database |  |
 | `export-translations` | A | writes a module's .pot or .po files from a managed database where it is installed; git restores them |  |
 | `load-translations` | A | loads a module's .po file into a managed database, overwriting its terms, as update-module changes it |  |
-| `test-module` | A | runs tests on a disposable database dropped afterwards |  |
-| `verify-module` | A | lints, updates and tests a module on disposable databases |  |
+| `test-module` | A | runs tests on a disposable database dropped afterwards, or on an explicit or configured test database it resets and keeps |  |
+| `verify-module` | A | tests a module, then installs and updates it on a second database: disposable databases dropped afterwards, or explicit or configured test databases it resets and keeps |  |
 | `lint-module` | A | reads and reports; changes nothing |  |
 | `scaffold` | A | creates a new module with Odoo's own template in an addons path of this checkout; refused when its directory exists |  |
 | `odoo-shell` | A | an Odoo shell on a managed database |  |

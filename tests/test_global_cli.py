@@ -1,5 +1,6 @@
 """Public global CLI checks with isolated fake tools and project roots."""
 import oasis_test_env  # noqa: F401  first: XDG_CONFIG_HOME is scratch (tests/oasis_test_env.py)
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -47,8 +48,9 @@ class GlobalCliTests(unittest.TestCase):
             shutil.copyfile(ROOT / program, self.bundle / program)
         self.project = self.temp / 'a project'
         self.project.mkdir()
-        # The entry point finds the workspace file with the packaged tools/config.py (and the loader it uses).
-        for name in ('config.py', 'siblings.py'):
+        # The entry point finds the workspace file with the packaged tools/config.py (and the loader it uses), and
+        # reads the command summaries of its help from tools/policy.py (v0.25.0 S7).
+        for name in ('config.py', 'siblings.py', 'policy.py'):
             shutil.copyfile(ROOT / 'tools' / name, tools / name)
         (self.project / 'oasis-workspace.toml').write_text('workspace_version = 3\n')
         self.log = self.temp / 'calls.json'
@@ -97,6 +99,28 @@ class GlobalCliTests(unittest.TestCase):
             self.assertIn(name, result.stdout)
         [listed] = [line for line in result.stdout.splitlines() if line.startswith('Commands: ')]
         self.assertEqual(listed.removeprefix('Commands: ').split(', '), list(PUBLIC))
+        self.assertFalse(self.log.exists())
+
+    def test_help_prints_one_summary_line_per_command_v0_25_0(self):
+        # v0.25.0 S7: after the unchanged `Commands:` line, one aligned line per command with its summary from
+        # tools/policy.py; without tools/policy.py the help is the same minus those lines.
+        spec = importlib.util.spec_from_file_location('oasis_policy', ROOT / 'tools/policy.py')
+        policy = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(policy)
+        result = self.invoke('--help')
+        self.assertEqual((result.returncode, result.stderr), (0, ''))
+        lines = result.stdout.splitlines()
+        self.assertIn('Commands: ' + ', '.join(PUBLIC), lines)
+        start = lines.index('Commands: ' + ', '.join(PUBLIC)) + 1
+        width = max(map(len, PUBLIC))
+        expected = [f'  {name.ljust(width)}  {policy.SUMMARIES[name]}' for name in PUBLIC]
+        self.assertEqual(lines[start:start + len(PUBLIC)], expected)
+        (self.bundle / 'tools/policy.py').unlink()
+        bare = self.invoke('--help')
+        self.assertEqual((bare.returncode, bare.stderr), (0, ''))
+        self.assertEqual(bare.stdout.splitlines(), lines[:start] + lines[start + len(PUBLIC):])
+        for summary in policy.SUMMARIES.values():
+            self.assertNotIn(summary, bare.stdout)
         self.assertFalse(self.log.exists())
 
     def test_the_entry_point_under_any_file_name_dispatches_identically_and_names_oasis(self):

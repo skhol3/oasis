@@ -12,7 +12,8 @@ Shell guard reads it from pi/lib/policy.generated.ts, which `--typescript` print
 either drifts from this table.
 
 Usage (`oasis policy --json` through the entry point):
-  policy.py --json         the table as JSON (version, tiers, harness, operations)
+  policy.py --json         the table as JSON (version, tiers, harness, operations) and commands, the
+                           one-line summary of each entry point command (SUMMARIES; also in `oasis --help`)
   policy.py --typescript   pi/lib/policy.generated.ts
   policy.py --markdown     the table of docs/agent-contract.md
   policy.py --guard        the tier table of docs/bash-guard.md
@@ -69,10 +70,12 @@ OPERATIONS = (
     ('load-translations', 'A', 'oasis',
      "loads a module's .po file into a managed database, overwriting its terms, as update-module changes it",
      'oasis --project /p load-translations coffee cc_dev_x -l es'),
-    ('test-module', 'A', 'oasis', 'runs tests on a disposable database dropped afterwards',
-     'oasis --project /p test-module coffee'),
-    ('verify-module', 'A', 'oasis', 'lints, updates and tests a module on disposable databases',
-     'oasis --project /p verify-module coffee'),
+    ('test-module', 'A', 'oasis',
+     'runs tests on a disposable database dropped afterwards, or on an explicit or configured test database it '
+     'resets and keeps', 'oasis --project /p test-module coffee'),
+    ('verify-module', 'A', 'oasis',
+     'tests a module, then installs and updates it on a second database: disposable databases dropped afterwards, '
+     'or explicit or configured test databases it resets and keeps', 'oasis --project /p verify-module coffee'),
     ('lint-module', 'A', 'oasis', 'reads and reports; changes nothing', 'oasis --project /p lint-module coffee'),
     ('scaffold', 'A', 'oasis',
      "creates a new module with Odoo's own template in an addons path of this checkout; refused when its "
@@ -133,6 +136,42 @@ OPERATIONS = (
     ('type a password', 'C', 'action', 'only when the person wants their own; no oasis workflow needs one', None),
 )
 KEYS = ('operation', 'tier', 'kind', 'reason', 'example')
+# What each command of the entry point does, in one line (`oasis --help` prints them after its command list): the
+# words of the native action where there is one. tests/test_policy.py checks that every command has one.
+SUMMARIES = {
+    'adopt-database': "rename a database made before oasis into this checkout's namespace",
+    'copy-database': 'copy a database of this checkout and its filestore into a new one',
+    'create-database': "create a dev or test database with a module (Odoo's database manager)",
+    'doctor': 'check the configuration (--environment: the runtime too); read-only',
+    'drop-database': 'move a database and its filestore to the trash',
+    'export-translations': "write a module's .pot or .po files from a database (Odoo i18n export)",
+    'gc': 'list or drop leftover disposable test databases, or the expired trash',
+    'install-module': 'install a module in an existing database (odoo-bin -i)',
+    'lint-module': "lint a module with Pylint and pylint-odoo (the series' lint_rcfile)",
+    'list-databases': "list this checkout's databases",
+    'load-translations': "load a module's .po file into a database (Odoo i18n import)",
+    'menu': 'an interactive menu of these commands, for a person at a terminal',
+    'model-info': "a model's definition, extensions, fields and methods, read from source",
+    'module-info': "a module's models, views and data, read from source",
+    'module-status': "a module's state in a database",
+    'odoo-shell': 'an Odoo shell on an existing database (odoo-bin shell)',
+    'policy': 'the agent policy as JSON: each operation, its tier and why',
+    'recreate-postgres-volume': 'erase every database: docker compose down -v, then start the service',
+    'restart': "restart this checkout's Odoo server",
+    'scaffold': "create a new module from Odoo's template (odoo-bin scaffold)",
+    'setup': "print the plan of a checkout's configuration; --apply creates it",
+    'setup-postgres': 'start the shared database service (docker compose up -d --wait)',
+    'start': "start this checkout's Odoo server (odoo-bin)",
+    'status': "the state of this checkout's Odoo server and the database service",
+    'stop': "stop this checkout's Odoo server; --database stops the database service",
+    'test-module': "run a module's tests on a test database (odoo-bin --test-tags)",
+    'trash': 'list the dropped databases; trash restore brings one back',
+    'update-module': 'update a module in an existing database (odoo-bin -u)',
+    'verify-module': "run a module's tests, then install and update it on a second database",
+    'view-info': "a model's views and the views that extend them, read from source",
+    'worktree-init': 'add a linked git worktree with its branch for a feature',
+    'xmlid-info': 'where an XML id is defined, extended and referenced, read from source',
+}
 # What `--confirm` takes for a Tier B oasis command (its refusal names the exact command); a Tier B
 # operation without one is confirmed only by a person or a harness dialog (stop --database).
 CONFIRM = {'drop-database': 'database name', 'gc --apply --trash': 'project root',
@@ -153,8 +192,8 @@ def tier(operation: str) -> str:
 
 
 def as_json() -> str:
-    return json.dumps({'version': VERSION, 'tiers': TIERS, 'harness': HARNESS, 'operations': operations()},
-                      indent=2) + '\n'
+    return json.dumps({'version': VERSION, 'tiers': TIERS, 'harness': HARNESS, 'operations': operations(),
+                       'commands': SUMMARIES}, indent=2) + '\n'
 
 
 def as_typescript() -> str:
@@ -205,7 +244,8 @@ def main(argv: list[str]) -> int:
     if argv in (['--help'], ['-h']):
         print(usage)
         print('Prints the oasis agent policy as JSON: every operation, its tier (A: the agent alone; '
-              'B: the agent proposes, a person confirms; C: a person only), its kind, reason and an example.')
+              'B: the agent proposes, a person confirms; C: a person only), its kind, reason and an example; '
+              'and commands, what each command does in one line.')
         return 0
     if len(argv) != 1 or argv[0] not in outputs:
         print(usage, file=sys.stderr)
