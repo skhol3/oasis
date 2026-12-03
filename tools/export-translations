@@ -5,7 +5,7 @@
 set -Eeuo pipefail
 source "$(dirname "$0")/oasis_env.sh"
 usage() {
-  printf 'Usage: %s <module> <database> [-l <lang>]...\n' "$(usage_name)"
+  printf 'Usage: %s export-translations <module> <database> [-l <lang>]...\n' "$(usage_name)"
 }
 if [[ ${1:-} == --help && $# == 1 ]]; then
   usage

@@ -47,8 +47,8 @@ elif 'FROM ir_module_module' in sql:
 elif 'FROM res_lang' in sql:
     sys.stdout.write(os.environ.get('FAKE_LANGS', 'en\ten_US\nes\tes_ES\nes_AR\tes_AR\n'))
 '''
-EXPORT_USAGE = f'Usage: {ENTRY} <module> <database> [-l <lang>]...\n'
-LOAD_USAGE = f'Usage: {ENTRY} <module> <database> -l <lang>\n'
+EXPORT_USAGE = f'Usage: {ENTRY} export-translations <module> <database> [-l <lang>]...\n'
+LOAD_USAGE = f'Usage: {ENTRY} load-translations <module> <database> -l <lang>\n'
 EXPORT_HELP = EXPORT_USAGE + (
     "Exports the module's terms from an existing managed database (dev_prefix/test_prefix, with the\n"
     'checkout slug in a checkout that has one) where the module is installed, into the module in this\n'
