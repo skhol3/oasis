@@ -11,7 +11,8 @@ ROOT = Path(__file__).resolve().parents[1]
 INSTALL = ROOT / 'install.sh'
 REPO_ONLY = {'AGENTS.md', '.gitignore', 'install.sh'}
 # v0.21.0 S1/S8: the plans (odd/) and the test suites stay in the repository; nothing installed reads them.
-REPO_ONLY_DIRS = ('odd/', 'tests/', 'pi/tests/')
+# v0.25.0 S4: nor the CI workflow (.github/).
+REPO_ONLY_DIRS = ('odd/', 'tests/', 'pi/tests/', '.github/')
 
 
 def committed_files():
