@@ -217,6 +217,9 @@ to <target> is running; nothing changed.`, exit 2). Its `CREATE DATABASE` runs i
 copy because the target exists (SQLSTATE `42P04`: something else, such as `create-database`, created it after the
 plan's check), the target is not this run's and is left as it is with its filestore (`Cannot copy <source> to <target>:
 <target> was created by something else; this run changed nothing.`, exit 1).
+One case is left: when the docker client itself fails or is interrupted, PostgreSQL's answer does not reach the run, so
+if another tool (one that does not take this lock, such as `create-database`) created the same target in that moment,
+the run cannot tell it from its own copy and drops it as its own. Do not create a target that a copy is writing.
 
 The database is copied first. When that fails (psql shows its error with the SQLSTATE), no target filestore was written.
 A failed `CREATE DATABASE` may still run in PostgreSQL (the docker client failed, not the statement): before it decides,
