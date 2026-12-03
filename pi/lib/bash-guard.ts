@@ -411,10 +411,18 @@ interface Segment {
   after: string;
 }
 
+// What ends a word: a blank or a metacharacter (or the end of the text).
+const WORD_END = /^[\s;&|()<>]?$/;
+// Reserved words that end a compound command, after which `}` closes a group (`{ for ...; done }`).
+const CLOSERS = new Set(["done", "fi", "esac"]);
+
 /**
  * Split into simple commands, honoring quotes and control operators. As bash does, an unquoted `<` or
  * `>` starts a redirection word also inside a word (`--json>out`), and `&` or `|` right after its
- * operator belongs to it (`2>&1`, `>&2`, `&>out`, `>|out`) instead of ending the command.
+ * operator belongs to it (`2>&1`, `>&2`, `&>out`, `>|out`) instead of ending the command. `{` and `}` are group
+ * syntax only as words of their own: `{` followed by a blank (or a metacharacter), `}` where a command starts
+ * (after `;`, a line break, `)` or `done`). Anywhere else they belong to the word (v0.24.0 S8 F4 verify), so a
+ * brace expansion (`--apply{,}`, `{--trash,--confirm,/p}`, `{1..3}`) and `${name}` stay one word that is not literal.
  */
 function parseSegments(command: string): Segment[] {
   const result: Segment[] = [];
@@ -479,7 +487,12 @@ function parseSegments(command: string): Segment[] {
       add(c, false); // `&>`, `&>>`
     } else if (c === "|" && inWord && plain === word.length && /^\d*>$/.test(word)) {
       add(c, false); // `>|`
-    } else if (";&|\n(){}".includes(c)) {
+    } else if (
+      ";&|\n()".includes(c) ||
+      (c === "{" && !inWord && WORD_END.test(command[i + 1] ?? "")) ||
+      (c === "}" && !inWord && (words.length === 0 || (words.length === 1 && CLOSERS.has(words[0]))) &&
+        WORD_END.test(command[i + 1] ?? ""))
+    ) {
       endSegment();
       operators += c;
     } else if (c === " " || c === "\t") {
@@ -1041,9 +1054,12 @@ const BUILTIN_RUNNERS = new Set(["builtin", "command", "time"]);
 // Commands that run text or a file in the shell itself: it may change the directory.
 const SHELL_RUNNERS = new Set(["eval", "source", "."]);
 
-/** Whether a command word names no literal program: an expansion, a substitution or a glob. */
+/**
+ * Whether a command word names no literal program: an expansion, a substitution, a glob or a brace expansion
+ * (`{cd,/x}` runs `cd /x`).
+ */
 function unknownCommand(word: string): boolean {
-  return /(^|\s)_(\s|$)/.test(word) || /[$`*?]/.test(word) || (word.includes("[") && word !== "[" && word !== "[[");
+  return /(^|\s)_(\s|$)/.test(word) || /[$`*?{}]/.test(word) || (word.includes("[") && word !== "[" && word !== "[[");
 }
 
 /**

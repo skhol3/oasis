@@ -105,6 +105,14 @@ names) may still change in a minor release; every such change is listed here und
   the Tier B forms, and lines whose words bash reads again (`eval`, `bash -c`, a heredoc a shell reads, `watch`,
   `xargs`). Stricter than before: a substitution inside double quotes (`gc --apply "$(echo --trash)"`) is no
   longer a literal word, so such a command asks ([Tiers](docs/bash-guard.md#tiers)).
+- The Gentle Shell bash guard reads a brace expansion in an oasis command as a word that is not literal (present
+  before v0.24.0): an unquoted `{` or `}` inside a word was taken as a group and split the command, so `oasis --project
+  /p gc --apply {--trash,--confirm,/p}`, `oasis --project /p gc --apply{,} --trash --confirm /p` (bash runs `gc
+  --apply --trash --confirm /p`) and `oasis --project /p stop {--database,}` ran without a dialog, and `drop-database
+  cc_dev_{a,b}` asked for `cc_dev_`. Now such a command gets its strictest row and asks (`drop-database` is blocked:
+  its name is not literal), never relaxed to a Tier A form; only a standalone `{` and a `}` where a command starts
+  are a group, so `{ oasis --project /p status; }` runs and `${name}` is unchanged
+  ([Tiers](docs/bash-guard.md#tiers)).
 
 ## [0.23.0] - 2026-12-01
 

@@ -1324,3 +1324,97 @@ test("redirections next to quoted variables keep each word's place (S8 F4, R3-00
     assert.deepEqual(classifyBash(command), { program: null, programs: [], asks: expected }, command);
   }
 });
+
+// v0.24.0 S8 F4 independent verify: Tier A forms with quoted variables in every position the relaxation reads, and
+// the lines it must not relax (a substitution glued to an option, a quoted variable where the parser reads an option,
+// a Tier B selector after a value, lines behind env or xargs).
+test("quoted variables relax only Tier A forms whose parser cannot read them as options (S8 F4, verify)", () => {
+  const runs = [
+    'oasis --project /p create-database --plan --answers "$f" library "cc_dev_$x"',
+    'oasis --project /p create-database --dry-run --lang "$l" library cc_dev_x',
+    'oasis --project /p gc --apply --older-than "$d"',
+    'oasis --project /p gc --trash --older-than "$d" --confirm "$c"',
+    'oasis --project /p worktree-init feat b --path "$p" --confirm="$c" --dry-run',
+    'oasis --project /p stop "cc_$x"',
+  ];
+  for (const command of runs) {
+    assert.deepEqual(classifyBash(command), { program: null, programs: [], asks: [] }, command);
+  }
+  const CREATE = [{ command: "create-database", project: "/p" }];
+  const TRASH = [{ command: "gc --apply --trash", project: "/p" }];
+  const STOP = [{ command: "stop --database", project: "/p" }];
+  const asks: [string, object[]][] = [
+    ['oasis --project /p create-database "$(echo --)lang" --dry-run library cc_dev_x', CREATE],
+    ['oasis --project /p create-database --lang "$x" "$y" --dry-run library cc_dev_x', CREATE],
+    ['oasis --project /p create-database --plan --answers "$f" "$x"', CREATE],
+    ['oasis --project /p create-database --with-demo --plan --answers "$f"', CREATE],
+    ['oasis --project /p gc --apply --older-than "$d" --trash', TRASH],
+    ['oasis --project /p gc --apply --confirm "$c" --trash', TRASH],
+    ['oasis --project /p stop "--$x"', STOP],
+    ['oasis --project /p worktree-init feat b --confirm "$c"', [{ command: "worktree-init", project: "/p" }]],
+    ['env oasis --project /p create-database library "cc_dev_$x"', CREATE],
+    ['timeout 5 xargs oasis --project /p stop "cc_$x"', STOP],
+  ];
+  for (const [command, expected] of asks) {
+    assert.deepEqual(classifyBash(command), { program: null, programs: [], asks: expected }, command);
+  }
+});
+
+// v0.24.0 S8 F4 independent verify (present since before v0.24.0): an unquoted `{` or `}` inside a word was read as a
+// group, so the guard missed a brace expansion bash makes: `gc --apply {--trash,--confirm,/p}` runs `gc --apply
+// --trash --confirm /p` and classified as `gc --apply`. Only a standalone `{` (followed by a blank) and a `}` in
+// command position are group syntax; a word with an unquoted brace expansion is not literal, so the command gets its
+// strictest row, and a quiet word never relaxes it to Tier A (the expansion can add words).
+test("a brace expansion in an oasis command is not literal; { } groups and ${var} still work (S8 F4, verify)", () => {
+  const CREATE = [{ command: "create-database", project: "/p" }];
+  const TRASH = [{ command: "gc --apply --trash", project: "/p" }];
+  const STOP = [{ command: "stop --database", project: "/p" }];
+  const asks: [string, object[]][] = [
+    ["oasis --project /p gc --apply {--trash,--confirm,/p}", TRASH],
+    ["oasis --project /p gc --apply{,} --trash --confirm /p", TRASH],
+    ["oasis --project /p gc --apply --tr{ash,}", TRASH],
+    ["oasis --project /p stop {--database,}", STOP],
+    ["oasis --project /p stop --data{base,} cc_dev_x", STOP],
+    ['oasis --project /p create-database --plan --answers "$f" {1..3}', CREATE],
+    ['oasis --project /p create-database --plan --answers "$f" "cc_"{a,b}', CREATE],
+    ["oasis --project /p create-database --dry-run library cc_dev_x{,}", CREATE],
+    ['oasis --project /p create-database --plan --answers {"$f",--confirm}', CREATE],
+    ["oasis --project /p worktree-init feat b --dry-run{,}", [{ command: "worktree-init", project: "/p" }]],
+    ["oasis --project /p drop-database cc_dev_{a,b}", [{ command: "drop-database", database: null, project: "/p" }]],
+    // Groups: a standalone `{` and a `}` in command position, also after a function's `()`.
+    ["{ oasis --project /p stop --database; }", STOP],
+    ["{ oasis --project /p gc --apply --trash;}", TRASH],
+    ["{\noasis --project /p stop --database\n}", STOP],
+    ["f() { oasis --project /p stop --database; }; f", STOP],
+    ["f(){ oasis --project /p stop --database; }", STOP],
+    ["true && { oasis --project /p stop --database; } >log", STOP],
+    // `${var}` unquoted is one non-literal word, as before.
+    ["oasis --project /p stop ${DB}", STOP],
+    ["oasis --project /p gc --apply ${X}", TRASH],
+    // An escape is not literal, as before (quotedWord).
+    ["oasis --project /p create-database --plan --answers \\{a,b\\}", CREATE],
+  ];
+  for (const [command, expected] of asks) {
+    assert.deepEqual(classifyBash(command), { program: null, programs: [], asks: expected }, command);
+  }
+  const runs = [
+    "{ oasis --project /p status; }",
+    "{ oasis --project /p gc --apply; }",
+    'oasis --project /p create-database --plan --answers "${f}"',
+    // Quoted braces are literal text.
+    "oasis --project /p create-database --plan --answers '{a,b}'",
+    'oasis --project /p create-database --plan --answers "{a,b}"',
+  ];
+  for (const command of runs) {
+    assert.deepEqual(classifyBash(command), { program: null, programs: [], asks: [] }, command);
+  }
+  // A command word with a brace expansion may be `cd` (`{cd,/work/other}` runs `cd /work/other`): the directory after
+  // it is unknown, as after `$CD /work/other`.
+  assert.deepEqual(
+    classifyBash("{cd,/work/other} && oasis stop --database", at("/work/shop")),
+    { program: null, programs: [], asks: [{ command: "stop --database", project: null }] },
+  );
+  // The deny tier still sees programs in a group.
+  assert.equal(classifyBash("{ psql -l; }").program, "psql");
+  assert.equal(classifyBash("f(){ psql -l; }").program, "psql");
+});

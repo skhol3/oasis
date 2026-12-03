@@ -57,6 +57,13 @@ literal (`$ARGS`, a glob, a substitution) may expand to anything, so the command
 applies: `oasis worktree-init f b --dry-run $EXTRA` asks, `oasis setup $ARGS` runs. Any command's `--help` or
 `-h` alone runs.
 
+A brace expansion is not literal either (v0.24.0): bash expands an unquoted `{a,b}`, `{1..3}` or `x{,}` into several
+words, so `oasis gc --apply {--trash,--confirm,/p}` and `oasis gc --apply{,} --trash --confirm /p` (both run `gc
+--apply --trash --confirm /p`) and `oasis stop {--database,}` ask. Only a `{` that is a word of its own (followed by a
+blank) and a `}` where a command starts (after `;`, a line break, `)` or `done`) are a group: `{ oasis --project /p
+status; }` runs and `{ oasis --project /p stop --database; }` asks, as before. Quoted or escaped braces are text
+(`'{a,b}'`), and a command word with a brace expansion (`{cd,/x}`) is not known, as `$CD` is.
+
 Except for quoted variables the command cannot read as options (v0.24.0): when every argument that is not literal is
 such a word, the command is judged by its words as for a literal line and by the selectors its parser reads, and when
 both give a Tier A row (`create-database --plan` or `--dry-run`, `worktree-init --dry-run`, `gc`, `gc --apply`, `gc
@@ -326,7 +333,10 @@ In every session it also blocks the Tier C oasis commands: `menu` (through `oasi
 Contract change in v0.24.0 (S8 F4): a Tier A form of a Tier B command whose words that are not literal are
 quoted variables it cannot read as options runs instead of asking (see [Tiers](#tiers)); before, any such word made
 it ask. Stricter than before: a substitution inside double quotes (`oasis gc --apply "$(echo --trash)"`) is no longer
-a literal word, so the command's strictest row applies and it asks.
+a literal word, so the command's strictest row applies and it asks. A brace inside a word no longer splits the
+command there: before, `oasis gc --apply {--trash,--confirm,/p}` was read as `gc --apply` and ran without a dialog,
+and `drop-database cc_dev_{a,b}` asked for `cc_dev_`; now a brace expansion is a word that is not literal, so such a
+command asks (`drop-database` is blocked: its name is not literal).
 
 Contract change in v0.22.2 (S3): redirections are no longer read as arguments (see [Tiers](#tiers)). A literal
 `create-database --plan` or `--dry-run` with a redirection whose target is not literal (`> "$OUT"`) runs instead of
