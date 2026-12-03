@@ -41,7 +41,7 @@ require_installed_module() {
 # code (es), in order. Odoo names a .po file by the ISO code (odoo/cli/i18n.py) and loads or exports a language by its
 # code (odoo/tools/translate.py), so both series get the code. An ISO code that is not active is refused.
 language_codes() {
-  local database=$1 rows iso code language found active names=()
+  local database=$1 rows iso code language found active activation names=()
   shift
   rows=$(database_query "$database" -AtF $'\t' -qc \
     "SELECT iso_code, code FROM res_lang WHERE active AND iso_code IS NOT NULL ORDER BY iso_code") || return $?
@@ -59,6 +59,11 @@ language_codes() {
       active=${active%, }
       printf 'Language %s is not active in %s; its active languages by ISO code (the .po file name): %s\n' \
         "$language" "$database" "${active:-none}" >&2
+      # v0.24.0 field finding F7: name how to activate it, through odoo-shell (Odoo's own activation).
+      activation="env['res.lang']._activate_lang(env['res.lang'].with_context(active_test=False).search("
+      activation+="[('iso_code', '=', '$language')], limit=1).code); env.cr.commit()"
+      activation="'${activation//\'/\'\"\'\"\'}'"  # single-quoted for a shell, as shlex.quote does
+      printf 'Activate it with: echo %s | %s\n' "$activation" "$(confirm_command odoo-shell "$database")" >&2
       return 2
     fi
     LANGUAGE_CODES+=("$found")

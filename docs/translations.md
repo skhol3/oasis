@@ -38,9 +38,11 @@ active ones:
 
 ```text
 Language fr is not active in cc_dev_coffee; its active languages by ISO code (the .po file name): en, es, es_AR
+Activate it with: echo 'env['"'"'res.lang'"'"']._activate_lang(...); env.cr.commit()' | oasis --project <checkout> odoo-shell cc_dev_coffee
 ```
 
-Activate a language in Odoo (Settings, Languages) before you export or load it.
+The second line is the exact command that activates it through `odoo-shell` (Odoo's own activation, committed); you
+can also activate it in Odoo (Settings, Languages). Then export or load it again.
 
 ## Refusals
 

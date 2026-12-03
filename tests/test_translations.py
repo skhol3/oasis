@@ -99,6 +99,12 @@ class TranslationsFixture(unittest.TestCase):
     def oasis_command(self, *args):
         return shlex.join(['oasis', '--project', str(self.root), *args])
 
+    def activation(self, language):
+        # v0.24.0 field finding F7: the refusal names how to activate the language.
+        code = (f"env['res.lang']._activate_lang(env['res.lang'].with_context(active_test=False).search("
+                f"[('iso_code', '=', '{language}')], limit=1).code); env.cr.commit()")
+        return f'Activate it with: echo {shlex.quote(code)} | {self.oasis_command("odoo-shell", "cc_dev_coffee")}\n'
+
 
 class ExportTests(TranslationsFixture):
     def test_the_template_without_a_language_on_19(self):
@@ -220,7 +226,7 @@ class ExportTests(TranslationsFixture):
                 self.assert_refused(
                     self.invoke('export-translations', 'coffee', 'cc_dev_coffee', '-l', 'es', '-l', language),
                     f'Language {language} is not active in cc_dev_coffee; its active languages by ISO code (the .po '
-                    'file name): en, es, es_AR\n')
+                    'file name): en, es, es_AR\n' + self.activation(language))
                 self.assertFalse(self.i18n.exists())
 
 
@@ -294,7 +300,7 @@ class LoadTests(TranslationsFixture):
         self.env['FAKE_LANGS'] = 'en\ten_US\n'
         self.assert_refused(self.invoke('load-translations', 'coffee', 'cc_dev_coffee', '-l', 'es'),
                             'Language es is not active in cc_dev_coffee; its active languages by ISO code (the .po '
-                            'file name): en\n')
+                            'file name): en\n' + self.activation('es'))
 
 
 if __name__ == '__main__':
