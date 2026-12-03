@@ -219,7 +219,9 @@ neither reads nor writes the machine file:
     files are kept.
 It never creates, syncs or changes the Python environment and compiles no lock.
 A new compose file's port is the first from 5432 free on 127.0.0.1 that no container docker knows
-publishes, running or not (docker ps -aq and docker inspect). setup never starts docker: when its
+publishes, running or not (docker ps -aq and docker inspect), and that no compose file setup --apply created
+for another workspace still publishes (ports.json in the oasis state directory, $OASIS_STATE_DIR, else
+$XDG_STATE_HOME/oasis, else ~/.local/state/oasis). setup never starts docker: when its
 socket would start it on demand, or it does not answer, the plan says the port is unchecked and asks
 it (the question db_port, --answer db_port=<port>, recommended at that free port).
 The series comes from the module manifests (<series>.x.y.z), else --series. It ends with the next steps;
@@ -288,7 +290,7 @@ _spec.loader.exec_module(siblings := importlib.util.module_from_spec(_spec))
 sibling = siblings.loader('oasis_setup_')
 
 
-config, db_account = sibling('config'), sibling('db_account')
+config, db_account, setup_ports = sibling('config'), sibling('db_account'), sibling('setup_ports')
 
 
 # -- files and git ---------------------------------------------------------------------------------
@@ -1872,10 +1874,11 @@ def gaps(plan: dict, directory: Path, planned: set):
     unchecked = None
 
     def free():
-        # Neither a port another series uses nor one docker's containers publish (v0.22.0 S7).
+        # Neither a port another series uses, nor one docker's containers publish (v0.22.0 S7), nor one setup gave
+        # another workspace's compose file that still publishes it (v0.24.0 S8 F1, tools/setup_ports.py).
         nonlocal unchecked
         published, unchecked = docker_ports()
-        return free_port({*taken, *published})
+        return free_port({*taken, *published, *setup_ports.reserved(published_port)})
     if conf.exists() and not compose.exists():
         port = conf_port if conf_port is not None else free()
     elif compose.exists() and not conf.exists():
@@ -1909,6 +1912,9 @@ def gaps(plan: dict, directory: Path, planned: set):
     create(compose, COMPOSE.format(name=compose_name, service=service, postgres=postgres, port=port), 0o644,
            f'create {compose}: PostgreSQL {postgres} (postgres:{postgres}) as service {service} on '
            f'127.0.0.1:{port}, compose project {compose_name}', 'compose')
+    if 'compose' in plan['created']:
+        # Recorded once applied, so no later setup of another workspace proposes it (v0.24.0 S8 F1).
+        plan['reservation'] = (port, compose)
     if 'conf' not in plan['created'] and 'compose' not in plan['created'] and None not in (conf_port, compose_port) \
             and conf_port != compose_port:
         lines.append(f'mismatch: {conf} connects to port {conf_port} but {compose} publishes {compose_port}: make '
@@ -2078,6 +2084,13 @@ def apply_plan(plan: dict) -> int:
     except BaseException:
         changes.rollback()
         raise
+    if plan.get('reservation'):
+        port, compose = plan['reservation']
+        try:
+            setup_ports.reserve(port, compose, published_port)
+        except OSError as exc:
+            print(f'WARN: could not record port {port} of {compose} in {setup_ports.registry()} '
+                  f'({exc.strerror or exc}): a later setup of another workspace may propose it', file=sys.stderr)
     if plan.get('new_series'):
         print(f'verified: {plan["workspace"]} reads as workspace_version 3; it has no '
               f'[series.{json.dumps(plan["new_series"])}] section for {root} yet', flush=True)
