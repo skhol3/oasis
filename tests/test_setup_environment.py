@@ -135,7 +135,7 @@ class EnvironmentQuestionTests(unittest.TestCase):
         self.assertTrue(result.stdout.endswith(
             'next steps:\n'
             f'  1. {test_setup.environment_step(environment)}\n'
-            f'  2. oasis --project {self.checkout} setup-postgres\n'
+            f'  2. oasis --project {self.checkout} start-postgres\n'
             f'  3. oasis --project {self.checkout} doctor\n'
             f'  4. oasis --project {self.checkout} create-database --plan\n'), result.stdout)
         # Nothing ran uv, nothing created the environment, no lock was compiled.
@@ -155,7 +155,7 @@ class EnvironmentQuestionTests(unittest.TestCase):
             "environment = '.oasis/venv/19.0'", f"environment = '{environment}'"))
         self.assertTrue(result.stdout.endswith(
             'next steps:\n'
-            f'  1. oasis --project {self.checkout} setup-postgres\n'
+            f'  1. oasis --project {self.checkout} start-postgres\n'
             f'  2. oasis --project {self.checkout} doctor\n'
             f'  3. oasis --project {self.checkout} create-database --plan\n'), result.stdout)
         self.assertFalse((self.scratch / 'python-ran').exists())

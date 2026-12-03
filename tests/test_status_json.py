@@ -113,9 +113,9 @@ class StatusJsonTests(unittest.TestCase):
                          {'ready': False, 'detail': 'unknown while the database service is stopped'})
         self.assertEqual(status['checks']['server'], {'ready': False, 'detail': 'stopped'})
         # list-databases would start the service, which the policy's "reads and reports" does not say: the command
-        # that starts it is named instead, setup-postgres, which names no env file (an agent harness may refuse a
+        # that starts it is named instead, start-postgres, which names no env file (an agent harness may refuse a
         # command that does).
-        self.assertEqual(status['next'], f'{program} setup-postgres')
+        self.assertEqual(status['next'], f'{program} start-postgres')
         self.assertNotIn('.env', json.dumps(status['next']))
         # Read only: compose ps and nothing else (no `up`).
         calls = self.docker_log.read_text().splitlines()
@@ -150,7 +150,7 @@ class StatusJsonTests(unittest.TestCase):
 
     def test_each_state_of_the_database_service_and_its_next_command(self):
         program = self.configured()
-        start = f'{program} setup-postgres'
+        start = f'{program} start-postgres'
         # setup wrote [development] (v0.16.0 S6): the next database command is create-database.
         init_dev = f'{program} create-database --plan --json'
         for ps, detail, ready, next_command in (

@@ -25,8 +25,9 @@ class PolicyTableTests(unittest.TestCase):
     def test_tiers_follow_s1(self):
         table = tiers()
         for operation in ('setup', 'setup --apply', 'start', 'stop', 'restart',
-                          'setup-postgres',
-                          'install-module', 'update-module', 'doctor', 'doctor --environment', 'gc', 'gc --apply',
+                          'start-postgres',
+                          'install-module', 'update-module', 'doctor', 'doctor --environment', 'prune-test-databases',
+                          'prune-test-databases --apply',
                           'test-module', 'verify-module', 'worktree-init --dry-run'):
             self.assertEqual(table[operation], 'A', operation)
         for operation in ('worktree-init', 'drop-database', 'trash empty --confirm',
@@ -57,11 +58,14 @@ class PolicyTableTests(unittest.TestCase):
 
     def test_the_trash_is_emptied_under_trash_v0_25_0(self):
         # v0.25.0 S8: `trash empty` lists the expired entries (Tier A) and `trash empty --confirm` drops them (Tier B,
-        # confirmed with the project root); gc keeps only its disposable test database rows, no alias.
+        # confirmed with the project root); prune-test-databases (gc before v0.25.0 S9) keeps only its disposable test
+        # database rows, no alias.
         rows = {row['operation']: row for row in policy.operations()}
         self.assertEqual([operation for operation in rows if operation.split()[0] == 'trash'],
                          ['trash', 'trash empty', 'trash empty --confirm'])
-        self.assertEqual([operation for operation in rows if operation.split()[0] == 'gc'], ['gc', 'gc --apply'])
+        self.assertEqual([operation for operation in rows if operation.split()[0] == 'prune-test-databases'],
+                         ['prune-test-databases', 'prune-test-databases --apply'])
+        self.assertEqual([operation for operation in rows if operation.split()[0] == 'gc'], [])
         self.assertEqual({key: rows['trash empty'][key] for key in ('tier', 'kind', 'reason', 'example', 'confirm')},
                          {'tier': 'A', 'kind': 'oasis', 'reason': 'lists the expired trash entries; changes nothing',
                           'example': 'oasis --project /p trash empty', 'confirm': None})
@@ -70,7 +74,7 @@ class PolicyTableTests(unittest.TestCase):
                          {'tier': 'B', 'kind': 'oasis', 'reason': 'drops the expired trash entries for good',
                           'example': 'oasis --project /p trash empty --confirm /p', 'confirm': 'project root'})
         self.assertNotIn('--trash', policy.as_json())
-        self.assertEqual(policy.SUMMARIES['gc'], 'list or drop leftover disposable test databases')
+        self.assertEqual(policy.SUMMARIES['prune-test-databases'], 'list or drop leftover disposable test databases')
         self.assertEqual(policy.SUMMARIES['trash'],
                          'list the dropped databases; restore brings one back, empty drops the expired')
 
@@ -122,7 +126,7 @@ class PolicyTableTests(unittest.TestCase):
         self.assertEqual(rows['doctor --environment']['example'], 'oasis --project /p doctor --environment --quick')
         self.assertEqual((rows['recreate-postgres-volume']['tier'], rows['recreate-postgres-volume']['confirm']),
                          ('B', 'compose project'))
-        self.assertEqual((rows['setup-postgres']['tier'], rows['setup-postgres']['confirm']), ('A', None))
+        self.assertEqual((rows['start-postgres']['tier'], rows['start-postgres']['confirm']), ('A', None))
 
     def test_the_environment_commands_have_no_row_v0_22_0(self):
         # v0.22.0 S5: oasis never manages the Python environment: bootstrap and audit-dependencies are gone, setup
@@ -145,10 +149,10 @@ class PolicyTableTests(unittest.TestCase):
             self.assertTrue(row['reason'] and not row['reason'].endswith('.'), row)
             self.assertEqual(row['example'] is None, row['kind'] == 'action', row)
         self.assertEqual(policy.HARNESS, {'A': 'allow', 'B': 'ask', 'C': 'deny'})
-        # Every Tier B oasis command takes --confirm <exact name>, except stop --database (a decision).
+        # Every Tier B oasis command takes --confirm <exact name>, except stop --postgres (a decision).
         self.assertEqual({row['operation'] for row in rows if row['confirm']},
                          {row['operation'] for row in rows if row['tier'] == 'B' and row['kind'] == 'oasis'}
-                         - {'stop --database'})
+                         - {'stop --postgres'})
 
     def test_every_entry_point_command_has_a_row(self):
         # The guard and the docs read the table: a command the entry point runs without a row would
@@ -221,9 +225,9 @@ class PolicyTableTests(unittest.TestCase):
                     self.assertEqual(usage.stderr, f'Usage: {(ROOT / program).resolve()} policy --json\n')
 
     def test_stop_database_stays_tier_b_as_a_recorded_decision(self):
-        self.assertEqual(tiers()['stop --database'], 'B')
+        self.assertEqual(tiers()['stop --postgres'], 'B')
         contract = (ROOT / 'docs/agent-contract.md').read_text(encoding='utf-8')
-        self.assertIn('Decision (v0.16.0): `stop --database` stays Tier B', contract)
+        self.assertIn('Decision (v0.16.0): `stop --postgres` stays Tier B', contract)
 
     def test_usage_error(self):
         result = subprocess.run([sys.executable, '-B', str(ROOT / 'tools/policy.py')],
@@ -248,7 +252,8 @@ class PolicyTableTests(unittest.TestCase):
         for path in ('odoo-environment/references/project-contract.md', 'odoo-testing/references/test-targets.md',
                      'odoo-module-lifecycle/SKILL.md'):
             text = (ROOT / path).read_text(encoding='utf-8')
-            for phrase in ('only the user runs `gc --apply`', 'user-run `gc --apply`'):
+            for phrase in ('only the user runs `gc --apply`', 'user-run `gc --apply`',
+                           'only the user runs `prune-test-databases --apply`', 'user-run `prune-test-databases --apply`'):
                 self.assertNotIn(phrase, text, path)
             self.assertIn('docs/agent-contract.md', text, path)
 

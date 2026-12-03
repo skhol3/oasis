@@ -318,7 +318,7 @@ class SetupTests(unittest.TestCase):
         steps = (f'verified: {self.checkout} loads its configuration from {workspace}\n'
                  'next steps:\n'
                  f'  1. {environment_step(environment)}\n'
-                 f'  2. oasis --project {self.checkout} setup-postgres\n'
+                 f'  2. oasis --project {self.checkout} start-postgres\n'
                  f'  3. oasis --project {self.checkout} doctor\n'
                  f'  4. oasis --project {self.checkout} create-database --plan\n')
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, self.plan(port) + steps, ''))
@@ -522,7 +522,7 @@ class SetupTests(unittest.TestCase):
         self.assertEqual((project / 'config/compose.yml').read_text(), 'name: mine\n')
         self.assertFalse(self.machine.exists())
         self.assertNotIn('fill in', applied.stdout)
-        self.assertIn(f'  2. oasis --project {self.checkout} setup-postgres\n', applied.stdout)
+        self.assertIn(f'  2. oasis --project {self.checkout} start-postgres\n', applied.stdout)
         self.assertNotIn(str(env_file), applied.stdout.split('next steps:')[1])
 
     def test_a_linked_worktree_without_a_workspace_is_sent_to_its_main_checkout(self):
@@ -656,7 +656,7 @@ class SetupTests(unittest.TestCase):
         """The next steps setup --apply prints for existing_workspace() with every other piece created."""
         config = project / 'config'
         workspace = project / 'oasis-workspace.toml'
-        steps = [environment_step(project / 'envs/shop'), f'oasis --project {self.checkout} setup-postgres',
+        steps = [environment_step(project / 'envs/shop'), f'oasis --project {self.checkout} start-postgres',
                  f'oasis --project {self.checkout} doctor']
         if add_development:
             steps.append(ADD_DEVELOPMENT.format(workspace=workspace))
@@ -690,7 +690,7 @@ class SetupTests(unittest.TestCase):
         self.assertTrue(result.stdout.endswith(
             'next steps:\n'
             f'  1. {environment_step(self.checkout / ".oasis/venv/19.0")}\n'
-            f'  2. oasis --project {self.checkout} setup-postgres\n'
+            f'  2. oasis --project {self.checkout} start-postgres\n'
             f'  3. oasis --project {self.checkout} doctor\n'
             f'  4. {ADD_DEVELOPMENT.format(workspace=workspace)}\n'
             f'  5. oasis --project {self.checkout} create-database --plan\n'), result.stdout)

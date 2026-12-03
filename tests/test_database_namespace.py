@@ -5,7 +5,7 @@ The trash fixture's stateful fake docker answers the prefix query common.sh send
 names that start with the query's LIKE prefixes, in name order) and logs every docker argv as
 one JSON line. The main checkout is a real git repository with real linked worktrees
 (test_shared_conf.shared_layout), so the other checkouts' slugs come from `git worktree list`
-as gc and the trash read them.
+as prune-test-databases and the trash read them.
 """
 import oasis_test_env  # noqa: F401  first: XDG_CONFIG_HOME is scratch (tests/oasis_test_env.py)
 import subprocess

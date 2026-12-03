@@ -20,17 +20,20 @@ PROGRAMS = ('oasis',)
 # recreate-postgres-volume. v0.21.0 S7: the deprecated aliases are gone.
 # v0.22.0 S5: bootstrap and audit-dependencies are gone (oasis never manages the Python environment).
 # v0.24.0 S1-S4: export-translations, load-translations, copy-database and scaffold.
+# v0.25.0 S9: module-state, prune-test-databases and start-postgres (were module-status, gc and setup-postgres).
 PUBLIC = ('adopt-database', 'copy-database', 'create-database', 'doctor',
-          'drop-database', 'export-translations', 'gc', 'install-module', 'lint-module', 'list-databases',
-          'load-translations', 'menu', 'model-info', 'module-info', 'module-status', 'odoo-shell', 'policy',
-          'recreate-postgres-volume', 'restart', 'scaffold', 'setup', 'setup-postgres', 'start',
+          'drop-database', 'export-translations', 'install-module', 'lint-module', 'list-databases',
+          'load-translations', 'menu', 'model-info', 'module-info', 'module-state', 'odoo-shell', 'policy',
+          'prune-test-databases', 'recreate-postgres-volume', 'restart', 'scaffold', 'setup', 'start', 'start-postgres',
           'status', 'stop', 'test-module', 'trash', 'update-module', 'verify-module', 'view-info',
           'worktree-init', 'xmlid-info')
 # v0.21.0 S7: the deprecated aliases (v0.16.0 S5, v0.20.0 S13) and the command each named.
-REMOVED_ALIASES = {'check-environment': 'doctor --environment', 'start-database': 'setup-postgres',
+REMOVED_ALIASES = {'check-environment': 'doctor --environment', 'start-database': 'start-postgres',
                    'recreate-database-volume': 'recreate-postgres-volume'}
 # v0.22.0 S5: the commands that managed the environment, removed without a replacement.
 REMOVED_COMMANDS = ('bootstrap', 'audit-dependencies')
+# v0.25.0 S9: the commands renamed with no transition, and their new names.
+RENAMED = {'module-status': 'module-state', 'setup-postgres': 'start-postgres', 'gc': 'prune-test-databases'}
 
 
 class GlobalCliTests(unittest.TestCase):
@@ -93,7 +96,7 @@ class GlobalCliTests(unittest.TestCase):
         self.assertIn('doctor --environment --quick', result.stdout)
         # v0.21.0 S7: the deprecated aliases are gone from the command list and the help.
         self.assertNotIn('Deprecated aliases', result.stdout)
-        for name in ('init-dev-database', *REMOVED_ALIASES, *REMOVED_COMMANDS):
+        for name in ('init-dev-database', *REMOVED_ALIASES, *REMOVED_COMMANDS, *RENAMED):
             self.assertNotIn(name, result.stdout)
         for name in PUBLIC:
             self.assertIn(name, result.stdout)
@@ -358,6 +361,29 @@ class GlobalCliTests(unittest.TestCase):
                                              f'ERROR: Unsupported oasis command: {name}\n')
             self.assertFalse((ROOT / 'tools' / name).exists(), name)
 
+    def test_the_renamed_commands_are_gone_without_an_alias_v0_25_0(self):
+        # v0.25.0 S9: each old name runs nothing, even with its tool on disk: refused like any unknown command, with
+        # or without arguments and a workspace file; the bundle ships none of their tool scripts; the new names run.
+        for name in RENAMED:
+            (self.bundle / 'tools' / name).write_text(self.fake)
+        plain = self.temp / 'plain'
+        plain.mkdir()
+        for name in RENAMED:
+            for args in ((), ('--apply',), ('coffee', 'cc_dev_x'), ('--help',)):
+                for project in (self.project, plain):
+                    with self.subTest(name=name, args=args, project=project.name):
+                        self.assert_no_calls(self.invoke('--project', str(project), name, *args),
+                                             f'ERROR: Unsupported oasis command: {name}\n')
+            self.assertFalse((ROOT / 'tools' / name).exists(), name)
+        for name in RENAMED.values():
+            with self.subTest(command=name):
+                self.log.unlink(missing_ok=True)
+                result = self.invoke('--project', str(self.project), name, '--help')
+                self.assertEqual((result.returncode, result.stdout, result.stderr),
+                                 (17, 'delegated\n', 'delegated error\n'))
+                self.assertEqual(json.loads(self.log.read_text()),
+                                 {'argv': ['--help'], 'root': str(self.project), 'stdin': '', 'tool': name})
+
     def test_the_deprecated_aliases_are_gone(self):
         # v0.21.0 S7: each old name runs nothing, even with its tool on disk: refused like any unknown command
         # (as migrate is), with or without arguments and a workspace file.
@@ -375,7 +401,7 @@ class GlobalCliTests(unittest.TestCase):
         for name in REMOVED_ALIASES:
             self.assertFalse((ROOT / 'tools' / name).exists(), name)
         # The commands they named still run.
-        for name, args in (('doctor', ('--environment', '--full')), ('setup-postgres', ()),
+        for name, args in (('doctor', ('--environment', '--full')), ('start-postgres', ()),
                            ('recreate-postgres-volume', ('--confirm', 'cc-shop'))):
             with self.subTest(command=name):
                 self.log.unlink(missing_ok=True)

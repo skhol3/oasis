@@ -284,7 +284,7 @@ class SeriesSetupTests(unittest.TestCase):
             f'verified: {self.checkout} loads its configuration from {self.workspace}',
             'next steps:',
             f'  1. {environment_step(environment)}',
-            f'  2. oasis --project {self.checkout} setup-postgres',
+            f'  2. oasis --project {self.checkout} start-postgres',
             f'  3. oasis --project {self.checkout} doctor',
             f'  4. {ADD_DEVELOPMENT.format(workspace=self.workspace)}',
             f'  5. oasis --project {self.checkout} create-database --plan']) + '\n')

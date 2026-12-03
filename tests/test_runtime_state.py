@@ -910,7 +910,7 @@ class ServerLifecycleTests(unittest.TestCase):
         linked_port = self.record(self.linked)['port']
         self.assertGreater(linked_port, self.port)
         # The main checkout cannot stop the database while the linked worktree serves.
-        result = self.invoke(self.main, 'stop', '--database')
+        result = self.invoke(self.main, 'stop', '--postgres')
         self.assertEqual((result.returncode, result.stdout, result.stderr), (2, '', (
             'Refusing to stop the database: Odoo is running for other checkouts:\n'
             f'  {self.linked} (port {linked_port}, pid {linked.pid})\n')))
@@ -923,30 +923,42 @@ class ServerLifecycleTests(unittest.TestCase):
         self.assertIsNone(self.record(self.linked))
         self.assertIsNone(main.poll())
         self.assertEqual(self.record(self.main)['pid'], main.pid)
-        # The linked worktree's own --database stop still waits for the main checkout.
-        result = self.invoke(self.linked, 'stop', '--database')
+        # The linked worktree's own --postgres stop still waits for the main checkout.
+        result = self.invoke(self.linked, 'stop', '--postgres')
         self.assertEqual((result.returncode, result.stdout, result.stderr), (2, '', (
             'Refusing to stop the database: Odoo is running for other checkouts:\n'
             f'  {self.main} (port {self.port}, pid {main.pid})\n')))
         result = self.invoke(self.main, 'stop')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(main.wait(5), -signal.SIGTERM)
-        result = self.invoke(self.linked, 'stop', '--database')
+        result = self.invoke(self.linked, 'stop', '--postgres')
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, '', ''))
         self.assertTrue(self.commands.read_text().endswith(
             f'docker compose --env-file {self.config_dir}/runtime-env -f {self.config_dir}/compose.yml stop db\n'))
 
+    def test_stop_postgres_stops_the_service_and_stop_database_is_refused_v0_25_0(self):
+        # v0.25.0 S9: stop --database is stop --postgres, with no transition. The old option is refused like any
+        # unknown option of stop (its usage, exit 2) and the database service keeps running; the new one stops it.
+        result = self.invoke(self.root, 'stop', '--database')
+        self.assertEqual((result.returncode, result.stdout, result.stderr),
+                         (2, '', f'Usage: {(lifecycle.STAGE / "oasis").resolve()} [--postgres | --force]\n'))
+        self.unchanged()
+        result = self.invoke(self.root, 'stop', '--postgres')
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, '', ''))
+        self.assertTrue(self.commands.read_text().endswith(
+            f'docker compose --env-file {self.root}/dev/.env -f {self.root}/dev/compose.yml stop db\n'))
+
     def test_stop_usage(self):
-        for args in (('--all',), ('--force', '--database'), ('--database', '--force'), ('--force', '--force')):
+        for args in (('--all',), ('--force', '--postgres'), ('--postgres', '--force'), ('--force', '--force')):
             with self.subTest(args=args):
                 result = self.invoke(self.root, 'stop', *args)
                 self.assertEqual((result.returncode, result.stdout), (2, ''))
                 self.assertIn('Usage: ', result.stderr)
-                self.assertIn('[--database | --force]', result.stderr)
+                self.assertIn('[--postgres | --force]', result.stderr)
                 self.unchanged()
         result = self.invoke(self.root, 'stop', '--help')
         self.assertEqual((result.returncode, result.stderr), (0, ''))
-        self.assertIn('[--database | --force]', result.stdout)
+        self.assertIn('[--postgres | --force]', result.stdout)
         self.assertIn('--force', result.stdout.split('\n', 1)[1])
         self.unchanged()
 

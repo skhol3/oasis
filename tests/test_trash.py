@@ -30,7 +30,7 @@ RESERVED = 'Database names ending in _trash_<YYYYMMDD>_<HHMMSS> are reserved for
 NOT_TRASH = 'Not a trash database of this checkout: {}\n'
 TRASH_USAGE = (f'Usage: {ENTRY} trash [restore <trash name> | empty [--older-than <days>] '
                '[--confirm <project root>]]\n')
-GC_USAGE = f'Usage: {ENTRY} gc [--apply] [--all-checkouts]\n'
+GC_USAGE = f'Usage: {ENTRY} prune-test-databases [--apply] [--all-checkouts]\n'
 FAKE_DOCKER = r'''#!/usr/bin/env python3
 import json, os, re, sys
 argv = sys.argv[1:]
@@ -411,7 +411,7 @@ class DropToTrashTests(TrashFixture):
                 ('start', ('-d', trash), trash),
                 ('start', (f'--database={trash}',), trash),
                 ('create-database', ('coffee', trash), trash),
-                ('module-status', ('coffee', trash), trash),
+                ('module-state', ('coffee', trash), trash),
                 ('drop-database', (trash,), trash),
                 ('test-module', ('coffee', test_trash), test_trash),
                 ('verify-module', ('coffee', test_trash), test_trash)):
@@ -568,8 +568,8 @@ class TrashListAndRestoreTests(TrashFixture):
 
 class TrashEmptyTests(TrashFixture):
     """v0.25.0 S8: `trash empty` lists the expired entries (what `gc --trash` printed) and `trash empty --confirm
-    <project root>` drops them (what `gc --apply --trash --confirm <project root>` did); gc no longer takes
-    --trash."""
+    <project root>` drops them (what `gc --apply --trash --confirm <project root>` did); prune-test-databases (gc until
+    v0.24.0) takes no --trash."""
 
     def setUp(self):
         super().setUp()
@@ -584,7 +584,7 @@ class TrashEmptyTests(TrashFixture):
             self.filestore(name)
 
     def gc(self, *args):
-        return self.cli('gc', *args)
+        return self.cli('prune-test-databases', *args)
 
     def empty(self, *args):
         return self.cli('trash', 'empty', *args)
@@ -664,7 +664,8 @@ class TrashEmptyTests(TrashFixture):
         self.assertEqual(self.filestores(), sorted([self.old, self.recent]))
 
     def test_gc_refuses_the_trash_options_as_unknown(self):
-        # v0.25.0 S8: no alias; gc refuses them like any other unknown option, before any query.
+        # v0.25.0 S8: no alias; prune-test-databases (gc until v0.24.0) refuses them like any other unknown option,
+        # before any query.
         root = str(self.root)
         for args in (('--trash',), ('--apply', '--trash'), ('--trash', '--older-than', '0'),
                      ('--apply', '--trash', '--confirm', root), ('--apply', '--trash', f'--confirm={root}'),
@@ -692,7 +693,7 @@ class TrashEmptyTests(TrashFixture):
                 ('trash', TRASH_USAGE, ('empty', 'extra')),
                 ('trash', TRASH_USAGE, ('--older-than', '3')),
                 ('trash', TRASH_USAGE, ('--confirm', str(self.root))),
-                ('gc', GC_USAGE, ('--force',))):
+                ('prune-test-databases', GC_USAGE, ('--force',))):
             with self.subTest(tool=tool, args=args):
                 before = self.snapshot()
                 calls = len(self.calls())
@@ -702,7 +703,7 @@ class TrashEmptyTests(TrashFixture):
                 # Refused before any query.
                 self.assertEqual(self.calls()[calls:], [])
         for tool, usage, present, absent in (('trash', TRASH_USAGE, 'empty --confirm', 'gc --apply'),
-                                             ('gc', GC_USAGE, '--apply', '--trash')):
+                                             ('prune-test-databases', GC_USAGE, '--apply', '--trash')):
             with self.subTest(help=tool):
                 result = self.cli(tool, '--help')
                 self.assertEqual((result.returncode, result.stderr), (0, ''))

@@ -655,7 +655,7 @@ class TerminalMenuTests(MenuFixture):
         # The group numbers stay; r repeats.
         self.assertIn("default database: cc_dev_coffee\n  r) Repeat: Show a module's state (coffee, cc_dev_coffee)\n"
                       '  1) Server\n', result.stdout)
-        self.assertIn('Group (r to repeat, q to quit): ' + self.command('module-status', 'coffee', 'cc_dev_coffee'),
+        self.assertIn('Group (r to repeat, q to quit): ' + self.command('module-state', 'coffee', 'cc_dev_coffee'),
                       result.stdout)
         self.assertEqual(self.log().count('COALESCE(latest_version'), before + 1)
         # A destructive action repeats only after its typed confirmation.
@@ -742,7 +742,7 @@ class TerminalMenuTests(MenuFixture):
                 result = self.terminal(f'2\n3\n{answer}\n1\n')
                 self.assertIn('  1) 2024\n  2) coffee\n', result.stdout)
                 self.assertNotIn('Choose a number', result.stdout)
-                self.assertIn(self.command('module-status', module, 'cc_dev_coffee'), result.stdout)
+                self.assertIn(self.command('module-state', module, 'cc_dev_coffee'), result.stdout)
 
     def test_database_choices_are_the_checkouts_own(self):
         # The fake service answers every name; list-databases keeps this checkout's (v0.12.0 S2).
@@ -758,7 +758,7 @@ class TerminalMenuTests(MenuFixture):
                 self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
                 choices = ''.join(f'  {number}) {name}\n' for number, name in enumerate(listed, 1))
                 self.assertIn(WAITING + '\nDatabase\n' + choices + 'Database (number or name', result.stdout)
-                self.assertIn(self.command('module-status', 'coffee', database), result.stdout)
+                self.assertIn(self.command('module-state', 'coffee', database), result.stdout)
                 self.assertIn("SELECT datname FROM pg_database WHERE datname LIKE 'cc\\_dev\\_%' ESCAPE", self.log())
 
     def test_a_number_is_not_a_database_name_when_none_is_listed(self):
@@ -820,7 +820,7 @@ class TerminalMenuTests(MenuFixture):
     def test_yes_confirmation_for_stopping_the_database_service(self):
         result = self.terminal('1\n6\nno\n')
         self.assertEqual((result.returncode, result.stderr), (1, ''), result.stdout)
-        self.assertIn(self.command('stop', '--database'), result.stdout)
+        self.assertIn(self.command('stop', '--postgres'), result.stdout)
         self.assertIn('Type yes to confirm: ', result.stdout)
         self.assertTrue(result.stdout.endswith('Not confirmed: nothing ran.\n'))
         self.unchanged()

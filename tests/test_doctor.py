@@ -131,8 +131,8 @@ class DoctorTests(unittest.TestCase):
         return '\n'.join(report) + f'\ndoctor_failures={failures}\n'
 
     def not_running(self):
-        """The connection WARN when nothing answers, and its fix: setup-postgres (v0.16.0 S6), naming no env file."""
-        start = shlex.join(['oasis', '--project', str(self.root), 'setup-postgres'])
+        """The connection WARN when nothing answers, and its fix: start-postgres (v0.16.0 S6), naming no env file."""
+        start = shlex.join(['oasis', '--project', str(self.root), 'start-postgres'])
         return f'WARN postgres_connection=not_running\n  fix: {start}'
 
     def assert_report(self, expected, docker_calls=1):

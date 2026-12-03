@@ -1,6 +1,7 @@
-"""trash empty --confirm is Tier B (v0.16.0 S1 for gc --apply --trash, v0.25.0 S8 under trash): it drops the expired
-trash entries only with --confirm <project root>; a missing or wrong value refuses before any query naming the exact
-command. trash empty without --confirm lists them; gc no longer takes --trash. Fixtures: tests/test_trash.py."""
+"""trash empty --confirm is Tier B (v0.16.0 S1 for gc --apply --trash, v0.25.0 S8 under trash): it drops the
+expired trash entries only with --confirm <project root>; a missing or wrong value refuses before any query naming the
+exact command. trash empty without --confirm lists them; prune-test-databases (gc until v0.24.0) takes no --trash.
+Fixtures: tests/test_trash.py."""
 import oasis_test_env  # noqa: F401  first: XDG_CONFIG_HOME is scratch (tests/oasis_test_env.py)
 from datetime import datetime, timedelta, timezone
 import shlex

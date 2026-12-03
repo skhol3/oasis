@@ -257,7 +257,7 @@ class SharedConfTests(unittest.TestCase):
     def test_malformed_conf_does_not_change_commands_that_do_not_start_odoo(self):
         self.conf.write_text(self.MALFORMED[0].format(main=self.main))
         for command, args in (('status', ()), ('stop', ()), ('list-databases', ()),
-                              ('module-status', ('coffee', 'cc_dev_wt_coffee'))):
+                              ('module-state', ('coffee', 'cc_dev_wt_coffee'))):
             with self.subTest(command=command):
                 result = self.invoke(self.linked, command, *args)
                 self.assertEqual((result.returncode, result.stderr), (0, ''))

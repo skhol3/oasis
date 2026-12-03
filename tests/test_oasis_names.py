@@ -8,6 +8,7 @@ run directly with the variables the entry point sets.
 import oasis_test_env  # noqa: F401  first: XDG_CONFIG_HOME is scratch (tests/oasis_test_env.py)
 from pathlib import Path
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -137,8 +138,9 @@ class EntryPointHelpTests(unittest.TestCase):
     def test_gc_hints_name_the_invoked_entry_point(self):
         for program in ('oasis',):
             for command, hint in (
-                    ('test-module', f'behind: {program} gc lists such databases and {program} gc --apply drops them.\n'),
-                    ('verify-module', f'Ctrl+C; {program} gc drops what a killed run left behind.')):
+                    ('test-module', f'behind: {program} prune-test-databases lists such databases and '
+                                    f'{program} prune-test-databases --apply drops them.\n'),
+                    ('verify-module', f'Ctrl+C; {program} prune-test-databases drops what a killed run left behind.')):
                 with self.subTest(program=program, command=command):
                     result = self.run_help(program, '--project', str(self.project), command, '--help')
                     self.assertEqual((result.returncode, result.stderr), (0, ''))
@@ -148,8 +150,9 @@ class EntryPointHelpTests(unittest.TestCase):
         # v0.17.0 S3: the program a hint names is `oasis`, whatever the entry point's file name.
         for variables in ({'OASIS_ENTRYPOINT': '/opt/old/odoo19'},):
             for command, hint in (
-                    ('test-module', 'behind: oasis gc lists such databases and oasis gc --apply drops them.\n'),
-                    ('verify-module', 'Ctrl+C; oasis gc drops what a killed run left behind.')):
+                    ('test-module', 'behind: oasis prune-test-databases lists such databases and '
+                                    'oasis prune-test-databases --apply drops them.\n'),
+                    ('verify-module', 'Ctrl+C; oasis prune-test-databases drops what a killed run left behind.')):
                 with self.subTest(variables=variables, command=command):
                     env = {key: value for key, value in os.environ.items()
                            if not key.startswith(('OASIS_', 'ODOO19_'))}
@@ -159,10 +162,10 @@ class EntryPointHelpTests(unittest.TestCase):
                                                  'OASIS_PROJECT_ROOT': str(self.project), **variables})
                     self.assertEqual((result.returncode, result.stderr), (0, ''))
                     self.assertIn(hint, result.stdout)
-                    self.assertNotIn('odoo19 gc', result.stdout)
+                    self.assertNotIn('odoo19 prune-test-databases', result.stdout)
 
     def test_no_help_names_odoo_19_or_a_fixed_odoo19_command(self):
-        commands = ('test-module', 'verify-module', 'update-module', 'odoo-shell', 'gc', 'stop',
+        commands = ('test-module', 'verify-module', 'update-module', 'odoo-shell', 'prune-test-databases', 'stop',
                     'doctor', 'model-info', 'module-info', 'view-info', 'xmlid-info', 'lint-module',
                     'worktree-init')
         outputs = [self.run_help('oasis', '--help')]
@@ -174,6 +177,39 @@ class EntryPointHelpTests(unittest.TestCase):
                 self.assertNotIn('Odoo 19', result.stdout)
                 self.assertNotIn('odoo19 ', result.stdout)
                 self.assertNotIn('odoo19/<', result.stdout)
+
+
+# v0.25.0 S8: what a person or an agent reads never tells them to run `gc --trash` or `gc --apply --trash`, which exit 2;
+# the sentence that names them may still say that they are gone (a one-line paragraph holds many sentences).
+TRASH_OPTIONS = re.compile(r'gc( --apply)? --trash')
+GONE = ('gone', 'no longer', 'before', 'removed')
+
+
+def sentence(line: str, start: int, end: int) -> str:
+    """The sentence of line that holds line[start:end]: from after the previous '. ' to the next one."""
+    begin = line.rfind('. ', 0, start)
+    stop = line.find('. ', end)
+    return line[begin + 2 if begin >= 0 else 0:stop if stop >= 0 else len(line)]
+READ = ('README.md', 'docs', 'odoo-backend', 'odoo-environment', 'odoo-module-lifecycle', 'odoo-security',
+        'odoo-testing', 'odoo-views-frontend', 'recipes', 'oasis', 'tools', 'pi/lib', 'pi/extensions')
+
+
+class RemovedTrashOptionsTests(unittest.TestCase):
+    def test_no_line_tells_the_reader_to_run_the_gc_trash_options(self):
+        found = []
+        for top in READ:
+            path = ROOT / top
+            for file in sorted([path] if path.is_file() else path.rglob('*')):
+                if not file.is_file() or '__pycache__' in file.parts:
+                    continue
+                try:
+                    lines = file.read_text(encoding='utf-8').splitlines()
+                except UnicodeDecodeError:
+                    continue
+                found += [f'{file.relative_to(ROOT)}:{number}' for number, line in enumerate(lines, 1)
+                          for match in TRASH_OPTIONS.finditer(line)
+                          if not any(word in sentence(line, *match.span()) for word in GONE)]
+        self.assertEqual(found, [])
 
 
 if __name__ == '__main__':
