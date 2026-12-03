@@ -36,19 +36,23 @@ names) may still change in a minor release; every such change is listed here und
   `Addons path is not a directory: <path>`. A failed odoo-bin run removes the module directory it was writing
   (`odoo-bin scaffold failed (exit <code>); removed <path>.`) and exits with odoo-bin's code. Tier A in the policy
   table. No project rules (prefix, author, license) yet; see [Creating a module with Odoo's scaffold](docs/scaffold.md).
-- `oasis copy-database <source> <target> [--terminate] --confirm <target>` (Tier B in `oasis policy --json`, the
-  bash guard asks before it) copies a database of this checkout into a new database of this checkout's namespace
-  (`CREATE DATABASE <target> TEMPLATE <source>`) and its filestore `<data_dir>/filestore/<source>` to
+- `oasis copy-database <source> <target> [--terminate] --confirm <target>` (Tier B in `oasis policy --json`, the bash
+  guard asks before it) copies a database of this checkout into a new database of this checkout's namespace (`CREATE
+  DATABASE <target> TEMPLATE <source>`) and its filestore `<data_dir>/filestore/<source>` to
   `<data_dir>/filestore/<target>`; the source is only read. Without `--confirm <target>` it prints the plan
   (`source=`, `size=`, `sessions=`, `filestore=`, `target=`), names the exact command and changes nothing (exit 2).
-  The source must be an existing managed name of this checkout (`Database does not exist: <source>`); the target
-  must not exist (`Database already exists: <target>`) and passes the name guards of `create-database` (prefix,
-  slug, 63 bytes, 56 for a test database, no `_r<6 hex>` or `_trash_` suffix); a main checkout refuses its linked
-  worktrees' namespaces (`Refusing to copy to <target>: it belongs to checkout <slug> (...).`). Open sessions on the
-  source refuse it (exit 3) unless `--terminate`. A failed database copy leaves no target filestore (`Cannot copy
-  <source> to <target>; nothing changed.`, exit 1); a failed filestore copy removes what it copied and drops the
-  new database (`... the new database <target> was dropped and nothing changed.`, exit 1)
-  ([Copying a database with its filestore](docs/dev-database.md#copying-a-database-with-its-filestore)).
+  The source must be an existing managed name of this checkout (`Database does not exist: <source>`); the target must
+  not exist (`Database already exists: <target>`) and passes the name guards of `create-database` (prefix, slug, 63
+  bytes, 56 for a test database, no `_r<6 hex>` or `_trash_` suffix, ASCII letters, digits and `_` only); a main
+  checkout refuses its linked worktrees' namespaces (`Refusing to copy to <target>: it belongs to checkout <slug>
+  (...).`). Open sessions on the source refuse it (exit 3) unless `--terminate`. A failed database copy leaves no
+  target filestore (`Cannot copy <source> to <target>; nothing changed.`, exit 1); a failed filestore copy removes
+  what it copied and drops the new database (`... the new database <target> was dropped and nothing changed.`, exit
+  1), and so does an interruption (INT, TERM, HUP) after the database copy (`Interrupted: <source> was not copied to
+  <target>; ...`, exit 130, 143 or 129). The copy keeps the source's `database.uuid`, `database.secret` and
+  `web.base.url`, which Odoo's own duplicate regenerates (a copy used with live IAP or online-sync accounts shares
+  them), and has no database comment ([Copying a database with its
+  filestore](docs/dev-database.md#copying-a-database-with-its-filestore)).
 
 ## [0.23.0] - 2026-12-01
 

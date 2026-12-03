@@ -16,8 +16,26 @@ import test_trash as trash
 ANCHOR = "if sql.startswith('ALTER DATABASE'):"
 # CREATE DATABASE "<target>" TEMPLATE "<source>": PostgreSQL refuses it while the source has another session or when
 # the target exists; FAKE_COPY_FAILS makes it fail anyway. The copy has no comment (a database comment is not copied).
-COPY_BRANCH = r'''if sql.startswith('CREATE DATABASE'):
+# FAKE_COPY_SIGNALS=<INT|TERM|HUP> sends that signal to the copy-database process right after the copy, before the
+# filestore copy starts (with FAKE_COPY_SIGNALS_BEFORE: instead of the copy, which then fails); FAKE_COPY_MAKES
+# names a directory created before that signal (a partial target filestore).
+COPY_BRANCH = r'''def interrupt(name):
+    import signal, subprocess
+    pid = os.getppid()
+    while pid > 1:
+        ppid, args = subprocess.run(['ps', '-o', 'ppid=,args=', '-p', str(pid)], capture_output=True,
+                                    text=True).stdout.strip().split(None, 1)
+        if 'tools/copy-database' in args:
+            os.kill(pid, getattr(signal, 'SIG' + name))
+            return
+        pid = int(ppid)
+    raise SystemExit('no copy-database process')
+if sql.startswith('CREATE DATABASE'):
     found = re.fullmatch(r'CREATE DATABASE "(\w+)" TEMPLATE "(\w+)"', sql)
+    signal_name = os.environ.get('FAKE_COPY_SIGNALS')
+    if signal_name and os.environ.get('FAKE_COPY_SIGNALS_BEFORE'):
+        interrupt(signal_name)
+        raise SystemExit(1)
     if not found or os.environ.get('FAKE_COPY_FAILS'):
         print('ERROR:  copy failed', file=sys.stderr)
         raise SystemExit(1)
@@ -27,12 +45,19 @@ COPY_BRANCH = r'''if sql.startswith('CREATE DATABASE'):
         raise SystemExit(1)
     databases[target] = {**databases[source], 'comment': None, 'sessions': 0}
     save()
+    if os.environ.get('FAKE_COPY_MAKES'):
+        os.makedirs(os.environ['FAKE_COPY_MAKES'])
+        open(os.path.join(os.environ['FAKE_COPY_MAKES'], 'partial'), 'w').close()
+    if signal_name:
+        interrupt(signal_name)
 el'''
 assert trash.FAKE_DOCKER.count(ANCHOR) == 1
 FAKE_DOCKER = trash.FAKE_DOCKER.replace(ANCHOR, COPY_BRANCH + ANCHOR)
 USAGE = 'Usage: {} copy-database <source> <target> [--terminate] [--confirm <target>]\n'
 STATEMENT = 'CREATE DATABASE "cc_dev_tea" TEMPLATE "cc_dev_coffee"'
 ENTRY = {'size': 8_000_000, 'comment': None, 'sessions': 0}
+SIGNALS = (('INT', 130), ('TERM', 143), ('HUP', 129))
+NAME = 'Database name must use only letters, numbers, and underscores.\n'
 
 
 class CopyFixture(trash.TrashFixture):
@@ -144,6 +169,16 @@ class CopyDatabaseTests(CopyFixture):
                 self.assert_refused((*args, '--confirm', args[1]), stderr)
                 self.assertEqual(self.calls(), [])
 
+    def test_hostile_and_non_ascii_names_are_refused_before_any_query(self):
+        self.seed({'cc_dev_coffee': {}})
+        self.filestore('cc_dev_coffee')
+        for source, target in (*(('cc_dev_coffee', name) for name in (
+                'cc_dev_t\n', 'cc_dev_t"; DROP DATABASE x;--', "cc_dev_t'x", 'cc_dev_té', 'cc_dev_ｔea',
+                'cc_dev_t ea', 'cc_dev_a$b', '../cc_dev_x', 'cc_dev_..')), ('cc_dev_coffee\n', 'cc_dev_tea')):
+            with self.subTest(source=source, target=target):
+                self.assert_refused((source, target, '--confirm', target), NAME)
+                self.assertEqual(self.calls(), [])
+
     def test_a_missing_source_or_an_existing_target_is_refused(self):
         self.seed({'cc_dev_coffee': {}, 'cc_dev_tea': {}})
         self.filestore('cc_dev_coffee')
@@ -228,6 +263,73 @@ class CopyDatabaseTests(CopyFixture):
         self.assertTrue(statement.endswith(STATEMENT), statement)
         self.assertIn("datname = 'cc_dev_tea'", terminate)
         self.assertTrue(drop.endswith(' cc_dev_tea'), drop)
+
+    @unittest.skipIf(os.geteuid() == 0, 'root reads any file')
+    def test_a_failed_filestore_copy_removes_only_the_target_filestore_and_keeps_the_source(self):
+        self.seed({'cc_dev_coffee': {'comment': 'kept'}, 'cc_dev_keep': {}})
+        store = self.unreadable_source()
+        self.filestore('cc_dev_keep', content='sibling\n')
+        result = self.cli('copy-database', 'cc_dev_coffee', 'cc_dev_tea', '--confirm', 'cc_dev_tea')
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertTrue(result.stderr.endswith('the new database cc_dev_tea was dropped and nothing changed.\n'),
+                        result.stderr)
+        self.assertEqual(self.databases(), {'cc_dev_coffee': {**ENTRY, 'comment': 'kept'}, 'cc_dev_keep': ENTRY})
+        self.assertEqual(self.filestores(), ['cc_dev_coffee', 'cc_dev_keep'])
+        self.assertEqual(self.tree('cc_dev_keep'), [('ab', None), ('ab/file', 'sibling\n')])
+        (store / 'cd/secret').chmod(0o644)
+        self.assertEqual(self.tree('cc_dev_coffee'),
+                         [('ab', None), ('ab/file', 'attachment\n'), ('cd', None), ('cd/secret', 'locked\n')])
+
+    def test_an_interruption_after_the_database_copy_drops_it_and_removes_the_target_filestore(self):
+        for name, code in SIGNALS:
+            with self.subTest(signal=name):
+                if self.commands.exists():
+                    self.commands.unlink()
+                shutil.rmtree(self.data, ignore_errors=True)
+                self.seed({'cc_dev_coffee': {'comment': 'kept'}})
+                store = self.filestore('cc_dev_coffee')
+                self.filestore('cc_dev_keep', content='sibling\n')
+                source = self.tree('cc_dev_coffee')
+                self.env.update({'FAKE_COPY_SIGNALS': name,
+                                 'FAKE_COPY_MAKES': str(self.data / 'filestore/cc_dev_tea/ab')})
+                result = self.cli('copy-database', 'cc_dev_coffee', 'cc_dev_tea', '--confirm', 'cc_dev_tea')
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (
+                    code, self.plan('cc_dev_coffee', 'cc_dev_tea', filestore=store),
+                    'Interrupted: cc_dev_coffee was not copied to cc_dev_tea; the new database cc_dev_tea was '
+                    'dropped and nothing changed.\n'))
+                self.assertEqual(self.databases(), {'cc_dev_coffee': {**ENTRY, 'comment': 'kept'}})
+                self.assertEqual(self.filestores(), ['cc_dev_coffee', 'cc_dev_keep'])
+                self.assertEqual(self.tree('cc_dev_coffee'), source)
+                statement, terminate, drop = self.mutations()
+                self.assertTrue(statement.endswith(STATEMENT), statement)
+                self.assertIn("datname = 'cc_dev_tea'", terminate)
+                self.assertTrue(drop.endswith(' cc_dev_tea'), drop)
+
+    def test_an_interruption_before_the_database_exists_changes_nothing(self):
+        self.seed({'cc_dev_coffee': {}})
+        store = self.filestore('cc_dev_coffee')
+        self.env.update({'FAKE_COPY_SIGNALS': 'TERM', 'FAKE_COPY_SIGNALS_BEFORE': '1'})
+        before = self.snapshot()
+        result = self.cli('copy-database', 'cc_dev_coffee', 'cc_dev_tea', '--confirm', 'cc_dev_tea')
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (
+            143, self.plan('cc_dev_coffee', 'cc_dev_tea', filestore=store),
+            'Interrupted: cc_dev_coffee was not copied to cc_dev_tea; nothing changed.\n'))
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual([text for text in self.mutations() if 'dropdb' in text], [])
+
+    def test_an_interruption_whose_drop_fails_names_the_command_that_moves_the_copy_to_the_trash(self):
+        self.seed({'cc_dev_coffee': {}})
+        self.filestore('cc_dev_coffee')
+        self.env.update({'FAKE_COPY_SIGNALS': 'HUP', 'FAKE_DROP_FAILS_FOR': 'cc_dev_tea'})
+        result = self.cli('copy-database', 'cc_dev_coffee', 'cc_dev_tea', '--confirm', 'cc_dev_tea')
+        drop = shlex.join(['oasis', '--project', str(self.root), 'drop-database', 'cc_dev_tea', '--confirm',
+                           'cc_dev_tea'])
+        self.assertEqual((result.returncode, result.stderr), (129, (
+            'drop failed\n'
+            'Interrupted: cc_dev_coffee was not copied to cc_dev_tea; the new database cc_dev_tea is left without its '
+            f'filestore: move it to the trash with: {drop}\n')))
+        self.assertEqual(sorted(self.databases()), ['cc_dev_coffee', 'cc_dev_tea'])
+        self.assertEqual(self.filestores(), ['cc_dev_coffee'])
 
     @unittest.skipIf(os.geteuid() == 0, 'root reads any file')
     def test_a_new_database_that_cannot_be_dropped_names_the_command_that_moves_it_to_the_trash(self):

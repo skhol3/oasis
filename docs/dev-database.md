@@ -197,6 +197,8 @@ Every refusal below exits 2 and changes nothing:
 - The target must not exist (`Database already exists: <target>`) and passes the name guards of `create-database`:
   the dev or test prefix and the checkout slug, at most 63 bytes (56 for a test database, which leaves room for
   `verify-module`'s `_update` sibling), no `_r<6 hex>` (disposable runs) or `_trash_<YYYYMMDD>_<HHMMSS>` suffix.
+- Both names use only ASCII letters, digits and `_` (`Database name must use only letters, numbers, and
+  underscores.`): a letter such as `é` is refused too.
 - A main checkout without a slug neither copies from nor into the namespace of one of its linked worktrees (`Refusing
   to copy to cc_dev_wt_x: it belongs to checkout wt (cc_dev_wt_<name>).`), the ownership rule of `adopt-database`.
 - The source's filestore must be a directory (`Filestore of <source> is not a directory; not copied: <path>`) and the
@@ -210,10 +212,18 @@ that uses the source (`stop`) rather than closing its sessions under it.
 The database is copied first. When that fails, no target filestore was written (`Cannot copy <source> to <target>;
 nothing changed.`, exit 1). When the filestore copy fails, what it copied is removed and the new database is dropped
 (`Cannot copy <source> to <target>; the new database <target> was dropped and nothing changed.`, exit 1); when the
-drop fails too, the message names the `drop-database` command that moves the copy to the [trash](trash.md). On
-success it prints `Database copied: <source> -> <target>`; `list-databases` lists the copy, and `drop-database` moves
-it to the trash like any other database of the checkout. The copy is the source's data as it is: same users, same
-passwords, same database UUID.
+drop fails too, the message names the `drop-database` command that moves the copy to the [trash](trash.md). An
+interruption (Ctrl-C, `TERM` or `HUP`) after the database copy starts waits for the running step, then removes the
+target filestore and drops the new database the same way (`Interrupted: <source> was not copied to <target>; the new
+database <target> was dropped and nothing changed.`, exit 130, 143 or 129). On success it prints `Database copied:
+<source> -> <target>`; `list-databases` lists the copy, and `drop-database` moves it to the trash like any other
+database of the checkout.
+
+The copy is the source's data as it is: same users, same passwords, and the same `ir.config_parameter` values,
+including `database.uuid`, `database.secret` (which signs sessions and tokens, so they are valid on both databases)
+and `web.base.url`. Odoo's own duplicate (the database manager, `exp_duplicate_database` in `odoo/service/db.py`)
+regenerates them; `copy-database` does not. A copy used with live IAP or online bank synchronization accounts shares
+them with the source, so keep such a copy away from those services. The copy has no database comment.
 
 ## Optional native demo loading
 

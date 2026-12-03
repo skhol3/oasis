@@ -3,8 +3,9 @@
 # CREATE DATABASE <target> TEMPLATE <source> (common.sh copy_managed_database), then <data_dir>/filestore/<source> to
 # <data_dir>/filestore/<target> (tools/copy_database.py). The source is only read. A failed database copy leaves no
 # target filestore (the filestore is copied after it); a failed filestore copy removes what it copied and drops the
-# new database. Tier B in the agent policy (tools/policy.py): it runs only with --confirm <target>; without it, after
-# the plan, it refuses naming the exact command and changes nothing.
+# new database, and so does an interruption (INT, TERM, HUP) between the two (exit 130, 143, 129). Tier B in the
+# agent policy (tools/policy.py): it runs only with --confirm <target>; without it, after the plan, it refuses naming
+# the exact command and changes nothing.
 set -Eeuo pipefail
 source "$(dirname "$0")/oasis_env.sh"
 usage() {
@@ -23,7 +24,10 @@ if [[ "${1:-}" == --help && $# -eq 1 ]]; then
   printf '(exit 3) unless --terminate, which closes them right before the copy.\n'
   printf 'Without --confirm <target> it prints the plan and the exact command, and changes nothing.\n'
   printf 'A failed database copy leaves no target filestore; a failed filestore copy drops the new database\n'
-  printf '(exit 1 both). drop-database moves a copy to the trash.\n'
+  printf '(exit 1 both), and so does an interruption (Ctrl-C, TERM or HUP: exit 130, 143 or 129) after\n'
+  printf "the database copy. The copy keeps the source's database.uuid, database.secret and web.base.url\n"
+  printf "(Odoo's own duplicate renews them) and has no database comment. drop-database moves a copy to\n"
+  printf 'the trash.\n'
   exit 0
 fi
 source "$(dirname "$0")/common.sh"
@@ -64,6 +68,14 @@ require_working_database_name "$target"
 if [[ "$target" == "$TEST_PREFIX"* ]]; then
   require_update_sibling_room "$target"
 fi
+# ASCII names only: in a UTF-8 locale common.sh's [A-Za-z0-9_] also lets letters such as é through, so the letters
+# are listed here.
+for name in "$source_database" "$target"; do
+  if [[ "$name" == *[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_]* ]]; then
+    printf 'Database name must use only letters, numbers, and underscores.\n' >&2
+    exit 2
+  fi
+done
 copy_helper() {
   python3 -B "$(dirname "$0")/copy_database.py" "$@"
 }
@@ -108,19 +120,52 @@ if "$terminate"; then
   # A client may connect after the plan: --terminate closes the sessions open right before the copy.
   terminate_managed_database_sessions "$source_database"
 fi
+# Removes what the copy left (the target filestore when $2 is true, then the new database) and says so after <lead>;
+# when the drop fails, it names the drop-database command that moves the new database to the trash.
+roll_back() {
+  local lead=$1 remove=$2 removed=true
+  if "$remove" && ! copy_helper remove-filestore "$target"; then removed=false; fi
+  if drop_copied_database "$target"; then
+    if "$removed"; then
+      printf '%s; the new database %s was dropped and nothing changed.\n' "$lead" "$target" >&2
+    else
+      printf '%s; the new database %s was dropped, but its filestore is left: remove it by hand.\n' \
+        "$lead" "$target" >&2
+    fi
+  else
+    printf '%s; the new database %s is left without its filestore: move it to the trash with: %s\n' \
+      "$lead" "$target" "$(confirm_command drop-database "$target" --confirm "$target")" >&2
+  fi
+}
+# An interruption (INT, TERM, HUP) between CREATE DATABASE and the end of the filestore copy: the trap runs once the
+# running step returns; when the new database exists, its filestore is removed and it is dropped, as after a failed
+# filestore copy. The target did not exist before (checked above), so whatever has its name is this copy's.
+interrupted() {
+  trap '' INT TERM HUP
+  local lead="Interrupted: $source_database was not copied to $target" found=0
+  ( database_exists "$target" || exit 3 ) || found=$?
+  case $found in
+    0) roll_back "$lead" true ;;
+    3) printf '%s; nothing changed.\n' "$lead" >&2 ;;
+    *) printf 'Interrupted: cannot tell whether %s was created (list-databases shows it); if it was, move it to the trash with: %s\n' \
+         "$target" "$(confirm_command drop-database "$target" --confirm "$target")" >&2 ;;
+  esac
+  exit "$1"
+}
+trap 'interrupted 130' INT
+trap 'interrupted 143' TERM
+trap 'interrupted 129' HUP
 # The database first: when it cannot be copied, no target filestore exists yet.
 if ! copy_managed_database "$source_database" "$target"; then
+  trap '' INT TERM HUP
   printf 'Cannot copy %s to %s; nothing changed.\n' "$source_database" "$target" >&2
   exit 1
 fi
+# A failed filestore copy removes what it copied itself (tools/copy_database.py).
 if ! copy_helper copy-filestore "$source_database" "$target"; then
-  if drop_copied_database "$target"; then
-    printf 'Cannot copy %s to %s; the new database %s was dropped and nothing changed.\n' \
-      "$source_database" "$target" "$target" >&2
-  else
-    printf 'Cannot copy %s to %s; the new database %s is left without its filestore: move it to the trash with: %s\n' \
-      "$source_database" "$target" "$target" "$(confirm_command drop-database "$target" --confirm "$target")" >&2
-  fi
+  trap '' INT TERM HUP
+  roll_back "Cannot copy $source_database to $target" false
   exit 1
 fi
+trap - INT TERM HUP
 printf 'Database copied: %s -> %s\n' "$source_database" "$target"

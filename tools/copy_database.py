@@ -11,6 +11,9 @@ Usage:
   copy_database.py copy-filestore <source> <target>
       the same checks, then copies <data_dir>/filestore/<source> to <data_dir>/filestore/<target>; when the copy
       fails (exit 1) it removes what it copied, so no target filestore is left
+  copy_database.py remove-filestore <target>
+      removes <data_dir>/filestore/<target> (tools/test_temp.py remove_filestore): the rollback of an interrupted
+      copy; exit 1 when it is left
 
 common.sh's guards already limited both names to this checkout's namespace (prefix and slug). In a main checkout
 without a slug that namespace also holds its linked worktrees' namespaces: the ownership rule of adopt-database
@@ -30,7 +33,7 @@ import trash
 config = trash.config
 test_temp = trash.test_temp
 USAGE = ('Usage: copy_database.py check <root> <dev> <test> <slug> <kind> <main root> <source> <target> | '
-         'filestore <source> <target> | copy-filestore <source> <target>')
+         'filestore <source> <target> | copy-filestore <source> <target> | remove-filestore <target>')
 
 
 def check(root, dev, test, slug, kind, main_root, source, target):
@@ -102,6 +105,8 @@ def main(argv):
             return 0
         if command == 'copy-filestore' and len(args) == 2:
             return copy_filestore(*args)
+        if command == 'remove-filestore' and len(args) == 1:
+            return 0 if test_temp.remove_filestore(args[0]) else 1
     except trash.Refused as exc:
         print(exc, file=sys.stderr)
         return 2
