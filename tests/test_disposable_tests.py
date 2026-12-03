@@ -758,11 +758,11 @@ class GcTests(GcFixture):
     def test_usage_and_help(self):
         result = self.gc('--force')
         self.assertEqual((result.returncode, result.stdout, result.stderr),
-                         (2, '', f'Usage: {CLI} gc [--apply] [--all-checkouts] | gc [--apply] --trash [--older-than <days>] [--confirm <project root>]\n'))
+                         (2, '', f'Usage: {CLI} gc [--apply] [--all-checkouts]\n'))
         self.unchanged()
         result = self.gc('--help')
         self.assertEqual((result.returncode, result.stderr), (0, ''))
-        self.assertTrue(result.stdout.startswith(f'Usage: {CLI} gc [--apply] [--all-checkouts] | gc [--apply] --trash [--older-than <days>] [--confirm <project root>]\n'))
+        self.assertTrue(result.stdout.startswith(f'Usage: {CLI} gc [--apply] [--all-checkouts]\n'))
         self.assertIn('--apply', result.stdout)
         self.unchanged()
 

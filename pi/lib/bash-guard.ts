@@ -38,11 +38,13 @@ const CHANGE_DIRECTORY = new Set(["cd", "pushd"]);
 // The options that take the next word as their value (or their value after `=`), of the commands with a Tier A form
 // of a command that has a Tier B row (v0.24.0 S8 F4, see quietSelectors): each tool's own parser consumes the next
 // word whatever it is. create-database: its own options and its plan's (tools/create-database,
-// tools/database_plan.py); gc (tools/gc); worktree-init (tools/worktree_init.py). stop takes none. A selector word
-// such an option may take (`--answer --dry-run`) is its value, not a selector (review R3-001).
+// tools/database_plan.py); trash (tools/trash): empty's options, and `restore`, whose next word is the trash name
+// whatever it is (v0.25.0 S8: `trash restore "$name"` never selects `empty`); worktree-init
+// (tools/worktree_init.py). stop takes none. A selector word such an option may take (`--answer --dry-run`) is its
+// value, not a selector (review R3-001).
 const VALUE_OPTIONS: Record<string, Set<string>> = {
   "create-database": new Set(["--lang", "--country", "--confirm", "--answer", "--answers"]),
-  gc: new Set(["--older-than", "--confirm"]),
+  trash: new Set(["restore", "--older-than", "--confirm"]),
   "worktree-init": new Set(["--path", "--confirm"]),
 };
 // Selector words a tool reads only as its first argument: create-database runs its plan only with `--plan` first
@@ -422,7 +424,7 @@ const CLOSERS = new Set(["done", "fi", "esac"]);
  * operator belongs to it (`2>&1`, `>&2`, `&>out`, `>|out`) instead of ending the command. `{` and `}` are group
  * syntax only as words of their own: `{` followed by a blank (or a metacharacter), `}` where a command starts
  * (after `;`, a line break, `)` or `done`). Anywhere else they belong to the word (v0.24.0 S8 F4 verify), so a
- * brace expansion (`--apply{,}`, `{--trash,--confirm,/p}`, `{1..3}`) and `${name}` stay one word that is not literal.
+ * brace expansion (`--apply{,}`, `{--confirm,/p}`, `{1..3}`) and `${name}` stay one word that is not literal.
  */
 function parseSegments(command: string): Segment[] {
   const result: Segment[] = [];
@@ -707,7 +709,7 @@ function scriptCommand(word: string, where: Where | undefined): string | null {
 }
 
 /**
- * An ask-tier command, a Tier B operation of the policy table (drop-database, gc --apply --trash,
+ * An ask-tier command, a Tier B operation of the policy table (drop-database, trash empty --confirm,
  * worktree-init, ...; `command` is the operation): the user confirms it before it
  * runs (the extension's dialog), unless the project's `[tooling].agent_destructive` says otherwise.
  * `database` is drop-database's first argument when it is a literal database name, else null (the

@@ -29,7 +29,7 @@ class PolicyTableTests(unittest.TestCase):
                           'install-module', 'update-module', 'doctor', 'doctor --environment', 'gc', 'gc --apply',
                           'test-module', 'verify-module', 'worktree-init --dry-run'):
             self.assertEqual(table[operation], 'A', operation)
-        for operation in ('worktree-init', 'drop-database', 'gc --apply --trash',
+        for operation in ('worktree-init', 'drop-database', 'trash empty --confirm',
                           'recreate-postgres-volume', 'create a branch'):
             self.assertEqual(table[operation], 'B', operation)
         self.assertEqual(table['type a password'], 'C')
@@ -54,6 +54,25 @@ class PolicyTableTests(unittest.TestCase):
         self.assertIn('the one oasis command that creates a database', rows['create-database']['reason'])
         # v0.20.0 S12: init-dev-database is gone, no alias.
         self.assertEqual([operation for operation in table if operation.split()[0] == 'init-dev-database'], [])
+
+    def test_the_trash_is_emptied_under_trash_v0_25_0(self):
+        # v0.25.0 S8: `trash empty` lists the expired entries (Tier A) and `trash empty --confirm` drops them (Tier B,
+        # confirmed with the project root); gc keeps only its disposable test database rows, no alias.
+        rows = {row['operation']: row for row in policy.operations()}
+        self.assertEqual([operation for operation in rows if operation.split()[0] == 'trash'],
+                         ['trash', 'trash empty', 'trash empty --confirm'])
+        self.assertEqual([operation for operation in rows if operation.split()[0] == 'gc'], ['gc', 'gc --apply'])
+        self.assertEqual({key: rows['trash empty'][key] for key in ('tier', 'kind', 'reason', 'example', 'confirm')},
+                         {'tier': 'A', 'kind': 'oasis', 'reason': 'lists the expired trash entries; changes nothing',
+                          'example': 'oasis --project /p trash empty', 'confirm': None})
+        self.assertEqual({key: rows['trash empty --confirm'][key]
+                          for key in ('tier', 'kind', 'reason', 'example', 'confirm')},
+                         {'tier': 'B', 'kind': 'oasis', 'reason': 'drops the expired trash entries for good',
+                          'example': 'oasis --project /p trash empty --confirm /p', 'confirm': 'project root'})
+        self.assertNotIn('--trash', policy.as_json())
+        self.assertEqual(policy.SUMMARIES['gc'], 'list or drop leftover disposable test databases')
+        self.assertEqual(policy.SUMMARIES['trash'],
+                         'list the dropped databases; restore brings one back, empty drops the expired')
 
     def test_adopting_a_database_is_tier_b_v0_23_0(self):
         # v0.23.0 S4: adopt-database renames a database the user owns (made before oasis) into this checkout's

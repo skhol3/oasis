@@ -25,14 +25,14 @@ Changing a tier is a contract change: a decision, a note in the README and in th
 
 ## Tier B in the CLI: `--confirm <exact name>`
 
-`drop-database`, `gc --apply --trash`, `worktree-init`,
+`drop-database`, `trash empty`, `worktree-init`,
 `recreate-postgres-volume` and, since v0.20.0, `create-database` (the one command that creates a database)
 run only with `--confirm` naming exactly what they change:
 
 | Command | `--confirm` |
 | --- | --- |
 | `drop-database <name> [--terminate]` | the database name |
-| `gc --apply --trash [--older-than <days>]` | the project root (`--project`) |
+| `trash empty [--older-than <days>]` (since v0.25.0; before, `gc --apply --trash`) | the project root (`--project`); without `--confirm` it only lists the expired entries |
 | `worktree-init <feature> <branch> [--path <dir>]` | the worktree path the plan names (`worktree: <path>`) |
 | `recreate-postgres-volume` | the compose project (the top-level `name:` of the compose file, `compose_project=<name>` in the plan); see [The database account](setup.md#the-database-account) |
 | `create-database [--with-demo] [--lang <code>] [--country <code>] <module> <name>` | the database name |
@@ -106,13 +106,13 @@ while another checkout's server runs). It takes no `--confirm`: the Gentle Shell
 | `policy` | A | prints this policy table; changes nothing |  |
 | `gc` | A | lists leftover disposable test databases; changes nothing |  |
 | `gc --apply` | A | drops disposable test databases no live run holds; rebuildable |  |
-| `gc --trash` | A | lists the expired trash entries; changes nothing |  |
-| `gc --apply --trash` | B | drops the expired trash entries for good | project root |
 | `drop-database` | B | takes a database (and its filestore) out of use; only trash restore brings it back | database name |
 | `adopt-database` | B | renames a database made before oasis, outside every known checkout's namespace, and its filestore into this checkout's namespace (without --confirm it prints the plan); whatever used the old name no longer finds it | old database name |
 | `copy-database` | B | copies a database of this checkout and its filestore into a new database of this checkout's namespace (without --confirm it prints the plan); writes a database and a filestore (drop-database moves the copy to the trash) | target database name |
 | `recreate-postgres-volume` | B | runs docker compose down -v for the compose project (-p), which removes its containers and networks, every named volume of its compose file and every anonymous volume of its containers (every database of its PostgreSQL), then starts the service again | compose project |
 | `trash` | A | lists the trash; trash restore brings an entry back |  |
+| `trash empty` | A | lists the expired trash entries; changes nothing |  |
+| `trash empty --confirm` | B | drops the expired trash entries for good | project root |
 | `worktree-init --dry-run` | A | prints the worktree plan; changes nothing |  |
 | `worktree-init` | B | adds a git worktree and, when it does not exist, a new branch | worktree path |
 | `menu` | C | the interactive menu for a person at a terminal; agents run the commands it lists |  |

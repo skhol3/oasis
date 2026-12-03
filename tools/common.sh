@@ -202,7 +202,7 @@ require_namespace_database_name() {
 }
 
 # Trash names (drop-database, tools/trash.py) end in _trash_<YYYYMMDD>_<HHMMSS>: reserved for the
-# trash, so no normal command creates, uses or drops one; `trash restore` and `gc --trash` take them.
+# trash, so no normal command creates, uses or drops one; `trash restore` and `trash empty` take them.
 is_trash_database_name() {
   [[ "${1:-}" =~ _trash_[0-9]{8}_[0-9]{6}$ ]]
 }
@@ -614,7 +614,7 @@ drop_copied_database() {
   ' sh "$database"
 }
 
-# Closes a trash database's sessions and drops it (gc --apply --trash); prints nothing.
+# Closes a trash database's sessions and drops it (trash empty --confirm); prints nothing.
 drop_trash_database() {
   local database=$1
   require_trash_database_name "$database"

@@ -1,5 +1,5 @@
 """The database trash (v0.11.0 S2): drop-database moves to the trash, `trash`, `trash restore`
-and `gc --trash`, through the public entry point.
+and `trash empty`, through the public entry point.
 
 The lifecycle fixture (fake python) with a stateful fake docker: a JSON file holds the
 databases of the fake PostgreSQL service ({name: {size, comment, sessions}}) and the fake
@@ -28,6 +28,9 @@ ENTRY = str(CLI)
 STAMP = r'(\d{8}_\d{6})'
 RESERVED = 'Database names ending in _trash_<YYYYMMDD>_<HHMMSS> are reserved for the trash: {}\n'
 NOT_TRASH = 'Not a trash database of this checkout: {}\n'
+TRASH_USAGE = (f'Usage: {ENTRY} trash [restore <trash name> | empty [--older-than <days>] '
+               '[--confirm <project root>]]\n')
+GC_USAGE = f'Usage: {ENTRY} gc [--apply] [--all-checkouts]\n'
 FAKE_DOCKER = r'''#!/usr/bin/env python3
 import json, os, re, sys
 argv = sys.argv[1:]
@@ -513,7 +516,7 @@ class TrashListAndRestoreTests(TrashFixture):
         self.state.write_text(json.dumps(state))
         self.filestore('cc_dev_coffee', 'newer\n')
         before = self.snapshot()
-        usage = f'Usage: {ENTRY} trash [restore <trash name>]\n'
+        usage = TRASH_USAGE
         for args, code, stderr in (
                 (('restore', self.new), 2, f'Refusing to restore {self.new}: database cc_test_coffee already exists.\n'),
                 (('restore', self.old), 2, f'Filestore path already exists: {self.data}/filestore/cc_dev_coffee\n'),
@@ -558,12 +561,16 @@ class TrashListAndRestoreTests(TrashFixture):
     def test_help(self):
         result = self.cli('trash', '--help')
         self.assertEqual((result.returncode, result.stderr), (0, ''))
-        self.assertTrue(result.stdout.startswith(f'Usage: {ENTRY} trash [restore <trash name>]\n'))
+        self.assertTrue(result.stdout.startswith(TRASH_USAGE))
         self.assertIn('_trash_<YYYYMMDD>_<HHMMSS>', result.stdout)
         self.unchanged()
 
 
-class GcTrashTests(TrashFixture):
+class TrashEmptyTests(TrashFixture):
+    """v0.25.0 S8: `trash empty` lists the expired entries (what `gc --trash` printed) and `trash empty --confirm
+    <project root>` drops them (what `gc --apply --trash --confirm <project root>` did); gc no longer takes
+    --trash."""
+
     def setUp(self):
         super().setUp()
         now = datetime.now(timezone.utc)
@@ -579,7 +586,16 @@ class GcTrashTests(TrashFixture):
     def gc(self, *args):
         return self.cli('gc', *args)
 
-    def test_trash_without_apply_lists_what_it_would_drop(self):
+    def empty(self, *args):
+        return self.cli('trash', 'empty', *args)
+
+    def listed(self):
+        """The trash entries `trash` lists."""
+        result = self.cli('trash')
+        self.assertEqual((result.returncode, result.stderr), (0, ''))
+        return [line.split()[1] for line in result.stdout.splitlines()[:-1]]
+
+    def test_empty_without_confirm_lists_what_it_would_drop_and_changes_nothing(self):
         before = self.snapshot()
         for args, stdout in (
                 ((), f'expired {self.old}\nexpired=1\n'),
@@ -589,25 +605,31 @@ class GcTrashTests(TrashFixture):
                 (('--older-than', '36500'), 'expired=0\n'),
                 (('--older-than', '007'), f'expired {self.old}\nexpired=1\n')):
             with self.subTest(args=args):
-                result = self.gc('--trash', *args)
+                result = self.empty(*args)
                 self.assertEqual((result.returncode, result.stdout, result.stderr), (0, stdout, ''))
                 self.assertEqual(self.snapshot(), before)
                 self.assertEqual(self.mutations(), [])
+        self.assertEqual(self.listed(), [self.old, self.recent])
 
-    def test_apply_trash_drops_expired_entries_and_their_filestores_only(self):
-        result = self.gc('--apply', '--trash', '--confirm', str(self.root))
+    def test_empty_confirm_drops_expired_entries_and_their_filestores_only(self):
+        result = self.empty('--confirm', str(self.root))
         self.assertEqual((result.returncode, result.stdout, result.stderr),
                          (0, f'dropped {self.old}\ndropped=1\nfailed=0\n', ''))
         self.assertEqual(sorted(self.databases()), sorted([self.recent, self.anonymous, self.orphan, 'cc_dev_live']))
         self.assertEqual(self.filestores(), sorted([self.recent, self.orphan]))
-        result = self.gc('--apply', '--trash', '--older-than', '0', '--confirm', str(self.root))
+        # Through the public commands: the expired entry is gone, the unexpired one stays.
+        self.assertEqual(self.listed(), [self.recent])
+        result = self.empty()
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, 'expired=0\n', ''))
+        result = self.empty('--older-than', '0', '--confirm', str(self.root))
         self.assertEqual((result.returncode, result.stdout, result.stderr),
                          (0, f'dropped {self.recent}\ndropped=1\nfailed=0\n', ''))
         self.assertEqual(self.filestores(), [self.orphan])
+        self.assertEqual(self.listed(), [])
 
     def test_a_failed_purge_is_reported_and_keeps_the_filestore(self):
         self.env['FAKE_DROP_FAILS_FOR'] = self.old
-        result = self.gc('--apply', '--trash', '--older-than', '1', '--confirm', str(self.root))
+        result = self.empty('--older-than', '1', '--confirm', str(self.root))
         self.assertEqual((result.returncode, result.stdout, result.stderr),
                          (1, f'dropped {self.recent}\ndropped=1\nfailed=1\n', f'drop failed\nfailed {self.old}\n'))
         self.assertIn(self.old, self.databases())
@@ -620,7 +642,7 @@ class GcTrashTests(TrashFixture):
             path.unlink() if path.is_file() else path.rmdir()
         store.rmdir()
         store.write_text('not a directory\n')
-        result = self.gc('--apply', '--trash', '--older-than', '1', '--confirm', str(self.root))
+        result = self.empty('--older-than', '1', '--confirm', str(self.root))
         self.assertEqual((result.returncode, result.stdout, result.stderr), (
             1, f'dropped {self.recent}\ndropped=1\nfailed=1\n',
             f'Filestore of {self.old} is not a directory; not removed: {store}\n'
@@ -641,25 +663,52 @@ class GcTrashTests(TrashFixture):
         self.assertEqual(sorted(self.databases()), sorted([self.old, self.recent, self.anonymous, 'cc_dev_live']))
         self.assertEqual(self.filestores(), sorted([self.old, self.recent]))
 
-    def test_usage(self):
-        usage = f'Usage: {ENTRY} gc [--apply] [--all-checkouts] | gc [--apply] --trash [--older-than <days>] [--confirm <project root>]\n'
-        for args in (('--older-than', '3'), ('--trash', '--older-than'), ('--trash', '--older-than', 'x'),
-                     ('--trash', '--older-than', '-1'), ('--trash', '--older-than', '36501'),
-                     ('--trash', '--older-than', '99999999999999999999'),
-                     ('--apply', '--trash', '--older-than', '1000000000'), ('--trash', '--all-checkouts'),
-                     ('--force',)):
+    def test_gc_refuses_the_trash_options_as_unknown(self):
+        # v0.25.0 S8: no alias; gc refuses them like any other unknown option, before any query.
+        root = str(self.root)
+        for args in (('--trash',), ('--apply', '--trash'), ('--trash', '--older-than', '0'),
+                     ('--apply', '--trash', '--confirm', root), ('--apply', '--trash', f'--confirm={root}'),
+                     ('--trash', '--apply', '--older-than', '0', '--confirm', root),
+                     ('--older-than', '3'), ('--apply', '--confirm', root)):
             with self.subTest(args=args):
                 before = self.snapshot()
                 calls = len(self.calls())
                 result = self.gc(*args)
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (2, '', GC_USAGE))
+                self.assertEqual(self.snapshot(), before)
+                self.assertEqual(self.calls()[calls:], [])
+        self.assertEqual(self.listed(), [self.old, self.recent])
+
+    def test_usage(self):
+        for tool, usage, args in (
+                ('trash', TRASH_USAGE, ('empty', '--older-than')),
+                ('trash', TRASH_USAGE, ('empty', '--older-than', 'x')),
+                ('trash', TRASH_USAGE, ('empty', '--older-than', '-1')),
+                ('trash', TRASH_USAGE, ('empty', '--older-than', '36501')),
+                ('trash', TRASH_USAGE, ('empty', '--older-than', '99999999999999999999')),
+                ('trash', TRASH_USAGE, ('empty', '--older-than', '1000000000', '--confirm', str(self.root))),
+                ('trash', TRASH_USAGE, ('empty', '--all-checkouts')),
+                ('trash', TRASH_USAGE, ('empty', '--apply')),
+                ('trash', TRASH_USAGE, ('empty', 'extra')),
+                ('trash', TRASH_USAGE, ('--older-than', '3')),
+                ('trash', TRASH_USAGE, ('--confirm', str(self.root))),
+                ('gc', GC_USAGE, ('--force',))):
+            with self.subTest(tool=tool, args=args):
+                before = self.snapshot()
+                calls = len(self.calls())
+                result = self.cli(tool, *args)
                 self.assertEqual((result.returncode, result.stdout, result.stderr), (2, '', usage))
                 self.assertEqual(self.snapshot(), before)
                 # Refused before any query.
                 self.assertEqual(self.calls()[calls:], [])
-        result = self.gc('--help')
-        self.assertEqual((result.returncode, result.stderr), (0, ''))
-        self.assertTrue(result.stdout.startswith(usage))
-        self.assertIn('--trash', result.stdout)
+        for tool, usage, present, absent in (('trash', TRASH_USAGE, 'empty --confirm', 'gc --apply'),
+                                             ('gc', GC_USAGE, '--apply', '--trash')):
+            with self.subTest(help=tool):
+                result = self.cli(tool, '--help')
+                self.assertEqual((result.returncode, result.stderr), (0, ''))
+                self.assertTrue(result.stdout.startswith(usage))
+                self.assertIn(present, result.stdout)
+                self.assertNotIn(absent, result.stdout)
 
 
 class MainCheckoutTrashTests(TrashFixture):
@@ -677,7 +726,7 @@ class MainCheckoutTrashTests(TrashFixture):
     def test_each_checkout_sees_and_purges_only_its_own_trash(self):
         for root, own in ((self.main, self.main_trash), (self.linked, self.linked_trash)):
             with self.subTest(root=root.name):
-                result = self.cli('gc', '--trash', root=root)
+                result = self.cli('trash', 'empty', root=root)
                 self.assertEqual((result.returncode, result.stdout, result.stderr),
                                  (0, f'expired {own}\nexpired=1\n', ''))
                 result = self.cli('trash', root=root)

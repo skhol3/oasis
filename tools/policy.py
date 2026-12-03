@@ -96,10 +96,6 @@ OPERATIONS = (
     ('gc', 'A', 'oasis', 'lists leftover disposable test databases; changes nothing', 'oasis --project /p gc'),
     ('gc --apply', 'A', 'oasis', 'drops disposable test databases no live run holds; rebuildable',
      'oasis --project /p gc --apply'),
-    ('gc --trash', 'A', 'oasis', 'lists the expired trash entries; changes nothing',
-     'oasis --project /p gc --trash'),
-    ('gc --apply --trash', 'B', 'oasis', 'drops the expired trash entries for good',
-     'oasis --project /p gc --apply --trash'),
     ('drop-database', 'B', 'oasis', 'takes a database (and its filestore) out of use; only trash restore brings it back',
      'oasis --project /p drop-database cc_dev_x'),
     ('adopt-database', 'B', 'oasis',
@@ -115,6 +111,10 @@ OPERATIONS = (
      'every named volume of its compose file and every anonymous volume of its containers (every database of its '
      'PostgreSQL), then starts the service again', 'oasis --project /p recreate-postgres-volume'),
     ('trash', 'A', 'oasis', 'lists the trash; trash restore brings an entry back', 'oasis --project /p trash'),
+    ('trash empty', 'A', 'oasis', 'lists the expired trash entries; changes nothing',
+     'oasis --project /p trash empty'),
+    ('trash empty --confirm', 'B', 'oasis', 'drops the expired trash entries for good',
+     'oasis --project /p trash empty --confirm /p'),
     ('worktree-init --dry-run', 'A', 'oasis', 'prints the worktree plan; changes nothing',
      'oasis --project /p worktree-init feat feature/x --dry-run'),
     ('worktree-init', 'B', 'oasis', 'adds a git worktree and, when it does not exist, a new branch',
@@ -145,7 +145,7 @@ SUMMARIES = {
     'doctor': 'check the configuration (--environment: the runtime too); read-only',
     'drop-database': 'move a database and its filestore to the trash',
     'export-translations': "write a module's .pot or .po files from a database (Odoo i18n export)",
-    'gc': 'list or drop leftover disposable test databases, or the expired trash',
+    'gc': 'list or drop leftover disposable test databases',
     'install-module': 'install a module in an existing database (odoo-bin -i)',
     'lint-module': "lint a module with Pylint and pylint-odoo (the series' lint_rcfile)",
     'list-databases': "list this checkout's databases",
@@ -165,7 +165,7 @@ SUMMARIES = {
     'status': "the state of this checkout's Odoo server and the database service",
     'stop': "stop this checkout's Odoo server; --database stops the database service",
     'test-module': "run a module's tests on a test database (odoo-bin --test-tags)",
-    'trash': 'list the dropped databases; trash restore brings one back',
+    'trash': 'list the dropped databases; restore brings one back, empty drops the expired',
     'update-module': 'update a module in an existing database (odoo-bin -u)',
     'verify-module': "run a module's tests, then install and update it on a second database",
     'view-info': "a model's views and the views that extend them, read from source",
@@ -174,7 +174,7 @@ SUMMARIES = {
 }
 # What `--confirm` takes for a Tier B oasis command (its refusal names the exact command); a Tier B
 # operation without one is confirmed only by a person or a harness dialog (stop --database).
-CONFIRM = {'drop-database': 'database name', 'gc --apply --trash': 'project root',
+CONFIRM = {'drop-database': 'database name', 'trash empty --confirm': 'project root',
            'worktree-init': 'worktree path',
            'recreate-postgres-volume': 'compose project',
            'create-database': 'database name',

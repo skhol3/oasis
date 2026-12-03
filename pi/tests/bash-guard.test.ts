@@ -65,9 +65,9 @@ test("blockReason of another Tier C operation names its reason; one the table do
 // the guard still gives such a word the row it would name, so it never runs a Tier B command unasked.
 test("an abbreviation or `=` form of a Tier B option gets that option's row; one of a Tier A option never lowers it", () => {
   const cases: [string, string][] = [
-    ["oasis --project /p gc --apply --tr", "gc --apply --trash"],
-    ["oasis --project /p gc --ap --trash", "gc --apply --trash"],
-    ["oasis --project /p gc --apply=1 --trash=1", "gc --apply --trash"],
+    ["oasis --project /p trash empty --conf /p", "trash empty --confirm"],
+    ["oasis --project /p trash empty --c /p", "trash empty --confirm"],
+    ["oasis --project /p trash empty --confirm=/p", "trash empty --confirm"],
     ["oasis --project /p stop --d", "stop --database"],
     ["oasis --project /p stop --datab", "stop --database"],
     ["oasis --project /p stop --database=x", "stop --database"],
@@ -537,11 +537,11 @@ test("the extension passes the session cwd, the home directory and a file check 
     /classifyBash\(command, \{\s+cwd: ctx\.cwd, home: effects\.home, exists: effects\.exists, settingFile: settingFiles\(effects, ctx\.cwd\),\s+\}\)/);
 });
 
-// S3 tiers: the ask commands (drop-database, stop --database, gc --apply --trash) through the entry
+// S3 tiers: the ask commands (drop-database, stop --database, trash empty --confirm) through the entry
 // points and the oasis tools, judged like the deny tier's commands.
 const DROP = (database: string | null) => ({ command: "drop-database", database });
 const STOP = { command: "stop --database" };
-const PURGE = { command: "gc --apply --trash" };
+const PURGE = { command: "trash empty --confirm" };
 // An ask command with the project it targets: the entry point's --project, a tool script's
 // OASIS_PROJECT_ROOT (v0.21.0 S6: not ODOO19_PROJECT_ROOT); null when the text does not tell it.
 const AT = (action: object, project: string | null) => ({ ...action, project });
@@ -562,9 +562,9 @@ test("classifyBash finds the ask commands through the entry points and their lau
     ["oasis --project /p drop-database --terminate", [AT(DROP(null), "/p")]],
     ["oasis --project /p stop --database", [AT(STOP, "/p")]],
     ["env A=1 python3 oasis --project /p stop --database", [AT(STOP, "/p")]],
-    ["oasis --project /p gc --apply --trash", [AT(PURGE, "/p")]],
-    ["oasis --project /p gc --trash --older-than 0 --apply", [AT(PURGE, "/p")]],
-    ["sudo -u me oasis --project /p gc --apply --trash --older-than 3", [AT(PURGE, "/p")]],
+    ["oasis --project /p trash empty --confirm /p", [AT(PURGE, "/p")]],
+    ["oasis --project /p trash empty --older-than 0 --confirm /p", [AT(PURGE, "/p")]],
+    ["sudo -u me oasis --project /p trash empty --confirm /p --older-than 3", [AT(PURGE, "/p")]],
     ["oasis --project /p drop-database a_dev_x && oasis --project /p stop --database", [AT(DROP("a_dev_x"), "/p"), AT(STOP, "/p")]],
   ];
   for (const [command, asks] of cases) {
@@ -578,7 +578,7 @@ test("classifyBash names the project an ask command targets, as the entry point 
     ["oasis --project /work/other drop-database cc_dev_x", [AT(DROP("cc_dev_x"), OTHER)]],
     ["oasis --project=/work/other stop --database", [AT(STOP, OTHER)]],
     // argparse takes an unambiguous prefix of --project, and the last one given.
-    ["oasis --proj /work/other gc --apply --trash", [AT(PURGE, OTHER)]],
+    ["oasis --proj /work/other trash empty --confirm /work/other", [AT(PURGE, OTHER)]],
     ["oasis --p=/work/other drop-database cc_dev_x", [AT(DROP("cc_dev_x"), OTHER)]],
     ["oasis --project /work/shop --project /work/other stop --database", [AT(STOP, OTHER)]],
     ["oasis --project /work/other/./addons/.. stop --database", [AT(STOP, OTHER)]],
@@ -590,7 +590,7 @@ test("classifyBash names the project an ask command targets, as the entry point 
     ["oasis stop --database", [STOP]],
     ["ODOO19_PROJECT_ROOT=/work/other ~/.agents/skills/oasis/tools/drop-database cc_dev_x", [DROP("cc_dev_x")]],
     ["env OASIS_PROJECT_ROOT=/work/other ~/.agents/skills/oasis/tools/stop --database", [AT(STOP, OTHER)]],
-    ["OASIS_PROJECT_ROOT= ODOO19_PROJECT_ROOT=/work/other bash ~/.agents/skills/oasis/tools/gc --apply --trash",
+    ["OASIS_PROJECT_ROOT= ODOO19_PROJECT_ROOT=/work/other bash ~/.agents/skills/oasis/tools/trash empty --confirm /p",
       [PURGE]],
     ["ODOO19_PROJECT_ROOT=/work/shop OASIS_PROJECT_ROOT=/work/other ~/.agents/skills/oasis/tools/stop --database",
       [AT(STOP, OTHER)]],
@@ -610,10 +610,10 @@ test("without --project an entry point targets the directory it runs in: the ses
   const cases: [string, object[]][] = [
     ["oasis drop-database cc_dev_x", [DROP("cc_dev_x")]],
     ["oasis stop --database", [STOP]],
-    ["cd /work/shop && oasis gc --apply --trash", [PURGE]],
+    ["cd /work/shop && oasis trash empty --confirm /work/shop", [PURGE]],
     ["cd /work/other && oasis drop-database cc_dev_x", [AT(DROP("cc_dev_x"), OTHER)]],
     ["cd ../other; oasis stop --database", [AT(STOP, OTHER)]],
-    ["pushd /work/other && oasis gc --apply --trash", [AT(PURGE, OTHER)]],
+    ["pushd /work/other && oasis trash empty --confirm /work/other", [AT(PURGE, OTHER)]],
     ["cd addons && oasis stop --database", [AT(STOP, "/work/shop/addons")]],
     ["cd && oasis stop --database", [AT(STOP, "/home/u")]],
     ["cd $DIR && oasis stop --database", [AT(STOP, null)]],
@@ -717,10 +717,10 @@ test("classifyBash finds the ask commands through the oasis tool scripts, judged
   const cases: [string, string, object[]][] = [
     ["/work/shop", "~/.agents/skills/oasis/tools/drop-database cc_dev_x", [DROP("cc_dev_x")]],
     ["/work/shop", "bash ~/.agents/skills/oasis/tools/stop --database", [STOP]],
-    ["/work/shop", "$HOME/.agents/skills/oasis/tools/gc --apply --trash", [PURGE]],
+    ["/work/shop", "$HOME/.agents/skills/oasis/tools/trash empty --confirm /work/shop", [PURGE]],
     ["/work/shop", "cd ~/.agents/skills/oasis && tools/drop-database cc_dev_x", [DROP("cc_dev_x")]],
     [BUNDLE, "./tools/stop --database", [STOP]],
-    [SOURCE, "bash tools/gc --apply --trash", [PURGE]],
+    [SOURCE, "bash tools/trash empty --confirm /work/shop", [PURGE]],
     [`${SOURCE}/tools`, "./drop-database cc_dev_x", [DROP("cc_dev_x")]],
   ];
   for (const [cwd, command, asks] of cases) {
@@ -738,8 +738,8 @@ test("classifyBash allows every other oasis command, help alone and unrelated sc
     ["/work/shop", "oasis --project /p gc"],
     ["/work/shop", "oasis --project /p gc --apply"],
     ["/work/shop", "oasis --project /p gc --apply --all-checkouts"],
-    ["/work/shop", "oasis --project /p gc --trash"],
-    ["/work/shop", "oasis --project /p gc --trash --older-than 0"],
+    ["/work/shop", "oasis --project /p trash empty"],
+    ["/work/shop", "oasis --project /p trash empty --older-than 0"],
     ["/work/shop", "oasis --project /p stop"],
     // S6: the checkout's own server, in the allow tier.
     ["/work/shop", "oasis --project /p stop --force"],
@@ -767,7 +767,7 @@ test("classifyBash allows every other oasis command, help alone and unrelated sc
     ["/work/shop", "cat ~/.agents/skills/oasis/tools/gc"],
     ["/work/shop", "git commit -m 'oasis drop-database cc_dev_x'"],
     ["/work/shop", "tools/stop --database"],
-    ["/work/shop", "./tools/gc --apply --trash"],
+    ["/work/shop", "./tools/trash empty --confirm /p"],
     ["/work/shop", "docker compose stop db"],
     ["/work/shop", "~/.agents/skills/oasis/tools/drop-database --help"],
   ];
@@ -798,7 +798,7 @@ test("the deny tier is unchanged: classifyBash's program ignores the ask command
   for (const command of [
     "oasis --project /p drop-database cc_dev_x",
     "oasis --project /p stop --database",
-    "oasis --project /p gc --apply --trash",
+    "oasis --project /p trash empty --confirm /p",
     "~/.agents/skills/oasis/tools/drop-database cc_dev_x",
   ]) {
     assert.equal(classifyBash(command).program, null, command);
@@ -808,7 +808,7 @@ test("the deny tier is unchanged: classifyBash's program ignores the ask command
     ["oasis --project /p drop-database cc_dev_x; psql -l", "psql"],
     ["oasis --project /p menu && oasis --project /p stop --database", "menu"],
     ["dropdb x; oasis --project /p menu", "dropdb"],
-    ["oasis --project /p gc --apply --trash | oasis --project /p menu", "menu"],
+    ["oasis --project /p trash empty --confirm /p | oasis --project /p menu", "menu"],
   ];
   for (const [command, program] of denied) {
     assert.equal(classifyBash(command).program, program, command);
@@ -1062,13 +1062,13 @@ test("a Tier B command with a redirection still asks, also when the redirection 
     ["oasis --project /p drop-database cc_dev_x --confirm cc_dev_x &> \"$LOG\"", [AT(DROP("cc_dev_x"), "/p")]],
     ["oasis --project /p > \"$LOG\" drop-database cc_dev_x", [AT(DROP("cc_dev_x"), "/p")]],
     ["2>/dev/null oasis --project /p drop-database cc_dev_x", [AT(DROP("cc_dev_x"), "/p")]],
-    ["oasis --project /p gc --apply --trash>log", [AT(PURGE, "/p")]],
-    ["oasis --project /p gc --apply --trash 2>&1 | tail", [AT(PURGE, "/p")]],
+    ["oasis --project /p trash empty --confirm>log /p", [AT(PURGE, "/p")]],
+    ["oasis --project /p trash empty --confirm /p 2>&1 | tail", [AT(PURGE, "/p")]],
     ["oasis --project /p stop --database>/dev/null", [AT(STOP, "/p")]],
     // A quoted `>` is an argument, not a redirection: the word after it stays one too.
-    ["oasis --project /p gc --apply \">\" --trash", [AT(PURGE, "/p")]],
-    ["oasis --project /p gc --apply '2>' --trash", [AT(PURGE, "/p")]],
-    ["oasis --project /p gc --apply \\> --trash", [AT(PURGE, "/p")]],
+    ["oasis --project /p trash empty \">\" --confirm /p", [AT(PURGE, "/p")]],
+    ["oasis --project /p trash empty '2>' --confirm /p", [AT(PURGE, "/p")]],
+    ["oasis --project /p trash empty \\> --confirm /p", [AT(PURGE, "/p")]],
     // A word that is not literal is still one among the arguments.
     ["oasis --project /p create-database --plan $EXTRA > /tmp/x", [{ command: "create-database", project: "/p" }]],
   ];
@@ -1184,7 +1184,10 @@ test("Tier A forms with quoted variables that cannot be options run; anything un
     'echo "$(oasis --project /p create-database --plan --answers "$f")"',
     'oasis --project /p worktree-init "feat_$x" "feature/$x" --dry-run',
     'oasis --project /p worktree-init feat feature/x --path "/work/shop-$x" --dry-run',
-    'oasis --project /p gc --trash --older-than "$days"',
+    'oasis --project /p trash empty --older-than "$days"',
+    'oasis --project /p trash restore "cc_$x"',
+    // trash restore takes the next word as the trash name whatever it is (VALUE_OPTIONS): it never selects empty.
+    'oasis --project /p trash restore "$name"',
     'oasis --project /p gc --apply "cc_$x"',
     'oasis --project /p stop "cc_$x"',
     // Single quotes keep `$` literal.
@@ -1215,7 +1218,7 @@ test("Tier A forms with quoted variables that cannot be options run; anything un
     ["oasis --project /p create-database --plan --answers \"`pick`\"", CREATE],
     ["oasis --project /p create-database --plan --answers $(pick)", CREATE],
     // A substitution inside double quotes is not literal either (before, `"$(...)"` counted as a literal word).
-    ['oasis --project /p gc --apply "$(echo --trash)"', [{ command: "gc --apply --trash", project: "/p" }]],
+    ['oasis --project /p trash empty "$(echo --confirm)" /p', [{ command: "trash empty --confirm", project: "/p" }]],
     ["oasis --project /p stop \"`echo --database`\"", [{ command: "stop --database", project: "/p" }]],
     ['oasis --project /p worktree-init f b --dry-run "$(x)"', [{ command: "worktree-init", project: "/p" }]],
     ['oasis --project /p create-database --plan --answers "$@"', CREATE],
@@ -1236,8 +1239,8 @@ test("Tier A forms with quoted variables that cannot be options run; anything un
     ['oasis --project /p drop-database "cc_dev_$x"', [{ command: "drop-database", database: null, project: "/p" }]],
     ['oasis --project /p copy-database cc_dev_x "cc_dev_$x"', [{ command: "copy-database", project: "/p" }]],
     ['oasis --project /p adopt-database "cc15_$x"', [{ command: "adopt-database", project: "/p" }]],
-    ['oasis --project /p gc --apply --trash --older-than "$d"', [{ command: "gc --apply --trash", project: "/p" }]],
-    ['oasis --project /p gc --apply "$x"', [{ command: "gc --apply --trash", project: "/p" }]],
+    ['oasis --project /p trash empty --confirm /p --older-than "$d"', [{ command: "trash empty --confirm", project: "/p" }]],
+    ['oasis --project /p trash empty "$x"', [{ command: "trash empty --confirm", project: "/p" }]],
     ['oasis --project /p stop "$x"', [{ command: "stop --database", project: "/p" }]],
     ['oasis --project /p worktree-init "$f" feature/x --dry-run', [{ command: "worktree-init", project: "/p" }]],
     ['oasis --project /p worktree-init "feat_$x" "feature/$x"', [{ command: "worktree-init", project: "/p" }]],
@@ -1282,7 +1285,7 @@ test("a Tier A selector a value option may take, or a --plan not first, keeps as
     'oasis --project /p create-database --dry-run --answer x library "cc_$x"',
     'oasis --project /p create-database --lang es library "cc_dev_$x" --dry-run',
     'oasis --project /p worktree-init "feat_$x" feature/x --path /w/x --dry-run',
-    'oasis --project /p gc --trash --older-than "$d"',
+    'oasis --project /p trash empty --older-than "$d"',
     // Literal lines are judged by their words as before (v0.22.2): the tools refuse these, exit 2.
     "oasis --project /p create-database --answer --dry-run library cc_dev_x",
     "oasis --project /p create-database --answers --plan f",
@@ -1333,7 +1336,7 @@ test("quoted variables relax only Tier A forms whose parser cannot read them as 
     'oasis --project /p create-database --plan --answers "$f" library "cc_dev_$x"',
     'oasis --project /p create-database --dry-run --lang "$l" library cc_dev_x',
     'oasis --project /p gc --apply --older-than "$d"',
-    'oasis --project /p gc --trash --older-than "$d" --confirm "$c"',
+    'oasis --project /p trash empty --older-than "$d"',
     'oasis --project /p worktree-init feat b --path "$p" --confirm="$c" --dry-run',
     'oasis --project /p stop "cc_$x"',
   ];
@@ -1341,15 +1344,16 @@ test("quoted variables relax only Tier A forms whose parser cannot read them as 
     assert.deepEqual(classifyBash(command), { program: null, programs: [], asks: [] }, command);
   }
   const CREATE = [{ command: "create-database", project: "/p" }];
-  const TRASH = [{ command: "gc --apply --trash", project: "/p" }];
+  const TRASH = [{ command: "trash empty --confirm", project: "/p" }];
   const STOP = [{ command: "stop --database", project: "/p" }];
   const asks: [string, object[]][] = [
     ['oasis --project /p create-database "$(echo --)lang" --dry-run library cc_dev_x', CREATE],
     ['oasis --project /p create-database --lang "$x" "$y" --dry-run library cc_dev_x', CREATE],
     ['oasis --project /p create-database --plan --answers "$f" "$x"', CREATE],
     ['oasis --project /p create-database --with-demo --plan --answers "$f"', CREATE],
-    ['oasis --project /p gc --apply --older-than "$d" --trash', TRASH],
-    ['oasis --project /p gc --apply --confirm "$c" --trash', TRASH],
+    ['oasis --project /p trash empty --older-than "$d" --confirm /p', TRASH],
+    ['oasis --project /p trash empty --confirm "$c"', TRASH],
+    ['oasis --project /p trash empty --older-than "$d" --confirm "$c"', TRASH],
     ['oasis --project /p stop "--$x"', STOP],
     ['oasis --project /p worktree-init feat b --confirm "$c"', [{ command: "worktree-init", project: "/p" }]],
     ['env oasis --project /p create-database library "cc_dev_$x"', CREATE],
@@ -1361,18 +1365,19 @@ test("quoted variables relax only Tier A forms whose parser cannot read them as 
 });
 
 // v0.24.0 S8 F4 independent verify (present since before v0.24.0): an unquoted `{` or `}` inside a word was read as a
-// group, so the guard missed a brace expansion bash makes: `gc --apply {--trash,--confirm,/p}` runs `gc --apply
-// --trash --confirm /p` and classified as `gc --apply`. Only a standalone `{` (followed by a blank) and a `}` in
+// group, so the guard missed a brace expansion bash makes: `gc --apply {--trash,--confirm,/p}` ran `gc --apply
+// --trash --confirm /p` and classified as `gc --apply` (v0.25.0 S8: that command is now `trash empty --confirm /p`,
+// spelled `trash empty {--confirm,/p}` below). Only a standalone `{` (followed by a blank) and a `}` in
 // command position are group syntax; a word with an unquoted brace expansion is not literal, so the command gets its
 // strictest row, and a quiet word never relaxes it to Tier A (the expansion can add words).
 test("a brace expansion in an oasis command is not literal; { } groups and ${var} still work (S8 F4, verify)", () => {
   const CREATE = [{ command: "create-database", project: "/p" }];
-  const TRASH = [{ command: "gc --apply --trash", project: "/p" }];
+  const TRASH = [{ command: "trash empty --confirm", project: "/p" }];
   const STOP = [{ command: "stop --database", project: "/p" }];
   const asks: [string, object[]][] = [
-    ["oasis --project /p gc --apply {--trash,--confirm,/p}", TRASH],
-    ["oasis --project /p gc --apply{,} --trash --confirm /p", TRASH],
-    ["oasis --project /p gc --apply --tr{ash,}", TRASH],
+    ["oasis --project /p trash empty {--confirm,/p}", TRASH],
+    ["oasis --project /p trash empty{,} --confirm /p", TRASH],
+    ["oasis --project /p trash empty --conf{irm,} /p", TRASH],
     ["oasis --project /p stop {--database,}", STOP],
     ["oasis --project /p stop --data{base,} cc_dev_x", STOP],
     ['oasis --project /p create-database --plan --answers "$f" {1..3}', CREATE],
@@ -1383,14 +1388,14 @@ test("a brace expansion in an oasis command is not literal; { } groups and ${var
     ["oasis --project /p drop-database cc_dev_{a,b}", [{ command: "drop-database", database: null, project: "/p" }]],
     // Groups: a standalone `{` and a `}` in command position, also after a function's `()`.
     ["{ oasis --project /p stop --database; }", STOP],
-    ["{ oasis --project /p gc --apply --trash;}", TRASH],
+    ["{ oasis --project /p trash empty --confirm /p;}", TRASH],
     ["{\noasis --project /p stop --database\n}", STOP],
     ["f() { oasis --project /p stop --database; }; f", STOP],
     ["f(){ oasis --project /p stop --database; }", STOP],
     ["true && { oasis --project /p stop --database; } >log", STOP],
     // `${var}` unquoted is one non-literal word, as before.
     ["oasis --project /p stop ${DB}", STOP],
-    ["oasis --project /p gc --apply ${X}", TRASH],
+    ["oasis --project /p trash empty ${X}", TRASH],
     // An escape is not literal, as before (quotedWord).
     ["oasis --project /p create-database --plan --answers \\{a,b\\}", CREATE],
   ];

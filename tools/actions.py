@@ -68,7 +68,7 @@ CLASS_ERROR = '--only takes a test class or Class.method.'
 DATABASE_PATTERN = r'^[A-Za-z0-9_]+$'
 DATABASE_ERROR = 'Database name must use only letters, numbers, and underscores.'
 MODULE_NAME = re.compile(r'[A-Za-z0-9_]+')
-# gc --older-than takes whole days.
+# trash empty --older-than takes whole days.
 DAYS_PATTERN = r'^[0-9]+$'
 DAYS_ERROR = 'Days must be a whole number.'
 # A port number, 1-65535 (start validates it the same way).
@@ -260,8 +260,8 @@ def actions(values: dict, class_filter: bool, run: dict | None = None) -> list[d
         action('maintenance.trash_restore', 'Restore from trash', 'trash', ['restore', value('trash')],
                [field('trash', 'Trash name (as listed by List trash)', 'text', pattern=DATABASE_PATTERN,
                       error=DATABASE_ERROR)]),
-        action('maintenance.trash_empty', 'Empty trash', 'gc',
-               ['--apply', '--trash', option('older_than', '--older-than'), '--confirm', values['PROJECT_ROOT']],
+        action('maintenance.trash_empty', 'Empty trash', 'trash',
+               ['empty', option('older_than', '--older-than'), '--confirm', values['PROJECT_ROOT']],
                [field('older_than', 'Dropped at least this many days ago', 'text', required=False,
                       pattern=DAYS_PATTERN, error=DAYS_ERROR, hint='Enter for 7')], confirm='yes'),
         action('maintenance.gc', 'List leftover test databases', 'gc'),

@@ -321,8 +321,8 @@ class CatalogTests(MenuFixture):
             'destructive': False, 'confirm': None, 'user_run': False, 'terminal_only': False, 'follow': False, 'superseded_by': None})
         self.assertEqual(actions['maintenance.trash_empty'], {
             'id': 'maintenance.trash_empty', 'group': 'maintenance', 'label': 'Empty trash', 'kind': 'command',
-            'command': 'gc', 'argv': [*prefix, 'gc', '--apply', '--trash',
-                                      {'input': 'older_than', 'option': '--older-than'}, '--confirm', prefix[2]],
+            'command': 'trash', 'argv': [*prefix, 'trash', 'empty',
+                                         {'input': 'older_than', 'option': '--older-than'}, '--confirm', prefix[2]],
             'inputs': [{'id': 'older_than', 'label': 'Dropped at least this many days ago', 'kind': 'text',
                         'source': None, 'required': False, 'allow_new': False, 'pattern': '^[0-9]+$',
                         'error': 'Days must be a whole number.', 'default': None, 'hint': 'Enter for 7',

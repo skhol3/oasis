@@ -10,7 +10,7 @@ import {
 const ROOT = "/work/shop";
 const DROP = "oasis --project /work/shop drop-database shop_dev_old";
 const STOP = "oasis --project /work/shop stop --database";
-const PURGE = "oasis --project /work/shop gc --apply --trash --older-than 0";
+const PURGE = "oasis --project /work/shop trash empty --older-than 0 --confirm /work/shop";
 const SECONDS = ASK_TIMEOUT_MS / 1000;
 // v0.16.0 S1: Tier B in the policy table, so they ask like drop-database (before: denied).
 const WORKTREE = "oasis --project /work/shop worktree-init feat feature/x";
@@ -152,8 +152,8 @@ test("a wrong answer, `yes` for drop-database, cancel or no answer blocks and re
   }
 });
 
-test("stop --database, gc --apply --trash and worktree-init ask to type yes", async () => {
-  for (const [command, label] of [[STOP, "stop --database"], [PURGE, "gc --apply --trash"],
+test("stop --database, trash empty --confirm and worktree-init ask to type yes", async () => {
+  for (const [command, label] of [[STOP, "stop --database"], [PURGE, "trash empty --confirm"],
     [WORKTREE, "worktree-init"]]) {
     const approved = harness({ answers: [" yes "] });
     assert.equal(await approved.gate(command), undefined, command);
@@ -311,7 +311,7 @@ test("a target whose setting cannot be read, outside a project or not literal co
     [OTHER_DROP, { settings: { [ROOT]: "allow", [OTHER]: undefined } }],
     ["oasis --project /tmp/elsewhere stop --database", { settings: { [ROOT]: "allow" } }],
     ["oasis --project $TARGET stop --database", { settings: { [ROOT]: "allow" } }],
-    ["oasis --proj /work/other gc --apply --trash", { settings: { [ROOT]: "allow", [OTHER]: "ask" } }],
+    ["oasis --proj /work/other trash empty --confirm /work/other", { settings: { [ROOT]: "allow", [OTHER]: "ask" } }],
     ["OASIS_PROJECT_ROOT=/work/other ~/.agents/skills/oasis/tools/stop --database", { settings: { [ROOT]: "allow" } }],
     ["OASIS_PROJECT_ROOT=$P ~/.agents/skills/oasis/tools/stop --database", { settings: { [ROOT]: "allow" } }],
     // Set elsewhere on the line: the tool reads a root the text does not tell.
@@ -320,7 +320,7 @@ test("a target whose setting cannot be read, outside a project or not literal co
     const run = harness({ roots, hasUI: false, ...setup });
     assert.deepEqual(await run.gate(command), {
       block: true,
-      reason: `${command.includes(" gc ") ? "gc --apply --trash" : command.includes("drop-database") ? "drop-database other_dev_old"
+      reason: `${command.includes(" trash ") ? "trash empty --confirm" : command.includes("drop-database") ? "drop-database other_dev_old"
         : "stop --database"} needs the user's confirmation in a ` +
         "dialog, and this session has none (a subagent or a headless run); nothing ran. Ask the user to run it or to " +
         "confirm it from an interactive session.",
@@ -354,7 +354,7 @@ test("an entry point without --project still asks, judged against the session's 
     /^stop --database is denied to agents by \[tooling\]\.agent_destructive = "deny" in this project's configuration;/);
   // A literal cd inside the session's own project reads the session's setting once.
   const inside = harness({ roots, settings: { [ROOT]: "ask" }, hasUI: false });
-  assert.equal((await inside.gate("cd /work/shop && oasis gc --apply --trash"))?.block, true);
+  assert.equal((await inside.gate("cd /work/shop && oasis trash empty --confirm /work/shop"))?.block, true);
   assert.deepEqual(inside.settingsRead, [ROOT]);
 });
 
@@ -816,7 +816,7 @@ test("the stricter-of-two rule reads the main checkout's workspace file for a wo
     // A target in that worktree from a session elsewhere (not an Odoo project: ask) is denied by it.
     const outside = `${run.base}/plain`;
     (await import("node:fs")).mkdirSync(outside);
-    for (const command of [`cd ${run.linked} && oasis gc --apply --trash`,
+    for (const command of [`cd ${run.linked} && oasis trash empty --confirm ${run.linked}`,
       `oasis --project ${run.linked} drop-database cc_dev_feat_x`]) {
       const result = await run.gate(command, true, outside) as { reason: string };
       assert.match(result.reason, new RegExp(`= "deny" in the configuration of ${run.linked}; nothing ran`), command);
@@ -1100,7 +1100,7 @@ test("OASIS_SCRATCH_ALLOW=1 runs an ask command on a scratch project without a d
     [`oasis --project ${SCRATCH_A} drop-database a_dev_old --confirm a_dev_old`, OUTSIDE_CWD],
     [`oasis --project ${SCRATCH_A}/addons worktree-init feat feature/x`, OUTSIDE_CWD],
     [`OASIS_PROJECT_ROOT=${SCRATCH_A} ~/.agents/skills/oasis/tools/stop --database`, OUTSIDE_CWD],
-    [`env -C ${SCRATCH_B} oasis gc --apply --trash`, OUTSIDE_CWD],
+    [`env -C ${SCRATCH_B} oasis trash empty --confirm ${SCRATCH_B}`, OUTSIDE_CWD],
     // From a scratch project's session: its own commands, and another scratch project's.
     ["oasis drop-database a_dev_old --confirm a_dev_old", `${SCRATCH_A}/addons`],
     [`oasis --project ${SCRATCH_B} stop --database`, `${SCRATCH_A}/addons`],
@@ -1165,7 +1165,7 @@ test("OASIS_SCRATCH_ALLOW=1 keeps asking for a real, unknown, non-literal or out
     [`oasis --project ${SIBLING} stop --database`, OUTSIDE_CWD, "stop --database"],
     [`oasis --project ${LINK_OUT} stop --database`, OUTSIDE_CWD, "stop --database"],
     // One command of the line outside the temporary directory.
-    [`oasis --project ${SCRATCH_A} stop --database; oasis --project ${OTHER} gc --apply --trash`, OUTSIDE_CWD,
+    [`oasis --project ${SCRATCH_A} stop --database; oasis --project ${OTHER} trash empty --confirm ${OTHER}`, OUTSIDE_CWD,
       "stop --database"],
   ];
   for (const [command, cwd, label] of cases) {

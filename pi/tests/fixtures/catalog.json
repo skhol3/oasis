@@ -1097,14 +1097,13 @@
       "group": "maintenance",
       "label": "Empty trash",
       "kind": "command",
-      "command": "gc",
+      "command": "trash",
       "argv": [
         "/opt/oasis/oasis",
         "--project",
         "/work/a project",
-        "gc",
-        "--apply",
-        "--trash",
+        "trash",
+        "empty",
         {
           "input": "older_than",
           "option": "--older-than"

@@ -96,8 +96,8 @@ From `COMMANDS` in the entry point. Every file is under `tools/`.
 | Inspection (no Odoo started) | `model-info` | `model-info`, `model_info.py` |
 | | `module-info` | `module-info`, `module_info.py` (loads `model_info.py`, `xml_info.py`) |
 | | `view-info`, `xmlid-info` | `view-info`, `xmlid-info`, `xml_info.py` |
-| Maintenance and interface | `gc` | `gc`, `gc.py`, `trash.py`, `test_temp.py` |
-| | `trash` | `trash`, `trash.py` |
+| Maintenance and interface | `gc` | `gc`, `gc.py`, `test_temp.py` |
+| | `trash` (`trash empty` since v0.25.0) | `trash`, `trash.py` |
 | | `policy` | `policy`, `policy.py` |
 | | `menu` | `menu`, `actions.py` |
 
@@ -116,7 +116,7 @@ grep on the v0.21.0 tree, then corrected for the files v0.22.0 removed and added
 | `runtime_state.py` | Server records, port probes, run locks, the compose lock, the menu's last action | 10: `common.sh`, `start`, `restart`, `stop`, `actions.py`, `doctor.py`, `gc.py`, `status_json.py`, `test_temp.py`, `pi/extensions/oasis.ts` |
 | `odoo_addons_path.py` | The Odoo command-line options (`-c`, `--addons-path`, `--data-dir`) and odoo.conf reading | 6: `common.sh`, `server_args.sh`, `actions.py`, `dev_users.py`, `doctor.py`, `setup.py` |
 | `db_account.py` | The database account in `.env` and odoo.conf, the probe, the compose project | 6: `common.sh`, `environment_checks.sh`, `recreate-postgres-volume`, `dev_users.py`, `doctor.py`, `setup.py` |
-| `trash.py` | Moving databases and filestores to the trash and back (and an adopted database's filestore) | 8: `drop-database`, `adopt-database`, `adopt_database.py`, `copy-database`, `gc`, `trash`, `common.sh`, `status_json.py` |
+| `trash.py` | Moving databases and filestores to the trash and back (and an adopted database's filestore) | 7: `drop-database`, `adopt-database`, `adopt_database.py`, `copy-database`, `trash`, `common.sh`, `status_json.py` |
 | `test_temp.py` | Disposable test databases and their cleanup | 4: `test-module`, `verify-module`, `gc.py`, `trash.py` |
 | `odoo_versions.py` | What each Odoo series supports (options, Python, capabilities) | 8 direct: `config.py`, `install-module`, `test-module`, `server_args.sh`, `translations.sh`, `environment_checks.sh`, `recipe_evals.py`, `render_recipes.py` (the rest through `config.versions()`) |
 | `siblings.py` | Loading a helper next to it by path (for `python3 -I`) | 13 Python tools |
@@ -144,8 +144,8 @@ Who enforces it:
    setting file. Details: [Bash guard](bash-guard.md).
 2. **The scripts (everywhere).** A Tier B script refuses without `--confirm <exact name>`, changes
    nothing and prints the exact command to run. `common.sh` `confirm_command` builds that line. The
-   check is in `drop-database`, `adopt-database`, `create-database`, `recreate-postgres-volume`, `gc`
-   (`--apply --trash`) and `worktree_init.py`. `dev_users.py` checks it again for direct calls. `stop --database` has no
+   check is in `drop-database`, `adopt-database`, `create-database`, `recreate-postgres-volume`, `trash`
+   (`empty --confirm`) and `worktree_init.py`. `dev_users.py` checks it again for direct calls. `stop --database` has no
    `--confirm`: only a person or the dialog confirms it.
 3. **The menu.** `tools/actions.py` asks the person to type the name or `yes` and then adds `--confirm`.
    `menu` is Tier C: agents run the commands it lists ([Action menu](action-menu.md)).

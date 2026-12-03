@@ -30,6 +30,18 @@ names) may still change in a minor release; every such change is listed here und
 
 ### Changed
 
+- Contract change: the trash is emptied under `trash`, and `gc` handles only disposable test databases. `oasis
+  trash empty [--older-than <days>]` lists the expired trash entries and changes nothing (was `oasis gc --trash
+  [--older-than <days>]`); `oasis trash empty [--older-than <days>] --confirm <project root>` drops them with their
+  filestores (was `oasis gc --apply --trash [--older-than <days>] --confirm <project root>`): the same lines, exit
+  codes and Tier B confirmation. A `--confirm` without a value or with another value than the project root exits 2
+  and names the exact `trash empty` command. `gc --trash` and `gc --apply --trash` are gone, with no alias: `gc`
+  refuses them like any unknown option (exit 2, its usage `gc [--apply] [--all-checkouts]`). A script that ran
+  `oasis --project <root> gc --apply --trash --confirm <root>` now runs `oasis --project <root> trash empty
+  --confirm <root>`, and one that ran `gc --trash` runs `trash empty`. The policy rows `gc --trash` and `gc --apply
+  --trash` are now `trash empty` (Tier A) and `trash empty --confirm` (Tier B, confirmed with the project root),
+  the menu's *Empty trash* runs `trash empty --confirm <project root>`, and the Gentle Shell guard asks for `trash
+  empty --confirm` instead of `gc --apply --trash`.
 - The README's contract-change history (v0.12.0 to v0.23.0) is now a short `## Contract changes` index: one line
   per version, pointing to this changelog, and the v0.17.0 note about the `odoo19` name. What a project from an
   earlier version runs (the v0.21.0 and v0.22.0 upgrade steps) moved to `docs/install.md` (*From an earlier

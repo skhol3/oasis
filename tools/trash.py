@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The database trash (internal CLI behind tools/drop-database, tools/trash and tools/gc --trash).
+"""The database trash (internal CLI behind tools/drop-database and tools/trash, trash empty included).
 
 Usage:
   trash.py name <dev_prefix> <test_prefix> <slug> <database>
@@ -15,7 +15,7 @@ Usage:
   trash.py expired <project_root> <dev_prefix> <test_prefix> <slug> <days>
       read `<name>\\t<bytes>\\t<comment>` rows (common.sh list_trash_databases) on stdin; list
       prints this checkout's trash, expired the names dropped at least <days> days ago (0 to
-      MAX_DAYS; tools/gc refuses other values before any query)
+      MAX_DAYS; tools/trash refuses other values before any query)
   trash.py original <project_root> <dev_prefix> <test_prefix> <slug> <trash name> <comment>
       prints the name the trash database had; exit 2 when it is not this checkout's trash
   trash.py purge <odoo.conf> <trash name>
@@ -59,7 +59,7 @@ STAMP = '%Y%m%d_%H%M%S'
 TRASH = re.compile(r'[A-Za-z0-9_]+_trash_(\d{8}_\d{6})')
 DATABASE = re.compile(r'[A-Za-z0-9_]+')
 COMMENT = 'oasis-trash original='
-MAX_DAYS = 36500  # gc --older-than: 100 years; larger values would overflow the date arithmetic
+MAX_DAYS = 36500  # trash empty --older-than: 100 years; larger values would overflow the date arithmetic
 USAGE = ('Usage: trash.py name <dev> <test> <slug> <database> | filestore|move-filestore <odoo.conf> <from> <to> | '
          'size <bytes> | list <root> <dev> <test> <slug> | expired <root> <dev> <test> <slug> <days> | '
          'original <root> <dev> <test> <slug> <name> <comment> | purge <odoo.conf> <name>')

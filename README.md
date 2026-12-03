@@ -113,9 +113,10 @@ operation, its tier (A: the agent alone; B: the agent proposes, a person confirm
 only) and why; docs, skills and the bash guard follow it. [Docs →](docs/agent-contract.md)
 
 The Tier B commands that take `--confirm <exact name>` are the ones in `CONFIRM` of `tools/policy.py`:
-`drop-database` (the database name), `gc --apply --trash` (the project root), `worktree-init` (the worktree path),
+`drop-database` (the database name), `trash empty` (the project root), `worktree-init` (the worktree path),
 `recreate-postgres-volume` (the compose project), `create-database` (the database name), `adopt-database` (the old
-database name) and `copy-database` (the target database name); without it they exit 2 and name the exact command.
+database name) and `copy-database` (the target database name); without it they exit 2 and name the exact command
+(`trash empty` without `--confirm` only lists the expired entries).
 The Gentle Shell guard takes its tiers from the table and asks for a Tier B command in a dialog, honoring
 `[tooling].agent_destructive`. New Tier B command:
 `recreate-postgres-volume --confirm <compose project>` runs `docker compose -p <compose project> down -v`
@@ -200,6 +201,7 @@ The [changelog](CHANGELOG.md) has each change in full, and
 
 | Version | What changed |
 | --- | --- |
+| v0.25.0 | `gc --trash` and `gc --apply --trash` are gone, with no alias (exit 2, like any unknown option): `trash empty [--older-than <days>] [--confirm <project root>]` replaces them, and `gc` handles only disposable test databases. |
 | v0.23.0 | `odoo-shell`'s usage line names `[--script <file.py>]`, the refusal of an unknown series key ends with `development`, and `doctor --environment` has an optional `debugpy` line. |
 | v0.22.1 | `./install.sh` links `~/.local/bin/oasis` to the entry point, and a command run in the folder that holds `oasis-workspace.toml` says it is the workspace directory and names the checkouts below it. |
 | v0.22.0 | The workspace file is `workspace_version = 3` (setup converts 1 and 2), oasis no longer manages the Python environment (`bootstrap`, `audit-dependencies` and `code_python` are gone), and `start --help`, `restart`, setup's ports and the messages naming the series keys changed. |
@@ -242,7 +244,7 @@ the `oasis_*` name; `/oasis setup` updates an outdated overlay.
 | [Tests and test databases](docs/testing.md) | `test-module`, `verify-module`, `--only`, `--reuse` |
 | [Disposable test databases](docs/disposable-test-databases.md) | Per-run databases and `gc` |
 | [Module translations](docs/translations.md) | `export-translations` and `load-translations`: a module's `.pot` and `.po` files and a database |
-| [Database trash](docs/trash.md) | `drop-database` moves to the trash; `trash restore`, `gc --trash` |
+| [Database trash](docs/trash.md) | `drop-database` moves to the trash; `trash restore`, `trash empty` |
 | [Development database](docs/dev-database.md) | `create-database` with role accounts and demo data; development users per series; `adopt-database` for a database made before oasis |
 | [Static inspection](docs/static-inspection.md) | `model-info`, `view-info`, `xmlid-info`, `module-info` |
 | [Lint one module](docs/lint-module.md) | `lint-module` with the project's Pylint rcfile |
