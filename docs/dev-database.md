@@ -212,10 +212,16 @@ that uses the source (`stop`) rather than closing its sessions under it.
 The database is copied first. When that fails, no target filestore was written (`Cannot copy <source> to <target>;
 nothing changed.`, exit 1). When the filestore copy fails, what it copied is removed and the new database is dropped
 (`Cannot copy <source> to <target>; the new database <target> was dropped and nothing changed.`, exit 1); when the
-drop fails too, the message names the `drop-database` command that moves the copy to the [trash](trash.md). An
-interruption (Ctrl-C, `TERM` or `HUP`) after the database copy starts waits for the running step, then removes the
-target filestore and drops the new database the same way (`Interrupted: <source> was not copied to <target>; the new
-database <target> was dropped and nothing changed.`, exit 130, 143 or 129). On success it prints `Database copied:
+partial filestore copy cannot be removed (`Cannot remove the partial filestore copy: <path>`), the last line says so
+(`... the new database <target> was dropped, but its filestore is left: remove it by hand.`); when the drop fails
+too, the message names the `drop-database` command that moves the copy (and what is left of its filestore) to the
+[trash](trash.md). An interruption (Ctrl-C, `TERM` or `HUP`) after the database copy starts waits for the running
+step, then removes the target filestore and drops the new database the same way (`Interrupted: <source> was not
+copied to <target>; the new database <target> was dropped and nothing changed.`, exit 130, 143 or 129). Ctrl-C stops
+the docker client, not PostgreSQL: an interruption during the database copy first cancels the `CREATE DATABASE` still
+running for the target (`pg_cancel_backend`) and waits up to 10 seconds for it to end. When it does not end, or the
+database service cannot be asked, it says `Interrupted: cannot tell whether <target> was created (list-databases
+shows it); if it was, move it to the trash with: <drop-database command>`. On success it prints `Database copied:
 <source> -> <target>`; `list-databases` lists the copy, and `drop-database` moves it to the trash like any other
 database of the checkout.
 

@@ -4,6 +4,7 @@ plan and refuses naming the exact command; nothing changes. Fixtures: tests/test
 extended with the copy statement copy-database sends.
 """
 import oasis_test_env  # noqa: F401  first: XDG_CONFIG_HOME is scratch (tests/oasis_test_env.py)
+import json
 import os
 import shlex
 import shutil
@@ -18,7 +19,10 @@ ANCHOR = "if sql.startswith('ALTER DATABASE'):"
 # the target exists; FAKE_COPY_FAILS makes it fail anyway. The copy has no comment (a database comment is not copied).
 # FAKE_COPY_SIGNALS=<INT|TERM|HUP> sends that signal to the copy-database process right after the copy, before the
 # filestore copy starts (with FAKE_COPY_SIGNALS_BEFORE: instead of the copy, which then fails); FAKE_COPY_MAKES
-# names a directory created before that signal (a partial target filestore).
+# names a directory created before that signal (a partial target filestore). FAKE_COPY_RUNS: the signal comes while
+# PostgreSQL still copies (the docker CLI exits 130, the statement keeps running): the copy commits later
+# (finish_running) unless pg_cancel_backend cancels it first; FAKE_COPY_UNCANCELLABLE: cancelling does not stop it.
+# FAKE_EXISTS_FAILS_AFTER_COPY: once the copy is made, the existence query of any database fails.
 COPY_BRANCH = r'''def interrupt(name):
     import signal, subprocess
     pid = os.getppid()
@@ -43,13 +47,30 @@ if sql.startswith('CREATE DATABASE'):
     if source not in databases or target in databases or databases[source]['sessions']:
         print('ERROR:  cannot copy', file=sys.stderr)
         raise SystemExit(1)
+    if os.environ.get('FAKE_COPY_RUNS'):
+        state['running'] = [target, source]
+        save()
+        interrupt(signal_name)
+        raise SystemExit(130)
     databases[target] = {**databases[source], 'comment': None, 'sessions': 0}
+    if os.environ.get('FAKE_EXISTS_FAILS_AFTER_COPY'):
+        state['exists_fails'] = True
     save()
     if os.environ.get('FAKE_COPY_MAKES'):
         os.makedirs(os.environ['FAKE_COPY_MAKES'])
         open(os.path.join(os.environ['FAKE_COPY_MAKES'], 'partial'), 'w').close()
     if signal_name:
         interrupt(signal_name)
+elif 'pg_cancel_backend' in sql:
+    found = re.search(r"query = 'CREATE DATABASE \"(\w+)\" TEMPLATE \"(\w+)\"'", sql)
+    running = bool(found) and state.get('running') == list(found.groups())
+    if running and not os.environ.get('FAKE_COPY_UNCANCELLABLE'):
+        del state['running']
+        save()
+    print(int(running))
+elif 'SELECT 1 FROM pg_database' in sql and state.get('exists_fails'):
+    print('psql: error: connection refused', file=sys.stderr)
+    raise SystemExit(2)
 el'''
 assert trash.FAKE_DOCKER.count(ANCHOR) == 1
 FAKE_DOCKER = trash.FAKE_DOCKER.replace(ANCHOR, COPY_BRANCH + ANCHOR)
@@ -85,6 +106,17 @@ class CopyFixture(trash.TrashFixture):
     @staticmethod
     def plan(source, target, filestore='none', size='7.6MB', sessions=0):
         return f'source={source}\nsize={size}\nsessions={sessions}\nfilestore={filestore}\ntarget={target}\n'
+
+    def finish_running(self):
+        """PostgreSQL ends the CREATE DATABASE nobody cancelled (FAKE_COPY_RUNS): the copy commits."""
+        state = json.loads(self.state.read_text())
+        if 'running' in state:
+            target, source = state.pop('running')
+            state['databases'][target] = {**state['databases'][source], 'comment': None, 'sessions': 0}
+            self.state.write_text(json.dumps(state, indent=1, sort_keys=True))
+
+    def drop_command(self, name):
+        return shlex.join(['oasis', '--project', str(self.root), 'drop-database', name, '--confirm', name])
 
     def tree(self, name):
         root = self.data / 'filestore' / name
@@ -300,10 +332,98 @@ class CopyDatabaseTests(CopyFixture):
                 self.assertEqual(self.databases(), {'cc_dev_coffee': {**ENTRY, 'comment': 'kept'}})
                 self.assertEqual(self.filestores(), ['cc_dev_coffee', 'cc_dev_keep'])
                 self.assertEqual(self.tree('cc_dev_coffee'), source)
-                statement, terminate, drop = self.mutations()
+                statement, cancel, terminate, drop = self.mutations()
                 self.assertTrue(statement.endswith(STATEMENT), statement)
+                self.assertIn(f"pg_cancel_backend(pid)) FROM pg_stat_activity WHERE query = '{STATEMENT}'", cancel)
                 self.assertIn("datname = 'cc_dev_tea'", terminate)
                 self.assertTrue(drop.endswith(' cc_dev_tea'), drop)
+
+    @unittest.skipIf(os.geteuid() == 0, 'root removes any file')
+    def test_a_failed_filestore_copy_that_cannot_remove_its_partial_copy_says_the_filestore_is_left(self):
+        self.seed({'cc_dev_coffee': {}})
+        store = self.unreadable_source()
+        (store / 'ro').mkdir()
+        (store / 'ro/file').write_text('kept\n')
+        (store / 'ro').chmod(0o555)
+        partial = self.data / 'filestore/cc_dev_tea'
+        for directory in (store / 'ro', partial / 'ro'):
+            self.addCleanup(lambda path=directory: path.is_dir() and path.chmod(0o755))
+        result = self.cli('copy-database', 'cc_dev_coffee', 'cc_dev_tea', '--confirm', 'cc_dev_tea')
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (
+            1, self.plan('cc_dev_coffee', 'cc_dev_tea', filestore=store),
+            f'Cannot copy the filestore of cc_dev_coffee: {store} -> {partial}\n'
+            f'Cannot remove the partial filestore copy: {partial}\n'
+            'Cannot copy cc_dev_coffee to cc_dev_tea; the new database cc_dev_tea was dropped, but its filestore is '
+            'left: remove it by hand.\n'))
+        self.assertEqual(sorted(self.databases()), ['cc_dev_coffee'])
+        self.assertEqual(self.filestores(), ['cc_dev_coffee', 'cc_dev_tea'])
+        self.assertEqual(self.tree('cc_dev_tea'), [('ro', None), ('ro/file', 'kept\n')])
+
+    @unittest.skipIf(os.geteuid() == 0, 'root removes any file')
+    def test_a_partial_filestore_copy_left_with_a_database_that_cannot_be_dropped_names_drop_database(self):
+        self.seed({'cc_dev_coffee': {}})
+        store = self.unreadable_source()
+        (store / 'ro').mkdir()
+        (store / 'ro/file').write_text('kept\n')
+        (store / 'ro').chmod(0o555)
+        partial = self.data / 'filestore/cc_dev_tea'
+        for directory in (store / 'ro', partial / 'ro'):
+            self.addCleanup(lambda path=directory: path.is_dir() and path.chmod(0o755))
+        self.env['FAKE_DROP_FAILS_FOR'] = 'cc_dev_tea'
+        result = self.cli('copy-database', 'cc_dev_coffee', 'cc_dev_tea', '--confirm', 'cc_dev_tea')
+        self.assertEqual((result.returncode, result.stderr), (1, (
+            f'Cannot copy the filestore of cc_dev_coffee: {store} -> {partial}\n'
+            f'Cannot remove the partial filestore copy: {partial}\n'
+            'drop failed\n'
+            'Cannot copy cc_dev_coffee to cc_dev_tea; the new database cc_dev_tea is left with part of its filestore: '
+            f'move both to the trash with: {self.drop_command("cc_dev_tea")}\n')))
+        self.assertEqual(sorted(self.databases()), ['cc_dev_coffee', 'cc_dev_tea'])
+        self.assertEqual(self.filestores(), ['cc_dev_coffee', 'cc_dev_tea'])
+
+    def test_an_interruption_whose_existence_query_fails_cannot_tell_and_names_drop_database(self):
+        self.seed({'cc_dev_coffee': {}})
+        store = self.filestore('cc_dev_coffee')
+        self.env.update({'FAKE_COPY_SIGNALS': 'HUP', 'FAKE_EXISTS_FAILS_AFTER_COPY': '1'})
+        result = self.cli('copy-database', 'cc_dev_coffee', 'cc_dev_tea', '--confirm', 'cc_dev_tea')
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (
+            129, self.plan('cc_dev_coffee', 'cc_dev_tea', filestore=store),
+            'psql: error: connection refused\n'
+            'Cannot check whether database cc_dev_tea exists.\n'
+            'Interrupted: cannot tell whether cc_dev_tea was created (list-databases shows it); if it was, move it to '
+            f'the trash with: {self.drop_command("cc_dev_tea")}\n'))
+        self.assertEqual(sorted(self.databases()), ['cc_dev_coffee', 'cc_dev_tea'])
+        self.assertEqual([text for text in self.mutations() if 'dropdb' in text], [])
+
+    def test_an_interruption_during_the_database_copy_cancels_the_statement_still_running(self):
+        self.seed({'cc_dev_coffee': {}})
+        store = self.filestore('cc_dev_coffee')
+        self.env.update({'FAKE_COPY_SIGNALS': 'INT', 'FAKE_COPY_RUNS': '1'})
+        before = self.snapshot()
+        result = self.cli('copy-database', 'cc_dev_coffee', 'cc_dev_tea', '--confirm', 'cc_dev_tea')
+        self.finish_running()
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (
+            130, self.plan('cc_dev_coffee', 'cc_dev_tea', filestore=store),
+            'Interrupted: cc_dev_coffee was not copied to cc_dev_tea; nothing changed.\n'))
+        self.assertEqual(self.snapshot(), before)
+        statement, *cancels = self.mutations()
+        self.assertTrue(statement.endswith(STATEMENT), statement)
+        self.assertEqual(len(cancels), 2, cancels)
+        for cancel in cancels:
+            self.assertIn(f"pg_cancel_backend(pid)) FROM pg_stat_activity WHERE query = '{STATEMENT}'", cancel)
+
+    def test_an_interruption_whose_database_copy_keeps_running_cannot_tell_and_names_drop_database(self):
+        self.seed({'cc_dev_coffee': {}})
+        store = self.filestore('cc_dev_coffee')
+        self.env.update({'FAKE_COPY_SIGNALS': 'TERM', 'FAKE_COPY_RUNS': '1', 'FAKE_COPY_UNCANCELLABLE': '1',
+                         'OASIS_COPY_CANCEL_TIMEOUT': '0'})
+        result = self.cli('copy-database', 'cc_dev_coffee', 'cc_dev_tea', '--confirm', 'cc_dev_tea')
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (
+            143, self.plan('cc_dev_coffee', 'cc_dev_tea', filestore=store),
+            'Interrupted: cannot tell whether cc_dev_tea was created (list-databases shows it); if it was, move it to '
+            f'the trash with: {self.drop_command("cc_dev_tea")}\n'))
+        self.assertEqual([text for text in self.mutations() if 'dropdb' in text], [])
+        self.finish_running()
+        self.assertEqual(sorted(self.databases()), ['cc_dev_coffee', 'cc_dev_tea'])
 
     def test_an_interruption_before_the_database_exists_changes_nothing(self):
         self.seed({'cc_dev_coffee': {}})

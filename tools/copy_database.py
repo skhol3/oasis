@@ -10,7 +10,8 @@ Usage:
       not a directory, or the target's filestore path exists
   copy_database.py copy-filestore <source> <target>
       the same checks, then copies <data_dir>/filestore/<source> to <data_dir>/filestore/<target>; when the copy
-      fails (exit 1) it removes what it copied, so no target filestore is left
+      fails it removes what it copied, so no target filestore is left (exit 1), or exits 3 when it cannot remove
+      that partial copy (it is left at the target path)
   copy_database.py remove-filestore <target>
       removes <data_dir>/filestore/<target> (tools/test_temp.py remove_filestore): the rollback of an interrupted
       copy; exit 1 when it is left
@@ -72,7 +73,8 @@ def filestores(source, target):
 
 
 def copy_filestore(source, target):
-    """0 when the filestore is copied (or there is none), 1 when the copy failed and what it copied is removed."""
+    """0 when the filestore is copied (or there is none), 1 when the copy failed and what it copied is removed, 3
+    when the copy failed and its partial copy is left at the target path."""
     origin, destination = filestores(source, target)
     if origin is None:
         return 0
@@ -88,7 +90,8 @@ def copy_filestore(source, target):
         print(f'Cannot copy the filestore of {source}: {origin} -> {destination}', file=sys.stderr)
         shutil.rmtree(destination, ignore_errors=True)
         if os.path.lexists(destination):
-            print(f'The partial filestore copy is left: {destination}; remove it by hand.', file=sys.stderr)
+            print(f'Cannot remove the partial filestore copy: {destination}', file=sys.stderr)
+            return 3
         return 1
     return 0
 
