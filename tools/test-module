@@ -18,7 +18,8 @@ if [[ ${1:-} == --help ]]; then
   printf 'sequentially. Explicit names must use the checkout namespace and are limited to 63 bytes;\n'
   printf 'names ending in _r<6 hex> (optionally _update) are reserved for disposable runs.\n'
   printf -- '--compact retains stdout/stderr under <logs>/<slug or main>/, the logs\n'
-  printf 'of the series section.\n'
+  printf 'of the series section. When Odoo skipped tests, its last line is\n'
+  printf 'skipped=<n> skip_reason=<the first reason the log gives, or not logged>.\n'
   printf 'Tests use private short scratch; browser diagnostics remain under the same directory.\n'
   printf 'The test server gets its own free --http-port and a free second (gevent) port, so it never\n'
   printf 'collides with a running server.\n'
@@ -118,6 +119,10 @@ if "$compact"; then
     printf 'database_lifecycle=reused mode=%s\n' "$mode"
   fi
   printf 'stdout_log=%s\nstderr_log=%s\n' "$log_directory/stdout.log" "$log_directory/stderr.log"
+  # v0.24.0 S8 F5: Odoo passes a run whose tests it skipped; `skipped=<n> skip_reason=<reason>` says so, last, so
+  # the lines above keep their place. It never changes the run's status.
+  python3 -I -B "$(dirname "$0")/test_summary.py" skipped "$log_directory/stdout.log" "$log_directory/stderr.log" ||
+    true
   exit "$status"
 fi
 odoo_config_arguments

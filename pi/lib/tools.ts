@@ -55,6 +55,13 @@ export function keyValues(output: string): Record<string, string> {
       values[path[1]] = path[2];
       continue;
     }
+    // v0.24.0 S8 F5: the reason Odoo logged is the rest of the line, spaces and `=` included.
+    const skipped = /^skipped=(\d+) skip_reason=(.*)$/.exec(line);
+    if (skipped) {
+      values.skipped = skipped[1];
+      values.skip_reason = skipped[2];
+      continue;
+    }
     for (const pair of line.split(" ")) {
       const index = pair.indexOf("=");
       if (index > 0) values[pair.slice(0, index)] = pair.slice(index + 1);
@@ -93,9 +100,12 @@ export function formatTestRun(
   const unmatched = !noTests ? []
     : only ? [`no test matched only=${only}: check the class and method names`]
     : [`no tests ran: the run only ${values.mode === "update" ? "updated" : "installed"} ${module}`];
+  // Odoo passes a run whose tests it skipped (a tour without websocket-client): the core says how many and why.
+  const skipped = values.skipped !== undefined ? [`skipped: ${values.skipped} (${values.skip_reason ?? ""})`] : [];
   return [
     `module=${module} database=${values.database ?? ""} exit=${result.code}${lifecycle}`,
     summary,
+    ...skipped,
     ...unmatched,
     `logs: ${values.stdout_log} ${stderrLog}`.trimEnd(),
   ].join("\n");
