@@ -26,7 +26,7 @@ tools/dev_users.py decide whether it is valid, prints it, then the exact --confi
 never creates anything: exit 0 with open questions or with the commands, exit 2 when an answer is refused (an
 unknown id, an answer that is not one of the options, a name the guards refuse).
 
-Usage (through create-database --plan):
+Usage (through create-database --plan, which goes anywhere among these options, v0.24.0 S8 F2):
   database_plan.py create-database [--json] [--answer <id>=<value>]... [--answers <file.json>]
 """
 import json
