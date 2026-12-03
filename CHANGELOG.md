@@ -49,6 +49,16 @@ names) may still change in a minor release; every such change is listed here und
   <source> to <target>; nothing changed.`, exit 1); a failed filestore copy removes what it copied and drops the
   new database (`... the new database <target> was dropped and nothing changed.`, exit 1)
   ([Copying a database with its filestore](docs/dev-database.md#copying-a-database-with-its-filestore)).
+- Catalog actions for the new commands, shown by `oasis menu` and the Gentle Shell panel (new keys only,
+  `catalog_version` stays 1; each comes last in its group, so the numbers of the other actions do not change):
+  *Export translations* (`modules.export_translations`: module, database, optional language),
+  *Load translations (overwrite)* (`modules.load_translations`: module, database, language), *Create a module
+  (scaffold)* (`modules.scaffold`: name, then one of the checkout's addons paths) and *Copy a database and its
+  filestore* (`maintenance.copy_database`: source, new database, `--terminate`; it runs with `--confirm <target>`
+  after you type the new database's name). See [Action menu](docs/action-menu.md).
+- Gentle Shell tool `oasis_export_translations` (module, database, optional languages): runs `oasis
+  export-translations` and returns its exit code and output; Tier A, active in Odoo projects like the other
+  `oasis_*` tools and named in the prompt context ([Gentle Shell layer](docs/gentle-shell-layer.md#translations-export)).
 
 ## [0.23.0] - 2026-12-01
 

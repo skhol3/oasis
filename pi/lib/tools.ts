@@ -39,6 +39,14 @@ export function moduleInfoArgs(params: { module: string; section?: string }): st
   return ["module-info", params.module, ...(params.section !== undefined ? ["--section", params.section] : [])];
 }
 
+/** v0.24.0 S5: the template without languages, else one `-l <lang>` per language (the CLI checks them). */
+export function exportTranslationsArgs(params: { module: string; database: string; languages?: string[] }): string[] {
+  return [
+    "export-translations", params.module, params.database,
+    ...(params.languages ?? []).flatMap((language) => ["-l", language]),
+  ];
+}
+
 export function keyValues(output: string): Record<string, string> {
   const values: Record<string, string> = {};
   for (const line of output.split("\n")) {

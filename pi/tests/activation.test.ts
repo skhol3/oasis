@@ -8,6 +8,7 @@ const OURS = ["ours_a", "ours_b"];
 test("OASIS_TOOLS lists the layer tools once each", () => {
   assert.deepEqual([...OASIS_TOOLS].sort(), [
     "oasis_check_environment",
+    "oasis_export_translations",
     "oasis_find_module",
     "oasis_lint_module",
     "oasis_model_info",
