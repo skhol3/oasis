@@ -113,6 +113,16 @@ names) may still change in a minor release; every such change is listed here und
   its name is not literal), never relaxed to a Tier A form; only a standalone `{` and a `}` where a command starts
   are a group, so `{ oasis --project /p status; }` runs and `${name}` is unchanged
   ([Tiers](docs/bash-guard.md#tiers)).
+- `oasis setup` no longer proposes a PostgreSQL port another workspace of this machine was given, running or not
+  (v0.24.0 field run: two workspaces set up one after the other, before either database service existed, both got
+  5434 and the second `setup-postgres` failed with `port is already allocated`). `setup --apply` records the port of
+  each compose file it creates in `ports.json` (mode 0600) of the oasis state directory (`$OASIS_STATE_DIR`, else
+  `$XDG_STATE_HOME/oasis`, else `~/.local/state/oasis`, as `install.sh`), and a later setup skips a recorded port
+  while its compose file exists and still publishes it; other records are ignored, and an unreadable `ports.json` is
+  replaced. When it cannot be written, `--apply` still succeeds with a `WARN: could not record port ...` line on
+  stderr. The plan, its JSON and a port answered to `db_port` are unchanged. Compose files created before this
+  version are not recorded ([One port for odoo.conf and the compose
+  file](docs/setup.md#one-port-for-odooconf-and-the-compose-file)).
 
 ## [0.23.0] - 2026-12-01
 
