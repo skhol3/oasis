@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { registerHooks } from "node:module";
-import { tmpdir } from "node:os";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import * as nodeModule from "node:module";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 
 // v0.24.0 S7, review R3-001: the layer reads OASIS_SCRATCH_ALLOW (and the temporary directory) when Pi loads it, and
@@ -15,7 +15,9 @@ const STUBS: Record<string, string> = {
     "export const truncateToWidth = (text) => text;", "export const visibleWidth = (text) => text.length;",
   ].join("\n"),
 };
-registerHooks({
+// Node 22.15+ / 23.5+ provide module.registerHooks; without it this test is skipped with that reason (review R3-003).
+const registerHooks = (nodeModule as { registerHooks?: (hooks: unknown) => void }).registerHooks;
+registerHooks?.({
   resolve(specifier, context, nextResolve) {
     const stub = STUBS[specifier];
     if (stub === undefined) return nextResolve(specifier, context);
@@ -47,7 +49,17 @@ async function load() {
   };
 }
 
-test("the layer reads OASIS_SCRATCH_ALLOW when it loads, and the guard decides with it (S7)", async () => {
+// The layer reads the machine's real home and temporary directory; scratch is off when the temporary directory is
+// or contains home, so this test needs a temporary directory apart from home (review R3-001).
+function skipReason(): string | false {
+  if (registerHooks === undefined) return "needs node:module registerHooks (Node 22.15+ or 23.5+)";
+  const home = realpathSync(homedir());
+  const temporary = realpathSync(tmpdir());
+  if (home === temporary || home.startsWith(`${temporary}/`)) return "the temporary directory is or contains home";
+  return false;
+}
+
+test("the layer reads OASIS_SCRATCH_ALLOW when it loads, and the guard decides with it (S7)", { skip: skipReason() }, async () => {
   const saved = process.env.OASIS_SCRATCH_ALLOW;
   const base = mkdtempSync(join(tmpdir(), "oasis-s7-wiring-"));
   try {
@@ -71,7 +83,7 @@ test("the layer reads OASIS_SCRATCH_ALLOW when it loads, and the guard decides w
       [["oasis-agent-decision", "OASIS_SCRATCH_ALLOW = 1"]]);
     assert.equal((await asked.gate(command, outside) as { block?: boolean })?.block, true);
     assert.deepEqual(asked.entries.map((entry) => entry.data.note), ["no dialog"]);
-    // A real path outside the temporary directory still asks with the setting on.
+    // A missing path still asks with the setting on (the boundary itself is pinned in destructive.test.ts).
     assert.equal((await allowed.gate("oasis --project /nonexistent-oasis-s7 stop --database", outside) as
       { block?: boolean })?.block, true);
   } finally {

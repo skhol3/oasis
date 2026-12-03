@@ -206,7 +206,10 @@ approved* entry with `OASIS_SCRATCH_ALLOW = 1`, a session without a dialog inclu
 - none of those projects says `agent_destructive = 'deny'` (the stricter of them is `ask`; `allow` runs as before);
 - every target and every `cd` or `pushd` directory of the line is an existing directory when the guard decides: the
   guard decides before the line runs, so a path the line creates (`ln -s <real project> /tmp/<clone>/x && oasis
-  --project /tmp/<clone>/x ...`), a missing one (`cd /tmp/<clone>/typo`) or a file asks;
+  --project /tmp/<clone>/x ...`), a missing one (`cd /tmp/<clone>/typo`) or a file asks. A path that exists and that
+  the same line replaces (`rm -rf /tmp/<clone> && ln -s <real project> /tmp/<clone> && oasis --project /tmp/<clone>
+  ...`) is still judged by what it was: the guard cannot see it change, which is one more reason the setting is for
+  oasis development sessions only;
 - the guard can follow the line's directory changes: on a line with `cd`, `pushd` or `popd` (or a change it cannot
   read, such as `eval` or `builtin cd`), each `cd`, `pushd` and `popd` is the first word of its command and is
   followed directly by `&&` and a further command, and the line has no subshell `( )`, group `{ }`, pipe `|`, `||`
