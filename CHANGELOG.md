@@ -9,6 +9,8 @@ names) may still change in a minor release; every such change is listed here und
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-03
+
 ### Added
 
 - `oasis export-translations <module> <database> [-l <lang>]...` writes a module's terms from an existing managed
@@ -1907,7 +1909,8 @@ First tagged release: one project checkout per Odoo project.
 - The bash guard is a guard rail, not a sandbox: piping into a shell, scripts and `ssh` are
   not detected.
 
-[Unreleased]: https://github.com/skhol3/oasis/compare/v0.23.0...HEAD
+[Unreleased]: https://github.com/skhol3/oasis/compare/v0.24.0...HEAD
+[0.24.0]: https://github.com/skhol3/oasis/releases/tag/v0.24.0
 [0.23.0]: https://github.com/skhol3/oasis/releases/tag/v0.23.0
 [0.22.2]: https://github.com/skhol3/oasis/releases/tag/v0.22.2
 [0.22.1]: https://github.com/skhol3/oasis/releases/tag/v0.22.1
