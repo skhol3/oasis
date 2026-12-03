@@ -57,6 +57,33 @@ literal (`$ARGS`, a glob, a substitution) may expand to anything, so the command
 applies: `oasis worktree-init f b --dry-run $EXTRA` asks, `oasis setup $ARGS` runs. Any command's `--help` or
 `-h` alone runs.
 
+Except for quoted variables the command cannot read as options (v0.24.0): when every argument that is not literal is
+such a word, the command is judged by its words as for a literal line, and a Tier A row (`create-database --plan` or
+`--dry-run`, `worktree-init --dry-run`, `gc`, `gc --apply`, `gc --trash`, `stop`) runs; a Tier B row still asks, as
+before. A quiet word:
+
+- is one word bash passes as written: each `$` is a `$name` or `${name}` inside double quotes (`"$f"`, `"${f}"`,
+  `"cc_dev_$x"`); not `$@`, `$1`, `${x:-y}`, `${a[@]}`, a substitution (`"$(...)"`, backticks), a backslash or
+  backtick inside the quotes, nor anything unquoted that bash expands (`$f`, `$ARGS`, a glob, braces, `$'...'`),
+  which bash may split into several words (`--confirm <db>`) or replace; single-quoted text is literal; and
+- cannot be read as an option: the value of the option before it, which the tool's parser takes whatever it is
+  (`create-database`: `--answers`, `--answer`, `--lang`, `--country`, `--confirm`; `gc`: `--older-than`,
+  `--confirm`; `worktree-init`: `--path`, `--confirm`), one of those options written with its value
+  (`--answers="$f"`), or a word that starts with a literal character other than `-` (`"openalliance_odoo_dev_$x"`).
+  A quoted variable where the command reads an option (`create-database --plan "$x"`, `create-database library
+  "$x" --dry-run`, `stop "$x"`, `"-$x"`, `--json="$x"`) may be `--confirm` or `--database`, so the command asks.
+
+The policy rows differ only by options, so such a word cannot select another row. The tools agree:
+`create-database --plan` hands every argument to the plan, which never creates a database (an argument it does not
+know is a usage error); `create-database` refuses `--plan` anywhere else, and with `--dry-run` it never creates one;
+`worktree-init --dry-run` changes nothing whatever comes with it; `gc` and `stop` refuse a word that is not one of
+their options. Lines whose words bash reads again keep the strictest row: `eval`, a shell's `-c`, a heredoc a shell
+reads (an unquoted heredoc expands its variables into code), `watch` (it runs its words through `sh -c`) and `xargs`
+(it adds its input as arguments). A loop is no exception: its body is judged as any command, so
+`for x in lib libdemo; do oasis --project /p create-database --plan --answers "$f" library
+"openalliance_odoo_dev_$x"; done` runs, while the same loop with `$f` unquoted, or `create-database library
+"cc_dev_$x"` without `--dry-run` in it, asks.
+
 A redirection is not an argument (v0.22.2): the guard judges a command by the words bash passes it, as bash
 splits them, without its redirections and their targets: `>`, `>>`, `2>`, `&>`, `&>>`, `>|`, `2>&1`, `>&2`, `<`,
 `<<<` and heredocs, with or without a space before the target, quoted or not, also attached to a word
@@ -290,6 +317,11 @@ nothing changed and to ask the user to make the change.
 A bash guard that blocks the agent's direct `odoo-bin`, `dropdb` and `psql` in Odoo projects and points to the guarded commands.
 
 In every session it also blocks the Tier C oasis commands: `menu` (through `oasis`, or its scripts `tools/menu` and `tools/actions.py` when they are oasis's, `--catalog` included; see [Action menu](action-menu.md) for how a script is recognized), which only the user runs; asking only for its help (`--help` or `-h` as the single argument) is allowed.
+
+Contract change in v0.24.0 (S8 F4): a Tier A form of a Tier B command whose words that are not literal are
+quoted variables it cannot read as options runs instead of asking (see [Tiers](#tiers)); before, any such word made
+it ask. Stricter than before: a substitution inside double quotes (`oasis gc --apply "$(echo --trash)"`) is no longer
+a literal word, so the command's strictest row applies and it asks.
 
 Contract change in v0.22.2 (S3): redirections are no longer read as arguments (see [Tiers](#tiers)). A literal
 `create-database --plan` or `--dry-run` with a redirection whose target is not literal (`> "$OUT"`) runs instead of

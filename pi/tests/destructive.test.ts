@@ -1356,3 +1356,26 @@ test("OASIS_SCRATCH_ALLOW=1 asks when the temporary directory is relative, `/`, 
   assert.equal((await narrowed.gate(`oasis --project ${SCRATCH_A} stop --database`))?.block, true);
   assert.deepEqual(narrowed.entries.map((entry) => entry.note), [SCRATCH_NOTE, "no dialog", "no dialog"]);
 });
+
+// v0.24.0 S8 F4: the field run's loop of plans with variables runs without a dialog or an entry; an unquoted variable,
+// or a quoted one the command may read as `--confirm`, still reaches the dialog.
+test("a Tier A form with quoted variables runs without a dialog; one a variable could make Tier B asks (S8 F4)", async () => {
+  const run = harness();
+  for (const command of [
+    'for x in lib libdemo; do oasis --project /work/shop create-database --plan --answers "$f" library ' +
+      '"openalliance_odoo_dev_$x"; done',
+    'oasis --project /work/shop worktree-init "feat_$x" "feature/$x" --dry-run',
+  ]) {
+    assert.equal(await run.gate(command), undefined, command);
+  }
+  assert.deepEqual([run.prompts, run.entries, run.settingsRead], [[], [], []]);
+  for (const command of [
+    "oasis --project /work/shop create-database --plan $ARGS",
+    'oasis --project /work/shop create-database --plan "$x"',
+  ]) {
+    const asking = harness({ answers: ["yes"] });
+    assert.equal(await asking.gate(command), undefined, command);
+    assert.equal(asking.prompts.length, 1, command);
+    assert.match(asking.prompts[0].title, /Type yes to allow create-database\./, command);
+  }
+});

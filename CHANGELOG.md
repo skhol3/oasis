@@ -88,6 +88,22 @@ names) may still change in a minor release; every such change is listed here und
   oasis development sessions only. Unset, empty or any value but `1` changes nothing
   ([Scratch projects](docs/bash-guard.md#scratch-projects)).
 
+### Fixed
+
+- The Gentle Shell bash guard no longer asks for a Tier A form of a Tier B command written with quoted variables (v0.24.0
+  field run): `for x in lib libdemo; do oasis --project /p create-database --plan --answers "$f" library
+  "openalliance_odoo_dev_$x"; done` runs without a dialog, as its literal form did. Such a command (`create-database
+  --plan` or `--dry-run`, `worktree-init --dry-run`, `gc`, `gc --apply`, `gc --trash`, `stop`) runs when every word that
+  is not literal is a `$name` or `${name}` inside double quotes, which bash passes as one word, and the command cannot
+  read it as an option: the value of an option that takes one (`--answers "$f"`, `--answers="$f"`, `--lang`,
+  `--country`, `--confirm`, `--answer`; `gc`'s `--older-than` and `--confirm`; `worktree-init`'s `--path` and
+  `--confirm`), or a word that starts with a literal character other than `-` (`"cc_dev_$x"`). Anything else keeps
+  the command's strictest row and asks as before: an unquoted variable (`$ARGS`, which bash may split into `--confirm
+  <db>`), a glob, `$@`, `$1`, `${x:-y}`, an escape, a quoted variable where the command reads an option (`create-database
+  --plan "$x"`), the Tier B forms, and lines whose words bash reads again (`eval`, `bash -c`, a heredoc a shell reads,
+  `watch`, `xargs`). Stricter than before: a substitution inside double quotes (`gc --apply "$(echo --trash)"`) is no
+  longer a literal word, so such a command asks ([Tiers](docs/bash-guard.md#tiers)).
+
 ## [0.23.0] - 2026-12-01
 
 ### Added

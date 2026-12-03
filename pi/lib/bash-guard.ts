@@ -35,6 +35,21 @@ const DATABASE_NAME = /^[A-Za-z0-9_]+$/;
 // `_` is what substitutions() leaves for `$(...)` and backticks.
 const NOT_LITERAL = /[$*?[\]{}`\\]/;
 const CHANGE_DIRECTORY = new Set(["cd", "pushd"]);
+// The options that take the next word as their value (or their value after `=`), of the commands with a Tier A form
+// of a command that has a Tier B row (v0.24.0 S8 F4, see quietArguments): each tool's own parser consumes the next
+// word whatever it is. create-database: its own options and its plan's (tools/create-database,
+// tools/database_plan.py); gc (tools/gc); worktree-init (tools/worktree_init.py). stop takes none.
+const VALUE_OPTIONS: Record<string, Set<string>> = {
+  "create-database": new Set(["--lang", "--country", "--confirm", "--answer", "--answers"]),
+  gc: new Set(["--older-than", "--confirm"]),
+  "worktree-init": new Set(["--path", "--confirm"]),
+};
+// A variable bash expands inside double quotes to exactly one word: `$name` or `${name}`.
+const QUOTED_VARIABLE = /^\$(?:[A-Za-z_][A-Za-z0-9_]*|\{[A-Za-z_][A-Za-z0-9_]*\})/;
+// What substitutions() leaves of `$(...)` and backticks, alone or inside a quoted word.
+const SUBSTITUTED = /(^|\s)_(\s|$)/;
+// Wrappers that do not pass their command's words as written: watch joins them for `sh -c`, xargs adds its input.
+const REREADING_WRAPPERS = new Set(["watch", "xargs"]);
 
 /**
  * Where the session runs, from the extension: its cwd, the home directory and a file check.
@@ -339,10 +354,11 @@ function readsCommands(opener: string): boolean {
  * the body starts after them) and, after a trailing `|`, the line that follows the body. `data` holds the bodies of unquoted heredocs, where bash still
  * runs substitutions. An unterminated heredoc is left as commands.
  */
-function heredocs(command: string): { text: string; data: string[] } {
+function heredocs(command: string): { text: string; data: string[]; read: boolean } {
   const lines = command.split("\n");
   const text: string[] = [];
   const data: string[] = [];
+  let read = false;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     text.push(line);
@@ -361,12 +377,14 @@ function heredocs(command: string): { text: string; data: string[] } {
       if (end < 0) break;
       const body = lines.slice(i + 1, end);
       const piped = /\|\s*$/.test(opener) ? ` ${lines[end + 1] ?? ""}` : "";
-      if (readsCommands(opener + piped)) text.push(...body);
-      else if (!heredoc.quoted) data.push(body.join("\n"));
+      if (readsCommands(opener + piped)) {
+        text.push(...body);
+        read = true;
+      } else if (!heredoc.quoted) data.push(body.join("\n"));
       i = end;
     }
   }
-  return { text: text.join("\n"), data };
+  return { text: text.join("\n"), data, read };
 }
 
 /**
@@ -376,6 +394,8 @@ function heredocs(command: string): { text: string; data: string[] } {
  */
 interface Segment {
   words: string[];
+  /** Each word as written, its quotes and escapes included (see quotedWord). */
+  raws: string[];
   redirections: Set<number>;
   /**
    * The control operators before and after it, as written up to the previous and next segment (or the line's start
@@ -393,8 +413,10 @@ interface Segment {
 function parseSegments(command: string): Segment[] {
   const result: Segment[] = [];
   let words: string[] = [];
+  let raws: string[] = [];
   let redirections = new Set<number>();
   let word = "";
+  let raw = "";
   let inWord = false;
   // How many leading characters of the word were written without quotes or escapes.
   let plain = 0;
@@ -405,8 +427,10 @@ function parseSegments(command: string): Segment[] {
       const operator = OPERATOR.exec(word);
       if (operator && operator[0].length <= plain) redirections.add(words.length);
       words.push(word);
+      raws.push(raw);
     }
     word = "";
+    raw = "";
     inWord = false;
     plain = 0;
   };
@@ -414,15 +438,18 @@ function parseSegments(command: string): Segment[] {
     endWord();
     if (words.length) {
       if (result.length) result[result.length - 1].after = operators;
-      result.push({ words, redirections, before: operators, after: "" });
+      result.push({ words, raws, redirections, before: operators, after: "" });
       operators = "";
     }
     words = [];
+    raws = [];
     redirections = new Set();
   };
-  const add = (text: string, quoted: boolean) => {
+  // `source` is the text as written (quotes and escapes included); without it, the text itself.
+  const add = (text: string, quoted: boolean, source = text) => {
     if (!quoted && plain === word.length) plain += text.length;
     word += text;
+    raw += source;
     inWord = true;
   };
   // Whether the word so far is an unquoted redirection operator being written (or a descriptor before one).
@@ -432,10 +459,10 @@ function parseSegments(command: string): Segment[] {
     if (c === "'" || c === '"') {
       const end = command.indexOf(c, i + 1);
       const stop = end < 0 ? command.length : end;
-      add(command.slice(i + 1, stop), true);
+      add(command.slice(i + 1, stop), true, command.slice(i, stop + 1));
       i = stop;
     } else if (c === "\\" && i + 1 < command.length) {
-      add(command[++i], true);
+      add(command[++i], true, `\\${command[i]}`);
     } else if (c === "<" || c === ">") {
       if (!operatorSoFar()) endWord();
       add(c, false);
@@ -466,15 +493,25 @@ function segments(command: string): string[][] {
   return parseSegments(command).map((segment) => segment.words);
 }
 
-/** A simple command's words without its redirections and their targets: what bash passes to the command. */
-function commandWords(segment: Segment): string[] {
-  const words: string[] = [];
+/** The indexes of a simple command's words that are not redirections or their targets. */
+function commandIndexes(segment: Segment): number[] {
+  const kept: number[] = [];
   for (let k = 0; k < segment.words.length; k++) {
     const word = segment.words[k];
-    if (!segment.redirections.has(k)) words.push(word);
+    if (!segment.redirections.has(k)) kept.push(k);
     else if (OPERATOR.exec(word)![0].length === word.length) k++; // its target is the next word
   }
-  return words;
+  return kept;
+}
+
+/** A simple command's words without its redirections and their targets: what bash passes to the command. */
+function commandWords(segment: Segment): string[] {
+  return commandIndexes(segment).map((k) => segment.words[k]);
+}
+
+/** The same words as written (Segment raws). */
+function commandRaws(segment: Segment): string[] {
+  return commandIndexes(segment).map((k) => segment.raws[k]);
 }
 
 function skipOptions(words: string[], index: number, valueOptions: Set<string>): number {
@@ -550,9 +587,83 @@ function onlyHelp(args: string[]): boolean {
   return rest.length === 1 && HELP_FLAGS.has(rest[0]);
 }
 
-/** Whether every argument is literal: none can expand to another option. Redirections aside. */
+/**
+ * Whether every argument is literal: none can expand to another option. Redirections aside. A substitution inside
+ * double quotes (`"$(...)"`, left as ` _ `) is not literal either (v0.24.0 S8 F4).
+ */
 function literalArguments(args: string[]): boolean {
-  return args.filter((word) => !REDIRECTION.test(word)).every((word) => word !== "_" && !NOT_LITERAL.test(word));
+  return args.filter((word) => !REDIRECTION.test(word)).every((word) => !SUBSTITUTED.test(word) && !NOT_LITERAL.test(word));
+}
+
+/**
+ * How bash expands a word that is not literal, from the word as written (v0.24.0 S8 F4): `prefix` is its literal
+ * text before the first expansion and `expanded` whether it has one. Null unless bash passes it as exactly one word
+ * with no substitution, glob or other expansion: each `$` is a `$name` or `${name}` inside double quotes
+ * (QUOTED_VARIABLE; not `$@`, `$1`, `${x:-y}` or `${a[@]}`), nothing unquoted may expand (`$`, a glob, braces, a
+ * backslash) and no backslash or backtick is inside double quotes. Single-quoted text is literal.
+ */
+function quotedWord(raw: string, word: string): { prefix: string; expanded: boolean } | null {
+  if (SUBSTITUTED.test(word)) return null;
+  let prefix = "";
+  let expanded = false;
+  let quote = "";
+  for (let i = 0; i < raw.length; i++) {
+    const c = raw[i];
+    if (quote === "'") {
+      if (c === "'") quote = "";
+      else if (!expanded) prefix += c;
+    } else if (quote === '"') {
+      if (c === '"') quote = "";
+      else if (c === "\\" || c === "`") return null;
+      else if (c === "$") {
+        const variable = QUOTED_VARIABLE.exec(raw.slice(i));
+        if (!variable) return null;
+        expanded = true;
+        i += variable[0].length - 1;
+      } else if (!expanded) prefix += c;
+    } else if (c === "'" || c === '"') {
+      quote = c;
+    } else if (NOT_LITERAL.test(c)) {
+      return null;
+    } else if (!expanded) {
+      prefix += c;
+    }
+  }
+  return quote ? null : { prefix, expanded };
+}
+
+/**
+ * Whether the arguments of an oasis command (`raws` as written) that are not literal cannot change which row of the
+ * policy table it runs (v0.24.0 S8 F4): each is one word bash passes as written (quotedWord), and the command cannot
+ * read it as an option: the value of the option before it (VALUE_OPTIONS, each tool's parser takes the next word
+ * whatever it is), an option of VALUE_OPTIONS written with its value (`--answers="$f"`), or a word that starts with
+ * a literal character other than `-` (`"cc_dev_$x"`). The rows differ only by options, so such a word cannot select
+ * another one. Lines whose words bash reads again (eval, `sh -c`, a heredoc a shell reads, watch, xargs) never get
+ * here (findingsIn `once`).
+ */
+function quietArguments(tool: string, args: string[], raws: string[]): boolean {
+  const values = VALUE_OPTIONS[tool] ?? new Set<string>();
+  let value = false;
+  for (let k = 0; k < args.length; k++) {
+    const word = args[k];
+    const taken = value;
+    value = false;
+    const literal = !SUBSTITUTED.test(word) && !NOT_LITERAL.test(word);
+    const shape = literal ? { prefix: word, expanded: false } : quotedWord(raws[k], word);
+    if (shape === null) return false;
+    if (!shape.expanded) {
+      // Literal (single quotes keep `$` literal): what the command reads, as without quotes.
+      if (!taken && values.has(word)) value = true;
+      continue;
+    }
+    if (taken) continue;
+    if (shape.prefix === "") return false;
+    if (shape.prefix.startsWith("-")) {
+      const equals = shape.prefix.indexOf("=");
+      if (equals < 0 || !values.has(shape.prefix.slice(0, equals))) return false;
+    }
+  }
+  return true;
 }
 
 /**
@@ -633,9 +744,11 @@ type Finding = { program: string } | { ask: AskAction };
  * tier in the policy table (see operationOf): nothing (A), an ask command (B) or a denied program
  * (C, the operation). Asking only for help (`--help` or `-h` as the single argument) runs nothing.
  */
-function toolFinding(words: string[], index: number, where?: Where): Finding[] {
+function toolFinding(words: string[], index: number, where?: Where, raws?: string[]): Finding[] {
   let tool: string | null | undefined;
   let args: string[];
+  // The arguments as written, when bash passes them as written (findingsIn `once`).
+  let written: string[] | undefined;
   // The entry point's command word is not known from the text: an option it does not have before it,
   // or a word that is not literal or not a command of the table. Then the strictest row of any
   // command word on the line applies (`oasis --x y worktree-init f b` asks), none without one.
@@ -644,20 +757,31 @@ function toolFinding(words: string[], index: number, where?: Where): Finding[] {
     const { command, unknown } = entryPointOptions(words, index);
     tool = words[command];
     args = words.slice(command + 1);
+    written = raws?.slice(command + 1);
     undetermined = tool !== undefined && (unknown || NOT_LITERAL.test(tool) || tool === "_" || !COMMANDS.has(tool));
   } else {
     tool = scriptCommand(words[index], where);
     args = words.slice(index + 1);
+    written = raws?.slice(index + 1);
   }
   const rest = args.filter((arg) => !REDIRECTION.test(arg));
+  const restWritten = written?.filter((_raw, k) => !REDIRECTION.test(args[k]));
   // create-database's Python scripts have no plan, dry run or help of their own: always its Tier B row.
   const creating = !ENTRY_POINTS.has(basename(words[index])) && CREATE_DATABASE_SCRIPTS.has(basename(words[index]));
   if (!tool || (!undetermined && !creating && onlyHelp(rest))) return [];
-  const entry = creating
+  const literal = literalArguments(rest);
+  let entry = creating
     ? policyEntry(CREATE_DATABASE)
     : undetermined
     ? strictestPresent(words.slice(index + 1).filter((word) => !REDIRECTION.test(word)))
-    : operationOf(tool, rest, literalArguments(rest));
+    : operationOf(tool, rest, literal);
+  // v0.24.0 S8 F4: a Tier A form (`create-database --plan`) with quoted variables the command cannot read as options
+  // (quietArguments) runs; any other reading keeps the strictest row, as before.
+  if (!creating && !undetermined && !literal && entry !== null && entry.tier !== "A" && restWritten
+      && quietArguments(tool, rest, restWritten)) {
+    const read = operationOf(tool, rest, true);
+    if (read?.tier === "A") entry = read;
+  }
   if (entry === null || entry.tier === "A") return [];
   if (entry.tier === "C") return [{ program: entry.operation }];
   const target = targetOf(words, index, where);
@@ -796,9 +920,14 @@ function wrapperDirectory(words: string[], index: number, next: number, where: W
   return value === undefined ? undefined : literalPath(value, where);
 }
 
-/** What one simple command runs: at most one finding, or the findings of a command it runs (eval, sh -c). */
-function classifySegment(words: string[], start?: Where): Finding[] {
+/**
+ * What one simple command runs: at most one finding, or the findings of a command it runs (eval, sh -c). `raws`: its
+ * words as written, when bash passes them as written (see quietArguments); text bash reads again (eval, sh -c, watch,
+ * xargs, find -exec) goes without them.
+ */
+function classifySegment(words: string[], start?: Where, raws?: string[]): Finding[] {
   let where = start;
+  let written = raws;
   let i = 0;
   for (;;) {
     while (i < words.length && (ASSIGNMENT.test(words[i]) || KEYWORDS.has(words[i]))) i++;
@@ -806,7 +935,7 @@ function classifySegment(words: string[], start?: Where): Finding[] {
     const name = basename(words[i]);
     // `command -v/-V` only looks the program up.
     if (name === "command" && words.slice(i + 1).some((w) => w === "-v" || w === "-V")) return [];
-    if (name === "eval") return findingsIn(words.slice(i + 1).join(" "), where);
+    if (name === "eval") return findingsIn(words.slice(i + 1).join(" "), where, false);
     if ((name === "source" || name === ".") && i + 1 < words.length) {
       const sourced = basename(words[i + 1]);
       return BLOCKED.has(sourced) ? [{ program: sourced }] : [];
@@ -820,24 +949,25 @@ function classifySegment(words: string[], start?: Where): Finding[] {
     if (next !== undefined) {
       const moved = where ? wrapperDirectory(words, i, next, where) : undefined;
       if (where && moved !== undefined) where = { ...where, dir: moved };
+      if (REREADING_WRAPPERS.has(name)) written = undefined;
       i = next;
       continue;
     }
     if (BLOCKED.has(name)) return [{ program: name }];
-    const found = toolFinding(words, i, where);
+    const found = toolFinding(words, i, where, written);
     if (found.length) return found;
     if (/^python[\d.]*$/.test(name)) {
       const target = skipOptions(words, i + 1, PYTHON_VALUE_OPTIONS);
       if (words.slice(i + 1, target).some((w) => w === "-c" || w === "-m")) return [];
       if (target >= words.length) return [];
       if (basename(words[target]) === "odoo-bin") return [{ program: "odoo-bin" }];
-      return toolFinding(words, target, where);
+      return toolFinding(words, target, where, written);
     }
     if (SHELLS.has(name)) {
       const flag = words.findIndex((w, k) => k > i && SHELL_COMMAND_FLAG.test(w));
-      if (flag > 0) return flag + 1 < words.length ? findingsIn(words[flag + 1], where) : [];
+      if (flag > 0) return flag + 1 < words.length ? findingsIn(words[flag + 1], where, false) : [];
       const script = skipOptions(words, i + 1, new Set());
-      return script < words.length ? toolFinding(words, script, where) : [];
+      return script < words.length ? toolFinding(words, script, where, written) : [];
     }
     return [];
   }
@@ -939,15 +1069,22 @@ function followable(parsed: Segment[], lines: string[][]): boolean {
   });
 }
 
-/** Every finding of a command in the order bash would reach it: substitutions first, then the segments. */
-function findingsIn(command: string, start: Where | undefined): Finding[] {
+/**
+ * Every finding of a command in the order bash would reach it: substitutions first, then the segments. `once`: bash
+ * expands the command's words once, as written (false for text another command reads again: eval, `sh -c`, and a
+ * heredoc body a shell reads, where an unquoted heredoc's expansions become code), so a quoted variable is one word
+ * (see quietArguments).
+ */
+function findingsIn(command: string, start: Where | undefined, once = true): Finding[] {
   const findings: Finding[] = [];
-  const { text, data } = heredocs(command);
+  const { text, data, read } = heredocs(command);
+  const written = once && !read;
   const { outer, inner } = substitutions(text);
   for (const body of data) inner.push(...substitutions(body, false).inner);
   const parsed = parseSegments(outer);
   // Each command is judged by what bash passes it, its redirections aside (v0.22.2 S3).
   const lines = parsed.map(commandWords);
+  const raws = parsed.map(commandRaws);
   // A substitution runs where its segment runs; on a line that changes directory that is not known here.
   const moves = lines.some((words) => {
     const word = words[commandIndex(words)] ?? "";
@@ -955,7 +1092,7 @@ function findingsIn(command: string, start: Where | undefined): Finding[] {
   });
   if (start?.trace && moves && !followable(parsed, lines)) start.trace.followed = false;
   const substituted = start && moves ? { ...start, unsure: true } : start;
-  for (const body of inner) findings.push(...findingsIn(body, substituted));
+  for (const body of inner) findings.push(...findingsIn(body, substituted, written));
   let where = start;
   let carried: string | undefined;
   for (const [index, words] of lines.entries()) {
@@ -981,7 +1118,7 @@ function findingsIn(command: string, start: Where | undefined): Finding[] {
     }
     // A segment of redirections alone (`> file`, `2>&1`) has no words: i is 0, words[i] undefined, it runs and moves
     // nothing (untrackedChange is false) and only its writes count.
-    if (words.length) findings.push(...classifySegment(words, where));
+    if (words.length) findings.push(...classifySegment(words, where, written ? raws[index] : undefined));
     findings.push(...settingWrites(own, where, target === undefined ? undefined : all[0]));
     // After a change the text does not tell (`builtin cd`, `eval`, `source`, `$CD`), the directory is unknown.
     if (where && untrackedChange(words, i)) where = { ...where, dir: null };
