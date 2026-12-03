@@ -16,7 +16,7 @@ workspace_version = 3
 # Optional: what the Gentle Shell layer does when an agent runs a Tier B command (drop-database,
 # stop --postgres, trash empty --confirm, worktree-init), or changes this file:
 # 'ask' (the default) shows the user a dialog
-# first, 'deny' blocks them, 'allow' runs them without a dialog. Only the user sets it.
+# first, 'deny' blocks them, 'allow' runs them without a dialog (no person confirms them). Only the user sets it.
 # [tooling]
 # agent_destructive = 'ask'
 

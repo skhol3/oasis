@@ -109,16 +109,18 @@ the agent away from direct `odoo-bin`, `dropdb`, `psql` and asks the user before
 ### Agent contract
 
 One policy table in the core (`tools/policy.py`, `oasis policy --json`) lists every
-operation, its tier (A: the agent alone; B: the agent proposes, a person confirms; C: a person
-only) and why; docs, skills and the bash guard follow it. [Docs →](docs/agent-contract.md)
+operation, its tier and why; docs, skills and the bash guard follow it. A tier is a classification a harness applies
+(A: the agent runs it; B: a person confirms it first; C: only a person does it): the CLI's `--confirm` marks a
+deliberate step and is no guarantee, the Gentle Shell guard is what asks a person, with `[tooling].agent_destructive`
+(`ask`, `deny`, `allow`) as its one switch, and in another harness, or a mode that skips permission prompts, an agent
+that passes `--confirm` runs a Tier B command. [Docs →](docs/agent-contract.md)
 
 The Tier B commands that take `--confirm <exact name>` are the ones in `CONFIRM` of `tools/policy.py`:
 `drop-database` (the database name), `trash empty` (the project root), `worktree-init` (the worktree path),
-`recreate-postgres-volume` (the compose project), `create-database` (the database name), `adopt-database` (the old
-database name) and `copy-database` (the target database name); without it they exit 2 and name the exact command
-(`trash empty` without `--confirm` only lists the expired entries).
-The Gentle Shell guard takes its tiers from the table and asks for a Tier B command in a dialog, honoring
-`[tooling].agent_destructive`. New Tier B command:
+`recreate-postgres-volume` and `stop --postgres` (the compose project), `create-database` (the database name),
+`adopt-database` (the old database name) and `copy-database` (the target database name); without it they exit 2,
+change nothing and name the exact command (`trash empty` without `--confirm` only lists the expired entries), so the
+guard asks only for a line that can carry it. New Tier B command:
 `recreate-postgres-volume --confirm <compose project>` runs `docker compose -p <compose project> down -v`
 (the project's containers and networks, every named volume of its compose file and every anonymous
 volume of its containers: every database of its PostgreSQL) and starts the service again with the
@@ -201,7 +203,7 @@ The [changelog](CHANGELOG.md) has each change in full, and
 
 | Version | What changed |
 | --- | --- |
-| v0.25.0 | `gc --trash` and `gc --apply --trash` are gone, with no alias (exit 2, like any unknown option): `trash empty [--older-than <days>] [--confirm <project root>]` replaces them, and `gc` handles only disposable test databases. Four names changed with no alias (the old ones exit 2 like any unknown command or option): `module-status` is `module-state`, `setup-postgres` is `start-postgres`, `gc` is `prune-test-databases` and `stop --database` is `stop --postgres`. |
+| v0.25.0 | `gc --trash` and `gc --apply --trash` are gone, with no alias (exit 2, like any unknown option): `trash empty [--older-than <days>] [--confirm <project root>]` replaces them, and `gc` handles only disposable test databases. Four names changed with no alias (the old ones exit 2 like any unknown command or option): `module-status` is `module-state`, `setup-postgres` is `start-postgres`, `gc` is `prune-test-databases` and `stop --database` is `stop --postgres`. `stop --postgres` runs only with `--confirm <compose project>` (the top-level `name:` of the compose file, as `recreate-postgres-volume` takes it): a script that ran `oasis stop --postgres` runs `oasis stop --postgres --confirm <compose project>`. The policy rows `create a branch` and `type a password` are gone (nothing enforced them). |
 | v0.23.0 | `odoo-shell`'s usage line names `[--script <file.py>]`, the refusal of an unknown series key ends with `development`, and `doctor --environment` has an optional `debugpy` line. |
 | v0.22.1 | `./install.sh` links `~/.local/bin/oasis` to the entry point, and a command run in the folder that holds `oasis-workspace.toml` says it is the workspace directory and names the checkouts below it. |
 | v0.22.0 | The workspace file is `workspace_version = 3` (setup converts 1 and 2), oasis no longer manages the Python environment (`bootstrap`, `audit-dependencies` and `code_python` are gone), and `start --help`, `restart`, setup's ports and the messages naming the series keys changed. |

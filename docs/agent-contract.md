@@ -15,19 +15,38 @@ for an action) and `confirm` (what `--confirm` takes, `null` when the command ta
 `commands`, an object from each command of the entry point to what it does in one line (the summary
 `oasis --help` prints after its command list).
 
+## What enforces a tier
+
+A tier classifies an operation; a harness applies it to its agent (v0.25.0). The CLI enforces none:
+
+| Tier | What the CLI does | What a harness does (`harness`) |
+| --- | --- | --- |
+| A | runs it | lets the agent run it (`allow`) |
+| B | runs it only with `--confirm <exact name>`; without it, prints the plan or the refusal and changes nothing | asks a person before the agent runs it (`ask`) |
+| C | `menu` needs a terminal; `odoo-bin`, `dropdb` and `psql` are not oasis commands | denies it to the agent (`deny`) |
+
+- `--confirm` marks a deliberate step and names exactly what changes. It is no guarantee: an agent that passes it
+  runs the command.
+- The Gentle Shell guard applies the tiers ([Bash guard](bash-guard.md)), and `[tooling].agent_destructive` is its one
+  switch: `ask` (the default) shows the person a dialog for a Tier B command, `deny` refuses it to the agent, `allow`
+  runs it with no person confirming it, in headless and subagent sessions too (a change to a setting file still asks).
+- In another harness, or in a mode that skips permission prompts, nothing asks: an agent that passes `--confirm` runs
+  a Tier B command. A project that needs a person in the loop sets that up in its harness.
+- The guard is a guard rail, not a sandbox: a command piped into a shell (`... | sh`), an alias, and a tool's Python
+  file called directly (`python3 tools/trash.py ...`) are not classified ([What it does not
+  catch](bash-guard.md#what-it-does-not-catch)).
+
 ## Tiers
 
-- **A**: the agent does it alone; reversible or rebuildable.
-- **B**: the agent proposes it and a person confirms it explicitly; data loss or hard to undo.
-- **C**: only a person does it.
+- **A**: reversible or rebuildable: a harness lets the agent run it.
+- **B**: data loss or hard to undo: a harness asks a person before the agent runs it.
+- **C**: only a person does it: a harness denies it to the agent.
 
 Changing a tier is a contract change: a decision, a note in the README and in the changelog.
 
 ## Tier B in the CLI: `--confirm <exact name>`
 
-`drop-database`, `trash empty`, `worktree-init`,
-`recreate-postgres-volume` and, since v0.20.0, `create-database` (the one command that creates a database)
-run only with `--confirm` naming exactly what they change:
+Every Tier B oasis command runs only with `--confirm` naming exactly what it changes (`confirm` in the JSON):
 
 | Command | `--confirm` |
 | --- | --- |
@@ -35,6 +54,7 @@ run only with `--confirm` naming exactly what they change:
 | `trash empty [--older-than <days>]` (since v0.25.0; before, `gc --apply --trash`) | the project root (`--project`); without `--confirm` it only lists the expired entries |
 | `worktree-init <feature> <branch> [--path <dir>]` | the worktree path the plan names (`worktree: <path>`) |
 | `recreate-postgres-volume` | the compose project (the top-level `name:` of the compose file, `compose_project=<name>` in the plan); see [The database account](setup.md#the-database-account) |
+| `stop --postgres` (since v0.25.0) | the compose project, as `recreate-postgres-volume` takes it |
 | `create-database [--with-demo] [--lang <code>] [--country <code>] <module> <name>` | the database name |
 | `adopt-database <old> [<new name or suffix>] [--terminate]` (since v0.23.0) | the old database name |
 | `copy-database <source> <target> [--terminate]` (since v0.24.0) | the target database name (the new copy) |
@@ -46,10 +66,9 @@ command to run, for example:
 ERROR: drop-database moves shop_dev_old and its filestore to the trash (Tier B: it needs explicit confirmation); nothing changed. Run: oasis --project /work/shop drop-database shop_dev_old --confirm shop_dev_old
 ```
 
-`--confirm` records explicit intent: the agent proposes the command, a person agrees, then it runs
-with `--confirm`. It is not a guarantee against an agent that adds it by itself; where a harness
-exists, its dialog is the confirmation (see [Bash guard](bash-guard.md)). `worktree-init --dry-run`
-and resuming an existing worktree need none.
+`--confirm` records explicit intent: the agent relays the plan, the person agrees, then the command runs with
+`--confirm`. It is no guarantee against an agent that adds it by itself (see [What enforces a
+tier](#what-enforces-a-tier)). `worktree-init --dry-run` and resuming an existing worktree need none.
 
 Decision (v0.20.0): a database is created only when the user asks for it, with what Odoo's database
 manager form asks, as the user chose it. `create-database` is the one command that creates a database,
@@ -68,8 +87,15 @@ the section's `test_database`), stay Tier A: they are part of testing.
 
 Decision (v0.16.0): `stop --postgres` stays Tier B. It stops the database service every checkout
 shares, which ends the sessions of a running server on that database (the command already refuses
-while another checkout's server runs). It takes no `--confirm`: the Gentle Shell dialog confirms it.
-(It was `stop --database` until v0.25.0, which refuses that option like any unknown one.)
+while another checkout's server runs). (It was `stop --database` until v0.25.0, which refuses that option like any
+unknown one.)
+
+Decision (v0.25.0): `stop --postgres` takes `--confirm <compose project>`, like `recreate-postgres-volume`: before,
+it took none and only the Gentle Shell dialog confirmed it. Without it, or with another value, it exits 2, names the
+exact command and the service keeps running; a compose file without a top-level `name:`, or a
+`COMPOSE_PROJECT_NAME` that selects another compose project, is refused the same way. The refusal while another
+checkout's server runs comes first. The rows `create a branch` and `type a password` left the table: no command or
+guard enforced them.
 
 ## The table
 
@@ -86,7 +112,7 @@ while another checkout's server runs). It takes no `--confirm`: the Gentle Shell
 | `stop` | A | stops this checkout's Odoo server; start runs it again |  |
 | `status` | A | reads and reports; changes nothing |  |
 | `start-postgres` | A | starts the database service (PostgreSQL) every checkout shares, as every database command does; names no env file |  |
-| `stop --postgres` | B | stops the database service every checkout shares, ending the sessions of a server on it |  |
+| `stop --postgres` | B | stops the database service every checkout shares, ending the sessions of a server on it | compose project |
 | `install-module` | A | installs a module in an existing managed database; it never creates one (create-database does) |  |
 | `update-module` | A | updates a module in a managed database |  |
 | `export-translations` | A | writes a module's .pot or .po files from a managed database where it is installed; git restores them |  |
@@ -120,9 +146,7 @@ while another checkout's server runs). It takes no `--confirm`: the Gentle Shell
 | `odoo-bin` | C | in an Odoo project it bypasses the database prefix guards: use the oasis commands |  |
 | `dropdb` | C | in an Odoo project it bypasses the database prefix guards: use drop-database |  |
 | `psql` | C | in an Odoo project it bypasses the database prefix guards: use the oasis commands |  |
-| create a branch | B | adds a branch to the person's repository |  |
 | edit a setting file | B | the files that hold [tooling].agent_destructive, a checkout's oasis-checkout.toml and the machine file (setup copies its Odoo source paths into a converted workspace file) change the agent's own permission, a database namespace or the Odoo source |  |
-| type a password | C | only when the person wants their own; no oasis workflow needs one |  |
 
 ## Harnesses
 
@@ -130,4 +154,6 @@ A harness guard takes its tiers from this table. The Gentle Shell layer reads it
 `pi/lib/policy.generated.ts`, generated by `python3 -B tools/policy.py --typescript`; a test fails when
 that module drifts from the table, and another runs every `example` through the guard. Tier A runs,
 Tier B waits for the user's confirmation in a dialog (`[tooling].agent_destructive` can make it
-`deny` or `allow`), Tier C is blocked; see [Bash guard](bash-guard.md).
+`deny` or `allow`), Tier C is blocked; see [Bash guard](bash-guard.md). A Tier B command whose line cannot carry its
+`--confirm` only prints its plan or its refusal, so the guard lets it run and asks for the line that can (v0.25.0;
+see [Without --confirm](bash-guard.md#without---confirm)).

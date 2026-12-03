@@ -4,7 +4,9 @@ The Gentle Shell layer checks every bash command the agent runs before it runs, 
 Pi's `edit` and `write` tools on the files that hold `[tooling].agent_destructive`, on a checkout's
 `oasis-checkout.toml` and on the machine file. Each command falls in one of three tiers, taken from
 the core [policy table](agent-contract.md): it runs (Tier A, allow), the user confirms it first
-(Tier B, ask), or only the user can run it (Tier C, deny).
+(Tier B, ask), or only the user can run it (Tier C, deny). The guard is what makes a person confirm a Tier B command
+in Gentle Shell: the CLI's `--confirm` marks a deliberate step and is no guarantee (see [What enforces a
+tier](agent-contract.md#what-enforces-a-tier)).
 
 ## Guarded tools
 
@@ -29,7 +31,7 @@ flowchart TD
     C -->|yes| X["Blocked in every session:<br/>only the user runs it"]
     C -->|no| E{"Session inside an Odoo project<br/>and odoo-bin, dropdb or psql?"}
     E -->|yes| Y["Blocked: use the guarded<br/>oasis command instead"]
-    E -->|no| ASK{"A Tier B oasis command (drop-database,<br/>trash empty --confirm,<br/>worktree-init, stop --postgres,<br/>create-database), or a write to<br/>a file that holds agent_destructive,<br/>a checkout's oasis-checkout.toml<br/>or the machine file?"}
+    E -->|no| ASK{"A Tier B oasis command whose line<br/>can carry its --confirm (drop-database,<br/>trash empty --confirm, worktree-init,<br/>stop --postgres, create-database, ...),<br/>a command word that is not literal,<br/>or a write to a file that holds<br/>agent_destructive, a checkout's<br/>oasis-checkout.toml or the machine file?"}
     ASK -->|no| OK
     ASK -->|yes| S{"[tooling].agent_destructive: the stricter<br/>of the session's and the target project's"}
     S -->|allow| OK
@@ -47,7 +49,7 @@ flowchart TD
 | Tier | Agent bash command | What happens |
 | --- | --- | --- |
 | A (allow) | `setup`, `setup --apply`, `create-database --plan`, `create-database --dry-run`, `start`, `restart`, `stop`, `status`, `start-postgres`, `install-module`, `update-module`, `export-translations`, `load-translations`, `test-module`, `verify-module`, `lint-module`, `scaffold`, `odoo-shell`, `list-databases`, `module-state`, `model-info`, `module-info`, `view-info`, `xmlid-info`, `doctor`, `doctor --environment`, `policy`, `prune-test-databases`, `prune-test-databases --apply`, `trash`, `trash empty`, `worktree-init --dry-run` | Runs |
-| B (ask) | `create-database`, `stop --postgres`, `drop-database`, `adopt-database`, `copy-database`, `recreate-postgres-volume`, `trash empty --confirm`, `worktree-init` | Runs after the user confirms it in a dialog (see [The dialog](#the-dialog)), unless `[tooling].agent_destructive` says `deny` or `allow`; so do changes to the setting files (see [The setting files](#the-setting-files)), which `allow` never skips |
+| B (ask) | `create-database`, `stop --postgres`, `drop-database`, `adopt-database`, `copy-database`, `recreate-postgres-volume`, `trash empty --confirm`, `worktree-init` | Runs after the user confirms it in a dialog (see [The dialog](#the-dialog)), unless `[tooling].agent_destructive` says `deny` or `allow`; a form without its `--confirm` runs without a dialog (see [Without --confirm](#without---confirm)); changes to the setting files (see [The setting files](#the-setting-files)) ask too, and `allow` never skips them |
 | C (deny) | `menu`, `odoo-bin`, `dropdb`, `psql` | Blocked; only the user runs it (`odoo-bin`, `dropdb` and `psql` only in Odoo projects) |
 
 An oasis command's operation is the table row whose words all appear in its arguments, the most
@@ -56,6 +58,31 @@ specific one (`trash empty --confirm` over `trash empty`, `worktree-init --dry-r
 literal (`$ARGS`, a glob, a substitution) may expand to anything, so the command's strictest row
 applies: `oasis worktree-init f b --dry-run $EXTRA` asks, `oasis setup $ARGS` runs. Any command's `--help` or
 `-h` alone runs.
+
+### Without --confirm
+
+Every Tier B oasis command runs only with `--confirm <exact name>`; without it the tool prints its plan or its
+refusal, exits 2 and changes nothing (v0.25.0). Before, the guard asked for it anyway: the person approved the dialog,
+and the CLI then refused the command for the missing `--confirm`. Now a Tier B command of these rows asks only when
+its line can carry `--confirm`, and its form without it runs:
+
+| Row | What it does without `--confirm` |
+| --- | --- |
+| `drop-database` | the plan (`database=`, `size=`, `sessions=`, ...) and the refusal; the sessions refusal (exit 3) and `--terminate` act only after the confirmation check |
+| `create-database` | checks the name, the module and the development table (`dev_users.py --validate`), then the refusal |
+| `adopt-database`, `copy-database` | the plan and the refusal (`copy-database` takes the copy lock of its target, no data) |
+| `recreate-postgres-volume` | the plan (`compose_project=`, ...) and the refusal |
+| `stop --postgres` | the refusal while another checkout's server runs, else the refusal naming the compose project |
+| `worktree-init` | git reads and the plan, then the refusal; `--resume` of an existing worktree adds nothing |
+
+Reading the plan may start the database service, as every database command does (`start-postgres`, Tier A).
+`trash empty` without `--confirm` has its own Tier A row. The line can carry `--confirm` when a word is `--confirm`,
+an abbreviation of it (`--conf`, `--c`), `--confirm=<value>`, or a word that is not literal and may expand to it
+(`$ARGS`, `"$x"`, `"--confirm=$x"`, a substitution or a glob), the same rules as `trash empty` and `trash empty
+--confirm`: `oasis drop-database cc_dev_x` and `oasis drop-database "cc_dev_$x"` run, `oasis drop-database cc_dev_x
+--confirm cc_dev_x`, `oasis stop --postgres --conf odoo` and `oasis stop --postgres $X` ask. The Python scripts of
+`create-database` (`dev_users.py`, `dev_users_runtime.py`) still ask whatever their arguments. A row added to the
+table asks in every form until its tool is proven the same way (`PLAN_WITHOUT_CONFIRM` in `pi/lib/policy.ts`).
 
 A brace expansion is not literal either (v0.24.0): bash expands an unquoted `{a,b}`, `{1..3}` or `x{,}` into several
 words, so `oasis trash empty {--confirm,/p}` and `oasis trash empty{,} --confirm /p` (both run `trash empty
@@ -84,7 +111,9 @@ words as before: the tools refuse those forms (exit 2, nothing changed). A quiet
   `--path`, `--confirm`), one of those options written with its value
   (`--answers="$f"`), or a word that starts with a literal character other than `-` (`"openalliance_odoo_dev_$x"`).
   A quoted variable where the command reads an option (`create-database --plan "$x"`, `create-database library
-  "$x" --dry-run`, `stop "$x"`, `"-$x"`, `--json="$x"`) may be `--confirm` or `--postgres`, so the command asks.
+  "$x" --dry-run`, `stop "$x"`, `"-$x"`, `--json="$x"`) may be `--confirm` or `--postgres`, so the command asks;
+  and (v0.25.0) a word whose literal start may complete a word of the command's rows (`trash e"$x" --confirm /p`:
+  `e` may become `empty`) may select that row, so the command asks too.
 
 The policy rows differ only by options, so such a word cannot select another row. The tools agree:
 `create-database --plan` hands every argument to the plan, which never creates a database (an argument it does not
@@ -97,6 +126,11 @@ reads (an unquoted heredoc expands its variables into code), `watch` (it runs it
 `for x in lib libdemo; do oasis --project /p create-database --plan --answers "$f" library
 "openalliance_odoo_dev_$x"; done` runs, while the same loop with `$f` unquoted, or `create-database library
 "cc_dev_$x"` without `--dry-run` in it, asks.
+
+A line continuation is no word either (v0.25.0): bash removes a backslash at the end of a line, outside single
+quotes, and joins the lines, so the guard does too. `oasis --project /p \` followed by `stop --postgres --confirm
+odoo` on the next line asks like the joined line; before, the continuation hid the command word or the option and
+such a line ran.
 
 A redirection is not an argument (v0.22.2): the guard judges a command by the words bash passes it, as bash
 splits them, without its redirections and their targets: `>`, `>>`, `2>`, `&>`, `&>>`, `>|`, `2>&1`, `>&2`, `<`,
@@ -120,14 +154,18 @@ The entry point's command word is the first word after its own options (`--proje
 `--help`, `--`). When it is not known from the text (an option the entry point does not have before
 it, a word that is not literal, or one that is not an oasis command), the strictest row of any oasis
 command word on the line applies: `oasis --x y worktree-init feat feature/x` and `oasis $OPTS
-worktree-init feat feature/x` ask, `oasis --x y menu` is blocked, and a line with no oasis command
-word (`oasis $CMD`) runs, as before.
+worktree-init feat feature/x` ask, `oasis --x y menu` is blocked. A command word that is not literal (`C=trash;
+oasis --project /p $C empty --confirm /p`, `oasis "$C"`, `oasis $(pick)`) may be any oasis command (v0.25.0): the
+line asks, as `an oasis command the line does not name`, unless a literal command word on it gives a stricter row
+(`oasis $X menu` is blocked); before, `oasis $CMD` ran.
 
 The ask commands are recognized through `oasis` (also as `python3 -B <path>/oasis`,
 behind `sudo`, `env`, `timeout` and the other wrappers, inside `bash -c`, `eval` or `$(...)`) and
 through oasis's own tool scripts (`tools/drop-database`, `tools/stop`, `tools/prune-test-databases`, ...),
 recognized like the menu's scripts (see [Action menu](action-menu.md)): the installed bundle's from anywhere, an
-oasis checkout's when the path resolves to it. `tools/stop` or `tools/prune-test-databases` of another project is
+oasis checkout's when the path resolves to it. A relative path (`tools/stop`) is resolved against the directory the
+command runs in: the session's, or a literal `cd` before it; since v0.25.0 the guard also follows links with the real
+path of that file, so a project's `tools` linked to the installed bundle's counts as the bundle's. `tools/stop` or `tools/prune-test-databases` of another project is
 not oasis's and runs. `worktree-init`'s scripts (`tools/worktree-init`, `worktree_init.py`) count in any
 directory. The
 Python scripts of `create-database` (`dev_users.py`, `dev_users_runtime.py`, v0.20.0), which create the
@@ -157,12 +195,11 @@ oasis --project /work/shop drop-database shop_dev_old --confirm shop_dev_old
 Type shop_dev_old to allow drop-database shop_dev_old. Esc, another answer or no answer within 120 s refuses.
 ```
 
-- `drop-database` asks for the database name, `stop --postgres`, `trash empty --confirm`,
-  `worktree-init`, `create-database` and a change to a setting file for `yes`
+- `drop-database` asks for the database name, every other Tier B command and a change to a setting file for `yes`
   (exactly, surrounding spaces aside). The command is shown as the agent wrote it, without terminal
-  control sequences. The CLI itself runs `drop-database`, `trash empty --confirm`,
-  `worktree-init` and `create-database` only with `--confirm <exact name>` (see
-  [Agent contract](agent-contract.md)), so the command the user confirms carries it.
+  control sequences. The CLI runs every Tier B command only with `--confirm <exact name>` (see
+  [Agent contract](agent-contract.md)), and the guard asks only for a line that can carry it (see [Without
+  --confirm](#without---confirm)), so the command the user confirms is the one that changes something.
 - One bash command with several ask commands gets one dialog each, in order; the first refusal
   stops it.
 - A wrong answer, Esc, no answer within 2 minutes, or aborting the agent's turn blocks the command
@@ -191,7 +228,7 @@ agent_destructive = 'ask'    # default: the dialog; 'deny' blocks them; 'allow' 
   a change applies to the next command, for the session's project and for the project the command
   targets: the entry point's `--project <dir>`, or the `OASIS_PROJECT_ROOT` assigned before a tool script (`OASIS_PROJECT_ROOT=<dir> <tool>`, `env
   OASIS_PROJECT_ROOT=<dir> <tool>`). The stricter of the two decides (`deny` over `ask` over
-  `allow`), so `oasis --project <other> drop-database <name>` from an `allow` project still asks
+  `allow`), so `oasis --project <other> drop-database <name> --confirm <name>` from an `allow` project still asks
   or is denied when the other project says so; a refusal by the target names it (`... = "deny" in
   the configuration of <root>`). A session outside an Odoo project, a configuration that cannot be read,
   and a target that is not literal (`--project "$DIR"`), not an Odoo project, unreadable, or set
@@ -201,12 +238,12 @@ agent_destructive = 'ask'    # default: the dialog; 'deny' blocks them; 'allow' 
   it: the session's directory (the session's project alone decides), or the directory after a
   literal `cd <dir>` or `pushd <dir>` earlier on the line, `env -C <dir>` (`--chdir`) or `sudo -D
   <dir>` (`--chdir`). There the stricter of the session's and that directory's project decides, as
-  with `--project <dir>`: `cd /work/other && oasis drop-database <name>` from an `allow` project
+  with `--project <dir>`: `cd /work/other && oasis drop-database <name> --confirm <name>` from an `allow` project
   is denied when `/work/other` says `deny`. A directory the text does not tell (`cd "$DIR"`, after
-  `popd`, or a substitution such as `$(oasis stop --postgres)` on a line that changes directory)
+  `popd`, or a substitution such as `$(oasis stop --postgres --confirm <p>)` on a line that changes directory)
   and a directory outside any Odoo project count as `ask`. So does every command after a change
   of directory the guard does not follow: `cd`, `pushd` or `popd` behind `builtin`, `command` or
-  `time` (`builtin cd /work/other && oasis stop --postgres`), `eval`, `source` or `.` (whatever
+  `time` (`builtin cd /work/other && oasis stop --postgres --confirm <p>`), `eval`, `source` or `.` (whatever
   they run: `eval "$GO"`, `source ./env.sh`), and a command word that is not literal (`$CD
   /work/other`, a glob or a substitution), which may be `cd`; the session's project is never
   assumed after them. `command -v` only looks a program up and changes nothing. Nothing is
@@ -255,7 +292,7 @@ approved* entry with `OASIS_SCRATCH_ALLOW = 1`, a session without a dialog inclu
   read, such as `eval` or `builtin cd`), each `cd`, `pushd` and `popd` is the first word of its command and is
   followed directly by `&&` and a further command, and the line has no subshell `( )`, group `{ }`, pipe `|`, `||`
   or bare `&`; nested lines (`bash -c`, `eval`, `$(...)`) count the same. So `cd /tmp/<clone> && oasis stop
-  --postgres` runs, while `cd /tmp/<clone>; oasis ...`, `cd <real> && (cd /tmp/<clone> && true); oasis ...` and
+  --postgres --confirm <p>` runs, while `cd /tmp/<clone>; oasis ...`, `cd <real> && (cd /tmp/<clone> && true); oasis ...` and
   `cd /tmp/<clone> | cat; oasis ...` ask. A relative `cd` target bash may look up in `CDPATH` (`cd addons`, not
   `cd ./addons`) asks when `CDPATH` is set or the line names it.
 
@@ -332,9 +369,17 @@ A bash guard that blocks the agent's direct `odoo-bin`, `dropdb` and `psql` in O
 
 In every session it also blocks the Tier C oasis commands: `menu` (through `oasis`, or its scripts `tools/menu` and `tools/actions.py` when they are oasis's, `--catalog` included; see [Action menu](action-menu.md) for how a script is recognized), which only the user runs; asking only for its help (`--help` or `-h` as the single argument) is allowed.
 
+Contract change in v0.25.0 (S10): a Tier B command without its `--confirm` runs without a dialog (see [Without
+--confirm](#without---confirm)): before, it asked, and the CLI refused it after the person approved. Stricter than
+before: `stop --postgres` asks only with its new `--confirm <compose project>`; a command word that is not literal
+(`oasis $CMD`, `oasis "$C" empty --confirm /p`) asks, where before it ran; and a word that may complete a subcommand
+(`trash e"$x" --confirm /p`) asks, where before it ran as `trash`. A line continuation is joined as bash joins it (an
+`oasis ... \` line ran before), and a tool script reached through a link into the installed bundle counts as the
+bundle's.
+
 Contract change in v0.25.0 (S9): `module-status`, `setup-postgres`, `gc` and `stop --database` are now
 `module-state`, `start-postgres`, `prune-test-databases` and `stop --postgres`, with the same rows and tiers:
-`stop --postgres` asks, the others run. The old names have no row and no alias: the CLI refuses an old command like
+`stop --postgres` asks (since S10 with its `--confirm`), the others run. The old names have no row and no alias: the CLI refuses an old command like
 any unknown command and `stop --database` like any unknown option (exit 2, nothing runs), so no form of them asks.
 
 Contract change in v0.25.0 (S8): the trash is emptied under `trash`. `trash empty` (it lists the expired entries)
@@ -373,7 +418,12 @@ Contract change in v0.16.0 (S1): `setup --apply` (Tier A) runs; `worktree-init` 
 
 ## What it does not catch
 
-It is a guard rail, not a sandbox: scripts, commands piped into a shell, `ssh`, `su -c` or `python3 -m odoo` are not caught, and neither are a project's own copies of the earlier project wrappers in `dev/scripts/` (`dev/scripts/drop-database`, `dev/scripts/stop`; oasis ships no templates since v0.21.0): to the guard they are plain programs. Writes to a setting file by other programs (a Python or Node one-liner, `dd`, `install`, `ln`), by a target held in a variable (`> "$f"`), or moving or removing the file (`mv oasis-workspace.toml x`, `rm`) are not caught either. To bypass it, run the command yourself or disable the package.
+It is a guard rail, not a sandbox: scripts, commands piped into a shell (`echo 'oasis ... --confirm ...' | sh`), an
+alias (`alias o=oasis`, then `o drop-database ...`), arguments that arrive on standard input (`xargs oasis stop <<<
+--postgres`, `... | xargs oasis ...`: xargs adds words the text does not show), a tool's Python file called directly
+(`python3 ~/.agents/skills/oasis/tools/trash.py purge ...`; only `worktree_init.py`, `dev_users.py` and
+`dev_users_runtime.py` are classified), a copy of oasis's tools outside an oasis tree or a link to a tool under
+another name (`./stop-link`), `ssh`, `su -c` or `python3 -m odoo` are not caught, and neither are a project's own copies of the earlier project wrappers in `dev/scripts/` (`dev/scripts/drop-database`, `dev/scripts/stop`; oasis ships no templates since v0.21.0): to the guard they are plain programs. Writes to a setting file by other programs (a Python or Node one-liner, `dd`, `install`, `ln`), by a target held in a variable (`> "$f"`), or moving or removing the file (`mv oasis-workspace.toml x`, `rm`) are not caught either. To bypass it, run the command yourself or disable the package.
 
 ## Text that bash would not run
 

@@ -62,6 +62,28 @@ names) may still change in a minor release; every such change is listed here und
   `server.stop_database`, `maintenance.gc` and `maintenance.gc_apply` stay), the Gentle Shell guard (it asks for
   `stop --postgres`), the docs and the skills use the new names. The Gentle Shell tool `oasis_module_status` keeps
   its name and runs `module-state`.
+- Contract change: the tiers are a classification a harness applies, and `stop --postgres` takes `--confirm`. The
+  CLI's `--confirm` marks a deliberate step and is no guarantee (an agent can pass it); the Gentle Shell guard is what
+  makes a person confirm a Tier B command, with `[tooling].agent_destructive` (`ask`, `deny`, `allow`) as its one
+  switch (`allow`: no person confirms, in headless and subagent sessions too). `docs/agent-contract.md` says so in
+  *What enforces a tier*, and `oasis policy --json` says it in `tiers` (`version` stays 1). `oasis stop --postgres`
+  runs only with `--confirm <compose project>`, the top-level `name:` of the compose file, as
+  `recreate-postgres-volume` takes it: a script that ran `oasis --project <root> stop --postgres` now runs `oasis
+  --project <root> stop --postgres --confirm <compose project>`. Without it, or with another value, it exits 2,
+  names the exact command and the service keeps running; a compose file without a top-level `name:`, or a
+  `COMPOSE_PROJECT_NAME` that selects another compose project, is refused the same way; the refusal while another
+  checkout's server runs comes first, as before. Its usage is `[--postgres --confirm <compose project> | --force]`,
+  and the menu's *Stop the database service* passes `--confirm <compose project>` after the typed `yes`. The policy
+  rows `create a branch` and `type a password` are gone (nothing enforced them); `edit a setting file` stays. The
+  Tier B examples of the table carry their `--confirm`. The Gentle Shell guard no longer asks for a Tier B command
+  whose line cannot carry its `--confirm` (literal, abbreviated, `--confirm=<value>` or a word that may expand to
+  it): `drop-database <name>`, `create-database`, `adopt-database`, `copy-database`, `recreate-postgres-volume`,
+  `stop --postgres` and `worktree-init` without it only print their plan or refusal, and run without a dialog;
+  before, the person approved a dialog for a command the CLI then refused. Stricter than before: a command word
+  that is not literal (`oasis $CMD`, `oasis --project <root> "$C" empty --confirm <root>`) asks; a word that may
+  complete a subcommand (`trash e"$x" --confirm <root>`) asks; a line continuation (`\` at the end of a line) is
+  joined as bash joins it; and a tool script reached through a link into the installed bundle counts as the
+  bundle's.
 
 ## [0.24.0] - 2026-12-03
 
