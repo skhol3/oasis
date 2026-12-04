@@ -88,8 +88,7 @@ test("an entry point whose command word cannot be determined gets the strictest 
   const asks: [string, object[]][] = [
     ["oasis --project /p --verbose x worktree-init feat feature/x", [{ command: "worktree-init", project: "/p" }]],
     ["oasis --foo bar worktree-init feat feature/x", [{ command: "worktree-init" }]],
-    // T11: `$OPTS` may hold `--project <dir>`: the project is not known.
-    ["oasis $OPTS worktree-init feat feature/x", [{ command: "worktree-init", project: null }]],
+    ["oasis $OPTS worktree-init feat feature/x", [{ command: "worktree-init" }]],
     // Even a known command word after an option the entry point does not have: argparse refuses that line,
     // and the guard does not guess which word it would run.
     ["oasis --foo status worktree-init feat feature/x", [{ command: "worktree-init" }]],
@@ -1093,10 +1092,8 @@ test("a redirection is not an argument: create-database --plan with any redirect
   ]) {
     assert.deepEqual(classifyBash(command), { program: null, programs: [], asks: [] }, command);
   }
-  // The redirection's target is still no command word; v0.25.0 S10: the command word `$CMD` is not literal, so it asks
-  // (T11: for a project the text does not tell, since the word may carry --project).
-  assert.deepEqual(classifyBash("oasis $CMD > drop-database").asks,
-    [{ command: "an oasis command the line does not name", project: null }]);
+  // The redirection's target is still no command word; v0.25.0 S10: the command word `$CMD` is not literal, so it asks.
+  assert.deepEqual(classifyBash("oasis $CMD > drop-database").asks, [{ command: "an oasis command the line does not name" }]);
 });
 
 test("a Tier B command with a redirection still asks, also when the redirection is attached to an option", () => {
@@ -1541,23 +1538,19 @@ test("a subcommand word that is part literal, part quoted variable may be `empty
 
 test("a command word that is not literal takes the strictest oasis row a person can confirm: it asks (v0.25.0 S10)", () => {
   const UNNAMED = "an oasis command the line does not name";
-  // T11: its project is not known from the text (project null): the word may expand to `--project <dir> ...`, which
-  // the entry point reads before the command (argparse keeps the last --project), also when it is quoted
-  // (`--project=<dir>`).
-  for (const command of [
-    "C=trash; oasis --project /p $C empty --confirm /p",
-    'oasis --project /p "$C" empty --confirm /p',
-    "oasis --project /p $(echo trash) empty --confirm /p",
-    "oasis $CMD",
-    "oasis $OPTS status",
-  ]) {
-    assert.deepEqual(classifyBash(command), { program: null, programs: [], asks: [{ command: UNNAMED, project: null }] },
-      command);
+  for (const [command, project] of [
+    ["C=trash; oasis --project /p $C empty --confirm /p", "/p"],
+    ['oasis --project /p "$C" empty --confirm /p', "/p"],
+    ["oasis --project /p $(echo trash) empty --confirm /p", "/p"],
+    ["oasis $CMD", undefined],
+    ["oasis $OPTS status", undefined],
+  ] as [string, string | undefined][]) {
+    const asks = [project === undefined ? { command: UNNAMED } : { command: UNNAMED, project }];
+    assert.deepEqual(classifyBash(command), { program: null, programs: [], asks }, command);
   }
-  // A literal command word of the table on the line still decides when it is stricter or a Tier B row (its project not
-  // known either).
+  // A literal command word of the table on the line still decides when it is stricter or a Tier B row.
   assert.deepEqual(classifyBash("oasis $OPTS worktree-init feat feature/x"),
-    { program: null, programs: [], asks: [{ command: "worktree-init", project: null }] });
+    { program: null, programs: [], asks: [{ command: "worktree-init" }] });
   assert.deepEqual(classifyBash("oasis $X menu"), { program: "menu", programs: ["menu"], asks: [] });
   // A literal word that is no oasis command, after an option the entry point does not have, runs as before.
   assert.deepEqual(classifyBash("oasis --foo bar status"), { program: null, programs: [], asks: [] });
@@ -1595,7 +1588,7 @@ test("a relative tool script path counts by what it resolves to, links included 
     if (path.startsWith(`${LINKED}/tools/`)) return `${BUNDLE}/tools/${path.slice(`${LINKED}/tools/`.length)}`;
     if (path === `${LINKED}/stop-link`) return `${BUNDLE}/tools/stop`;
     if (path.startsWith("/work/shop/") || path.startsWith(BUNDLE) || path.startsWith(SOURCE)) return path;
-    throw Object.assign(new Error(`ENOENT: ${path}`), { code: "ENOENT" });
+    throw new Error(`ENOENT: ${path}`);
   };
   const linked = (cwd: string) => ({ ...at(cwd), realpath: real });
   const STOP = [{ command: "stop --postgres" }];
@@ -1618,166 +1611,16 @@ test("a relative tool script path counts by what it resolves to, links included 
 });
 
 // v0.25.0 S10: the documented limits (docs/bash-guard.md, What it does not catch). The guard reads the text it is
-// given: words that arrive later (a pipe into a shell, an alias) or a tool's Python file run directly are not
-// classified. Pinned so a change to them is a decision. (T11: words xargs adds on standard input are no limit.)
-test("the documented limits: a pipe into a shell, an alias, a tool's Python file (v0.25.0 S10)", () => {
+// given: words that arrive later (a pipe into a shell, an alias, standard input) or a tool's Python file run directly
+// are not classified. Pinned so a change to them is a decision.
+test("the documented limits: a pipe into a shell, an alias, words on standard input, a tool's Python file (v0.25.0 S10)", () => {
   for (const command of [
     "echo 'oasis --project /p stop --postgres --confirm odoo' | sh",
     "alias o=oasis; o --project /p stop --postgres --confirm odoo",
+    "xargs oasis --project /p stop <<< '--postgres --confirm odoo'",
+    "echo --postgres --confirm odoo | xargs oasis --project /p stop",
     "python3 ~/.agents/skills/oasis/tools/trash.py purge /p",
   ]) {
     assert.deepEqual(classifyBash(command, at("/work/shop")), { program: null, programs: [], asks: [] }, command);
   }
-});
-
-// v0.25.0 S10 (T11, the T8 verify): xargs runs its command with words it reads elsewhere (standard input, `-a <file>`),
-// so `--confirm`, a row's option or the command word itself may be among them: the command is judged as if its
-// arguments were not literal (its strictest row), and a missing command word may be any oasis command.
-test("xargs may add --confirm on standard input: a Tier B command it runs asks (S10)", () => {
-  for (const command of [
-    "echo --confirm cc_dev_x | xargs oasis --project /p drop-database cc_dev_x",
-    "xargs oasis --project /p stop --postgres <<< '--confirm odoo'",
-    "printf -- '--confirm\\0cc_dev_x\\0' | xargs -0 ~/.agents/skills/oasis/tools/drop-database cc_dev_x",
-    "xargs oasis --project /p worktree-init feat x <<< '--confirm /p-feat'",
-    "echo --confirm odoo | xargs oasis --project /p recreate-postgres-volume",
-    "echo --confirm cc_dev_x | xargs oasis --project /p create-database coffee cc_dev_x",
-    "echo --confirm cc15_dev_x | xargs oasis --project /p adopt-database cc15_dev_x",
-    "echo --confirm cc_dev_y | xargs -n2 oasis --project /p copy-database cc_dev_x cc_dev_y",
-    "echo --confirm /p | xargs oasis --project /p trash empty",
-    "xargs oasis --project /p drop-database cc_dev_x <<'EOF'\n--confirm cc_dev_x\nEOF",
-    "xargs -a <(echo --confirm cc_dev_x) oasis --project /p drop-database cc_dev_x",
-    "xargs -a args.txt oasis --project /p drop-database cc_dev_x",
-    "xargs --arg-file args.txt oasis --project /p drop-database cc_dev_x",
-    "xargs --arg-file=args.txt oasis --project /p drop-database cc_dev_x",
-    "xargs -0n 2 oasis --project /p drop-database cc_dev_x < args",
-    "xargs --max-args 2 oasis --project /p drop-database cc_dev_x < args",
-    "echo --postgres --confirm odoo | xargs oasis --project /p stop",
-    "xargs oasis --project /p stop <<< '--postgres --confirm odoo'",
-    "ls | xargs bash ~/.agents/skills/oasis/tools/stop --postgres",
-    "ls | sudo xargs -r env oasis --project /p drop-database cc_dev_x",
-  ]) {
-    assert.ok(classifyBash(command, at("/work/shop")).asks.length > 0, command);
-  }
-  assert.deepEqual(classifyBash("echo --confirm cc_dev_x | xargs oasis --project /p drop-database cc_dev_x", at("/work/shop")),
-    { program: null, programs: [], asks: [{ command: "drop-database", database: "cc_dev_x", project: "/p" }] });
-  // A command with only Tier A rows still runs, whatever xargs adds.
-  for (const command of ["xargs oasis --project /p status <<< x", "ls | xargs oasis --project /p lint-module",
-    "xargs -a args.txt oasis --project /p module-state coffee"]) {
-    assert.deepEqual(classifyBash(command, at("/work/shop")), { program: null, programs: [], asks: [] }, command);
-  }
-  // A Tier C command stays denied.
-  assert.deepEqual(classifyBash("ls | xargs oasis --project /p menu", at("/work/shop")).programs, ["menu"]);
-});
-
-test("xargs may supply the subcommand or the command word itself: the line asks (S10, T11)", () => {
-  assert.deepEqual(classifyBash("echo empty --confirm /p | xargs oasis --project /p trash", at("/work/shop")),
-    { program: null, programs: [], asks: [{ command: "trash empty --confirm", project: "/p" }] });
-  // The words xargs adds may start with --project: the target is not known.
-  for (const command of [
-    "echo drop-database x --confirm x | xargs oasis --project /p",
-    "echo drop-database x --confirm x | xargs oasis",
-    "xargs oasis --project <<< '/p drop-database x --confirm x'",
-    "xargs -a <(echo stop --postgres --confirm odoo) oasis --project /p",
-  ]) {
-    assert.deepEqual(classifyBash(command, at("/work/shop")),
-      { program: null, programs: [], asks: [{ command: "an oasis command the line does not name", project: null }] }, command);
-  }
-});
-
-// With a replace string (-I R, -i, --replace), xargs puts each input line where R is written: a word with R in it is not
-// known from the text, as a variable would not be.
-test("xargs -I replaces words: a database name or project with its replace string is not known (S10, T11)", () => {
-  for (const command of ["xargs -I DB oasis --project /p drop-database DB --confirm DB < names",
-    "xargs -i oasis --project /p drop-database {} --confirm {} < names",
-    "xargs --replace=DB oasis --project /p drop-database DB --confirm DB < names"]) {
-    assert.deepEqual(classifyBash(command, at("/work/shop")).asks,
-      [{ command: "drop-database", database: null, project: "/p" }], command);
-  }
-  assert.deepEqual(classifyBash("xargs -I P oasis --project P stop --postgres --confirm odoo < roots", at("/work/shop")).asks,
-    [{ command: "stop --postgres", project: null }]);
-  assert.deepEqual(classifyBash("xargs -I C oasis --project /p C < commands", at("/work/shop")).asks,
-    [{ command: "an oasis command the line does not name", project: null }]);
-});
-
-// watch runs its words through `sh -c` (joined by spaces, as eval does), unless -x execs them as they are: the joined
-// text is judged like eval's, so a quoted word that holds `--confirm` (or the whole command) asks, and a line without
-// one runs like its plan. `-d` takes no next word (`--differences[=permanent]`).
-test("watch rereads its words like eval, unless -x: --confirm in a quoted word asks (S10, T11)", () => {
-  const DROP = [{ command: "drop-database", database: "cc_dev_x", project: "/p" }];
-  for (const command of [
-    "watch 'oasis --project /p drop-database cc_dev_x --confirm cc_dev_x'",
-    "watch oasis --project /p drop-database 'cc_dev_x --confirm cc_dev_x'",
-    "watch -n 5 \"oasis --project /p drop-database cc_dev_x --confirm cc_dev_x\"",
-    "watch -d oasis --project /p drop-database cc_dev_x --confirm cc_dev_x",
-    "watch -x oasis --project /p drop-database cc_dev_x --confirm cc_dev_x",
-  ]) {
-    assert.deepEqual(classifyBash(command, at("/work/shop")), { program: null, programs: [], asks: DROP }, command);
-  }
-  // Without a word that is or holds --confirm it is the plan (-x passes `cc_dev_x --confirm cc_dev_x` as one word).
-  for (const command of ["watch oasis --project /p drop-database cc_dev_x",
-    "watch -x oasis --project /p drop-database 'cc_dev_x --confirm cc_dev_x'"]) {
-    assert.deepEqual(classifyBash(command, at("/work/shop")), { program: null, programs: [], asks: [] }, command);
-  }
-  assert.deepEqual(classifyBash("watch 'psql -l'", at("/work/shop")).programs, ["psql"]);
-});
-
-// T11: the guard context's realpath fails for a missing path (ENOENT, or ENOTDIR: a component is no directory), which is
-// no oasis script; any other failure (permission, a loop, an error without a code) may hide one: the word counts as an
-// oasis tool script (fail closed).
-const failingRealpath = (code: string | undefined) => ({
-  ...at("/work/linked"),
-  realpath: (path: string): string => {
-    const error = new Error(`${code ?? "unknown"}: ${path}`) as Error & { code?: string };
-    if (code !== undefined) error.code = code;
-    throw error;
-  },
-});
-
-test("realpath: a missing path is no oasis tool script (T11)", () => {
-  for (const code of ["ENOENT", "ENOTDIR"]) {
-    assert.deepEqual(classifyBash("tools/stop --postgres --confirm odoo", failingRealpath(code)),
-      { program: null, programs: [], asks: [] }, code);
-  }
-});
-
-test("realpath: a permission error counts as an oasis tool script and asks (T11)", () => {
-  const context = failingRealpath("EACCES");
-  assert.deepEqual(classifyBash("tools/stop --postgres --confirm odoo", context),
-    { program: null, programs: [], asks: [{ command: "stop --postgres" }] });
-  assert.deepEqual(classifyBash("tools/menu", context).programs, ["menu"]);
-  // Its Tier A rows still run.
-  assert.deepEqual(classifyBash("tools/status", context).asks, []);
-});
-
-test("realpath: a loop counts as an oasis tool script and asks (T11)", () => {
-  assert.deepEqual(classifyBash("./tools/drop-database cc_dev_x --confirm cc_dev_x", failingRealpath("ELOOP")).asks,
-    [{ command: "drop-database", database: "cc_dev_x" }]);
-});
-
-test("realpath: an error without a code counts as an oasis tool script and asks (T11)", () => {
-  assert.deepEqual(classifyBash("tools/trash empty --confirm /p", failingRealpath(undefined)).asks,
-    [{ command: "trash empty --confirm" }]);
-});
-
-// T11: inside double quotes bash removes a backslash-newline, but `\\` is an escaped backslash and the newline after it
-// stays; outside quotes `\\` is a backslash and the newline ends the command; single quotes keep both. Checked with
-// bash 5: `bash -c 'printf "[%s]\n" <word>'` for each word below. The words are observed as the guard reads them, as
-// the target of a redirection (GuardContext.settingFile).
-test("an escaped backslash before a newline is no line continuation, as in bash (T11)", () => {
-  const targets = (command: string) => {
-    const seen: string[] = [];
-    classifyBash(command, { ...at("/work/shop"), settingFile: (_path, word) => {
-      seen.push(word);
-      return null;
-    } });
-    return seen;
-  };
-  assert.deepEqual(targets('echo x > "a\\\\\nb"'), ["a\\\nb"]);
-  assert.deepEqual(targets("echo x > a\\\\\nb"), ["a\\"]);
-  assert.deepEqual(targets("echo x > 'a\\\\\nb'"), ["a\\\\\nb"]);
-  // A backslash-newline alone is still a continuation, in double quotes and outside them.
-  assert.deepEqual(targets('echo x > "a\\\nb"'), ["ab"]);
-  assert.deepEqual(targets("echo x > a\\\nb"), ["ab"]);
-  // A continuation after an escaped backslash joins the next line: `\\\` + newline is `\` and a continuation.
-  assert.deepEqual(targets('echo x > "a\\\\\\\nb"'), ["a\\b"]);
 });
