@@ -1699,6 +1699,44 @@ test("xargs -I replaces words: a database name or project with its replace strin
     [{ command: "an oasis command the line does not name", project: null }]);
 });
 
+// T8: a `)` that bash quotes or escapes inside `<(...)`, `>(...)` or `$(...)` does not end its body; a body that does not
+// close keeps the rest of the line as commands (fail closed).
+test("a quoted or escaped parenthesis does not end a substitution: the command after it asks (S10, T8)", () => {
+  const DROP = "oasis --project /p drop-database x --confirm x";
+  for (const command of [
+    `cat <(grep ')' f); ${DROP}`, `cat <(echo ")") && ${DROP}`, `cat <(echo 'a)b' "("); ${DROP}`,
+    `cat <(echo \\)); ${DROP}`, `cat <(echo $(echo ")" '(')); ${DROP}`, `tee >(grep ")") < f; ${DROP}`,
+    `echo $(echo ")"); ${DROP}`, `echo "$(echo ")")"; ${DROP}`, `cat <(echo x; ${DROP}`, `cat <(${DROP})`,
+  ]) {
+    assert.deepEqual(classifyBash(command, at("/work/shop")).asks,
+      [{ command: "drop-database", database: "x", project: "/p" }], command);
+  }
+  for (const command of ["cat <(ls)", "diff <(oasis --project /p policy --json) x"]) {
+    assert.deepEqual(classifyBash(command, at("/work/shop")).asks, [], command);
+  }
+});
+
+// T8: xargs replaces its replace string in the command word too: a command word the input could make the entry point
+// (`-I o oasis`, `-i {}`) is classified as it, with its other words replaced, and asks when that gives no row.
+test("xargs: a command word with the replace string still asks for its Tier B command (S10, T8)", () => {
+  for (const command of [
+    "echo o | xargs -I o oasis --project /p drop-database x --confirm x",
+    "echo a | xargs -I a oasis --project /p drop-database x --confirm x",
+    "xargs -I d oasis --project /p drop-database x --confirm x < f",
+    "xargs --replace=o oasis --project /p drop-database x --confirm x < f",
+  ]) {
+    assert.deepEqual(classifyBash(command, at("/work/shop")).asks,
+      [{ command: "an oasis command the line does not name", project: null }], command);
+  }
+  assert.deepEqual(classifyBash("echo oasis | xargs -i {} --project /p drop-database x --confirm x", at("/work/shop")).asks,
+    [{ command: "drop-database", database: "x", project: "/p" }]);
+  assert.deepEqual(classifyBash("xargs -I s oasis menu", at("/work/shop")).programs, ["menu"]);
+  assert.deepEqual(classifyBash("xargs -I{} oasis --project /p drop-database {} --confirm {}", at("/work/shop")).asks,
+    [{ command: "drop-database", database: null, project: "/p" }]);
+  assert.deepEqual(classifyBash("echo x | xargs -I{} grep {} file", at("/work/shop")),
+    { program: null, programs: [], asks: [] });
+});
+
 // watch runs its words through `sh -c` (joined by spaces, as eval does), unless -x execs them as they are: the joined
 // text is judged like eval's, so a quoted word that holds `--confirm` (or the whole command) asks, and a line without
 // one runs like its plan. `-d` takes no next word (`--differences[=permanent]`).

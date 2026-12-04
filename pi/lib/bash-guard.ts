@@ -393,26 +393,12 @@ function substitutions(command: string, quotes = true): { outer: string; inner: 
     ) {
       // v0.25.0 T11: a process substitution, `<(...)` or `>(...)`, runs its body as `$(...)` does, and bash passes a
       // path in its place (`/dev/fd/63`): a word of the command it is in (`xargs -a <(...) oasis ...` is xargs's).
-      let depth = 1;
-      let j = i + 2;
-      for (; j < command.length && depth; j++) {
-        if (command[j] === "(") depth++;
-        else if (command[j] === ")") depth--;
-      }
-      inner.push(command.slice(i + 2, j - 1));
+      i = pullBody(command, i + 2, inner);
       outer += " _ ";
       processes = true;
-      i = j - 1;
     } else if (c === "$" && command[i + 1] === "(") {
-      let depth = 1;
-      let j = i + 2;
-      for (; j < command.length && depth; j++) {
-        if (command[j] === "(") depth++;
-        else if (command[j] === ")") depth--;
-      }
-      inner.push(command.slice(i + 2, j - 1));
+      i = pullBody(command, i + 2, inner);
       outer += " _ ";
-      i = j - 1;
     } else if (c === "`") {
       const end = command.indexOf("`", i + 1);
       const stop = end < 0 ? command.length : end;
@@ -424,6 +410,42 @@ function substitutions(command: string, quotes = true): { outer: string; inner: 
     }
   }
   return { outer, inner, processes };
+}
+
+/**
+ * T8: pull the body of a `$(`, `<(` or `>(` that starts at `from` into `inner` and return the index of its `)`. A body
+ * that does not close keeps the rest of the text (fail closed: its commands are still classified).
+ */
+function pullBody(text: string, from: number, inner: string[]): number {
+  const end = closingParenthesis(text, from);
+  inner.push(text.slice(from, end < 0 ? text.length : end));
+  return end < 0 ? text.length : end;
+}
+
+/**
+ * T8: the index of the `)` that closes a body starting at `from`, read as bash reads it (single and double quotes,
+ * `$'...'`, backslash escapes, comments, nested parentheses and `$(...)`), or -1 when the text does not close it.
+ */
+function closingParenthesis(text: string, from: number): number {
+  let depth = 1;
+  let escapedAt = -1;
+  for (let i = from; i < text.length; i++) {
+    const c = text[i];
+    if (c === "\\") escapedAt = ++i;
+    else if (c === "$" && text[i + 1] === "'") {
+      for (i += 2; i < text.length && text[i] !== "'"; i++) if (text[i] === "\\") i++;
+    } else if (c === "'") i = text.indexOf("'", i + 1);
+    else if (c === '"') {
+      for (i++; i >= 0 && i < text.length && text[i] !== '"'; i++) {
+        if (text[i] === "\\") i++;
+        else if (text[i] === "$" && text[i + 1] === "(") i = closingParenthesis(text, i + 2) - 1;
+      }
+    } else if (c === "#" && startsComment(text, i, escapedAt)) i = text.indexOf("\n", i);
+    else if (c === "(") depth++;
+    else if (c === ")" && --depth === 0) return i;
+    if (i < 0 || i >= text.length) return -1;
+  }
+  return -1;
 }
 
 interface Heredoc {
@@ -1125,6 +1147,8 @@ function classifySegment(segmentWords: string[], start?: Where, raws?: string[])
   let written = raws;
   // v0.25.0 T11: xargs runs the command with words it reads elsewhere (see toolFinding `added`).
   let added = false;
+  // T8: the command word holds xargs's replace string and may be the entry point (see the xargs branch).
+  let entry = false;
   let i = 0;
   for (;;) {
     while (i < words.length && (ASSIGNMENT.test(words[i]) || KEYWORDS.has(words[i]))) i++;
@@ -1159,7 +1183,13 @@ function classifySegment(segmentWords: string[], start?: Where, raws?: string[])
         added = true;
         const replace = replaceString(getoptOptions(words, i, XARGS).options);
         if (replace !== null) {
-          words = [...words.slice(0, next), ...words.slice(next).map((word) => word.split(replace).join(REPLACED))];
+          // T8: it replaces it in the command word too: a name the input could make the entry point's (`-I o oasis`,
+          // `-I{} {}`, what stays after the last replace string ends it) runs as the entry point, never as no command.
+          // The words after it are not known either (`-I o` makes `--project` `--pr${xargs}ject`): such a line that gives
+          // no row asks as an oasis command the line does not name.
+          const name = basename(words[next] ?? "");
+          entry = name.includes(replace) && [...ENTRY_POINTS].some((point) => point.endsWith(name.split(replace).pop()!));
+          words = [...words.slice(0, next), ...words.slice(next).map((word, k) => k === 0 && entry ? "oasis" : word.split(replace).join(REPLACED))];
         }
       }
       i = next;
@@ -1168,6 +1198,7 @@ function classifySegment(segmentWords: string[], start?: Where, raws?: string[])
     if (BLOCKED.has(name)) return [{ program: name }];
     const found = toolFinding(words, i, where, written, added);
     if (found.length) return found;
+    if (entry) return [{ ask: { command: UNNAMED_COMMAND, project: null } }];
     if (/^python[\d.]*$/.test(name)) {
       const target = skipOptions(words, i + 1, PYTHON_VALUE_OPTIONS);
       if (words.slice(i + 1, target).some((w) => w === "-c" || w === "-m")) return [];
