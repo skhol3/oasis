@@ -54,9 +54,9 @@ test("blockReason names the program and redirects to the guarded commands", () =
 });
 
 test("blockReason of another Tier C operation names its reason; one the table does not list gets a generic refusal", () => {
+  // v0.25.0 S10: type a password left the table, so it gets the generic refusal like any unlisted operation.
   assert.equal(blockReason("type a password", "/work/coffee"),
-    "type a password is Tier C in the oasis policy (only the user does it): only when the person wants their own; " +
-    "no oasis workflow needs one.");
+    "type a password is not in the oasis policy table (oasis policy --json); only the user runs it.");
   assert.equal(blockReason("no-such-operation", "/work/coffee"),
     "no-such-operation is not in the oasis policy table (oasis policy --json); only the user runs it.");
 });
