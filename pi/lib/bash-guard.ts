@@ -233,8 +233,22 @@ function replaceString(options: [string, string][]): string | null {
   }
   return found === "" ? null : found;
 }
-// What a word xargs replaces holds instead of its replace string: an expansion, so the word is not literal.
+// What a word xargs replaces holds instead of its replace string: an expansion, so the word is not literal. xargs puts
+// the same input in each place, and the word stays one argument (see replacedCommands).
 const REPLACED = "${xargs}";
+
+/**
+ * T8: the oasis commands a word xargs replaces (REPLACED) may be: those its literal parts fit with the same text in each
+ * place of its replace string (`${xargs}tatu${xargs}` only `status`); null when it has another expansion.
+ */
+function replacedCommands(word: string): string[] | null {
+  const parts = word.split(REPLACED);
+  if (parts.some((part) => NOT_LITERAL.test(part) || SUBSTITUTED.test(part))) return null;
+  const source = parts.map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+    .reduce((text, part, k) => (k === 0 ? part : `${text}${k === 1 ? "(.*)" : "\\1"}${part}`), "");
+  const pattern = new RegExp(`^${source}$`);
+  return [...COMMANDS].filter((command) => pattern.test(command));
+}
 
 // The wrapper options that run the command in another directory (`env -C <dir>`, `sudo -D <dir>`).
 const CHANGE_DIRECTORY_OPTIONS: Record<string, { short: string; long: string }> = {
@@ -626,15 +640,24 @@ function parseSegments(command: string): Segment[] {
   const operatorSoFar = () => plain === word.length && OPERATOR_PREFIX.test(word);
   for (let i = 0; i < command.length; i++) {
     const c = command[i];
-    if (c === "'" || c === '"') {
+    if (c === "'") {
       const end = command.indexOf(c, i + 1);
       const stop = end < 0 ? command.length : end;
-      // v0.25.0 S10: bash removes a backslash-newline inside double quotes too (single quotes keep it); T11: an
-      // escaped backslash (`\\`) is one backslash, and a newline after it stays. Other escapes stay as written.
-      const text = command.slice(i + 1, stop);
-      add(c === '"' ? text.replace(/\\([\s\S])/g, (pair, next) => (next === "\n" ? "" : next === "\\" ? "\\" : pair)) : text,
-        true, command.slice(i, stop + 1));
+      add(command.slice(i + 1, stop), true, command.slice(i, stop + 1));
       i = stop;
+    } else if (c === '"') {
+      // Inside double quotes a backslash escapes `"`, `\`, `$`, a backtick and a newline, as in bash (T8: an escaped
+      // quote does not end the string); before any other character it stays. v0.25.0 S10: a backslash-newline is
+      // removed; T11: after an escaped backslash a newline stays.
+      let text = "";
+      let j = i + 1;
+      for (; j < command.length && command[j] !== '"'; j++) {
+        if (command[j] === "\\" && j + 1 < command.length && '"\\$`\n'.includes(command[j + 1])) {
+          if (command[++j] !== "\n") text += command[j];
+        } else text += command[j];
+      }
+      add(text, true, command.slice(i, j + 1));
+      i = j;
     } else if (c === "\\" && command[i + 1] === "\n") {
       // v0.25.0 S10: a line continuation: bash removes it, so the words around it are one line (and one word when it
       // splits one).
@@ -947,7 +970,9 @@ export const UNNAMED_COMMAND = "an oasis command the line does not name";
  * without a command word, the command itself, `--project` included): its arguments are not literal, help is no longer
  * the only argument, and an entry point without a command word may run any oasis command.
  * A command word that is not literal may expand to `--project <dir> ...` too, which the entry point reads before the
- * command (argparse keeps the last one): its ask names no project the text tells (project null, T11).
+ * command (argparse keeps the last one): its ask names no project the text tells (project null, T11). A command word
+ * xargs replaces (T8) is one argument: it is the one command its literal parts fit, no command when none fits (as a
+ * literal word no command has), and may be any when several do (replacedCommands).
  */
 function toolFinding(words: string[], index: number, where?: Where, raws?: string[], added = false): Finding[] {
   let tool: string | null | undefined;
@@ -958,11 +983,15 @@ function toolFinding(words: string[], index: number, where?: Where, raws?: strin
   // or a word that is not literal or not a command of the table. Then the strictest row of any
   // command word on the line applies (`oasis --x y worktree-init f b` asks), none without one.
   let undetermined = false;
+  // The commands a command word xargs replaces may be (replacedCommands), null for any other word.
+  let fits: string[] | null = null;
   if (ENTRY_POINTS.has(basename(words[index]))) {
     const { command, unknown } = entryPointOptions(words, index);
     tool = words[command];
     args = words.slice(command + 1);
     written = raws?.slice(command + 1);
+    fits = tool?.includes(REPLACED) ? replacedCommands(tool) : null;
+    if (fits?.length === 1) tool = fits[0];
     undetermined = tool !== undefined && (unknown || NOT_LITERAL.test(tool) || tool === "_" || !COMMANDS.has(tool));
     if (tool === undefined && added) return [{ ask: { command: UNNAMED_COMMAND, project: null } }];
   } else {
@@ -982,7 +1011,8 @@ function toolFinding(words: string[], index: number, where?: Where, raws?: strin
     ? strictestPresent(words.slice(index + 1).filter((word) => !REDIRECTION.test(word)))
     : operationOf(tool, rest, literal);
   // v0.25.0 S10: a command word that is not literal may be any command: it asks unless a stricter row decided.
-  const unnamed = undetermined && (NOT_LITERAL.test(tool) || SUBSTITUTED.test(tool) || tool === "_");
+  const unnamed = undetermined && (fits === null || fits.length > 1) &&
+    (NOT_LITERAL.test(tool) || SUBSTITUTED.test(tool) || tool === "_");
   if (unnamed && (entry === null || entry.tier === "A")) return [{ ask: { command: UNNAMED_COMMAND, project: null } }];
   // v0.24.0 S8 F4: a Tier A form (`create-database --plan`) with quoted variables the command cannot read as options
   // runs when both its words and the selectors its parser reads (quietSelectors) give a Tier A row; any other reading
@@ -1137,19 +1167,42 @@ function wrapperDirectory(words: string[], index: number, next: number, where: W
 }
 
 /**
+ * T8: what two readings of one command run, the stricter of each: every deny of either, every ask of either, and an ask
+ * both give for the same command at the same place once, with what they disagree on (its database, its project) not
+ * known (null).
+ */
+function bothReadings(first: Finding[], second: Finding[]): Finding[] {
+  const same = (one: Finding, other: Finding) => "program" in one
+    ? "program" in other && one.program === other.program
+    : "ask" in other && one.ask.command === other.ask.command;
+  if (first.length === second.length && first.every((found, k) => same(found, second[k]))) {
+    return first.map((found, k) => {
+      if (!("ask" in found)) return found;
+      const one = found.ask as Record<string, unknown>;
+      const other = (second[k] as { ask: AskAction }).ask as Record<string, unknown>;
+      const ask: Record<string, unknown> = { ...one };
+      for (const key of new Set([...Object.keys(one), ...Object.keys(other)])) if (one[key] !== other[key]) ask[key] = null;
+      return { ask: ask as AskAction };
+    });
+  }
+  const merged = [...first];
+  for (const found of second) {
+    if (!merged.some((known) => JSON.stringify(known) === JSON.stringify(found))) merged.push(found);
+  }
+  return merged;
+}
+
+/**
  * What one simple command runs: at most one finding, or the findings of a command it runs (eval, sh -c). `raws`: its
  * words as written, when bash passes them as written (see quietSelectors); text bash reads again (eval, sh -c, watch,
- * xargs, find -exec) goes without them.
+ * xargs, find -exec) goes without them. `added` and `from`: the command at words[from] runs under xargs (see the xargs
+ * branch).
  */
-function classifySegment(segmentWords: string[], start?: Where, raws?: string[]): Finding[] {
-  let words = segmentWords;
+function classifySegment(words: string[], start?: Where, raws?: string[], added = false, from = 0): Finding[] {
   let where = start;
   let written = raws;
-  // v0.25.0 T11: xargs runs the command with words it reads elsewhere (see toolFinding `added`).
-  let added = false;
-  // T8: the command word holds xargs's replace string and may be the entry point (see the xargs branch).
-  let entry = false;
-  let i = 0;
+  // `added` (v0.25.0 T11): xargs runs the command with words it reads elsewhere (see toolFinding `added`).
+  let i = from;
   for (;;) {
     while (i < words.length && (ASSIGNMENT.test(words[i]) || KEYWORDS.has(words[i]))) i++;
     if (i >= words.length) return [];
@@ -1182,14 +1235,14 @@ function classifySegment(segmentWords: string[], start?: Where, raws?: string[])
         // where its replace string is written: such a word is not known from the text.
         added = true;
         const replace = replaceString(getoptOptions(words, i, XARGS).options);
-        if (replace !== null) {
-          // T8: it replaces it in the command word too: a name the input could make the entry point's (`-I o oasis`,
-          // `-I{} {}`, what stays after the last replace string ends it) runs as the entry point, never as no command.
-          // The words after it are not known either (`-I o` makes `--project` `--pr${xargs}ject`): such a line that gives
-          // no row asks as an oasis command the line does not name.
-          const name = basename(words[next] ?? "");
-          entry = name.includes(replace) && [...ENTRY_POINTS].some((point) => point.endsWith(name.split(replace).pop()!));
-          words = [...words.slice(0, next), ...words.slice(next).map((word, k) => k === 0 && entry ? "oasis" : word.split(replace).join(REPLACED))];
+        if (replace !== null && next < words.length) {
+          // T8: it never replaces in its command word (GNU xargs runs `-I{} {}` as a program `{}`), and an input line
+          // may equal the replace string, which runs the line as written: the command is judged as written and with
+          // each later word that holds the replace string not known (`-I o` makes `--project` `--pr${xargs}ject`),
+          // the stricter of each (bothReadings).
+          const replaced = words.map((word, k) => (k > next ? word.split(replace).join(REPLACED) : word));
+          return bothReadings(classifySegment(words, where, undefined, true, next),
+            classifySegment(replaced, where, undefined, true, next));
         }
       }
       i = next;
@@ -1198,7 +1251,6 @@ function classifySegment(segmentWords: string[], start?: Where, raws?: string[])
     if (BLOCKED.has(name)) return [{ program: name }];
     const found = toolFinding(words, i, where, written, added);
     if (found.length) return found;
-    if (entry) return [{ ask: { command: UNNAMED_COMMAND, project: null } }];
     if (/^python[\d.]*$/.test(name)) {
       const target = skipOptions(words, i + 1, PYTHON_VALUE_OPTIONS);
       if (words.slice(i + 1, target).some((w) => w === "-c" || w === "-m")) return [];

@@ -1515,6 +1515,16 @@ test("a Tier B command xargs runs asks through the gate: xargs may add its --con
   assert.deepEqual(run.entries, [{ label: "Agent command approved", command, note: "typed shop_dev_old", output: "" }]);
 });
 
+test("a Tier B command under xargs with a replace string in its command word asks once (T8)", async () => {
+  // xargs never replaces in its command word, and its input may equal the replace string: the line as written runs.
+  const command = "echo x | xargs -ioa oasis --project /work/shop stop --postgres --confirm shop";
+  const run = harness({ answers: ["yes"] });
+  assert.equal(await run.gate(command), undefined);
+  assert.equal(run.prompts.length, 1);
+  assert.match(run.prompts[0].title, /Type yes to allow stop --postgres\./);
+  assert.deepEqual(run.entries, [{ label: "Agent command approved", command, note: "typed yes", output: "" }]);
+});
+
 test("OASIS_SCRATCH_ALLOW=1 still asks for a line with a process substitution that changes directory (T11)", async () => {
   // A process substitution is now pulled out like $(...); the line still counts as one the guard may not follow.
   const command = `cd ${SCRATCH_A} && cat <(ls) && oasis stop --postgres --confirm shop`;
