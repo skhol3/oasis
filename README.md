@@ -103,7 +103,8 @@ checkout, database or install; passing them does not authorize an operation on a
 
 Agent tools (`oasis_test_module`, `oasis_update_module`, `oasis_model_info`, ...) with validated
 parameters and compact output, prompt context, the `/oasis` command and a bash guard that keeps
-the agent away from direct `odoo-bin`, `dropdb`, `psql` and asks the user before Tier B commands.
+the agent away from direct `odoo-bin`, `dropdb`, `psql` and, when `[tooling].agent_destructive` is `ask` (the
+default), asks the user before Tier B commands.
 [Docs →](docs/gentle-shell-layer.md)
 
 ### Agent contract

@@ -84,6 +84,20 @@ an abbreviation of it (`--conf`, `--c`), `--confirm=<value>`, or a word that is 
 `create-database` (`dev_users.py`, `dev_users_runtime.py`) still ask whatever their arguments. A row added to the
 table asks in every form until its tool is proven the same way (`PLAN_WITHOUT_CONFIRM` in `pi/lib/policy.ts`).
 
+A command `xargs` runs gets more words than the line shows: the ones xargs reads from standard input or a file (`-a`,
+`--arg-file`), after the command's own, or in place of its replace string (`-I R`, `-i`, `--replace`). So its
+arguments count as not literal: its strictest row applies, a Tier B command asks with or without `--confirm` on the
+line (`echo --confirm cc_dev_x | xargs oasis --project /p drop-database cc_dev_x`, `xargs oasis --project /p stop <<<
+'--postgres --confirm odoo'`, `xargs -a <(...) oasis ...`), and a command with only Tier A rows runs (`xargs oasis
+--project /p status <<< x`). An entry point without a command word under xargs (`... | xargs oasis --project /p`) may
+run any oasis command: it asks as `an oasis command the line does not name`. A word with the replace string in it is
+not known, like a variable: `xargs -I DB oasis --project /p drop-database DB --confirm DB` is refused (the user could
+not confirm the name). `watch` joins its command's words for `sh -c`, which reads them again: the guard judges the
+joined text, as for `eval`, so `watch oasis --project /p drop-database 'cc_dev_x --confirm cc_dev_x'` and `watch
+'oasis ... --confirm ...'` ask and `watch oasis --project /p drop-database cc_dev_x` runs; with `-x` (`--exec`) watch
+runs the words as they are, and so does the guard. xargs's and watch's own options are read as their getopt reads
+them (`-0n 2`, `--arg-file=f`, `--arg f`; watch's `-d` takes no next word).
+
 A brace expansion is not literal either (v0.24.0): bash expands an unquoted `{a,b}`, `{1..3}` or `x{,}` into several
 words, so `oasis trash empty {--confirm,/p}` and `oasis trash empty{,} --confirm /p` (both run `trash empty
 --confirm /p`) and `oasis stop {--postgres,}` ask. Only a `{` that is a word of its own (followed by a
@@ -120,9 +134,9 @@ The policy rows differ only by options, so such a word cannot select another row
 know is a usage error); `create-database` refuses `--plan` anywhere else, and with `--dry-run` it never creates one;
 `worktree-init --dry-run` changes nothing whatever comes with it; `prune-test-databases` and `stop` refuse a word that
 is not one of their options; `trash` reads `restore` and `empty` only as its first argument, and `trash empty` drops nothing
-without `--confirm`. Lines whose words bash reads again keep the strictest row: `eval`, a shell's `-c`, a heredoc a shell
-reads (an unquoted heredoc expands its variables into code), `watch` (it runs its words through `sh -c`) and `xargs`
-(it adds its input as arguments). A loop is no exception: its body is judged as any command, so
+without `--confirm`. Lines whose words are read again or get more words keep the strictest row: `eval`, a shell's
+`-c`, a heredoc a shell reads (an unquoted heredoc expands its variables into code), `watch` (it joins its words for
+`sh -c`) and `xargs` (it adds words it reads elsewhere; see [Without --confirm](#without---confirm)). A loop is no exception: its body is judged as any command, so
 `for x in lib libdemo; do oasis --project /p create-database --plan --answers "$f" library
 "openalliance_odoo_dev_$x"; done` runs, while the same loop with `$f` unquoted, or `create-database library
 "cc_dev_$x"` without `--dry-run` in it, asks.
@@ -130,7 +144,8 @@ reads (an unquoted heredoc expands its variables into code), `watch` (it runs it
 A line continuation is no word either (v0.25.0): bash removes a backslash at the end of a line, outside single
 quotes, and joins the lines, so the guard does too. `oasis --project /p \` followed by `stop --postgres --confirm
 odoo` on the next line asks like the joined line; before, the continuation hid the command word or the option and
-such a line ran.
+such a line ran. An escaped backslash before a line end (`\\`) is a backslash, not a continuation, outside quotes and
+inside double quotes, as in bash.
 
 A redirection is not an argument (v0.22.2): the guard judges a command by the words bash passes it, as bash
 splits them, without its redirections and their targets: `>`, `>>`, `2>`, `&>`, `&>>`, `>|`, `2>&1`, `>&2`, `<`,
@@ -157,15 +172,18 @@ command word on the line applies: `oasis --x y worktree-init feat feature/x` and
 worktree-init feat feature/x` ask, `oasis --x y menu` is blocked. A command word that is not literal (`C=trash;
 oasis --project /p $C empty --confirm /p`, `oasis "$C"`, `oasis $(pick)`) may be any oasis command (v0.25.0): the
 line asks, as `an oasis command the line does not name`, unless a literal command word on it gives a stricter row
-(`oasis $X menu` is blocked); before, `oasis $CMD` ran.
+(`oasis $X menu` is blocked); before, `oasis $CMD` ran. Such a word may also expand to `--project <dir>`, which the
+entry point reads before its command, so the line's project is not known from the text: it counts as a target that
+is not literal (see [The setting](#the-setting)), so `allow` and `OASIS_SCRATCH_ALLOW` do not skip its dialog.
 
 The ask commands are recognized through `oasis` (also as `python3 -B <path>/oasis`,
-behind `sudo`, `env`, `timeout` and the other wrappers, inside `bash -c`, `eval` or `$(...)`) and
+behind `sudo`, `env`, `timeout` and the other wrappers, inside `bash -c`, `eval`, `$(...)` or `<(...)`) and
 through oasis's own tool scripts (`tools/drop-database`, `tools/stop`, `tools/prune-test-databases`, ...),
 recognized like the menu's scripts (see [Action menu](action-menu.md)): the installed bundle's from anywhere, an
 oasis checkout's when the path resolves to it. A relative path (`tools/stop`) is resolved against the directory the
 command runs in: the session's, or a literal `cd` before it; since v0.25.0 the guard also follows links with the real
-path of that file, so a project's `tools` linked to the installed bundle's counts as the bundle's. `tools/stop` or `tools/prune-test-databases` of another project is
+path of that file, so a project's `tools` linked to the installed bundle's counts as the bundle's; a path whose real
+path cannot be read for another reason than not existing (no permission, a loop of links) counts as oasis's too. `tools/stop` or `tools/prune-test-databases` of another project is
 not oasis's and runs. `worktree-init`'s scripts (`tools/worktree-init`, `worktree_init.py`) count in any
 directory. The
 Python scripts of `create-database` (`dev_users.py`, `dev_users_runtime.py`, v0.20.0), which create the
@@ -231,7 +249,7 @@ agent_destructive = 'ask'    # default: the dialog; 'deny' blocks them; 'allow' 
   `allow`), so `oasis --project <other> drop-database <name> --confirm <name>` from an `allow` project still asks
   or is denied when the other project says so; a refusal by the target names it (`... = "deny" in
   the configuration of <root>`). A session outside an Odoo project, a configuration that cannot be read,
-  and a target that is not literal (`--project "$DIR"`), not an Odoo project, unreadable, or set
+  and a target that is not literal (`--project "$DIR"`, or a command word that is not, `oasis "$C"`), not an Odoo project, unreadable, or set
   elsewhere on the line (`export OASIS_PROJECT_ROOT=...; <tool>`) count as `ask` (for projects under the temporary
   directory, see [Scratch projects](#scratch-projects)).
 - An entry point without `--project` targets the directory it runs in, as the command line tells
@@ -375,7 +393,12 @@ before: `stop --postgres` asks only with its new `--confirm <compose project>`; 
 (`oasis $CMD`, `oasis "$C" empty --confirm /p`) asks, where before it ran; and a word that may complete a subcommand
 (`trash e"$x" --confirm /p`) asks, where before it ran as `trash`. A line continuation is joined as bash joins it (an
 `oasis ... \` line ran before), and a tool script reached through a link into the installed bundle counts as the
-bundle's.
+bundle's. A command `xargs` runs is judged as if xargs added `--confirm`, a row's option or its command word (`...
+| xargs oasis --project /p stop` and `... | xargs oasis --project /p` ran before), xargs's and watch's options are read
+as getopt reads them (`xargs -a <file> oasis ...` and `watch -d oasis ...` ran before), and `watch` is judged by its
+joined words (`watch 'oasis ... --confirm ...'` ran before). A command word that is not literal names no project the
+text tells (`oasis $OPTS worktree-init ...` was judged against the session's project), so `allow` and
+`OASIS_SCRATCH_ALLOW` no longer skip its dialog.
 
 Contract change in v0.25.0 (S9): `module-status`, `setup-postgres`, `gc` and `stop --database` are now
 `module-state`, `start-postgres`, `prune-test-databases` and `stop --postgres`, with the same rows and tiers:
@@ -419,8 +442,7 @@ Contract change in v0.16.0 (S1): `setup --apply` (Tier A) runs; `worktree-init` 
 ## What it does not catch
 
 It is a guard rail, not a sandbox: scripts, commands piped into a shell (`echo 'oasis ... --confirm ...' | sh`), an
-alias (`alias o=oasis`, then `o drop-database ...`), arguments that arrive on standard input (`xargs oasis stop <<<
---postgres`, `... | xargs oasis ...`: xargs adds words the text does not show), a tool's Python file called directly
+alias (`alias o=oasis`, then `o drop-database ...`), a tool's Python file called directly
 (`python3 ~/.agents/skills/oasis/tools/trash.py purge ...`; only `worktree_init.py`, `dev_users.py` and
 `dev_users_runtime.py` are classified), a copy of oasis's tools outside an oasis tree or a link to a tool under
 another name (`./stop-link`), `ssh`, `su -c` or `python3 -m odoo` are not caught, and neither are a project's own copies of the earlier project wrappers in `dev/scripts/` (`dev/scripts/drop-database`, `dev/scripts/stop`; oasis ships no templates since v0.21.0): to the guard they are plain programs. Writes to a setting file by other programs (a Python or Node one-liner, `dd`, `install`, `ln`), by a target held in a variable (`> "$f"`), or moving or removing the file (`mv oasis-workspace.toml x`, `rm`) are not caught either. To bypass it, run the command yourself or disable the package.
