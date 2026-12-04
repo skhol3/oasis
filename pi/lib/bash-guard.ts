@@ -58,7 +58,8 @@ const FIRST_ONLY: Record<string, Set<string>> = {
 const QUOTED_VARIABLE = /^\$(?:[A-Za-z_][A-Za-z0-9_]*|\{[A-Za-z_][A-Za-z0-9_]*\})/;
 // What substitutions() leaves of `$(...)` and backticks, alone or inside a quoted word.
 const SUBSTITUTED = /(^|\s)_(\s|$)/;
-// Wrappers that do not pass their command's words as written: watch joins them for `sh -c`, xargs adds its input.
+// Wrappers that do not pass their command's words as written: watch joins them for `sh -c` (see WATCH), xargs adds its
+// input (see XARGS).
 const REREADING_WRAPPERS = new Set(["watch", "xargs"]);
 
 /**
@@ -75,7 +76,9 @@ export interface GuardContext {
   /**
    * realpathSync: the real path of an existing path; throws when it does not exist. With it, a tool script word whose
    * path is not in an oasis tree also counts when its real path is (a project's `tools` linked to the installed
-   * bundle, v0.25.0 S10). Default: links are not followed.
+   * bundle, v0.25.0 S10). Default: links are not followed. A failure for a missing path (error code ENOENT, or
+   * ENOTDIR: a component is no directory) means no oasis script; any other (EACCES, ELOOP, no code) counts as one
+   * (T11: fail closed).
    */
   realpath?(path: string): string;
   settingFile?(path: string | null, word: string): string | null;
@@ -139,13 +142,100 @@ const WRAPPERS: Record<string, Set<string>> = {
   command: new Set(),
   nice: new Set(["-n"]),
   timeout: new Set(["-s", "-k", "--signal", "--kill-after"]),
-  xargs: new Set(["-I", "-n", "-P", "-d", "-L", "-s", "-E"]),
-  watch: new Set(["-n", "--interval", "-d", "--differences"]),
   setsid: new Set(),
   stdbuf: new Set(["-i", "-o", "-e"]),
   ionice: new Set(["-c", "-n", "-p"]),
   doas: new Set(["-u", "-C"]),
 };
+/**
+ * The options of a wrapper parsed as getopt parses them (v0.25.0 T11): short options grouped in one word (`-0n 2`), a
+ * long option or its unique prefix (`--arg` for `--arg-file`), with `=<value>` or, when its value is `required`, the
+ * next word; an `optional` value only in the same word. The first word that is no option (or the one after `--`) is
+ * the command.
+ */
+type OptionValue = "none" | "required" | "optional";
+interface GetoptSpec {
+  short: Record<string, OptionValue>;
+  long: Record<string, OptionValue>;
+}
+// GNU findutils xargs (`xargs --help`; checked with xargs 4.11: `--max-lines 1` and `-l 1` run `1`, `--arg 0` reads
+// the file `0`). `-I`, `-i` and `--replace` name the replace string, `-a`/`--arg-file` the file it reads words from.
+const XARGS: GetoptSpec = {
+  short: {
+    "0": "none", a: "required", d: "required", E: "required", e: "optional", I: "required", i: "optional",
+    L: "required", l: "optional", n: "required", o: "none", P: "required", p: "none", r: "none", s: "required",
+    t: "none", x: "none",
+  },
+  long: {
+    null: "none", "arg-file": "required", delimiter: "required", eof: "optional", replace: "optional",
+    "max-lines": "optional", "max-args": "required", "open-tty": "none", interactive: "none",
+    "no-run-if-empty": "none", "max-chars": "required", verbose: "none", "show-limits": "none", exit: "none",
+    "max-procs": "required", "process-slot-var": "required", version: "none", help: "none",
+  },
+};
+// procps-ng watch (`watch --help`): `-d`/`--differences` take no next word (`[=permanent]`); `-x`/`--exec` runs the
+// command's words as they are instead of joining them for `sh -c`.
+const WATCH: GetoptSpec = {
+  short: {
+    b: "none", c: "none", C: "none", d: "optional", e: "none", f: "none", g: "none", h: "none", q: "required",
+    n: "required", p: "none", r: "none", s: "required", t: "none", w: "none", v: "none", x: "none",
+  },
+  long: {
+    beep: "none", color: "none", "no-color": "none", differences: "optional", errexit: "none", follow: "none",
+    chgexit: "none", equexit: "required", interval: "required", precise: "none", "no-rerun": "none",
+    shotsdir: "required", "no-title": "none", "no-wrap": "none", exec: "none", help: "none", version: "none",
+  },
+};
+const GETOPT_WRAPPERS: Record<string, GetoptSpec> = { xargs: XARGS, watch: WATCH };
+
+/**
+ * A getopt wrapper's options from words[index + 1] (GetoptSpec): the index of its command and each option it read,
+ * by its short letter or long name, with its value ("" for none).
+ */
+function getoptOptions(words: string[], index: number, spec: GetoptSpec): { next: number; options: [string, string][] } {
+  const options: [string, string][] = [];
+  let i = index + 1;
+  while (i < words.length && words[i].startsWith("-") && words[i] !== "-") {
+    const word = words[i++];
+    if (word === "--") break;
+    if (word.startsWith("--")) {
+      const equals = word.indexOf("=");
+      const given = equals < 0 ? word.slice(2) : word.slice(2, equals);
+      const names = Object.keys(spec.long);
+      const name = names.includes(given) ? given : names.filter((long) => long.startsWith(given)).length === 1
+        ? names.find((long) => long.startsWith(given))! : given;
+      const kind = spec.long[name] ?? "none";
+      if (equals >= 0) options.push([name, word.slice(equals + 1)]);
+      else if (kind === "required") options.push([name, words[i++] ?? ""]);
+      else options.push([name, ""]);
+      continue;
+    }
+    for (let k = 1; k < word.length; k++) {
+      const kind = spec.short[word[k]] ?? "none";
+      if (kind === "none") {
+        options.push([word[k], ""]);
+        continue;
+      }
+      const rest = word.slice(k + 1);
+      options.push([word[k], rest === "" && kind === "required" ? words[i++] ?? "" : rest]);
+      break;
+    }
+  }
+  return { next: i, options };
+}
+
+/** The replace string of xargs's options (`-I R`, `-i[R]`, `--replace[=R]`; `{}` without one), or null without them. */
+function replaceString(options: [string, string][]): string | null {
+  let found: string | null = null;
+  for (const [name, value] of options) {
+    if (name === "I") found = value;
+    else if (name === "i" || name === "replace") found = value === "" ? "{}" : value;
+  }
+  return found === "" ? null : found;
+}
+// What a word xargs replaces holds instead of its replace string: an expansion, so the word is not literal.
+const REPLACED = "${xargs}";
+
 // The wrapper options that run the command in another directory (`env -C <dir>`, `sudo -D <dir>`).
 const CHANGE_DIRECTORY_OPTIONS: Record<string, { short: string; long: string }> = {
   env: { short: "-C", long: "--chdir" },
@@ -213,8 +303,10 @@ function oasisScript(word: string, names: Set<string>, where: Where | undefined)
   let real: string;
   try {
     real = posix.normalize(where.context.realpath(path));
-  } catch {
-    return false;
+  } catch (error) {
+    // v0.25.0 T11: only a missing path is no script; a link the guard cannot resolve may reach oasis's tools.
+    const code = (error as { code?: unknown } | null)?.code;
+    return code !== "ENOENT" && code !== "ENOTDIR";
   }
   return real !== path && (BUNDLE_TOOLS.some((directory) => spelledIn(real, directory)) || inOasisTools(real, where.context));
 }
@@ -262,12 +354,14 @@ function startsComment(text: string, index: number, escapedAt: number): boolean 
 }
 
 /**
- * Pull out $(...) and `...` bodies so they are classified as commands too. With `quotes`, text
- * inside single quotes is left alone, as bash does; heredoc bodies pass `quotes = false`, because
- * quotes are literal there.
+ * Pull out $(...), `...` and (v0.25.0 T11) <(...) and >(...) bodies so they are classified as commands too. With
+ * `quotes`, text inside single quotes is left alone, as bash does; heredoc bodies pass `quotes = false`, because
+ * quotes are literal there (and bash runs no process substitution in them). `processes`: a process substitution was
+ * pulled out (its parentheses no longer reach followable, which reads them as a subshell, so findingsIn does).
  */
-function substitutions(command: string, quotes = true): { outer: string; inner: string[] } {
+function substitutions(command: string, quotes = true): { outer: string; inner: string[]; processes: boolean } {
   const inner: string[] = [];
+  let processes = false;
   let outer = "";
   let inDouble = false;
   let escapedAt = -1;
@@ -294,6 +388,21 @@ function substitutions(command: string, quotes = true): { outer: string; inner: 
       const stop = end < 0 ? command.length - 1 : end;
       outer += command.slice(i, stop + 1);
       i = stop;
+    } else if (
+      quotes && !inDouble && (c === "<" || c === ">") && command[i + 1] === "(" && !/[<>&]/.test(command[i - 1] ?? "")
+    ) {
+      // v0.25.0 T11: a process substitution, `<(...)` or `>(...)`, runs its body as `$(...)` does, and bash passes a
+      // path in its place (`/dev/fd/63`): a word of the command it is in (`xargs -a <(...) oasis ...` is xargs's).
+      let depth = 1;
+      let j = i + 2;
+      for (; j < command.length && depth; j++) {
+        if (command[j] === "(") depth++;
+        else if (command[j] === ")") depth--;
+      }
+      inner.push(command.slice(i + 2, j - 1));
+      outer += " _ ";
+      processes = true;
+      i = j - 1;
     } else if (c === "$" && command[i + 1] === "(") {
       let depth = 1;
       let j = i + 2;
@@ -314,7 +423,7 @@ function substitutions(command: string, quotes = true): { outer: string; inner: 
       outer += c;
     }
   }
-  return { outer, inner };
+  return { outer, inner, processes };
 }
 
 interface Heredoc {
@@ -498,9 +607,11 @@ function parseSegments(command: string): Segment[] {
     if (c === "'" || c === '"') {
       const end = command.indexOf(c, i + 1);
       const stop = end < 0 ? command.length : end;
-      // v0.25.0 S10: bash removes a backslash-newline inside double quotes too (single quotes keep it).
+      // v0.25.0 S10: bash removes a backslash-newline inside double quotes too (single quotes keep it); T11: an
+      // escaped backslash (`\\`) is one backslash, and a newline after it stays. Other escapes stay as written.
       const text = command.slice(i + 1, stop);
-      add(c === '"' ? text.replace(/\\\n/g, "") : text, true, command.slice(i, stop + 1));
+      add(c === '"' ? text.replace(/\\([\s\S])/g, (pair, next) => (next === "\n" ? "" : next === "\\" ? "\\" : pair)) : text,
+        true, command.slice(i, stop + 1));
       i = stop;
     } else if (c === "\\" && command[i + 1] === "\n") {
       // v0.25.0 S10: a line continuation: bash removes it, so the words around it are one line (and one word when it
@@ -810,8 +921,13 @@ export const UNNAMED_COMMAND = "an oasis command the line does not name";
  * What the oasis command words[index] runs (through an entry point or its tool script) is, by its
  * tier in the policy table (see operationOf): nothing (A), an ask command (B) or a denied program
  * (C, the operation). Asking only for help (`--help` or `-h` as the single argument) runs nothing.
+ * `added` (v0.25.0 T11): xargs runs it with words the text does not show after its own (`--confirm`, a row's option or,
+ * without a command word, the command itself, `--project` included): its arguments are not literal, help is no longer
+ * the only argument, and an entry point without a command word may run any oasis command.
+ * A command word that is not literal may expand to `--project <dir> ...` too, which the entry point reads before the
+ * command (argparse keeps the last one): its ask names no project the text tells (project null, T11).
  */
-function toolFinding(words: string[], index: number, where?: Where, raws?: string[]): Finding[] {
+function toolFinding(words: string[], index: number, where?: Where, raws?: string[], added = false): Finding[] {
   let tool: string | null | undefined;
   let args: string[];
   // The arguments as written, when bash passes them as written (findingsIn `once`).
@@ -826,6 +942,7 @@ function toolFinding(words: string[], index: number, where?: Where, raws?: strin
     args = words.slice(command + 1);
     written = raws?.slice(command + 1);
     undetermined = tool !== undefined && (unknown || NOT_LITERAL.test(tool) || tool === "_" || !COMMANDS.has(tool));
+    if (tool === undefined && added) return [{ ask: { command: UNNAMED_COMMAND, project: null } }];
   } else {
     tool = scriptCommand(words[index], where);
     args = words.slice(index + 1);
@@ -835,17 +952,16 @@ function toolFinding(words: string[], index: number, where?: Where, raws?: strin
   const restWritten = written?.filter((_raw, k) => !REDIRECTION.test(args[k]));
   // create-database's Python scripts have no plan, dry run or help of their own: always its Tier B row.
   const creating = !ENTRY_POINTS.has(basename(words[index])) && CREATE_DATABASE_SCRIPTS.has(basename(words[index]));
-  if (!tool || (!undetermined && !creating && onlyHelp(rest))) return [];
-  const literal = literalArguments(rest);
+  if (!tool || (!undetermined && !creating && !added && onlyHelp(rest))) return [];
+  const literal = !added && literalArguments(rest);
   let entry = creating
     ? policyEntry(CREATE_DATABASE)
     : undetermined
     ? strictestPresent(words.slice(index + 1).filter((word) => !REDIRECTION.test(word)))
     : operationOf(tool, rest, literal);
   // v0.25.0 S10: a command word that is not literal may be any command: it asks unless a stricter row decided.
-  if (undetermined && (NOT_LITERAL.test(tool) || SUBSTITUTED.test(tool) || tool === "_") && (entry === null || entry.tier === "A")) {
-    return [{ ask: { command: UNNAMED_COMMAND, ...targetOf(words, index, where) } }];
-  }
+  const unnamed = undetermined && (NOT_LITERAL.test(tool) || SUBSTITUTED.test(tool) || tool === "_");
+  if (unnamed && (entry === null || entry.tier === "A")) return [{ ask: { command: UNNAMED_COMMAND, project: null } }];
   // v0.24.0 S8 F4: a Tier A form (`create-database --plan`) with quoted variables the command cannot read as options
   // runs when both its words and the selectors its parser reads (quietSelectors) give a Tier A row; any other reading
   // keeps the strictest row, as before.
@@ -860,7 +976,7 @@ function toolFinding(words: string[], index: number, where?: Where, raws?: strin
   }
   if (entry === null || entry.tier === "A") return [];
   if (entry.tier === "C") return [{ program: entry.operation }];
-  const target = targetOf(words, index, where);
+  const target: Target = unnamed ? { project: null } : targetOf(words, index, where);
   if (entry.operation === "drop-database") {
     const database = undetermined ? undefined : rest[0];
     return [{ ask: { command: entry.operation, database: database !== undefined && DATABASE_NAME.test(database) ? database : null, ...target } }];
@@ -966,6 +1082,8 @@ function settingWrites(words: string[], where: Where | undefined, carried: strin
  */
 function unwrap(words: string[], index: number): number | null | undefined {
   const name = basename(words[index]);
+  const getopt = GETOPT_WRAPPERS[name];
+  if (getopt) return getoptOptions(words, index, getopt).next;
   const wrapper = WRAPPERS[name];
   if (wrapper) {
     const next = skipOptions(words, index + 1, wrapper);
@@ -1001,9 +1119,12 @@ function wrapperDirectory(words: string[], index: number, next: number, where: W
  * words as written, when bash passes them as written (see quietSelectors); text bash reads again (eval, sh -c, watch,
  * xargs, find -exec) goes without them.
  */
-function classifySegment(words: string[], start?: Where, raws?: string[]): Finding[] {
+function classifySegment(segmentWords: string[], start?: Where, raws?: string[]): Finding[] {
+  let words = segmentWords;
   let where = start;
   let written = raws;
+  // v0.25.0 T11: xargs runs the command with words it reads elsewhere (see toolFinding `added`).
+  let added = false;
   let i = 0;
   for (;;) {
     while (i < words.length && (ASSIGNMENT.test(words[i]) || KEYWORDS.has(words[i]))) i++;
@@ -1026,24 +1147,39 @@ function classifySegment(words: string[], start?: Where, raws?: string[]): Findi
       const moved = where ? wrapperDirectory(words, i, next, where) : undefined;
       if (where && moved !== undefined) where = { ...where, dir: moved };
       if (REREADING_WRAPPERS.has(name)) written = undefined;
+      if (name === "watch") {
+        // v0.25.0 T11: watch joins its command's words for `sh -c`, which reads them again as eval would; with -x it
+        // runs them as they are.
+        const exec = getoptOptions(words, i, WATCH).options.some(([option]) => option === "x" || option === "exec");
+        if (!exec) return next < words.length ? findingsIn(words.slice(next).join(" "), where, false) : [];
+      }
+      if (name === "xargs") {
+        // v0.25.0 T11: xargs adds the words it reads (standard input, -a <file>) after its command's, or puts them
+        // where its replace string is written: such a word is not known from the text.
+        added = true;
+        const replace = replaceString(getoptOptions(words, i, XARGS).options);
+        if (replace !== null) {
+          words = [...words.slice(0, next), ...words.slice(next).map((word) => word.split(replace).join(REPLACED))];
+        }
+      }
       i = next;
       continue;
     }
     if (BLOCKED.has(name)) return [{ program: name }];
-    const found = toolFinding(words, i, where, written);
+    const found = toolFinding(words, i, where, written, added);
     if (found.length) return found;
     if (/^python[\d.]*$/.test(name)) {
       const target = skipOptions(words, i + 1, PYTHON_VALUE_OPTIONS);
       if (words.slice(i + 1, target).some((w) => w === "-c" || w === "-m")) return [];
       if (target >= words.length) return [];
       if (basename(words[target]) === "odoo-bin") return [{ program: "odoo-bin" }];
-      return toolFinding(words, target, where, written);
+      return toolFinding(words, target, where, written, added);
     }
     if (SHELLS.has(name)) {
       const flag = words.findIndex((w, k) => k > i && SHELL_COMMAND_FLAG.test(w));
       if (flag > 0) return flag + 1 < words.length ? findingsIn(words[flag + 1], where, false) : [];
       const script = skipOptions(words, i + 1, new Set());
-      return script < words.length ? toolFinding(words, script, where, written) : [];
+      return script < words.length ? toolFinding(words, script, where, written, added) : [];
     }
     return [];
   }
@@ -1158,7 +1294,7 @@ function findingsIn(command: string, start: Where | undefined, once = true): Fin
   const findings: Finding[] = [];
   const { text, data, read } = heredocs(command);
   const written = once && !read;
-  const { outer, inner } = substitutions(text);
+  const { outer, inner, processes } = substitutions(text);
   for (const body of data) inner.push(...substitutions(body, false).inner);
   const parsed = parseSegments(outer);
   // Each command is judged by what bash passes it, its redirections aside (v0.22.2 S3).
@@ -1169,7 +1305,8 @@ function findingsIn(command: string, start: Where | undefined, once = true): Fin
     const word = words[commandIndex(words)] ?? "";
     return CHANGE_DIRECTORY.has(word) || word === "popd" || untrackedChange(words, commandIndex(words));
   });
-  if (start?.trace && moves && !followable(parsed, lines)) start.trace.followed = false;
+  // A process substitution counts as the subshell its parentheses made it before v0.25.0 T11 (DirectoryChanges).
+  if (start?.trace && moves && (processes || !followable(parsed, lines))) start.trace.followed = false;
   const substituted = start && moves ? { ...start, unsure: true } : start;
   for (const body of inner) findings.push(...findingsIn(body, substituted, written));
   let where = start;
