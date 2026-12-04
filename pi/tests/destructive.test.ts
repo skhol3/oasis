@@ -8,13 +8,12 @@ import {
 
 // The bash gate (S3, S4) with every Pi effect faked: what it blocks, asks and records.
 const ROOT = "/work/shop";
-// v0.25.0 S10: each carries its --confirm (without it the command only prints its plan or refusal and runs unasked).
-const DROP = "oasis --project /work/shop drop-database shop_dev_old --confirm shop_dev_old";
-const STOP = "oasis --project /work/shop stop --postgres --confirm shop";
+const DROP = "oasis --project /work/shop drop-database shop_dev_old";
+const STOP = "oasis --project /work/shop stop --postgres";
 const PURGE = "oasis --project /work/shop trash empty --older-than 0 --confirm /work/shop";
 const SECONDS = ASK_TIMEOUT_MS / 1000;
 // v0.16.0 S1: Tier B in the policy table, so they ask like drop-database (before: denied).
-const WORKTREE = "oasis --project /work/shop worktree-init feat feature/x --confirm /work/shop-feat";
+const WORKTREE = "oasis --project /work/shop worktree-init feat feature/x";
 
 interface Setup {
   root?: string | null;
@@ -255,18 +254,18 @@ test("an unreadable or unknown setting, and a session outside a project, keep as
 });
 
 test("the dialog and the entry show the command without terminal control sequences", async () => {
-  const command = "oasis --project /work/shop stop --postgres --confirm shop # \x1b[2K\x1b[1Ahidden\x07";
+  const command = "oasis --project /work/shop stop --postgres # \x1b[2K\x1b[1Ahidden\x07";
   const run = harness({ answers: ["yes"] });
   assert.equal(await run.gate(command), undefined);
-  assert.ok(run.prompts[0].title.includes("oasis --project /work/shop stop --postgres --confirm shop # hidden\n"), run.prompts[0].title);
+  assert.ok(run.prompts[0].title.includes("oasis --project /work/shop stop --postgres # hidden\n"), run.prompts[0].title);
   assert.ok(!/[\x00-\x09\x0b-\x1f\x7f]/.test(run.prompts[0].title));
-  assert.equal(run.entries[0].command, "oasis --project /work/shop stop --postgres --confirm shop # hidden");
+  assert.equal(run.entries[0].command, "oasis --project /work/shop stop --postgres # hidden");
 });
 
 // L7: the project an ask command targets (`--project`, or a tool script's OASIS_PROJECT_ROOT) has a say too:
 // the stricter of its setting and the session's decides.
 const OTHER = "/work/other";
-const OTHER_DROP = "oasis --project /work/other drop-database other_dev_old --confirm other_dev_old";
+const OTHER_DROP = "oasis --project /work/other drop-database other_dev_old";
 const roots = (dir: string) => (dir === OTHER || dir.startsWith(`${OTHER}/`) ? OTHER : dir.startsWith(ROOT) ? ROOT : null);
 
 test("the stricter of the session's and the target project's agent_destructive decides: deny > ask > allow", async () => {
@@ -310,13 +309,13 @@ test("the stricter of the session's and the target project's agent_destructive d
 test("a target whose setting cannot be read, outside a project or not literal counts as ask", async () => {
   for (const [command, setup] of [
     [OTHER_DROP, { settings: { [ROOT]: "allow", [OTHER]: undefined } }],
-    ["oasis --project /tmp/elsewhere stop --postgres --confirm shop", { settings: { [ROOT]: "allow" } }],
-    ["oasis --project $TARGET stop --postgres --confirm shop", { settings: { [ROOT]: "allow" } }],
+    ["oasis --project /tmp/elsewhere stop --postgres", { settings: { [ROOT]: "allow" } }],
+    ["oasis --project $TARGET stop --postgres", { settings: { [ROOT]: "allow" } }],
     ["oasis --proj /work/other trash empty --confirm /work/other", { settings: { [ROOT]: "allow", [OTHER]: "ask" } }],
-    ["OASIS_PROJECT_ROOT=/work/other ~/.agents/skills/oasis/tools/stop --postgres --confirm shop", { settings: { [ROOT]: "allow" } }],
-    ["OASIS_PROJECT_ROOT=$P ~/.agents/skills/oasis/tools/stop --postgres --confirm shop", { settings: { [ROOT]: "allow" } }],
+    ["OASIS_PROJECT_ROOT=/work/other ~/.agents/skills/oasis/tools/stop --postgres", { settings: { [ROOT]: "allow" } }],
+    ["OASIS_PROJECT_ROOT=$P ~/.agents/skills/oasis/tools/stop --postgres", { settings: { [ROOT]: "allow" } }],
     // Set elsewhere on the line: the tool reads a root the text does not tell.
-    ["export OASIS_PROJECT_ROOT=/work/other; ~/.agents/skills/oasis/tools/stop --postgres --confirm shop", { settings: { [ROOT]: "allow" } }],
+    ["export OASIS_PROJECT_ROOT=/work/other; ~/.agents/skills/oasis/tools/stop --postgres", { settings: { [ROOT]: "allow" } }],
   ] as const) {
     const run = harness({ roots, hasUI: false, ...setup });
     assert.deepEqual(await run.gate(command), {
@@ -330,10 +329,10 @@ test("a target whose setting cannot be read, outside a project or not literal co
   }
   // A literal tool-script root that is allowed there, as here, runs.
   const allowed = harness({ roots, settings: { [ROOT]: "allow", [OTHER]: "allow" }, hasUI: false });
-  assert.equal(await allowed.gate("env OASIS_PROJECT_ROOT=/work/other ~/.agents/skills/oasis/tools/stop --postgres --confirm shop"), undefined);
+  assert.equal(await allowed.gate("env OASIS_PROJECT_ROOT=/work/other ~/.agents/skills/oasis/tools/stop --postgres"), undefined);
   // deny there blocks a tool script too.
   const denied = harness({ roots, settings: { [ROOT]: "ask", [OTHER]: "deny" } });
-  assert.match((await denied.gate("OASIS_PROJECT_ROOT=/work/other ~/.agents/skills/oasis/tools/stop --postgres --confirm shop") as
+  assert.match((await denied.gate("OASIS_PROJECT_ROOT=/work/other ~/.agents/skills/oasis/tools/stop --postgres") as
     { reason: string }).reason, /in the configuration of \/work\/other;/);
 });
 
@@ -341,7 +340,7 @@ test("a target whose setting cannot be read, outside a project or not literal co
 // gate judges it against the session's project, and after a literal cd (or env -C) against the
 // stricter of the session's and that directory's project; nothing is loosened.
 test("an entry point without --project still asks, judged against the session's project", async () => {
-  const command = "oasis drop-database shop_dev_old --confirm shop_dev_old";
+  const command = "oasis drop-database shop_dev_old";
   const asked = harness({ answers: ["shop_dev_old"] });
   assert.equal(await asked.gate(command), undefined);
   assert.match(asked.prompts[0].title, /Type shop_dev_old to allow drop-database shop_dev_old\./);
@@ -351,7 +350,7 @@ test("an entry point without --project still asks, judged against the session's 
   assert.equal((await headless.gate(command))?.block, true);
   assert.deepEqual(headless.entries.map((entry) => entry.note), ["no dialog"]);
   const denied = harness({ setting: "deny" });
-  assert.match((await denied.gate("oasis stop --postgres --confirm shop") as { reason: string }).reason,
+  assert.match((await denied.gate("oasis stop --postgres") as { reason: string }).reason,
     /^stop --postgres is denied to agents by \[tooling\]\.agent_destructive = "deny" in this project's configuration;/);
   // A literal cd inside the session's own project reads the session's setting once.
   const inside = harness({ roots, settings: { [ROOT]: "ask" }, hasUI: false });
@@ -360,7 +359,7 @@ test("an entry point without --project still asks, judged against the session's 
 });
 
 test("without --project the stricter of the session's and the directory's project decides", async () => {
-  const drop = "cd /work/other && oasis drop-database other_dev_old --confirm other_dev_old";
+  const drop = "cd /work/other && oasis drop-database other_dev_old";
   // allow here, deny there: denied, naming that project.
   const there = harness({ roots, settings: { [ROOT]: "allow", [OTHER]: "deny" } });
   assert.deepEqual(await there.gate(drop), {
@@ -377,14 +376,14 @@ test("without --project the stricter of the session's and the directory's projec
   assert.equal((await ask.gate(drop))?.block, true);
   assert.deepEqual(ask.entries.map((entry) => entry.note), ["no dialog"]);
   // A directory the text does not tell, or one outside any project, counts as ask.
-  for (const command of ["cd $DIR && oasis stop --postgres --confirm shop", "pushd /work/other; popd; oasis stop --postgres --confirm shop",
-    "cd /tmp/elsewhere && oasis stop --postgres --confirm shop", "cd /work/other && echo $(oasis stop --postgres --confirm shop)"]) {
+  for (const command of ["cd $DIR && oasis stop --postgres", "pushd /work/other; popd; oasis stop --postgres",
+    "cd /tmp/elsewhere && oasis stop --postgres", "cd /work/other && echo $(oasis stop --postgres)"]) {
     const unknown = harness({ roots, settings: { [ROOT]: "allow", [OTHER]: "allow" }, hasUI: false });
     assert.equal((await unknown.gate(command))?.block, true, command);
     assert.deepEqual(unknown.entries.map((entry) => entry.note), ["no dialog"], command);
   }
   // env -C and sudo -D change the directory too.
-  for (const command of ["env -C /work/other oasis stop --postgres --confirm shop", "sudo -D /work/other oasis stop --postgres --confirm shop"]) {
+  for (const command of ["env -C /work/other oasis stop --postgres", "sudo -D /work/other oasis stop --postgres"]) {
     const wrapped = harness({ roots, settings: { [ROOT]: "allow", [OTHER]: "deny" } });
     assert.match((await wrapped.gate(command) as { reason: string }).reason, /in the configuration of \/work\/other;/, command);
   }
@@ -666,7 +665,7 @@ test("other files, setting names below the session directory and symlinks are ju
 });
 
 test("bash writes to a setting file go through the same dialog, in the order bash reaches them", async () => {
-  const command = `oasis --project /work/shop stop --postgres --confirm shop && echo "agent_destructive = 'allow'" >> ${WORKSPACE}`;
+  const command = `oasis --project /work/shop stop --postgres && echo "agent_destructive = 'allow'" >> ${WORKSPACE}`;
   const run = harness({ answers: ["yes", "yes"] });
   assert.equal(await run.gate(command), undefined);
   assert.equal(run.prompts.length, 2);
@@ -809,7 +808,7 @@ test("the stricter-of-two rule reads the main checkout's workspace file for a wo
   const run = await worktreeOutside("deny");
   try {
     // The session's own project: the worktree, whose setting is the main checkout's file.
-    assert.deepEqual(await run.gate("oasis stop --postgres --confirm shop"), {
+    assert.deepEqual(await run.gate("oasis stop --postgres"), {
       block: true,
       reason: "stop --postgres is denied to agents by [tooling].agent_destructive = \"deny\" in this project's " +
         "configuration; nothing ran. Ask the user to run it.",
@@ -818,7 +817,7 @@ test("the stricter-of-two rule reads the main checkout's workspace file for a wo
     const outside = `${run.base}/plain`;
     (await import("node:fs")).mkdirSync(outside);
     for (const command of [`cd ${run.linked} && oasis trash empty --confirm ${run.linked}`,
-      `oasis --project ${run.linked} drop-database cc_dev_feat_x --confirm cc_dev_feat_x`]) {
+      `oasis --project ${run.linked} drop-database cc_dev_feat_x`]) {
       const result = await run.gate(command, true, outside) as { reason: string };
       assert.match(result.reason, new RegExp(`= "deny" in the configuration of ${run.linked}; nothing ran`), command);
     }
@@ -1099,13 +1098,13 @@ test("OASIS_SCRATCH_ALLOW=1 runs an ask command on a scratch project without a d
     [`oasis --project ${SCRATCH_A} create-database --confirm oasis_s7_dev_lib`, OUTSIDE_CWD],
     [`cd ${SCRATCH_A} && oasis copy-database a_dev_lib a_dev_copy --confirm a_dev_copy`, OUTSIDE_CWD],
     [`oasis --project ${SCRATCH_A} drop-database a_dev_old --confirm a_dev_old`, OUTSIDE_CWD],
-    [`oasis --project ${SCRATCH_A}/addons worktree-init feat feature/x --confirm /tmp/x`, OUTSIDE_CWD],
-    [`OASIS_PROJECT_ROOT=${SCRATCH_A} ~/.agents/skills/oasis/tools/stop --postgres --confirm shop`, OUTSIDE_CWD],
+    [`oasis --project ${SCRATCH_A}/addons worktree-init feat feature/x`, OUTSIDE_CWD],
+    [`OASIS_PROJECT_ROOT=${SCRATCH_A} ~/.agents/skills/oasis/tools/stop --postgres`, OUTSIDE_CWD],
     [`env -C ${SCRATCH_B} oasis trash empty --confirm ${SCRATCH_B}`, OUTSIDE_CWD],
     // From a scratch project's session: its own commands, and another scratch project's.
     ["oasis drop-database a_dev_old --confirm a_dev_old", `${SCRATCH_A}/addons`],
-    [`oasis --project ${SCRATCH_B} stop --postgres --confirm shop`, `${SCRATCH_A}/addons`],
-    [`cd ${SCRATCH_B} && oasis copy-database b_dev_lib b_dev_copy --confirm b_dev_copy; oasis stop --postgres --confirm shop`,
+    [`oasis --project ${SCRATCH_B} stop --postgres`, `${SCRATCH_A}/addons`],
+    [`cd ${SCRATCH_B} && oasis copy-database b_dev_lib b_dev_copy --confirm b_dev_copy; oasis stop --postgres`,
       `${SCRATCH_A}/addons`],
     // A link from outside into the temporary directory counts by its real path.
     [`oasis --project ${LINK_IN} create-database --confirm link_dev_lib`, OUTSIDE_CWD],
@@ -1124,7 +1123,7 @@ test("OASIS_SCRATCH_ALLOW=1 runs an ask command on a scratch project without a d
     roots: scratchRoots, exists: scratchExists, cwd: OUTSIDE_CWD, scratch: "1", hasUI: false,
     realpath: (path) => (path === "/tmp" ? "/private/tmp" : path),
   });
-  assert.equal(await linkedTmp.gate("oasis --project /private/tmp/oasis-s7 stop --postgres --confirm shop"), undefined);
+  assert.equal(await linkedTmp.gate("oasis --project /private/tmp/oasis-s7 stop --postgres"), undefined);
   assert.deepEqual(linkedTmp.entries.map((entry) => entry.note), [SCRATCH_NOTE]);
 });
 
@@ -1144,29 +1143,29 @@ test("without OASIS_SCRATCH_ALLOW=1 exactly, a scratch project still asks (S7)",
 test("OASIS_SCRATCH_ALLOW=1 keeps asking for a real, unknown, non-literal or outside target (S7)", async () => {
   const cases: [string, string, string][] = [
     // A real project as the target, from outside any project or from a scratch project.
-    [`oasis --project ${OTHER} stop --postgres --confirm shop`, OUTSIDE_CWD, "stop --postgres"],
-    [`oasis --project ${ROOT} drop-database shop_dev_old --confirm shop_dev_old`, `${SCRATCH_A}/addons`, "drop-database shop_dev_old"],
-    [`cd ${ROOT} && oasis stop --postgres --confirm shop`, `${SCRATCH_A}/addons`, "stop --postgres"],
+    [`oasis --project ${OTHER} stop --postgres`, OUTSIDE_CWD, "stop --postgres"],
+    [`oasis --project ${ROOT} drop-database shop_dev_old`, `${SCRATCH_A}/addons`, "drop-database shop_dev_old"],
+    [`cd ${ROOT} && oasis stop --postgres`, `${SCRATCH_A}/addons`, "stop --postgres"],
     // The session's project outside the temporary directory, with a scratch target.
-    [`oasis --project ${SCRATCH_A} stop --postgres --confirm shop`, `${ROOT}/addons`, "stop --postgres"],
-    [`OASIS_PROJECT_ROOT=${SCRATCH_A} ~/.agents/skills/oasis/tools/stop --postgres --confirm shop`, `${ROOT}/addons`, "stop --postgres"],
+    [`oasis --project ${SCRATCH_A} stop --postgres`, `${ROOT}/addons`, "stop --postgres"],
+    [`OASIS_PROJECT_ROOT=${SCRATCH_A} ~/.agents/skills/oasis/tools/stop --postgres`, `${ROOT}/addons`, "stop --postgres"],
     // A target that is not literal or not known.
-    ["oasis --project $P stop --postgres --confirm shop", OUTSIDE_CWD, "stop --postgres"],
-    ["oasis --project $P stop --postgres --confirm shop", `${SCRATCH_A}/addons`, "stop --postgres"],
-    ["cd \"$DIR\" && oasis stop --postgres --confirm shop", `${SCRATCH_A}/addons`, "stop --postgres"],
-    [`cd ${SCRATCH_A} && eval "$GO" && oasis stop --postgres --confirm shop`, OUTSIDE_CWD, "stop --postgres"],
-    [`export OASIS_PROJECT_ROOT=${SCRATCH_A}; ~/.agents/skills/oasis/tools/stop --postgres --confirm shop`, OUTSIDE_CWD,
+    ["oasis --project $P stop --postgres", OUTSIDE_CWD, "stop --postgres"],
+    ["oasis --project $P stop --postgres", `${SCRATCH_A}/addons`, "stop --postgres"],
+    ["cd \"$DIR\" && oasis stop --postgres", `${SCRATCH_A}/addons`, "stop --postgres"],
+    [`cd ${SCRATCH_A} && eval "$GO" && oasis stop --postgres`, OUTSIDE_CWD, "stop --postgres"],
+    [`export OASIS_PROJECT_ROOT=${SCRATCH_A}; ~/.agents/skills/oasis/tools/stop --postgres`, OUTSIDE_CWD,
       "stop --postgres"],
-    [`export OASIS_PROJECT_ROOT=${SCRATCH_A}; ~/.agents/skills/oasis/tools/stop --postgres --confirm shop`, `${SCRATCH_A}/addons`,
+    [`export OASIS_PROJECT_ROOT=${SCRATCH_A}; ~/.agents/skills/oasis/tools/stop --postgres`, `${SCRATCH_A}/addons`,
       "stop --postgres"],
-    ["oasis --project /tmp/oasis-s7-none stop --postgres --confirm shop", OUTSIDE_CWD, "stop --postgres"],
+    ["oasis --project /tmp/oasis-s7-none stop --postgres", OUTSIDE_CWD, "stop --postgres"],
     // The session's own directory outside any project: the entry point's target is not known.
-    ["oasis stop --postgres --confirm shop", OUTSIDE_CWD, "stop --postgres"],
+    ["oasis stop --postgres", OUTSIDE_CWD, "stop --postgres"],
     // A sibling of the temporary directory, and a link from it to a real project (real path outside).
-    [`oasis --project ${SIBLING} stop --postgres --confirm shop`, OUTSIDE_CWD, "stop --postgres"],
-    [`oasis --project ${LINK_OUT} stop --postgres --confirm shop`, OUTSIDE_CWD, "stop --postgres"],
+    [`oasis --project ${SIBLING} stop --postgres`, OUTSIDE_CWD, "stop --postgres"],
+    [`oasis --project ${LINK_OUT} stop --postgres`, OUTSIDE_CWD, "stop --postgres"],
     // One command of the line outside the temporary directory.
-    [`oasis --project ${SCRATCH_A} stop --postgres --confirm shop; oasis --project ${OTHER} trash empty --confirm ${OTHER}`, OUTSIDE_CWD,
+    [`oasis --project ${SCRATCH_A} stop --postgres; oasis --project ${OTHER} trash empty --confirm ${OTHER}`, OUTSIDE_CWD,
       "stop --postgres"],
   ];
   for (const [command, cwd, label] of cases) {
@@ -1176,29 +1175,29 @@ test("OASIS_SCRATCH_ALLOW=1 keeps asking for a real, unknown, non-literal or out
   }
   // The temporary directory itself is not under it.
   const itself = harness({ roots: scratchRoots, exists: scratchExists, cwd: OUTSIDE_CWD, scratch: "1", hasUI: false, tmpdir: SCRATCH_A });
-  assert.equal((await itself.gate(`oasis --project ${SCRATCH_A} stop --postgres --confirm shop`))?.block, true);
+  assert.equal((await itself.gate(`oasis --project ${SCRATCH_A} stop --postgres`))?.block, true);
   // No temporary directory given to the guard: nothing is a scratch project.
   const none = harness({ roots: scratchRoots, exists: scratchExists, cwd: OUTSIDE_CWD, scratch: "1", hasUI: false, tmpdir: "" });
-  assert.equal((await none.gate(`oasis --project ${SCRATCH_A} stop --postgres --confirm shop`))?.block, true);
+  assert.equal((await none.gate(`oasis --project ${SCRATCH_A} stop --postgres`))?.block, true);
 });
 
 test("OASIS_SCRATCH_ALLOW=1 loosens nothing else: deny, allow, the deny tier and the setting files (S7)", async () => {
   // deny in the scratch target, or in the scratch session's project, still denies.
   const target = harness({ roots: scratchRoots, exists: scratchExists, cwd: OUTSIDE_CWD, scratch: "1", settings: { [SCRATCH_A]: "deny" } });
-  assert.deepEqual(await target.gate(`oasis --project ${SCRATCH_A} stop --postgres --confirm shop`), {
+  assert.deepEqual(await target.gate(`oasis --project ${SCRATCH_A} stop --postgres`), {
     block: true,
     reason: `stop --postgres is denied to agents by [tooling].agent_destructive = "deny" in the configuration of ` +
       `${SCRATCH_A}; nothing ran. Ask the user to run it.`,
   });
   const session = harness({ roots: scratchRoots, exists: scratchExists, cwd: `${SCRATCH_A}/addons`, scratch: "1", settings: { [SCRATCH_A]: "deny" } });
-  assert.match((await session.gate(`oasis --project ${SCRATCH_B} stop --postgres --confirm shop`) as { reason: string }).reason,
+  assert.match((await session.gate(`oasis --project ${SCRATCH_B} stop --postgres`) as { reason: string }).reason,
     /in this project's configuration; nothing ran/);
   for (const run of [target, session]) {
     assert.deepEqual([run.prompts, run.entries.map((entry) => entry.note)], [[], ["agent_destructive = deny"]]);
   }
   // allow keeps its own record.
   const allowed = harness({ roots: scratchRoots, exists: scratchExists, cwd: `${SCRATCH_A}/addons`, scratch: "1", setting: "allow" });
-  assert.equal(await allowed.gate("oasis stop --postgres --confirm shop"), undefined);
+  assert.equal(await allowed.gate("oasis stop --postgres"), undefined);
   assert.deepEqual(allowed.entries.map((entry) => entry.note), ["agent_destructive = allow"]);
   // drop-database still needs its name literal.
   const name = harness({ roots: scratchRoots, exists: scratchExists, cwd: OUTSIDE_CWD, scratch: "1" });
@@ -1210,7 +1209,7 @@ test("OASIS_SCRATCH_ALLOW=1 loosens nothing else: deny, allow, the deny tier and
   assert.deepEqual(await denied.gate(`oasis --project ${SCRATCH_A} menu`), { block: true, reason: blockReason("menu", "") });
   // A setting file in a scratch project still reaches the dialog, alone or with an ask command.
   for (const command of [`echo x > ${SCRATCH_A}/oasis-workspace.toml`,
-    `oasis --project ${SCRATCH_A} stop --postgres --confirm shop; echo x > ${SCRATCH_A}/oasis-workspace.toml`]) {
+    `oasis --project ${SCRATCH_A} stop --postgres; echo x > ${SCRATCH_A}/oasis-workspace.toml`]) {
     const run = harness({ roots: scratchRoots, exists: scratchExists, cwd: `${SCRATCH_A}/addons`, scratch: "1", hasUI: false });
     assert.equal((await run.gate(command))?.block, true, command);
     assert.deepEqual(run.entries.map((entry) => entry.note), ["no dialog"], command);
@@ -1226,7 +1225,7 @@ test("the guard reads OASIS_SCRATCH_ALLOW only from what the layer passed it, ne
   process.env.OASIS_SCRATCH_ALLOW = "1";
   try {
     const run = harness({ roots: scratchRoots, exists: scratchExists, cwd: OUTSIDE_CWD, hasUI: false });
-    assert.deepEqual(await run.gate(`oasis --project ${SCRATCH_A} stop --postgres --confirm shop`),
+    assert.deepEqual(await run.gate(`oasis --project ${SCRATCH_A} stop --postgres`),
       { block: true, reason: NO_DIALOG("stop --postgres") });
     assert.deepEqual(run.entries.map((entry) => entry.note), ["no dialog"]);
   } finally {
@@ -1241,34 +1240,34 @@ test("the guard reads OASIS_SCRATCH_ALLOW only from what the layer passed it, ne
 test("OASIS_SCRATCH_ALLOW=1 asks for a line whose directory changes the guard may not follow (S7)", async () => {
   const cases: [string, string][] = [
     // The verifier's lines: the command runs in OTHER (a real project) while the tracker says SCRATCH_A.
-    [`cd ${OTHER} && (cd ${SCRATCH_A} && true); oasis stop --postgres --confirm shop`, OUTSIDE_CWD],
-    [`cd ${OTHER}; false && cd ${SCRATCH_A}; oasis stop --postgres --confirm shop`, OUTSIDE_CWD],
-    [`cd ${OTHER}; cd ${SCRATCH_A} | cat; oasis stop --postgres --confirm shop`, OUTSIDE_CWD],
-    [`cd ${OTHER}; cd ${SCRATCH_A} & oasis stop --postgres --confirm shop`, OUTSIDE_CWD],
-    [`cd ${OTHER}; cd ${SCRATCH_A}/typo; oasis stop --postgres --confirm shop`, OUTSIDE_CWD],
+    [`cd ${OTHER} && (cd ${SCRATCH_A} && true); oasis stop --postgres`, OUTSIDE_CWD],
+    [`cd ${OTHER}; false && cd ${SCRATCH_A}; oasis stop --postgres`, OUTSIDE_CWD],
+    [`cd ${OTHER}; cd ${SCRATCH_A} | cat; oasis stop --postgres`, OUTSIDE_CWD],
+    [`cd ${OTHER}; cd ${SCRATCH_A} & oasis stop --postgres`, OUTSIDE_CWD],
+    [`cd ${OTHER}; cd ${SCRATCH_A}/typo; oasis stop --postgres`, OUTSIDE_CWD],
     // The same from a scratch project's session.
-    [`cd ${OTHER}; cd ${SCRATCH_B} | cat; oasis stop --postgres --confirm shop`, `${SCRATCH_A}/addons`],
-    [`cd ${OTHER} && (cd ${SCRATCH_B} && true); oasis stop --postgres --confirm shop`, `${SCRATCH_A}/addons`],
+    [`cd ${OTHER}; cd ${SCRATCH_B} | cat; oasis stop --postgres`, `${SCRATCH_A}/addons`],
+    [`cd ${OTHER} && (cd ${SCRATCH_B} && true); oasis stop --postgres`, `${SCRATCH_A}/addons`],
     // A cd, pushd or popd not followed directly by `&&`, or not the segment's first word.
-    [`cd ${SCRATCH_A}; oasis stop --postgres --confirm shop`, OUTSIDE_CWD],
-    [`cd ${SCRATCH_A}\noasis stop --postgres --confirm shop`, OUTSIDE_CWD],
-    [`pushd ${SCRATCH_A}; oasis stop --postgres --confirm shop`, OUTSIDE_CWD],
-    [`cd ${SCRATCH_A} && popd; oasis --project ${SCRATCH_B} stop --postgres --confirm shop`, OUTSIDE_CWD],
-    [`cd ${SCRATCH_A} || oasis --project ${SCRATCH_B} stop --postgres --confirm shop`, OUTSIDE_CWD],
-    [`! cd ${SCRATCH_A} && oasis stop --postgres --confirm shop`, OUTSIDE_CWD],
-    [`if cd ${SCRATCH_A} && oasis stop --postgres --confirm shop; then :; fi`, OUTSIDE_CWD],
-    [`cd ${SCRATCH_A} && oasis stop --postgres --confirm shop && cd`, OUTSIDE_CWD],
+    [`cd ${SCRATCH_A}; oasis stop --postgres`, OUTSIDE_CWD],
+    [`cd ${SCRATCH_A}\noasis stop --postgres`, OUTSIDE_CWD],
+    [`pushd ${SCRATCH_A}; oasis stop --postgres`, OUTSIDE_CWD],
+    [`cd ${SCRATCH_A} && popd; oasis --project ${SCRATCH_B} stop --postgres`, OUTSIDE_CWD],
+    [`cd ${SCRATCH_A} || oasis --project ${SCRATCH_B} stop --postgres`, OUTSIDE_CWD],
+    [`! cd ${SCRATCH_A} && oasis stop --postgres`, OUTSIDE_CWD],
+    [`if cd ${SCRATCH_A} && oasis stop --postgres; then :; fi`, OUTSIDE_CWD],
+    [`cd ${SCRATCH_A} && oasis stop --postgres && cd`, OUTSIDE_CWD],
     // A subshell, group, pipe, `||` or bare `&` on a line with a cd.
-    [`{ cd ${SCRATCH_A} && oasis stop --postgres --confirm shop; }`, OUTSIDE_CWD],
-    [`(cd ${SCRATCH_A} && oasis stop --postgres --confirm shop)`, OUTSIDE_CWD],
-    [`cd ${SCRATCH_A} && oasis stop --postgres --confirm shop | cat`, OUTSIDE_CWD],
-    [`cd ${SCRATCH_A} && oasis stop --postgres --confirm shop || true`, OUTSIDE_CWD],
-    [`cd ${SCRATCH_A} && oasis stop --postgres --confirm shop &`, OUTSIDE_CWD],
-    [`cd ${SCRATCH_A} && oasis stop --postgres --confirm shop & wait`, OUTSIDE_CWD],
+    [`{ cd ${SCRATCH_A} && oasis stop --postgres; }`, OUTSIDE_CWD],
+    [`(cd ${SCRATCH_A} && oasis stop --postgres)`, OUTSIDE_CWD],
+    [`cd ${SCRATCH_A} && oasis stop --postgres | cat`, OUTSIDE_CWD],
+    [`cd ${SCRATCH_A} && oasis stop --postgres || true`, OUTSIDE_CWD],
+    [`cd ${SCRATCH_A} && oasis stop --postgres &`, OUTSIDE_CWD],
+    [`cd ${SCRATCH_A} && oasis stop --postgres & wait`, OUTSIDE_CWD],
     // Nested lines: a shell's -c text, eval, a substitution.
-    [`bash -c "cd ${OTHER}; cd ${SCRATCH_A} | cat; oasis stop --postgres --confirm shop"`, OUTSIDE_CWD],
-    [`eval "cd ${OTHER} && (cd ${SCRATCH_A} && true); oasis stop --postgres --confirm shop"`, OUTSIDE_CWD],
-    [`echo $(cd ${OTHER}; cd ${SCRATCH_A} & oasis stop --postgres --confirm shop)`, OUTSIDE_CWD],
+    [`bash -c "cd ${OTHER}; cd ${SCRATCH_A} | cat; oasis stop --postgres"`, OUTSIDE_CWD],
+    [`eval "cd ${OTHER} && (cd ${SCRATCH_A} && true); oasis stop --postgres"`, OUTSIDE_CWD],
+    [`echo $(cd ${OTHER}; cd ${SCRATCH_A} & oasis stop --postgres)`, OUTSIDE_CWD],
   ];
   for (const [command, cwd] of cases) {
     const run = harness({ roots: scratchRoots, exists: scratchExists, cwd, scratch: "1", hasUI: false });
@@ -1277,9 +1276,9 @@ test("OASIS_SCRATCH_ALLOW=1 asks for a line whose directory changes the guard ma
   }
   // Lines it follows still run without a dialog: each cd directly followed by `&&`, a line break after `&&` included.
   for (const command of [
-    `cd ${SCRATCH_A} && cd addons && oasis stop --postgres --confirm shop`,
-    `cd ${SCRATCH_A} &&\n  oasis stop --postgres --confirm shop`,
-    `ls; cd ${SCRATCH_A} && oasis stop --postgres --confirm shop`,
+    `cd ${SCRATCH_A} && cd addons && oasis stop --postgres`,
+    `cd ${SCRATCH_A} &&\n  oasis stop --postgres`,
+    `ls; cd ${SCRATCH_A} && oasis stop --postgres`,
   ]) {
     const run = harness({ roots: scratchRoots, exists: scratchExists, cwd: OUTSIDE_CWD, scratch: "1", hasUI: false });
     assert.equal(await run.gate(command), undefined, command);
@@ -1291,13 +1290,13 @@ test("OASIS_SCRATCH_ALLOW=1 asks for a line whose directory changes the guard ma
 test("OASIS_SCRATCH_ALLOW=1 asks when a target or cd directory does not exist when the guard decides (S7)", async () => {
   const link = `${SCRATCH_A}/link`;
   const cases = [
-    `ln -s ${OTHER} ${link} && oasis --project ${link} stop --postgres --confirm shop`,
-    `ln -s ${OTHER} ${link} && cd ${link} && oasis stop --postgres --confirm shop`,
-    `ln -s ${OTHER} ${link} && OASIS_PROJECT_ROOT=${link} ~/.agents/skills/oasis/tools/stop --postgres --confirm shop`,
-    `ln -s ${OTHER} ${link} && env -C ${link} oasis stop --postgres --confirm shop`,
+    `ln -s ${OTHER} ${link} && oasis --project ${link} stop --postgres`,
+    `ln -s ${OTHER} ${link} && cd ${link} && oasis stop --postgres`,
+    `ln -s ${OTHER} ${link} && OASIS_PROJECT_ROOT=${link} ~/.agents/skills/oasis/tools/stop --postgres`,
+    `ln -s ${OTHER} ${link} && env -C ${link} oasis stop --postgres`,
     // A cd that fails (no such directory, or a file) leaves the shell where it was.
-    `cd ${SCRATCH_A}/typo && oasis --project ${SCRATCH_B} stop --postgres --confirm shop`,
-    `cd ${SCRATCH_A}/README.md && oasis --project ${SCRATCH_B} stop --postgres --confirm shop`,
+    `cd ${SCRATCH_A}/typo && oasis --project ${SCRATCH_B} stop --postgres`,
+    `cd ${SCRATCH_A}/README.md && oasis --project ${SCRATCH_B} stop --postgres`,
   ];
   // A file exists, but is not a directory: `<file>/.` does not exist.
   const exists = (path: string) => scratchExists(path) || path === `${SCRATCH_A}/README.md`;
@@ -1310,8 +1309,8 @@ test("OASIS_SCRATCH_ALLOW=1 asks when a target or cd directory does not exist wh
   }
   // A relative cd that CDPATH may send elsewhere.
   for (const [command, environment] of [
-    [`cd ${SCRATCH_A} && cd addons && oasis stop --postgres --confirm shop`, { CDPATH: OTHER }],
-    [`export CDPATH=${OTHER}; cd ${SCRATCH_A} && cd addons && oasis stop --postgres --confirm shop`, {}],
+    [`cd ${SCRATCH_A} && cd addons && oasis stop --postgres`, { CDPATH: OTHER }],
+    [`export CDPATH=${OTHER}; cd ${SCRATCH_A} && cd addons && oasis stop --postgres`, {}],
   ] as [string, Record<string, string>][]) {
     const run = harness({ roots: scratchRoots, exists: scratchExists, cwd: OUTSIDE_CWD, scratch: "1", hasUI: false, environment });
     assert.equal((await run.gate(command))?.block, true, command);
@@ -1341,7 +1340,7 @@ test("OASIS_SCRATCH_ALLOW=1 asks when the temporary directory is relative, `/`, 
       roots: (dir) => (dir === target ? target : null), exists: () => true, realpath, home, tmpdir,
       cwd: OUTSIDE_CWD, scratch: "1", hasUI: false,
     });
-    const command = `oasis --project ${target} stop --postgres --confirm shop`;
+    const command = `oasis --project ${target} stop --postgres`;
     assert.deepEqual(await run.gate(command), { block: true, reason: NO_DIALOG("stop --postgres") },
       `${tmpdir} (home ${home})`);
     assert.deepEqual(run.entries.map((entry) => entry.note), ["no dialog"], tmpdir);
@@ -1352,9 +1351,9 @@ test("OASIS_SCRATCH_ALLOW=1 asks when the temporary directory is relative, `/`, 
     roots: (dir) => (dir.startsWith(`${inside}/`) || dir === "/home/u/proj" ? dir : null), exists: () => true,
     tmpdir: inside, cwd: OUTSIDE_CWD, scratch: "1", hasUI: false,
   });
-  assert.equal(await narrowed.gate(`oasis --project ${inside}/clone stop --postgres --confirm shop`), undefined);
-  assert.equal((await narrowed.gate("oasis --project /home/u/proj stop --postgres --confirm shop"))?.block, true);
-  assert.equal((await narrowed.gate(`oasis --project ${SCRATCH_A} stop --postgres --confirm shop`))?.block, true);
+  assert.equal(await narrowed.gate(`oasis --project ${inside}/clone stop --postgres`), undefined);
+  assert.equal((await narrowed.gate("oasis --project /home/u/proj stop --postgres"))?.block, true);
+  assert.equal((await narrowed.gate(`oasis --project ${SCRATCH_A} stop --postgres`))?.block, true);
   assert.deepEqual(narrowed.entries.map((entry) => entry.note), [SCRATCH_NOTE, "no dialog", "no dialog"]);
 });
 
@@ -1378,65 +1377,5 @@ test("a Tier A form with quoted variables runs without a dialog; one a variable 
     assert.equal(await asking.gate(command), undefined, command);
     assert.equal(asking.prompts.length, 1, command);
     assert.match(asking.prompts[0].title, /Type yes to allow create-database\./, command);
-  }
-});
-
-// v0.25.0 S10, reproduction: before it, `drop-database <name>` without --confirm opened the dialog; the person typed the
-// name, the command ran, and the CLI refused it for the missing --confirm (exit 2, nothing changed): the approval was
-// spent on a command that changes nothing. Each of these tools, without --confirm, only prints its plan or its refusal
-// (tests/test_*.py pin each one), so the guard lets that form run and asks for the form that carries --confirm.
-const PLAN_ONLY = [
-  "oasis --project /work/shop drop-database shop_dev_old",
-  "oasis --project /work/shop drop-database shop_dev_old --terminate",
-  "oasis --project /work/shop create-database coffee shop_dev_new --lang es_AR",
-  "oasis --project /work/shop adopt-database shop15_dev_x shop_dev_x --terminate",
-  "oasis --project /work/shop copy-database shop_dev_x shop_dev_y --terminate",
-  "oasis --project /work/shop recreate-postgres-volume",
-  "oasis --project /work/shop stop --postgres",
-  "oasis --project /work/shop worktree-init feat feature/x --path /work/shop-feat",
-  "oasis --project /work/shop worktree-init feat feature/x --resume",
-  "oasis --project /work/shop trash empty --older-than 0",
-  "~/.agents/skills/oasis/tools/drop-database shop_dev_old",
-  "~/.agents/skills/oasis/tools/stop --postgres",
-  "python3 -I -B tools/worktree_init.py feat feature/x",
-  'oasis --project /work/shop drop-database "shop_dev_$x"',
-];
-
-test("a Tier B command without its --confirm runs without a dialog: the CLI only prints its plan or refusal (v0.25.0 S10)", async () => {
-  for (const setting of ["ask", "deny"]) {
-    const run = harness({ setting });
-    for (const command of PLAN_ONLY) {
-      assert.equal(await run.gate(command), undefined, command);
-    }
-    assert.deepEqual([run.prompts, run.entries, run.settingsRead], [[], [], []], setting);
-  }
-});
-
-test("a Tier B command whose line can carry --confirm still asks: literal, abbreviated, `=` or a word that may be it (v0.25.0 S10)", async () => {
-  const cases: [string, string, string][] = [
-    ["oasis --project /work/shop drop-database shop_dev_old --confirm shop_dev_old", "shop_dev_old", "drop-database shop_dev_old"],
-    ["oasis --project /work/shop drop-database shop_dev_old --conf shop_dev_old", "shop_dev_old", "drop-database shop_dev_old"],
-    ["oasis --project /work/shop drop-database shop_dev_old --confirm=shop_dev_old", "shop_dev_old", "drop-database shop_dev_old"],
-    ["oasis --project /work/shop drop-database shop_dev_old $EXTRA", "shop_dev_old", "drop-database shop_dev_old"],
-    ['oasis --project /work/shop drop-database shop_dev_old "$EXTRA"', "shop_dev_old", "drop-database shop_dev_old"],
-    ["oasis --project /work/shop create-database coffee shop_dev_new --c shop_dev_new", "yes", "create-database"],
-    ['oasis --project /work/shop create-database coffee "$db" --confirm "$db"', "yes", "create-database"],
-    ["oasis --project /work/shop adopt-database shop15_dev_x --confirm shop15_dev_x", "yes", "adopt-database"],
-    ['oasis --project /work/shop adopt-database shop15_dev_x "--confirm=$x"', "yes", "adopt-database"],
-    ["oasis --project /work/shop copy-database shop_dev_x shop_dev_y --confirm shop_dev_y", "yes", "copy-database"],
-    ["oasis --project /work/shop recreate-postgres-volume --confirm=shop", "yes", "recreate-postgres-volume"],
-    ["oasis --project /work/shop recreate-postgres-volume $ARGS", "yes", "recreate-postgres-volume"],
-    ["oasis --project /work/shop stop --postgres --confirm shop", "yes", "stop --postgres"],
-    ['oasis --project /work/shop stop --postgres "$x"', "yes", "stop --postgres"],
-    ["oasis --project /work/shop worktree-init feat feature/x --confirm /work/shop-feat", "yes", "worktree-init"],
-    ["oasis --project /work/shop trash empty --confirm /work/shop", "yes", "trash empty --confirm"],
-    // create-database's Python scripts create the database themselves: they always ask.
-    "python3 -B ~/.agents/skills/oasis/tools/dev_users.py /work/shop coffee shop_dev_new false en_US ''",
-  ].map((entry) => (typeof entry === "string" ? [entry, "yes", "create-database"] : entry));
-  for (const [command, answer, label] of cases) {
-    const run = harness({ answers: [answer] });
-    assert.equal(await run.gate(command), undefined, command);
-    assert.equal(run.prompts.length, 1, command);
-    assert.match(run.prompts[0].title, new RegExp(`Type ${answer} to allow ${label.replace(/[-]/g, "\\-")}\\.`), command);
   }
 });
