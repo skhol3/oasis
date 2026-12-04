@@ -348,7 +348,8 @@ Contract change in v0.25.0 (S8): the trash is emptied under `trash`. `trash empt
 runs and `trash empty --confirm` asks, confirmed with `yes`, like `gc --apply --trash` before; `gc --trash` and
 `gc --apply --trash` are gone (the CLI refuses them, exit 2), so the guard read them as `gc` and `gc --apply` and
 let them run (since S9, `gc` itself is no oasis command). `trash restore "$name"` still runs (`restore` takes the
-next word as the trash name).
+next word as the trash name). Since `trash` reads its operation from its first argument, a first argument that is not
+a literal word (`trash e"$x"`, `"$x"`, `$x`, `$(...)`) may be `empty` and asks like `trash empty --confirm` (S13).
 
 Contract change in v0.24.0 (S8 F4): a Tier A form of a Tier B command whose words that are not literal are
 quoted variables it cannot read as options runs instead of asking (see [Tiers](#tiers)); before, any such word made

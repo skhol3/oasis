@@ -52,6 +52,9 @@ const VALUE_OPTIONS: Record<string, Set<string>> = {
 const FIRST_ONLY: Record<string, Set<string>> = {
   "create-database": new Set(["--plan"]),
 };
+// Commands whose first argument selects the operation (tools/trash: `empty`, `restore`): a first argument that is not
+// a literal word may expand to any of them, so the line keeps the command's strictest row (v0.25.0 S13).
+const SELECTED_BY_FIRST = new Set(["trash"]);
 // A variable bash expands inside double quotes to exactly one word: `$name` or `${name}`.
 const QUOTED_VARIABLE = /^\$(?:[A-Za-z_][A-Za-z0-9_]*|\{[A-Za-z_][A-Za-z0-9_]*\})/;
 // What substitutions() leaves of `$(...)` and backticks, alone or inside a quoted word.
@@ -658,7 +661,8 @@ function quotedWord(raw: string, word: string): { prefix: string; expanded: bool
  * change which row of the policy table it runs (v0.24.0 S8 F4); null otherwise. Each such argument is one word bash
  * passes as written (quotedWord), and the command cannot read it as an option: the value of the option before it
  * (VALUE_OPTIONS, each tool's parser takes the next word whatever it is), an option of VALUE_OPTIONS written with its
- * value (`--answers="$f"`), or a word that starts with a literal character other than `-` (`"cc_dev_$x"`). The rows
+ * value (`--answers="$f"`), or a word that starts with a literal character other than `-` (`"cc_dev_$x"`) and is not
+ * the first argument of a command it selects the operation of (SELECTED_BY_FIRST: `trash e"$x"` may be `empty`). The rows
  * differ only by options, so such a word cannot select another one. The selectors are the other words, read as the
  * tool's parser reads them (review R3-001): without the values of VALUE_OPTIONS, whatever they look like (`--answer
  * --dry-run`: `--dry-run` is a value), and without a FIRST_ONLY word that is not first (`create-database library x
@@ -685,6 +689,7 @@ function quietSelectors(tool: string, args: string[], raws: string[]): string[] 
       else if (k === 0 || !first.has(word)) selectors.push(word);
       continue;
     }
+    if (k === 0 && SELECTED_BY_FIRST.has(tool)) return null;
     if (shape.prefix === "") return null;
     if (shape.prefix.startsWith("-")) {
       const equals = shape.prefix.indexOf("=");

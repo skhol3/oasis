@@ -1446,3 +1446,30 @@ test("a brace expansion in an oasis command is not literal; { } groups and ${var
   assert.equal(classifyBash("{ psql -l; }").program, "psql");
   assert.equal(classifyBash("f(){ psql -l; }").program, "psql");
 });
+
+// v0.25.0 S13: trash's first argument selects its operation (tools/trash: `empty`, `restore`), so a first argument
+// that is not a literal word (a quoted or unquoted variable, a substitution, a word part literal and part variable)
+// may expand to `empty`: the line takes trash's strictest row.
+test("trash with a first argument that is not literal asks trash empty --confirm (S13)", () => {
+  const TRASH = [{ command: "trash empty --confirm", project: "/p" }];
+  for (const command of [
+    'oasis --project /p trash e"$x" --confirm /p',
+    'oasis --project /p trash "$x" --confirm /p',
+    "oasis --project /p trash $x --confirm /p",
+    "oasis --project /p trash $(echo empty) --confirm /p",
+  ]) {
+    assert.deepEqual(classifyBash(command), { program: null, programs: [], asks: TRASH }, command);
+  }
+});
+
+test("trash with a literal first argument keeps its row (S13)", () => {
+  // The results at 9e07a14, before S13.
+  for (const command of [
+    "oasis --project /p trash",
+    "oasis --project /p trash restore cc_dev_x_trash_20261124_101500",
+    'oasis --project /p trash restore "$name"',
+    "oasis --project /p trash empty",
+  ]) {
+    assert.deepEqual(classifyBash(command), { program: null, programs: [], asks: [] }, command);
+  }
+});
