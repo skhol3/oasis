@@ -90,16 +90,9 @@ arguments count as not literal: its strictest row applies, a Tier B command asks
 line (`echo --confirm cc_dev_x | xargs oasis --project /p drop-database cc_dev_x`, `xargs oasis --project /p stop <<<
 '--postgres --confirm odoo'`, `xargs -a <(...) oasis ...`), and a command with only Tier A rows runs (`xargs oasis
 --project /p status <<< x`). An entry point without a command word under xargs (`... | xargs oasis --project /p`) may
-run any oasis command: it asks as `an oasis command the line does not name`. A Tier B command under xargs asks even for
-`--help` or its plan (`... | xargs oasis --project /p drop-database cc_dev_x`). With a replace string, xargs never
-replaces it in its command word (`xargs -I{} {} ...` runs a program named `{}`), and an input line may equal it, which
-runs the line as written. So the guard judges the command twice, as written and with each later word that holds the
-replace string not known (like a variable), and keeps the stricter of each: a deny under either reading denies, an ask
-under either asks, and what the two disagree on (a database name, a project) is not known. `echo t | xargs -it oasis
---project /p drop-database x --confirm x` asks for `drop-database x`; `xargs -I DB oasis --project /p drop-database DB
---confirm DB` is refused (the user could not confirm the name). A subcommand word with the replace string is the one
-command its other characters fit (`xargs -I s oasis --project /p status` runs: only `status` fits `<v>tatu<v>`), and
-may be any when several do (`xargs -I C oasis --project /p C` asks). `watch` joins its command's words for `sh -c`, which reads them again: the guard judges the
+run any oasis command: it asks as `an oasis command the line does not name`. A word with the replace string in it is
+not known, like a variable: `xargs -I DB oasis --project /p drop-database DB --confirm DB` is refused (the user could
+not confirm the name). `watch` joins its command's words for `sh -c`, which reads them again: the guard judges the
 joined text, as for `eval`, so `watch oasis --project /p drop-database 'cc_dev_x --confirm cc_dev_x'` and `watch
 'oasis ... --confirm ...'` ask and `watch oasis --project /p drop-database cc_dev_x` runs; with `-x` (`--exec`) watch
 runs the words as they are, and so does the guard. xargs's and watch's own options are read as their getopt reads
@@ -452,10 +445,7 @@ It is a guard rail, not a sandbox: scripts, commands piped into a shell (`echo '
 alias (`alias o=oasis`, then `o drop-database ...`), a tool's Python file called directly
 (`python3 ~/.agents/skills/oasis/tools/trash.py purge ...`; only `worktree_init.py`, `dev_users.py` and
 `dev_users_runtime.py` are classified), a copy of oasis's tools outside an oasis tree or a link to a tool under
-another name (`./stop-link`), `ssh`, `su -c` or `python3 -m odoo` are not caught, and neither are a project's own copies of the earlier project wrappers in `dev/scripts/` (`dev/scripts/drop-database`, `dev/scripts/stop`; oasis ships no templates since v0.21.0): to the guard they are plain programs. Neither are the words that reach a command only after xargs or a similar runner
-fills them in and a shell reads them again: `xargs -I{} sh -c '{}'`, `xargs sh -c 'exec "$@"' _ oasis ...`, GNU
-`parallel`, or a command word that is a variable or the replace string under xargs (`xargs $C ...`, `xargs -I Q env Q
---project /p drop-database ...`). Writes to a setting file by other programs (a Python or Node one-liner, `dd`, `install`, `ln`), by a target held in a variable (`> "$f"`), or moving or removing the file (`mv oasis-workspace.toml x`, `rm`) are not caught either. To bypass it, run the command yourself or disable the package.
+another name (`./stop-link`), `ssh`, `su -c` or `python3 -m odoo` are not caught, and neither are a project's own copies of the earlier project wrappers in `dev/scripts/` (`dev/scripts/drop-database`, `dev/scripts/stop`; oasis ships no templates since v0.21.0): to the guard they are plain programs. Writes to a setting file by other programs (a Python or Node one-liner, `dd`, `install`, `ln`), by a target held in a variable (`> "$f"`), or moving or removing the file (`mv oasis-workspace.toml x`, `rm`) are not caught either. To bypass it, run the command yourself or disable the package.
 
 ## Text that bash would not run
 

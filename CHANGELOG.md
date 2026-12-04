@@ -98,10 +98,7 @@ names) may still change in a minor release; every such change is listed here und
   still asks whatever the line shows, since xargs may add `--confirm`, an option or the command word from its input
   (`... | xargs oasis --project <root> stop` and `... | xargs oasis --project <root>` now ask); xargs's and watch's
   options are read as getopt reads them (`xargs -a <file> oasis ...` and `watch -d oasis ...` now ask), and `watch`
-  is judged by the words it joins for `sh -c`. With a replace string (`-I`, `-i`, `--replace`), the command xargs runs
-  is judged as written (its input may equal the replace string; xargs never replaces it in its command word) and with
-  the later words that hold it unknown, the stricter of each; and an escaped quote inside double quotes (`echo "\""`)
-  no longer ends the string, which hid the commands after it. A command word that is not literal names no project the text tells, so
+  is judged by the words it joins for `sh -c`. A command word that is not literal names no project the text tells, so
   `allow` and `OASIS_SCRATCH_ALLOW=1` do not skip its dialog.
 
 ## [0.24.0] - 2026-12-03
