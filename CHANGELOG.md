@@ -94,12 +94,7 @@ names) may still change in a minor release; every such change is listed here und
   that is not literal (`oasis $CMD`, `oasis --project <root> "$C" empty --confirm <root>`) asks; a word that may
   complete a subcommand (`trash e"$x" --confirm <root>`) asks; a line continuation (`\` at the end of a line) is
   joined as bash joins it; and a tool script reached through a link into the installed bundle counts as the
-  bundle's (also when its real path cannot be read for another reason than not existing). A command `xargs` runs
-  still asks whatever the line shows, since xargs may add `--confirm`, an option or the command word from its input
-  (`... | xargs oasis --project <root> stop` and `... | xargs oasis --project <root>` now ask); xargs's and watch's
-  options are read as getopt reads them (`xargs -a <file> oasis ...` and `watch -d oasis ...` now ask), and `watch`
-  is judged by the words it joins for `sh -c`. A command word that is not literal names no project the text tells, so
-  `allow` and `OASIS_SCRATCH_ALLOW=1` do not skip its dialog.
+  bundle's.
 
 ## [0.24.0] - 2026-12-03
 
