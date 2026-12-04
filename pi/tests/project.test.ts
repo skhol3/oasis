@@ -230,8 +230,8 @@ test("projectContext names the root and routes the agent to the oasis tools", ()
     "oasis_test_module",
     "oasis_test_summary",
     "oasis_update_module",
-    "oasis_module_status",
-    "oasis_check_environment",
+    "oasis_module_state",
+    "oasis_doctor_environment",
     "oasis_lint_module",
     "oasis_find_module",
     "oasis_model_info",
@@ -267,7 +267,7 @@ test("projectContext names the workspace file of the checkout", () => {
 test("projectContext names only the oasis tools the session has", () => {
   const some = projectContext("/work/coffee", "/work/coffee/oasis-workspace.toml", ["read", "bash", "oasis_model_info", "oasis_lint_module"]);
   assert.ok(some.includes("- oasis_model_info:") && some.includes("- oasis_lint_module:"), some);
-  for (const absent of ["oasis_test_module", "oasis_test_summary", "oasis_module_status", "oasis_find_module"]) {
+  for (const absent of ["oasis_test_module", "oasis_test_summary", "oasis_module_state", "oasis_find_module"]) {
     assert.ok(!some.includes(absent), absent);
   }
   assert.ok(!some.includes("oasis --project"), some);

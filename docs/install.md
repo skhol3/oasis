@@ -76,7 +76,9 @@ A project coming from v0.24.0 or earlier runs four commands under their v0.25.0 
 its scripts and project wrappers: `module-status` is `module-state`, `setup-postgres` is `start-postgres`, `gc` is
 `prune-test-databases` and `stop --database` is `stop --postgres`; the old names have no alias and exit 2. The two
 trash options of `gc` are gone too: `gc --trash` is `trash empty`, and `gc --apply --trash --confirm <project root>`
-is `trash empty --confirm <project root>`.
+is `trash empty --confirm <project root>`. A subagent overlay or a tool allowlist that names the Gentle Shell tools
+`oasis_module_status` or `oasis_check_environment` needs `oasis_module_state` and `oasis_doctor_environment` instead;
+`/oasis setup` updates an outdated oasis overlay.
 
 A project configured before v0.22.0 converts its workspace file with `oasis setup`, run in one of its checkouts (not
 in the folder that holds the workspace file): `cd /path/to/a/checkout && oasis setup --plan`, then `oasis setup

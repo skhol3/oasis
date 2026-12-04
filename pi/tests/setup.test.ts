@@ -5,6 +5,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   configHome, formatSetupReport, gentleShellHost, installOverlay, NOT_GENTLE_SHELL, overlayReminder, overlayState,
   overlayTarget, runSetup, setupCommand,
@@ -58,6 +59,30 @@ test("overlayState: missing, outdated, current, formatting-only difference and i
     writeFileSync(target, "{not json");
     assert.equal(overlayState(template, target), "outdated");
   });
+});
+
+// v0.25.0 S14: an installed overlay that still lists oasis_module_status or oasis_check_environment is outdated, so
+// /oasis setup replaces it with the template, which lists oasis_module_state and oasis_doctor_environment.
+test("an overlay listing the old tool names is outdated; the template lists the new ones (S14)", () => {
+  const template = fileURLToPath(new URL("../agent-overlays/oasis.json", import.meta.url));
+  const body = readFileSync(template, "utf8");
+  for (const name of ["oasis_module_state", "oasis_doctor_environment"]) assert.ok(body.includes(`"${name}"`), name);
+  for (const name of ["oasis_module_status", "oasis_check_environment"]) assert.ok(!body.includes(name), name);
+  const dir = scratch();
+  try {
+    const target = join(dir, "oasis.json");
+    for (const old of [
+      body.replaceAll("oasis_module_state", "oasis_module_status"),
+      body.replaceAll("oasis_doctor_environment", "oasis_check_environment"),
+    ]) {
+      writeFileSync(target, old);
+      assert.equal(overlayState(template, target), "outdated");
+      assert.deepEqual(installOverlay(template, target), { state: "updated" });
+      assert.equal(readFileSync(target, "utf8"), body);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("installOverlay creates the directory with mode 0700 and the template bytes", () => {

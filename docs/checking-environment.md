@@ -66,7 +66,8 @@ alias until v0.21.0, which removed it: `oasis check-environment` exits 2 with `E
 check-environment`, like any unknown command, and neither the tool script nor the project wrapper
 `dev/scripts/check-environment` ships any more. Run `oasis --project <checkout> doctor --environment
 [--quick|--full]`. It is refused in a checkout without a workspace file, where `doctor` alone still runs (one
-`FAIL configuration`). The agent tool `oasis_check_environment` keeps its name and runs `doctor --environment`
+`FAIL configuration`). The agent tool `oasis_doctor_environment` (named `oasis_check_environment` until v0.25.0) runs
+`doctor --environment`
 ([Agent contract](agent-contract.md): Tier A).
 
 ## The doctor report
@@ -127,4 +128,4 @@ The commands the fix lines name start with `oasis`. `doctor` and `setup` are the
 | `http_port` | the port `start` would use is free, or is this checkout's running server (`server=this_checkout`) | `WARN http_port=<port> in_use` |
 | `postgres_connection` | the environment's Python logs in to the PostgreSQL `odoo.conf` names (`db_host` and `db_port`, each left to libpq when empty, as Odoo does) with the account Odoo uses: the `db_user` and `db_password` of `odoo.conf`, else `ODOO_DB_USER` and `ODOO_DB_PASSWORD` of the env file (`tools/db_account.py probe`, psycopg2). Left out when `python`, `odoo_conf` or `env_file` failed. Only one word is reported, never a value or the server's message | `FAIL postgres_connection=authentication_failed` (a server answered and refused the account: a volume initialized with other credentials, or `odoo.conf` values that differ from the env file); `WARN postgres_connection=not_running` (nothing answered: every database command starts the service), followed by `  fix: oasis --project <checkout> start-postgres` (v0.16.0: it names no env file); `WARN postgres_connection=unchecked` (no psycopg2 in the environment, or another error) |
 
-Tools are found on PATH, as `command -v` finds them, never through a tool manager; the only programs doctor runs are `git --version`, `docker compose version` and the environment's Python (for its version and the connection probe). A tool-manager shim on PATH can still install on first use (see [Tool-manager side effects](troubleshooting.md#tool-manager-side-effects)). No agent tool runs this report; the agent tool `oasis_check_environment` runs `doctor --environment`.
+Tools are found on PATH, as `command -v` finds them, never through a tool manager; the only programs doctor runs are `git --version`, `docker compose version` and the environment's Python (for its version and the connection probe). A tool-manager shim on PATH can still install on first use (see [Tool-manager side effects](troubleshooting.md#tool-manager-side-effects)). No agent tool runs this report; the agent tool `oasis_doctor_environment` runs `doctor --environment`.

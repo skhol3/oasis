@@ -9,8 +9,8 @@ export const OASIS_TOOLS: readonly string[] = [
   "oasis_view_info",
   "oasis_xmlid_info",
   "oasis_module_info",
-  "oasis_module_status",
-  "oasis_check_environment",
+  "oasis_module_state",
+  "oasis_doctor_environment",
   "oasis_lint_module",
   "oasis_export_translations",
 ];

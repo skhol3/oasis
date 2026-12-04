@@ -50,7 +50,7 @@ class PiLayerTests(unittest.TestCase):
         overlay = json.loads((ROOT / 'pi/agent-overlays/oasis.json').read_text())
         tools = ['oasis_test_module', 'oasis_test_summary', 'oasis_find_module', 'oasis_model_info',
                  'oasis_view_info', 'oasis_xmlid_info', 'oasis_module_info',
-                 'oasis_module_status', 'oasis_lint_module', 'oasis_check_environment']
+                 'oasis_module_state', 'oasis_lint_module', 'oasis_doctor_environment']
         # The worker also updates modules; verify stays read-only, so it does not get that tool.
         worker = tools[:2] + ['oasis_update_module'] + tools[2:]
         self.assertEqual(overlay, {'gentle-ai-worker': {'add': worker},

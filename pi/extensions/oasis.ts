@@ -631,7 +631,7 @@ export default function oasisLayer(pi: ExtensionAPI) {
   });
 
   pi.registerTool({
-    name: "oasis_module_status",
+    name: "oasis_module_state",
     defaultActive: false,
     label: "Odoo module status",
     description: "Database and module state (missing, uninitialized, installed, version) for a managed database.",
@@ -645,7 +645,7 @@ export default function oasisLayer(pi: ExtensionAPI) {
   });
 
   pi.registerTool({
-    name: "oasis_check_environment",
+    name: "oasis_doctor_environment",
     defaultActive: false,
     label: "Odoo check environment",
     description: "Check the project's Odoo environment. Quick mode by default; full mode needs the user's consent.",

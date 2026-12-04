@@ -678,7 +678,8 @@ class DoctorSurfaceTests(unittest.TestCase):
         self.assertIn('name: "doctor"', (ROOT / 'pi/lib/commands.ts').read_text())
         self.assertIn('doctor: (ctx) => doctor(ctx),', source)
         self.assertIn('run(root, ["doctor"]', source)
-        self.assertNotIn('oasis_doctor', source)
+        # No agent tool runs doctor's report; oasis_doctor_environment (v0.25.0 S14) runs doctor --environment.
+        self.assertNotIn('name: "oasis_doctor"', source)
 
     def test_readme_explains_doctor_and_doctor_environment(self):
         # The section moved from the README to its own topic file, linked from the README.

@@ -53,7 +53,8 @@ names) may still change in a minor release; every such change is listed here und
   --confirm <root>`, and one that ran `gc --trash` runs `trash empty`. The policy rows `gc --trash` and `gc --apply
   --trash` are now `trash empty` (Tier A) and `trash empty --confirm` (Tier B, confirmed with the project root),
   the menu's *Empty trash* runs `trash empty --confirm <project root>`, and the Gentle Shell guard asks for `trash
-  empty --confirm` instead of `gc --apply --trash`.
+  empty --confirm` instead of `gc --apply --trash`, also when trash's first argument is not a literal word (`trash
+  e"$x" --confirm <root>` may be `trash empty --confirm`).
 - The README's contract-change history (v0.12.0 to v0.23.0) is now a short `## Contract changes` index: one line
   per version, pointing to this changelog, and the v0.17.0 note about the `odoo19` name. What a project from an
   earlier version runs (the v0.21.0 and v0.22.0 upgrade steps) moved to `docs/install.md` (*From an earlier
@@ -71,8 +72,8 @@ names) may still change in a minor release; every such change is listed here und
   steps, the `next` of `status --json`, the `fix:` lines of doctor, the hints of `test-module`, `verify-module` and
   `recreate-postgres-volume`), the policy rows and command summaries, the menu (its action ids
   `server.stop_database`, `maintenance.gc` and `maintenance.gc_apply` stay), the Gentle Shell guard (it asks for
-  `stop --postgres`), the docs and the skills use the new names. The Gentle Shell tool `oasis_module_status` keeps
-  its name and runs `module-state`.
+  `stop --postgres`), the docs and the skills use the new names. The Gentle Shell tool that runs `module-state` is
+  renamed too (see the tool renames below).
 - Contract change: the tiers are a classification a harness applies, and `stop --postgres` takes `--confirm`. The
   CLI's `--confirm` marks a deliberate step and is no guarantee (an agent can pass it); the Gentle Shell guard is what
   makes a person confirm a Tier B command, with `[tooling].agent_destructive` (`ask`, `deny`, `allow`) as its one
@@ -88,6 +89,12 @@ names) may still change in a minor release; every such change is listed here und
   rows `create a branch` and `type a password` are gone (nothing enforced them); `edit a setting file` stays. The
   Tier B examples of the table carry their `--confirm`. The Gentle Shell guard asks for `stop --postgres` as before,
   with or without `--confirm`, like every Tier B command.
+- Contract change: two Gentle Shell tools follow their commands, with no alias. `oasis_module_status` is
+  `oasis_module_state` (it runs `module-state`) and `oasis_check_environment` is `oasis_doctor_environment` (it runs
+  `doctor --environment`); their parameters, output and the command each runs are unchanged, and the old names are
+  no longer registered. The subagent overlay template lists the new names, so an installed overlay that lists the
+  old ones is outdated and `/oasis setup` updates it; an allowlist of your own that names an old tool needs the new
+  name. The prompt context and the docs use the new names.
 
 ## [0.24.0] - 2026-12-03
 

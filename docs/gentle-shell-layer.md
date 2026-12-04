@@ -23,8 +23,8 @@ Installing a local checkout (`gentle-shell install /absolute/path/to/oasis`) loa
 
 The package does not bring the skills: they come from `./install.sh` into `~/.agents/skills`, which Gentle Shell already scans (see [Install or update](install.md)). The layer adds:
 
-- [Test runs](#test-runs): `oasis_test_module`, `oasis_test_summary`, `oasis_module_status`,
-  `oasis_check_environment` and `oasis_lint_module`.
+- [Test runs](#test-runs): `oasis_test_module`, `oasis_test_summary`, `oasis_module_state`,
+  `oasis_doctor_environment` and `oasis_lint_module`.
 - [Module updates](#module-updates): `oasis_update_module`.
 - [Translations export](#translations-export): `oasis_export_translations`.
 - [Source inspection tools](#source-inspection-tools): `oasis_find_module`, `oasis_model_info`,
@@ -35,7 +35,7 @@ The package does not bring the skills: they come from `./install.sh` into `~/.ag
 
 ### Test runs
 
-Tools `oasis_test_module`, `oasis_module_status`, `oasis_check_environment` (it runs `doctor --environment --quick`, or `--full`) and `oasis_lint_module` with validated parameters. Test runs return the result line and failures with the end of each traceback; full logs stay under `<logs>/<main|slug>/`, the series section's `logs`. Other output is capped at 60 lines (head and tail kept).
+Tools `oasis_test_module`, `oasis_module_state`, `oasis_doctor_environment` (it runs `doctor --environment --quick`, or `--full`) and `oasis_lint_module` with validated parameters. Test runs return the result line and failures with the end of each traceback; full logs stay under `<logs>/<main|slug>/`, the series section's `logs`. Other output is capped at 60 lines (head and tail kept).
 
 Test summaries also carry up to five `stats:` lines (tests, time, queries per module) and one `warnings:` line grouping repeated warnings by logger and message. They always end with a control line, `log: <lines> lines, <errors> errors, <warnings> warnings`, counted over the full stdout and stderr logs and never capped: lines match `cat stdout.log stderr.log | wc -l`, errors are ERROR/CRITICAL lines except the result line's logger (`odoo.tests.result`, or `odoo.tests.runner` on Odoo 15), and warnings are WARNING lines except `odoo.tests.*`, so the summary can be checked against the logs.
 
