@@ -61,8 +61,8 @@ class PolicyTableTests(unittest.TestCase):
             self.assertIn(phrase, policy.__doc__)
         data = json.loads(policy.as_json())
         self.assertEqual((data['version'], sorted(data)), (1, ['commands', 'harness', 'operations', 'tiers', 'version']))
-        # Every Tier B oasis example carries its --confirm: the command a harness asks for is the one that changes
-        # something (pi/tests/policy.test.ts runs each example through the guard).
+        # Every Tier B oasis example carries its --confirm, the form that changes something (pi/tests/policy.test.ts
+        # runs each example through the guard).
         for row in rows.values():
             if row['tier'] == 'B' and row['kind'] == 'oasis':
                 self.assertIn('--confirm', row['example'], row['operation'])

@@ -119,8 +119,8 @@ The Tier B commands that take `--confirm <exact name>` are the ones in `CONFIRM`
 `drop-database` (the database name), `trash empty` (the project root), `worktree-init` (the worktree path),
 `recreate-postgres-volume` and `stop --postgres` (the compose project), `create-database` (the database name),
 `adopt-database` (the old database name) and `copy-database` (the target database name); without it they exit 2,
-change nothing and name the exact command (`trash empty` without `--confirm` only lists the expired entries), so the
-guard asks only for a line that can carry it. New Tier B command:
+change nothing and name the exact command (`trash empty` without `--confirm` only lists the expired entries). The
+Gentle Shell guard asks before every Tier B command, with or without its `--confirm`. New Tier B command:
 `recreate-postgres-volume --confirm <compose project>` runs `docker compose -p <compose project> down -v`
 (the project's containers and networks, every named volume of its compose file and every anonymous
 volume of its containers: every database of its PostgreSQL) and starts the service again with the

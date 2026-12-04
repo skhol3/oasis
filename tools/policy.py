@@ -232,10 +232,9 @@ def as_markdown() -> str:
 def as_guard() -> str:
     lines = ['| Tier | Agent bash command | What happens |', '| --- | --- | --- |']
     happens = {'A': 'Runs',
-               'B': 'Runs after the user confirms it in a dialog (see [The dialog](#the-dialog)), unless '
-                    '`[tooling].agent_destructive` says `deny` or `allow`; a form without its `--confirm` runs '
-                    'without a dialog (see [Without --confirm](#without---confirm)); changes to the setting files '
-                    '(see [The setting files](#the-setting-files)) ask too, and `allow` never skips them',
+               'B': 'Runs after the user confirms it in a dialog, with or without its `--confirm` (see [The '
+                    'dialog](#the-dialog)), unless `[tooling].agent_destructive` says `deny` or `allow`; so do changes '
+                    'to the setting files (see [The setting files](#the-setting-files)), which `allow` never skips',
                'C': 'Blocked; only the user runs it (`odoo-bin`, `dropdb` and `psql` only in Odoo projects)'}
     for key in TIERS:
         names = ', '.join(f'`{row["operation"]}`' for row in operations()

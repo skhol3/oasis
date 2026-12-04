@@ -140,9 +140,8 @@ Who enforces it:
 1. **The guard (Gentle Shell only).** `pi/extensions/oasis.ts` routes every `tool_call` to
    `destructive.ts` (`toolCallRouter`). `bash-guard.ts` (`classifyBash`) finds the programs and oasis
    commands in command position, and `policy.ts` (`operationOf`) maps each one to its row. Tier C is
-   blocked (`odoo-bin`, `dropdb` and `psql` only in Odoo projects). Tier B, when its line can carry its
-   `--confirm` (`PLAN_WITHOUT_CONFIRM` in `policy.ts`: without it the tool only prints its plan or refusal), and an
-   edit of a setting file, opens a dialog: the user types the database name (`drop-database`) or `yes` within 2
+   blocked (`odoo-bin`, `dropdb` and `psql` only in Odoo projects). Tier B, with or without its `--confirm`, and
+   an edit of a setting file, opens a dialog: the user types the database name (`drop-database`) or `yes` within 2
    minutes.
    `[tooling].agent_destructive` = `deny` or `allow` replaces the dialog, but `allow` never covers a
    setting file. Details: [Bash guard](bash-guard.md).
