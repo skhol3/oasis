@@ -13,6 +13,15 @@ names) may still change in a minor release; every such change is listed here und
 
 - `oasis --help` prints one line per command after the `Commands:` list, with what the command does; `oasis policy
   --json` holds the same summaries in a new top-level `commands` object (`version` stays 1).
+- `oasis find-module [--limit <n>] [--] <word>...` finds the modules of the checkout's addons paths from words of a
+  functional or technical name, as the Gentle Shell tool `oasis_find_module` did, for an agent in any harness: the
+  words of the technical name and of the manifest's `name`, `summary` and `category`, ranked by the words matched;
+  it prints `matches: <shown>/<total>` and one `<technical> — <name>` line per module (`--limit` 1 to 30, default
+  10), exits 0 also with no match (`matches: 0/0`) and 2 for a usage error. It reads manifests as text: no Odoo,
+  environment or database. Tier A in `oasis policy --json` (`docs/static-inspection.md`). `oasis_find_module` now
+  runs it and returns the same text as before.
+- `create-database` accepts `-l <code>` as `--lang <code>`, and `export-translations` and `load-translations` accept
+  `--lang <lang>` as `-l <lang>`, with the same meaning; their help names both.
 
 ### Fixed
 
@@ -21,6 +30,8 @@ names) may still change in a minor release; every such change is listed here und
   lint.
 - The Gentle Shell layer page lists every Tier B command (`create-database`, `adopt-database` and
   `recreate-postgres-volume` were missing).
+- The Gentle Shell prompt context says that a Tier B command waits for the user only when
+  `[tooling].agent_destructive` is `ask` (it said they always did).
 
 ### Removed
 

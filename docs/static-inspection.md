@@ -4,11 +4,32 @@ These commands read the source of the Odoo series, optional Enterprise and the w
 roots; none of them starts Odoo or uses a database. The Gentle Shell layer wraps them as agent tools
 (see [Source inspection tools](gentle-shell-layer.md#source-inspection-tools)).
 
+- [Find a module by name without starting Odoo](#find-a-module-by-name-without-starting-odoo): `find-module`.
 - [Summarize a model without starting Odoo](#summarize-a-model-without-starting-odoo): `model-info`.
 - [Views and XML ids without starting Odoo](#views-and-xml-ids-without-starting-odoo): `view-info` and `xmlid-info`.
 - [Module overview without starting Odoo](#module-overview-without-starting-odoo): `module-info`.
 
 To lint a module without starting Odoo, see [Lint one module](lint-module.md).
+
+## Find a module by name without starting Odoo
+
+```bash
+~/.agents/skills/oasis/oasis --project /absolute/project find-module mass production
+~/.agents/skills/oasis/oasis --project /absolute/project find-module --limit 3 sale margin
+```
+
+`find-module [--limit <n>] [--] <word>...` (v0.25.0) maps a functional name to technical module names, so an agent needs no `ls` or `grep` over the addons paths. It reads only the series section's `addons_paths`, in their order: a module is a directory with a `__manifest__.py` directly under one of them, and a name found in two paths is the first path's. Each word (lowercase letters and digits; any other character separates words) is looked for among the words of the technical name (split on `_`) and of the manifest's `name`, `summary` and `category` strings; a word of 3 or more characters also matches the start of a word (`prod` matches `production`). The manifest is read as text, never evaluated: the first string value of each of those keys.
+
+```text
+matches: 2/3
+oa_mrp_mass_production_order — Mass Production Order
+coffee_mass
+```
+
+- The first line is `matches: <shown>/<total>`; then one line per module, ranked by the number of distinct words it matches, then by technical name, with ` — <manifest name>` when the manifest has a name. A module that matches no word is left out.
+- `--limit <n>` shows at most `<n>` modules, 1 to 30 (default 10); `<total>` still counts them all. After `--` every argument is a word, also one that starts with `-`.
+- Exit status: 0, also with no match (`matches: 0/0`); 2 for a usage error, a `--limit` outside 1 to 30 (`--limit takes a whole number from 1 to 30.`) or a configuration that cannot be read (`ERROR: <the reason>`).
+- The Gentle Shell tool `oasis_find_module` runs this command and returns its output.
 
 ## Summarize a model without starting Odoo
 

@@ -13,7 +13,7 @@ oasis load-translations <module> <database> -l <lang>
 ## Export
 
 `oasis export-translations coffee cc_dev_coffee` writes the template, `coffee/i18n/coffee.pot`. With `-l <lang>`
-(repeatable) it writes `coffee/i18n/<lang>.po` for each language instead: `-l es -l es_AR` writes `es.po` and
+(repeatable; `--lang <lang>` is the same option since v0.25.0) it writes `coffee/i18n/<lang>.po` for each language instead: `-l es -l es_AR` writes `es.po` and
 `es_AR.po`. The files go into the module in this checkout (the first of the checkout's addon roots that holds it),
 replacing the files that are there; the command prints `exported=<path>` for each one.
 
@@ -22,7 +22,7 @@ module defines. Install it or update it first (`install-module`, `update-module`
 
 ## Load
 
-`oasis load-translations coffee cc_dev_coffee -l es` loads `coffee/i18n/es.po` into the database, overwriting the
+`oasis load-translations coffee cc_dev_coffee -l es` (or `--lang es`, since v0.25.0) loads `coffee/i18n/es.po` into the database, overwriting the
 terms already there, and prints `loaded=<path>`. A missing file exits 2 and names the command that writes it:
 
 ```text

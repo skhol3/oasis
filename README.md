@@ -179,8 +179,8 @@ One Odoo server per checkout with its own ports (`start`, `restart`, `stop`, `st
 
 ### Static inspection
 
-`model-info`, `view-info`, `xmlid-info` and `module-info` map models, views, XML ids and modules
-from source, and `lint-module` runs Pylint, all without starting Odoo.
+`find-module` finds a module by words of its name, `model-info`, `view-info`, `xmlid-info` and `module-info`
+map models, views, XML ids and modules from source, and `lint-module` runs Pylint, all without starting Odoo.
 [Docs →](docs/static-inspection.md)
 
 ### Action menu
@@ -248,7 +248,7 @@ the `oasis_*` name; `/oasis setup` updates an outdated overlay.
 | [Module translations](docs/translations.md) | `export-translations` and `load-translations`: a module's `.pot` and `.po` files and a database |
 | [Database trash](docs/trash.md) | `drop-database` moves to the trash; `trash restore`, `trash empty` |
 | [Development database](docs/dev-database.md) | `create-database` with role accounts and demo data; development users per series; `adopt-database` for a database made before oasis |
-| [Static inspection](docs/static-inspection.md) | `model-info`, `view-info`, `xmlid-info`, `module-info` |
+| [Static inspection](docs/static-inspection.md) | `find-module`, `model-info`, `view-info`, `xmlid-info`, `module-info` |
 | [Lint one module](docs/lint-module.md) | `lint-module` with the project's Pylint rcfile |
 | [Scaffold a module](docs/scaffold.md) | `scaffold <name> [--path <addons path>]` with Odoo's template |
 | [Action menu](docs/action-menu.md) | `oasis menu` and the Gentle Shell panel |

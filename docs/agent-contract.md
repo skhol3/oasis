@@ -124,6 +124,7 @@ guard enforced them.
 | `odoo-shell` | A | an Odoo shell on a managed database |  |
 | `list-databases` | A | reads and reports; changes nothing |  |
 | `module-state` | A | reads and reports; changes nothing |  |
+| `find-module` | A | reads source; changes nothing |  |
 | `model-info` | A | reads source; changes nothing |  |
 | `module-info` | A | reads source; changes nothing |  |
 | `view-info` | A | reads source; changes nothing |  |

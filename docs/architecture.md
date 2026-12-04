@@ -94,7 +94,8 @@ From `COMMANDS` in the entry point. Every file is under `tools/`.
 | | `verify-module` | `verify-module`, `test_temp.py`; runs `test-module`, `install-module`, `update-module`, `module-state` |
 | | `lint-module` | `lint-module`, `lint_module.py` |
 | | `scaffold` (v0.24.0) | `scaffold` (odoo-bin scaffold), `scaffold.py` (the checks and the manifest version) |
-| Inspection (no Odoo started) | `model-info` | `model-info`, `model_info.py` |
+| Inspection (no Odoo started) | `find-module` (v0.25.0) | `find-module`, `find_module.py` (loads `xml_info.py` for the configuration) |
+| | `model-info` | `model-info`, `model_info.py` |
 | | `module-info` | `module-info`, `module_info.py` (loads `model_info.py`, `xml_info.py`) |
 | | `view-info`, `xmlid-info` | `view-info`, `xmlid-info`, `xml_info.py` |
 | Maintenance and interface | `prune-test-databases` | `prune-test-databases`, `gc.py`, `test_temp.py` |
@@ -120,7 +121,7 @@ grep on the v0.21.0 tree, then corrected for the files v0.22.0 removed and added
 | `trash.py` | Moving databases and filestores to the trash and back (and an adopted database's filestore) | 7: `drop-database`, `adopt-database`, `adopt_database.py`, `copy-database`, `trash`, `common.sh`, `status_json.py` |
 | `test_temp.py` | Disposable test databases and their cleanup | 4: `test-module`, `verify-module`, `gc.py`, `trash.py` |
 | `odoo_versions.py` | What each Odoo series supports (options, Python, capabilities) | 8 direct: `config.py`, `install-module`, `test-module`, `server_args.sh`, `translations.sh`, `environment_checks.sh`, `recipe_evals.py`, `render_recipes.py` (the rest through `config.versions()`) |
-| `siblings.py` | Loading a helper next to it by path (for `python3 -I`) | 13 Python tools |
+| `siblings.py` | Loading a helper next to it by path (for `python3 -I`) | 14 Python tools (`find_module.py` since v0.25.0) |
 | `server_args.sh` | Server arguments, ports, the databases a server may open | 2: `start`, `restart` |
 | `compact.sh` | Run log directories and `server.log` (through `log_dirs.py`) | 5: `start`, `test-module`, `update-module`, `verify-module`, `test_temp.py` |
 | `oasis_env.sh` | `OASIS_*` variables, `usage_name`, `program_name` | 14: `common.sh` and 13 command scripts (every bash tool through `common.sh`; `start` sources it first for its `--help`) |
