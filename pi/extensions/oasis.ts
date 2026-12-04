@@ -11,7 +11,7 @@ import {
 } from "../lib/commands.ts";
 import { withHeartbeat } from "../lib/heartbeat.ts";
 import { DECISION_ENTRY, type GateEffects, settingReader, toolCallRouter } from "../lib/destructive.ts";
-import { findModules, formatModules, loadModules, DEFAULT_LIMIT } from "../lib/modules.ts";
+import { DEFAULT_LIMIT } from "../lib/modules.ts";
 import {
   findWorkspaceFile, notProject, type PlanFlow, projectContext, projectRootResolver, worktreeFlow,
 } from "../lib/project.ts";
@@ -23,9 +23,8 @@ import { actionPanel, type ExecPurpose } from "../lib/panel.ts";
 import { readTail } from "../lib/log-tail.ts";
 import { LogPanel, MENU_ENTRY, MenuPanel, renderMenuEntry, RunFormPanel } from "../ui/menu-panel.ts";
 import {
-  exportTranslationsArgs, formatBackgroundRun, formatPlain, formatTestRun, formatUpdateRun, moduleInfoArgs, testModuleArgs,
-  updateModuleArgs,
-  viewInfoArgs,
+  exportTranslationsArgs, findModuleArgs, findModuleResult, formatBackgroundRun, formatPlain, formatTestRun, formatUpdateRun,
+  moduleInfoArgs, testModuleArgs, updateModuleArgs, viewInfoArgs,
 } from "../lib/tools.ts";
 
 const OASIS = fileURLToPath(new URL("../../oasis", import.meta.url));
@@ -533,12 +532,12 @@ export default function oasisLayer(pi: ExtensionAPI) {
       query: Type.String({ description: "Words of the functional or technical module name" }),
       limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 30, default: DEFAULT_LIMIT })),
     }),
-    async execute(_id, params, _signal, _onUpdate, ctx) {
+    async execute(_id, params, signal, _onUpdate, ctx) {
+      // v0.25.0 S11: `oasis find-module` answers, with the text this tool printed when it read the manifests itself.
       const root = await requireRoot(ctx.cwd);
-      const { config, error } = await projectConfig(root);
-      if (!config) throw new Error(`Cannot read the project configuration: ${error}`);
-      const { matches, total } = findModules(loadModules(addonRoots(config)), params.query, params.limit ?? DEFAULT_LIMIT);
-      return text(formatModules(matches, total), { total });
+      const result = await run(root, findModuleArgs(params, DEFAULT_LIMIT), signal, TOOL_TIMEOUT_MS);
+      const { text: found, total } = findModuleResult(result);
+      return text(found, { total });
     },
   });
 

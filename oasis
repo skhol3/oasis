@@ -14,9 +14,11 @@ import sys
 # v0.22.0 S5: bootstrap and audit-dependencies are gone (oasis never manages the Python environment).
 # v0.23.0 S4: adopt-database. v0.24.0 S1, S2: export-translations, load-translations. v0.24.0 S3: copy-database. v0.24.0 S4: scaffold.
 # v0.25.0 S9: module-state, prune-test-databases and start-postgres (the old names are refused like any unknown command).
+# v0.25.0 S11: find-module.
 COMMANDS = (
-    'adopt-database', 'copy-database', 'create-database', 'doctor', 'drop-database', 'export-translations', 'install-module',
-    'lint-module', 'list-databases', 'load-translations', 'menu', 'model-info', 'module-info', 'module-state', 'odoo-shell', 'policy',
+    'adopt-database', 'copy-database', 'create-database', 'doctor', 'drop-database', 'export-translations', 'find-module',
+    'install-module', 'lint-module', 'list-databases', 'load-translations', 'menu', 'model-info', 'module-info',
+    'module-state', 'odoo-shell', 'policy',
     'prune-test-databases', 'recreate-postgres-volume', 'restart', 'scaffold', 'setup', 'start', 'start-postgres',
     'status', 'stop', 'test-module', 'trash', 'update-module', 'verify-module', 'view-info',
     'worktree-init', 'xmlid-info',
@@ -49,25 +51,37 @@ def configuration_reader(tools: Path):
 
 
 def command_summaries(tools: Path) -> str:
-    """One aligned `  <command>  <summary>` line per command, from tools/policy.py SUMMARIES (v0.25.0 S7); empty
-    when tools/policy.py is missing, so help prints the command list alone."""
+    """One aligned `  <command>  <summary>` line per command, from tools/policy.py SUMMARIES (v0.25.0 S7); a command
+    without a summary is its name alone (v0.25.0 S12). Empty when tools/policy.py is missing, so help prints the
+    command list alone."""
     policy = tool_module(tools, 'policy.py', 'oasis_policy')
     if policy is None:
         return ''
     width = max(map(len, COMMANDS))
-    return ''.join(f'  {name.ljust(width)}  {policy.SUMMARIES[name]}\n' for name in COMMANDS)
+    return ''.join(f'  {name.ljust(width)}  {policy.SUMMARIES[name]}\n' if name in policy.SUMMARIES else f'  {name}\n'
+                   for name in COMMANDS)
+
+
+def help_epilog(prog: str, tools: Path) -> str:
+    """The help text after the options, from this one place (v0.25.0 S12): the `Commands:` line, the summary of each
+    command, then how to start and the examples."""
+    return ('Commands: ' + ', '.join(COMMANDS) + '\n' + command_summaries(tools)
+            + 'New checkout: the setup command prints the plan of its configuration; setup --apply creates it\n'
+            f'Example: {prog} --project /absolute/project doctor --environment --quick\n'
+            f'Example: cd /absolute/project && {prog} doctor --environment --quick')
 
 
 class HelpParser(argparse.ArgumentParser):
-    """Reads the command summaries only when it prints the help: a dispatch never loads tools/policy.py."""
+    """Builds its epilog (help_epilog) the first time it prints the help and keeps it: a dispatch never loads
+    tools/policy.py, and every help call returns the same text (v0.25.0 S12)."""
 
     def __init__(self, *args, tools: Path, **kwargs):
         super().__init__(*args, **kwargs)
         self.tools = tools
 
     def format_help(self) -> str:
-        commands = 'Commands: ' + ', '.join(COMMANDS) + '\n'
-        self.epilog = self.epilog.replace(commands, commands + command_summaries(self.tools), 1)
+        if self.epilog is None:
+            self.epilog = help_epilog(self.prog, self.tools)
         return super().format_help()
 
 
@@ -91,18 +105,11 @@ def current_project(config) -> tuple[Path | None, str]:
     return top, ''
 
 
-def main() -> int:
-    prog = PROGRAM
-    tools = Path(__file__).resolve().parent / 'tools'
+def build_parser(tools: Path) -> HelpParser:
     parser = HelpParser(
-        prog=prog,
+        prog=PROGRAM,
         description=('Run an installed oasis tool for a project: --project, else the checkout of the '
                      'current directory.'),
-        epilog=('Commands: ' + ', '.join(COMMANDS) + '\n'
-                'New checkout: the setup command prints the plan of its configuration; setup --apply '
-                'creates it\n'
-                f'Example: {prog} --project /absolute/project doctor --environment --quick\n'
-                f'Example: cd /absolute/project && {prog} doctor --environment --quick'),
         formatter_class=argparse.RawDescriptionHelpFormatter,
         tools=tools,
     )
@@ -113,6 +120,12 @@ def main() -> int:
                               'directory outside git)'))
     parser.add_argument('command', nargs='?', help='public command to run')
     parser.add_argument('arguments', nargs=argparse.REMAINDER, help=argparse.SUPPRESS)
+    return parser
+
+
+def main() -> int:
+    tools = Path(__file__).resolve().parent / 'tools'
+    parser = build_parser(tools)
     args = parser.parse_args()
     if args.command not in COMMANDS:
         print(f'ERROR: Unsupported oasis command: {args.command}', file=sys.stderr)

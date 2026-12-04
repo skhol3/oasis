@@ -1,5 +1,6 @@
 """Public global CLI checks with isolated fake tools and project roots."""
 import oasis_test_env  # noqa: F401  first: XDG_CONFIG_HOME is scratch (tests/oasis_test_env.py)
+import importlib.machinery
 import importlib.util
 import json
 import os
@@ -21,8 +22,9 @@ PROGRAMS = ('oasis',)
 # v0.22.0 S5: bootstrap and audit-dependencies are gone (oasis never manages the Python environment).
 # v0.24.0 S1-S4: export-translations, load-translations, copy-database and scaffold.
 # v0.25.0 S9: module-state, prune-test-databases and start-postgres (were module-status, gc and setup-postgres).
+# v0.25.0 S11: find-module.
 PUBLIC = ('adopt-database', 'copy-database', 'create-database', 'doctor',
-          'drop-database', 'export-translations', 'install-module', 'lint-module', 'list-databases',
+          'drop-database', 'export-translations', 'find-module', 'install-module', 'lint-module', 'list-databases',
           'load-translations', 'menu', 'model-info', 'module-info', 'module-state', 'odoo-shell', 'policy',
           'prune-test-databases', 'recreate-postgres-volume', 'restart', 'scaffold', 'setup', 'start', 'start-postgres',
           'status', 'stop', 'test-module', 'trash', 'update-module', 'verify-module', 'view-info',
@@ -124,6 +126,36 @@ class GlobalCliTests(unittest.TestCase):
         self.assertEqual(bare.stdout.splitlines(), lines[:start] + lines[start + len(PUBLIC):])
         for summary in policy.SUMMARIES.values():
             self.assertNotIn(summary, bare.stdout)
+        self.assertFalse(self.log.exists())
+
+    def entry_point(self):
+        """The bundle's entry point as a module (its own definitions; main() does not run)."""
+        loader = importlib.machinery.SourceFileLoader('oasis_entry_point', str(self.bundle / 'oasis'))
+        module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+        loader.exec_module(module)
+        return module
+
+    def test_the_help_text_is_the_same_on_every_call_v0_25_0(self):
+        # v0.25.0 S12: the epilog is built once, not rewritten in place on each call (which repeated the summaries).
+        parser = self.entry_point().build_parser(self.bundle / 'tools')
+        first = parser.format_help()
+        self.assertEqual(parser.format_help(), first)
+        self.assertEqual(first, self.invoke('--help').stdout)
+        self.assertEqual(first.count("  adopt-database "), 1)
+        self.assertFalse(self.log.exists())
+
+    def test_a_command_without_a_summary_prints_its_name_alone_v0_25_0(self):
+        # v0.25.0 S12: a command missing from tools/policy.py SUMMARIES is its name alone (no KeyError); the others
+        # keep their summary.
+        policy = self.bundle / 'tools/policy.py'
+        complete = self.invoke('--help').stdout.splitlines()
+        policy.write_text(policy.read_text() + "\ndel SUMMARIES['trash']\n")
+        result = self.invoke('--help')
+        self.assertEqual((result.returncode, result.stderr), (0, ''))
+        width = max(map(len, PUBLIC))
+        self.assertEqual(result.stdout.splitlines(),
+                         ['  trash' if line.startswith(f'  {"trash".ljust(width)}  ') else line for line in complete])
+        self.assertIn('  trash', result.stdout.splitlines())
         self.assertFalse(self.log.exists())
 
     def test_the_entry_point_under_any_file_name_dispatches_identically_and_names_oasis(self):

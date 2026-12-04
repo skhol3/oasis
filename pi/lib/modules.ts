@@ -1,4 +1,6 @@
 // Module lookup by manifest metadata: map functional names to technical module names. No Pi imports.
+// v0.25.0 S11: the reference of `oasis find-module` (tools/find_module.py), which oasis_find_module now runs;
+// pi/tests/modules.test.ts checks that both print the same text.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { listModules } from "./status.ts";

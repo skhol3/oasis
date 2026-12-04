@@ -302,7 +302,8 @@ test("projectContext names the configured Odoo series and its recipe directories
 });
 
 test("projectContext tells the agent which oasis commands are Tier B, and stays compact", () => {
-  const line = "Tier B commands (oasis policy --json) wait for the user's confirmation; never bypass a refusal.";
+  // v0.25.0: only [tooling].agent_destructive = ask (the default) waits for the user; deny refuses and allow runs them.
+  const line = "Tier B (oasis policy --json) waits for the user if agent_destructive=ask; never bypass a refusal.";
   for (const tools of [undefined, ["read", "bash"]]) {
     const text = projectContext("/work/acme/codigo/acme", "/work/acme/oasis-workspace.toml", tools, "19.0");
     assert.ok(text.split("\n").includes(line), text);

@@ -56,14 +56,16 @@ EXPORT_HELP = EXPORT_USAGE + (
     '<module>/i18n/<lang>.po, replacing the file that is there. <lang> is the ISO code of a language\n'
     'active in the database (es, es_AR): the name Odoo gives its .po file.\n'
     'Prints exported=<path> for each file. A missing database, a module that is not installed and a\n'
-    'language that is not active are refused before Odoo starts (docs/translations.md).\n')
+    'language that is not active are refused before Odoo starts (docs/translations.md).\n'
+    '--lang <lang> is the same option as -l <lang>.\n')
 LOAD_HELP = LOAD_USAGE + (
     'Loads <module>/i18n/<lang>.po of this checkout into an existing managed database (dev_prefix/\n'
     'test_prefix, with the checkout slug in a checkout that has one) where the module is installed,\n'
     'overwriting the terms already there. <lang> is the ISO code of a language active in the database\n'
     '(es, es_AR), the name of its .po file. A missing .po exits 2 naming the export-translations\n'
     'command. Prints loaded=<path>. A missing database, a module that is not installed and a language\n'
-    'that is not active are refused before Odoo starts (docs/translations.md).\n')
+    'that is not active are refused before Odoo starts (docs/translations.md).\n'
+    '--lang <lang> is the same option as -l <lang>.\n')
 
 
 class TranslationsFixture(unittest.TestCase):
@@ -124,6 +126,21 @@ class ExportTests(TranslationsFixture):
             (f'{self.odoo} i18n export -c {self.conf} -d cc_dev_coffee coffee -l es_ES es_AR',
              f'env ODOO_DATA_DIR={self.data}')])
 
+    def test_lang_is_the_same_option_as_l_v0_25_0(self):
+        # v0.25.0 S11: --lang <lang> does what -l <lang> does, alone or mixed with it (the -l form is pinned by
+        # test_each_language_as_its_code_after_the_module_on_19).
+        observed = []
+        for options in (('-l', 'es', '-l', 'es_AR'), ('--lang', 'es', '--lang', 'es_AR'), ('--lang', 'es', '-l', 'es_AR')):
+            with self.subTest(options=options):
+                if self.commands.exists():
+                    self.commands.unlink()
+                result = self.invoke('export-translations', 'coffee', 'cc_dev_coffee', *options)
+                observed.append((result.returncode, result.stdout, result.stderr, self.odoo_runs()))
+        self.assertEqual(observed[0], (0, f'exported={self.i18n}/es.po\nexported={self.i18n}/es_AR.po\n', '', [
+            (f'{self.odoo} i18n export -c {self.conf} -d cc_dev_coffee coffee -l es_ES es_AR',
+             f'env ODOO_DATA_DIR={self.data}')]))
+        self.assertEqual(observed[1:], [observed[0]] * 2)
+
     def test_a_composed_addons_path_goes_before_the_subcommand_on_19(self):
         # An odoo.conf without addons_path gets the --addons-path install-module gets, before `i18n` (the one option
         # odoo/cli/command.py reads there).
@@ -178,8 +195,8 @@ class ExportTests(TranslationsFixture):
 
     def test_usage_errors_run_nothing(self):
         for args in ((), ('coffee',), ('coffee', 'cc_dev_coffee', '-l'), ('coffee', 'cc_dev_coffee', 'es'),
-                     ('coffee', '-l', 'es'), ('coffee', 'cc_dev_coffee', '--lang', 'es'), ('--help', 'coffee'),
-                     ('coffee', 'cc_dev_coffee', '-l', 'es', 'extra')):
+                     ('coffee', '-l', 'es'), ('coffee', 'cc_dev_coffee', '--lang'), ('--help', 'coffee'),
+                     ('coffee', 'cc_dev_coffee', '-l', 'es', 'extra'), ('coffee', 'cc_dev_coffee', '--lang=es')):
             with self.subTest(args=args):
                 self.assert_refused(self.invoke('export-translations', *args), EXPORT_USAGE, ran_nothing=True)
 
@@ -244,6 +261,21 @@ class LoadTests(TranslationsFixture):
             (f'{self.odoo} i18n import -c {self.conf} -d cc_dev_coffee -w -l es_ES {self.po}',
              f'env ODOO_DATA_DIR={self.data}')])
 
+    def test_lang_is_the_same_option_as_l_v0_25_0(self):
+        # v0.25.0 S11: --lang <lang> does what -l <lang> does (the -l form is pinned by
+        # test_load_overwrites_with_the_import_subcommand_on_19).
+        observed = []
+        for option in ('-l', '--lang'):
+            with self.subTest(option=option):
+                if self.commands.exists():
+                    self.commands.unlink()
+                result = self.invoke('load-translations', 'coffee', 'cc_dev_coffee', option, 'es')
+                observed.append((result.returncode, result.stdout, result.stderr, self.odoo_runs()))
+        self.assertEqual(observed[0], (0, f'loaded={self.po}\n', '', [
+            (f'{self.odoo} i18n import -c {self.conf} -d cc_dev_coffee -w -l es_ES {self.po}',
+             f'env ODOO_DATA_DIR={self.data}')]))
+        self.assertEqual(observed[1], observed[0])
+
     def test_load_overwrites_with_the_i18n_options_on_15(self):
         lifecycle.use_odoo_15(self)
         result = self.invoke('load-translations', 'coffee', 'cc_dev_coffee', '-l', 'es')
@@ -271,7 +303,8 @@ class LoadTests(TranslationsFixture):
     def test_usage_errors_run_nothing(self):
         for args in ((), ('coffee', 'cc_dev_coffee'), ('coffee', 'cc_dev_coffee', '-l'),
                      ('coffee', 'cc_dev_coffee', '-l', 'es', '-l', 'es_AR'), ('coffee', '-l', 'es', 'cc_dev_coffee'),
-                     ('coffee', 'cc_dev_coffee', '--lang', 'es'), ('--help', 'coffee')):
+                     ('coffee', 'cc_dev_coffee', '--lang'), ('coffee', 'cc_dev_coffee', '--lang', 'es', '-l', 'es'),
+                     ('coffee', 'cc_dev_coffee', '--lang=es'), ('--help', 'coffee')):
             with self.subTest(args=args):
                 self.assert_refused(self.invoke('load-translations', *args), LOAD_USAGE, ran_nothing=True)
 

@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  exportTranslationsArgs, formatPlain, formatTestRun, formatUpdateRun, moduleInfoArgs, testModuleArgs, updateModuleArgs,
-  viewInfoArgs,
+  exportTranslationsArgs, findModuleArgs, findModuleResult, formatPlain, formatTestRun, formatUpdateRun, moduleInfoArgs,
+  testModuleArgs, updateModuleArgs, viewInfoArgs,
 } from "../lib/tools.ts";
 
 const STAMP = "2026-11-16 18:00:00,123 4242";
@@ -220,4 +220,22 @@ test("moduleInfoArgs forwards the optional section", () => {
   assert.deepEqual(moduleInfoArgs({ module: "sale_mrp", section: "bogus" }), [
     "module-info", "sale_mrp", "--section", "bogus",
   ]);
+});
+
+// v0.25.0 S11: oasis_find_module runs `oasis find-module`; the query stays one word after `--`, whatever it holds.
+test("findModuleArgs passes the limit, or the default, and the query after --", () => {
+  assert.deepEqual(findModuleArgs({ query: "mass production" }, 10), ["find-module", "--limit", "10", "--", "mass production"]);
+  assert.deepEqual(findModuleArgs({ query: "--help", limit: 3 }, 10), ["find-module", "--limit", "3", "--", "--help"]);
+  assert.deepEqual(findModuleArgs({ query: "" }, 10), ["find-module", "--limit", "10", "--", ""]);
+});
+
+test("findModuleResult is the CLI's output without its last newline, and its total", () => {
+  assert.deepEqual(findModuleResult({ code: 0, stdout: "matches: 2/3\ncoffee — Coffee\ncoffee_shop\n", stderr: "" }),
+    { text: "matches: 2/3\ncoffee — Coffee\ncoffee_shop", total: 3 });
+  assert.deepEqual(findModuleResult({ code: 0, stdout: "matches: 0/0\n", stderr: "" }), { text: "matches: 0/0", total: 0 });
+  // A configuration the CLI cannot read: the error the tool gave when it read the configuration itself.
+  assert.throws(() => findModuleResult({ code: 2, stdout: "", stderr: "ERROR: Missing key x in /p/oasis-workspace.toml.\n" }),
+    { message: "Cannot read the project configuration: ERROR: Missing key x in /p/oasis-workspace.toml." });
+  assert.throws(() => findModuleResult({ code: 1, stdout: "", stderr: "" }),
+    { message: "Cannot read the project configuration: find-module exited with 1" });
 });

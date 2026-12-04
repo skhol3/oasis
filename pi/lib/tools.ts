@@ -47,6 +47,27 @@ export function exportTranslationsArgs(params: { module: string; database: strin
   ];
 }
 
+/**
+ * v0.25.0 S11: oasis_find_module runs `oasis find-module`; the query goes after `--`, so a query that starts with `-`
+ * stays a query.
+ */
+export function findModuleArgs(params: { query: string; limit?: number }, defaultLimit: number): string[] {
+  return ["find-module", "--limit", String(params.limit ?? defaultLimit), "--", params.query];
+}
+
+/**
+ * The text oasis_find_module returns (find-module's output without its last newline, which is what the tool printed
+ * when it read the manifests itself) and the match total. A failed run throws the error the tool gave then for a
+ * configuration it could not read: find-module prints config.py's refusal.
+ */
+export function findModuleResult(result: CoreResult): { text: string; total: number } {
+  if (result.code !== 0) {
+    throw new Error(`Cannot read the project configuration: ${result.stderr.trim() || `find-module exited with ${result.code}`}`);
+  }
+  const text = result.stdout.replace(/\n$/, "");
+  return { text, total: Number(/^matches: \d+\/(\d+)$/m.exec(text)?.[1] ?? 0) };
+}
+
 export function keyValues(output: string): Record<string, string> {
   const values: Record<string, string> = {};
   for (const line of output.split("\n")) {

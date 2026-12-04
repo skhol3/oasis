@@ -211,7 +211,8 @@ export function projectContext(
     version
       ? `framework APIs; load the ${skills} first (recipes: ~/.agents/skills/oasis/odoo-*/references/${version}/).`
       : `framework APIs; load the ${skills} first.`,
-    "Tier B commands (oasis policy --json) wait for the user's confirmation; never bypass a refusal.",
+    // v0.25.0: only [tooling].agent_destructive = ask (the default) waits for the user; deny refuses, allow runs.
+    "Tier B (oasis policy --json) waits for the user if agent_destructive=ask; never bypass a refusal.",
   ].join("\n");
 }
 

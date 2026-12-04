@@ -15,9 +15,11 @@ if [[ ${1:-} == --help && $# == 1 ]]; then
   printf '(es, es_AR), the name of its .po file. A missing .po exits 2 naming the export-translations\n'
   printf 'command. Prints loaded=<path>. A missing database, a module that is not installed and a language\n'
   printf 'that is not active are refused before Odoo starts (docs/translations.md).\n'
+  printf -- '--lang <lang> is the same option as -l <lang>.\n'
   exit 0
 fi
-if [[ $# != 4 || ${1:-} == -* || ${2:-} == -* || ${3:-} != -l ]]; then
+# v0.25.0 S11: --lang is the same option as -l.
+if [[ $# != 4 || ${1:-} == -* || ${2:-} == -* || ( ${3:-} != -l && ${3:-} != --lang ) ]]; then
   usage >&2
   exit 2
 fi

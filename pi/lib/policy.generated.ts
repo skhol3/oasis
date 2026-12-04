@@ -32,6 +32,7 @@ export const POLICY: readonly PolicyEntry[] = [
   {"operation": "odoo-shell", "tier": "A", "kind": "oasis", "reason": "an Odoo shell on a managed database", "example": "oasis --project /p odoo-shell cc_dev_x", "confirm": null},
   {"operation": "list-databases", "tier": "A", "kind": "oasis", "reason": "reads and reports; changes nothing", "example": "oasis --project /p list-databases", "confirm": null},
   {"operation": "module-state", "tier": "A", "kind": "oasis", "reason": "reads and reports; changes nothing", "example": "oasis --project /p module-state coffee cc_dev_x", "confirm": null},
+  {"operation": "find-module", "tier": "A", "kind": "oasis", "reason": "reads source; changes nothing", "example": "oasis --project /p find-module coffee shop", "confirm": null},
   {"operation": "model-info", "tier": "A", "kind": "oasis", "reason": "reads source; changes nothing", "example": "oasis --project /p model-info sale.order", "confirm": null},
   {"operation": "module-info", "tier": "A", "kind": "oasis", "reason": "reads source; changes nothing", "example": "oasis --project /p module-info coffee", "confirm": null},
   {"operation": "view-info", "tier": "A", "kind": "oasis", "reason": "reads source; changes nothing", "example": "oasis --project /p view-info sale.order", "confirm": null},

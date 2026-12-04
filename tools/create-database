@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Creates a new database with its accounts, the one oasis command that creates a database (v0.20.0 S12), through
 # Odoo's exp_create_database as its database manager form does: a development database (dev_prefix) or a test one
-# (test_prefix), the module, the demo data, the language (--lang, en_US without it) and the company's country
+# (test_prefix), the module, the demo data, the language (--lang or -l, en_US without it) and the company's country
 # (--country, none without it). tools/dev_users.py: the administrator keeps Odoo's default password or the env
 # file's ODOO_ADMIN_PASSWORD (v0.20.0 S7); no password file (S8); the accounts of the series' own
 # [series."<x.y>".development], else of [development] (v0.23.0 S3, config.development). Tier B in the agent policy
@@ -25,8 +25,8 @@ if [[ ${1:-} == --help && $# == 1 ]]; then
     'after the dev or test prefix), dev, test or both, the module, the demo data, the language and the country,' \
     'then prints the dry run and the --confirm command of each database (docs/dev-database.md).' \
     '--plan and its options go in any order.' \
-    "--lang <code> is one of the Odoo source's languages (en_US without it); --country <code> one of its countries," \
-    "which sets the company's country and currency (none without it)." \
+    "--lang <code> (or -l <code>) is one of the Odoo source's languages (en_US without it); --country <code> one of" \
+    "its countries, which sets the company's country and currency (none without it)." \
     "Requires [development] configuration, or the series' own [series.\"<x.y>\".development], which replaces it" \
     "whole for that series; excludes tests. The administrator keeps Odoo's default password" \
     '(admin), or ODOO_ADMIN_PASSWORD of the env file when it sets one; it is never asked. On a terminal each' \
@@ -63,8 +63,8 @@ for (( index = 1; index <= $#; index++ )); do
   argument=${!index}
   case $argument in
     --dry-run) "$dry_run" && usage_error=true; dry_run=true ;;
-    --confirm|--confirm=*|--lang|--lang=*|--country|--country=*)
-      # `--name value` or `--name=value`; a missing or empty value is a usage error, as a repeated option.
+    --confirm|--confirm=*|--lang|--lang=*|-l|--country|--country=*)
+      # `--name value` or `--name=value` (`-l value`); a missing or empty value is a usage error, as a repeated option.
       name=${argument%%=*}
       if [[ "$argument" == "$name" ]]; then
         index=$(( index + 1 ))
@@ -75,7 +75,8 @@ for (( index = 1; index <= $#; index++ )); do
       [[ -n "$value" && "$value" != -* ]] || usage_error=true
       case $name in
         --confirm) "$confirmed" && usage_error=true; confirmed=true; confirm=$value ;;
-        --lang) "$language_given" && usage_error=true; language_given=true; language=$value ;;
+        # v0.25.0 S11: -l is the same option as --lang.
+        --lang|-l) "$language_given" && usage_error=true; language_given=true; language=$value ;;
         # Odoo's list has lowercase codes and its search ignores the case (ilike): AR is ar.
         --country) "$country_given" && usage_error=true; country_given=true; country=${value,,} ;;
       esac ;;

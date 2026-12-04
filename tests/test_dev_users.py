@@ -477,6 +477,30 @@ class DevelopmentUsersTests(unittest.TestCase):
         state = json.loads(self.state.read_text())
         self.assertEqual((state['lang'], state['country']), ('fr_FR', 'us'))
 
+    def test_l_is_the_same_option_as_lang_v0_25_0(self):
+        # v0.25.0 S11: -l <code> does what --lang <code> does, in the dry run, the refusal it names and the database it
+        # creates (the --lang form is pinned by test_the_language_and_the_country_reach_odoo).
+        self.base_data()
+        observed = []
+        for option in ('--lang', '-l'):
+            with self.subTest(option=option):
+                dry = self.invoke(option, 'fr_FR', 'coffee', 'cc_dev_coffee', '--dry-run')
+                refused = self.invoke('--with-demo', option, 'fr_FR', 'coffee', 'cc_dev_coffee', confirm=False)
+                self.assertFalse(self.state.exists())
+                created = self.invoke(option, 'fr_FR', '--country', 'US', 'coffee', 'cc_dev_coffee')
+                state = json.loads(self.state.read_text())
+                self.state.unlink()
+                observed.append([(result.returncode, result.stdout, result.stderr) for result in (dry, refused, created)]
+                                + [(state['lang'], state['country'])])
+        self.assertEqual(observed[0][0], (0, 'database: cc_dev_coffee\nkind: dev\nmodule: coffee\ndemo: no\n'
+                                             'language: fr_FR\ncountry: none\ndry run: nothing changed\n', ''))
+        self.assertEqual(observed[0][1][:2], (2, ''))
+        self.assertIn('Run: ' + self.confirmation('--with-demo', '--lang', 'fr_FR', 'coffee', 'cc_dev_coffee',
+                                                  '--confirm', 'cc_dev_coffee') + '\n', observed[0][1][2])
+        self.assertEqual((observed[0][2][0], observed[0][2][2], observed[0][3]), (0, '', ('fr_FR', 'us')))
+        self.assertEqual(observed[1], observed[0])
+        self.assertIn("--lang <code> (or -l <code>) is one of the Odoo source's languages", self.invoke('--help').stdout)
+
     def test_an_unknown_language_or_country_is_refused_before_anything(self):
         directory = self.base_data()
         for args, stderr in (
@@ -588,6 +612,8 @@ class DevelopmentUsersTests(unittest.TestCase):
         for args in (('coffee',), ('coffee', 'cc_dev_coffee', '--bogus'), ('coffee', 'cc_dev_coffee', '--confirm'),
                      ('coffee', 'cc_dev_coffee', 'extra'), ('--lang', 'coffee', 'cc_dev_coffee'),
                      ('--lang', 'en_US', '--lang', 'en_US', 'coffee', 'cc_dev_coffee'),
+                     ('-l', 'coffee', 'cc_dev_coffee'), ('-l', 'en_US', '--lang', 'en_US', 'coffee', 'cc_dev_coffee'),
+                     ('coffee', 'cc_dev_coffee', '-l'),
                      ('--country=', 'coffee', 'cc_dev_coffee')):
             with self.subTest(args=args):
                 result = self.invoke(*args, confirm=False)
