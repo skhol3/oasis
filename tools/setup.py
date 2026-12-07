@@ -42,7 +42,8 @@ v0.22.0 T8: workspace_version 3 is the only format setup writes. A workspace_ver
 conversion to version 3 (S4, convert_plan), the only plan setup offers for one: every path the series use today
 written in its own section; nothing on disk moves. Without a workspace file, or in a checkout of a series a
 version 3 file has no section for, setup writes a version 3 section (S2, version3_section): every path a
-question recommended at its place in the layout (taken without a terminal, v0.25.0 S15); the machine file is neither read nor written.
+question recommended at its place in the layout (taken without a terminal, v0.25.0 S15); the machine file is
+neither read nor written.
 --answer workspace_version=3, which asked for version 3 before T8, is taken and changes nothing.
 
 v0.16.0 S3 (docs/setup.md#questions-and-answers): --plan --json prints the plan as one JSON object
@@ -201,8 +202,8 @@ neither reads nor writes the machine file:
     checkout's addon roots). The Odoo source is the questions community (--community <dir>;
     recommended: a source found near the checkout) and enterprise (--enterprise <dir> or
     --no-enterprise; no recommended answer). Without a terminal each path takes its recommended
-    answer and the sources stay open until answered; on one Enter takes the recommended answer. No requirements key is asked or written (a section may
-    set one: doctor reads its runtime.in and dev.in).
+    answer and the sources stay open until answered; on one Enter takes the recommended answer. No
+    requirements key is asked or written (a section may set one: doctor reads its runtime.in and dev.in).
   - By default the workspace is the checkout's root, oasis-workspace.toml and .oasis/ excluded from
     git in .git/info/exclude; --workspace <dir> puts it in <dir>, which must be at or above the
     checkout; for a clone at <project>/code/<repo> or <project>/codigo/<repo> (<project> holding no
@@ -254,8 +255,8 @@ environment (a directory with pyvenv.cfg; never run, whatever its Python); anoth
 is an answer that starts with ~ or holds {series} (the path is written as given and nothing expands
 either). A path where nothing exists yet is written as given: the plan and the next steps say to create
 the environment with your own tool (uv or pip), then run doctor. Without a terminal and without an answer
-the recommended path is written; on one Enter takes the recommended path. End of input or Ctrl-C at a question
-changes nothing (exit 2 or 130).
+the recommended path is written; on one Enter takes the recommended path. End of input or Ctrl-C at a
+question changes nothing (exit 2 or 130).
 
 Questions and answers (docs/setup.md#questions-and-answers): every question has a flag, and
 --answer <id>=<value> (repeatable) or --answers <file.json> (a JSON object {"<id>": "<value>"}) answers
@@ -265,7 +266,8 @@ project folder or the clone), series_exceptions (add or no), development (add or
 terminal and without an answer, a question whose answer setup cannot go without (series, community) ends
 the plan; enterprise, series_exceptions and db_port are open questions: the plan lists each with its
 flag and --apply refuses, changing nothing; workspace, development, the environment and the paths take
-their recommended answers (the plan shows each; --plan --json gives the origin recommended (no terminal)). A new workspace file gets the [development] table create-database needs (the question
+their recommended answers (the plan shows each; --plan --json gives the origin recommended (no
+terminal)). A new workspace file gets the [development] table create-database needs (the question
 development: add, recommended, writes administrator_login = 'admin', whose password is Odoo's default or
 the env file's ODOO_ADMIN_PASSWORD; none leaves it out); a workspace file without one gets a next step
 that names its exact lines. --plan --json prints the plan as one JSON object (inferred values and their
@@ -531,11 +533,13 @@ class Questions:
 
     def path(self, question: dict, check, applies: bool = False) -> tuple:
         """(the value, where it came from) of a question any answer check accepts may answer (v0.22.0 S2: a path
-        of a workspace_version 3 section, its sources): --answer or --answers (refused when check refuses it), else
-        asked on a terminal (Enter: the recommended answer; one check refuses is asked again), else open: the plan
-        goes on with the recommended answer (None without one) and --apply refuses. With applies (v0.25.0 S15: the
-        paths of a new section and its environment), a recommended answer is taken without a terminal, as the
-        questions workspace and development take theirs; without one the question stays open."""
+        of a workspace_version 3 section, its sources): --answer or --answers, refused when check refuses it. Else,
+        on a terminal, it is asked (Enter: the recommended answer; one check refuses is asked again). Else, without
+        a terminal: with applies (v0.25.0 S15: the paths of a new section and its environment) and a recommended
+        answer, that answer is taken, as the questions workspace and development take theirs, and refused naming
+        the question, the value and its flag when check refuses it; without applies or without a recommended
+        answer the question is open: the plan goes on with the recommended answer (None without one) and --apply
+        refuses."""
         key, recommended = question['id'], question['recommended']
         if key in self.answers:
             answer, source = self.answers[key]
@@ -544,7 +548,11 @@ class Questions:
             self.met(question, answer, f'from {source.split()[0]}')
             return value, f'from {source.split()[0]} {key}'
         if not self.interactive and applies and recommended is not None:
-            value = check(recommended)
+            try:
+                value = check(recommended)
+            except Refused as exc:
+                raise Refused(f'The recommended answer {recommended} of the question {key} cannot be taken without a '
+                              f'terminal: {exc} Answer with {question["flag"]}.') from None
             self.met(question, recommended, NO_TERMINAL)
             return value, NO_TERMINAL
         if not self.interactive:

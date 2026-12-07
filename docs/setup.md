@@ -482,8 +482,12 @@ what is missing.`):
 - Without a terminal (`--plan --json` included) and without an answer the recommended path is written (v0.25.0,
   as for [`workspace` and `development`](#questions-and-answers); from v0.20.0 to v0.24.0 it was an open question
   and `--apply` refused): `--plan --json` lists the question with that answer and the origin `recommended (no
-  terminal)`, the plan shows it in the section and still says `not created: the environment ...`. On a terminal
-  Enter takes the recommended path; a path that is refused is asked again.
+  terminal)`, the plan shows it in the section and still says `not created: the environment ...`. When
+  something that is not an environment is already at the recommended path, `--plan`, `--plan --json` and
+  `--apply` refuse (exit 2) and change nothing: `The recommended answer .oasis/venv/19.0 of the question
+  environment cannot be taken without a terminal: The environment <dir> is not a Python environment (no
+  pyvenv.cfg): answer an existing environment, or a path where none exists yet. Answer with --environment
+  <path>.` On a terminal Enter takes the recommended path; a path that is refused is asked again.
 
 ### A new environment and its Python
 

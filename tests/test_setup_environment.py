@@ -128,6 +128,29 @@ class EnvironmentQuestionTests(unittest.TestCase):
         self.assertFalse((self.checkout / '.oasis/venv').exists())
         self.assertFalse(self.log.exists())
 
+    def test_a_recommended_environment_that_is_refused_names_the_question_its_value_and_its_flag(self):
+        # v0.25.0 S15: without a terminal the recommended path is taken through the same check as an answer; when
+        # something that is not an environment is already there, --plan, --plan --json and --apply refuse (exit 2),
+        # naming the question, the refused value and the flag, and change nothing.
+        recommended = self.checkout / '.oasis/venv/19.0'
+        reason = (f'The environment {recommended} is not a Python environment (no pyvenv.cfg): answer an existing '
+                  'environment, or a path where none exists yet.')
+        message = (f'The recommended answer .oasis/venv/19.0 of the question environment cannot be taken without a '
+                   f'terminal: {reason} Answer with --environment <path>.')
+        recommended.mkdir(parents=True)
+        for kind in ('a directory', 'a file'):
+            if kind == 'a file':
+                recommended.rmdir()
+                recommended.write_text('')
+            before = self.tree()
+            for args in (('--plan',), ('--plan', '--json'), ('--apply',)):
+                with self.subTest(kind=kind, args=args):
+                    self.assert_refused(self.setup_cmd(*args, *self.flags()), message, before)
+        # The flag the refusal names answers it.
+        result = self.setup_cmd('--plan', *self.flags(), '--environment', 'envs/shop')
+        self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
+        self.assertIn("\n  environment = 'envs/shop'\n", result.stdout)
+
     def test_a_path_where_no_environment_exists_is_written_and_setup_says_to_create_it(self):
         workspace = self.checkout / 'oasis-workspace.toml'
         environment = self.checkout / 'envs/shop'
