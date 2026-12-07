@@ -255,13 +255,13 @@ class SeriesSetupTests(unittest.TestCase):
             'community': {'value': str(self.source15), 'origin': 'from --community'},
             'enterprise': {'value': None, 'origin': 'from --no-enterprise'},
             'db_port': {'value': port, 'origin': 'a free port'},
-            'environment': {'value': str(environment), 'origin': 'open'}})
-        # v0.22.0 S5: the environment is an open question with a recommended answer until answered; no Python.
-        self.assertEqual((plan['complete'], plan['ready_to_apply'], plan['open']), (True, False, ['environment']))
+            'environment': {'value': str(environment), 'origin': 'recommended (no terminal)'}})
+        # v0.22.0 S5: no Python is asked; v0.25.0 S15: without a terminal the environment takes its recommended answer.
+        self.assertEqual((plan['complete'], plan['ready_to_apply'], plan['open']), (True, True, []))
         self.assertEqual(plan['lines'], self.new_plan(port).splitlines())
         self.assertEqual([(question['id'], question['recommended'], question['answer'], question['origin'])
                           for question in plan['questions'] if question['id'] == 'environment'],
-                         [('environment', 'venv/15.0', None, None)])
+                         [('environment', 'venv/15.0', 'venv/15.0', 'recommended (no terminal)')])
         answered = json.loads(self.setup_cmd(*arguments, '--answer', 'environment=venv/15.0').stdout)
         self.assertEqual((answered['ready_to_apply'], answered['open']), (True, []))
         self.assertEqual(answered['inferred']['environment'],

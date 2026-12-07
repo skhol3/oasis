@@ -86,8 +86,9 @@ oasis [--project <checkout>] setup [--series <x.y>] [--community <dir>] [--enter
   digits or underscores, starting with a letter).
 - The Python environment of a new workspace or a new [series section](#another-odoo-series): the question
   `environment` (`--environment <path>`), a path recommended at its place in the layout
-  ([The environment](#an-existing-environment)). Without a terminal it is an open question until answered
-  (v0.20.0): setup never chooses it for you.
+  ([The environment](#an-existing-environment)). Without a terminal and without an answer the recommended
+  path is written, as for `workspace` and `development` (v0.25.0; from v0.20.0 to v0.24.0 it stayed an open
+  question); setup never creates the environment.
 - The `[development]` table of a new workspace (v0.16.0), which `create-database` needs: the question
   `development`, `create-database needs a [development] table in <workspace file>: add one with
   administrator_login = 'admin' (its password: Odoo's default, or ODOO_ADMIN_PASSWORD of the env file)?`,
@@ -114,13 +115,13 @@ question has an id that `--answer <id>=<value>` (repeatable) or `--answers <file
 | `series` | `<x.y>` | `--series <x.y>` |
 | `community` | an absolute directory | `--community <dir>` |
 | `enterprise` | an absolute directory, or `none` | `--enterprise <dir>`, `--no-enterprise` |
-| `environment` | a path, relative to the workspace directory or absolute: an existing environment, or where you will create one | `--environment <path>` ([The environment](#an-existing-environment)) |
+| `environment` | a path, relative to the workspace directory or absolute: an existing environment, or where you will create one | `--environment <path>` ([The environment](#an-existing-environment)); without a terminal, the recommended path (v0.25.0) |
 | `workspace` | the project folder or the clone (the options it lists) | `--workspace <dir>` ([Where the files go](#where-the-files-go)) |
 | `series_exceptions` | `add` or `no` | [Modules of another series](#modules-of-another-series) |
 | `development` | `add` or `none` | [What it infers and what it asks](#what-it-infers-and-what-it-asks) (a new workspace) |
 | `workspace_version` | `3` | Taken and changes nothing since v0.22.0 for a new workspace, a new section or a version 1 or 2 file: version 3 is the only format setup writes ([Writing workspace_version 3](#writing-workspace_version-3)) and the conversion the only plan of a version 1 or 2 file ([Converting to workspace_version 3](#converting-to-workspace_version-3)); on a version 3 file with no section to add, the answer is refused: `<file> is already workspace_version 3: setup converts only versions 1 and 2.`; any other answer is refused |
-| `config`, `env_file`, `compose`, `logs`, `data_dir` | a path, relative to the workspace directory or absolute | [Writing workspace_version 3](#writing-workspace_version-3) |
-| `addons_paths` | paths relative to each checkout, separated by commas | [Writing workspace_version 3](#writing-workspace_version-3) |
+| `config`, `env_file`, `compose`, `logs`, `data_dir` | a path, relative to the workspace directory or absolute | [Writing workspace_version 3](#writing-workspace_version-3); without a terminal, the recommended path (v0.25.0) |
+| `addons_paths` | paths relative to each checkout, separated by commas | [Writing workspace_version 3](#writing-workspace_version-3); without a terminal, the checkout's addon roots (v0.25.0) |
 | `db_port` | a port number (1 to 65535) no other series of the workspace uses | Asked only when docker could not be checked ([One port for odoo.conf and the compose file](#one-port-for-odooconf-and-the-compose-file)); answered otherwise, it is refused as not asked |
 
 ```json
@@ -130,17 +131,20 @@ question has an id that `--answer <id>=<value>` (repeatable) or `--answers <file
 - The file is one JSON object of ids and text answers; anything else, an unknown id, or an answer given
   twice (by a flag and by an answer) is refused (exit 2) and changes nothing. An answer to a question that
   does not arise is not used.
-- Without a terminal and without an answer, setup uses the recommended answer only for `workspace` and
-  for `development` (a new workspace gets its `[development]` table, v0.16.0). Every other question is
-  open, `environment` too (v0.20.0: an agent relays it instead of setup choosing it): the plan
-  prints the lines it has, then `open question <id>: <what it needs and the flag that answers it>` and
-  `nothing changed: answer the open questions above (docs/setup.md#questions-and-answers), then run with
-  --apply to set up` (exit 0). A question setup cannot go on without (the series, the community source) ends the
-  plan there, and `--apply` refuses with its message. The question `environment` and the
-  paths of a version 3 section do not stop the plan (it shows what their recommended answers would create);
-  `--apply` refuses with one
-  `ERROR: open question <id>: ...` line per open question, then `ERROR: nothing changed: answer the open
-  questions, then run oasis setup --apply again.` (exit 2).
+- Without a terminal and without an answer, setup uses the recommended answer of `workspace`, of
+  `development` (a new workspace gets its `[development]` table, v0.16.0) and, since v0.25.0, of the paths of a
+  new section (`config`, `env_file`, `compose`, `addons_paths`, `logs`, `data_dir`) and of `environment` (from
+  v0.20.0 to v0.24.0 those seven stayed open). The plan shows each value (the section it writes) and, in
+  `--plan --json`, the origin `recommended (no terminal)`; `--answer <id>=<value>`, `--answers` or the flag
+  changes one. A new clone of one series therefore has only `community` and `enterprise` open (and `series` when
+  the module manifests do not say it). Every other question is open (`community`, `enterprise`,
+  `series_exceptions`, `db_port`): the plan prints the lines it has, then `open question <id>: <what it needs and
+  the flag that answers it>` and `nothing changed: answer the open questions above
+  (docs/setup.md#questions-and-answers), then run with --apply to set up` (exit 0). A question setup cannot go on
+  without (the series, the community source) ends the plan there, and `--apply` refuses with its message. The
+  other open questions do not stop the plan (it shows what their recommended answers would create); `--apply`
+  refuses with one `ERROR: open question <id>: ...` line per open question, then `ERROR: nothing changed: answer
+  the open questions, then run oasis setup --apply again.` (exit 2).
 - v0.22.0 removed the answers `environment=create`, `python` and its flag `--python`, `python_ldap`,
   `requirement:<name>` and `requirements` (setup neither asks nor writes the requirements key), and the flag
   `--config-dir` (it adopted a series folder of a version 1 or 2 file, which setup now converts first): an unknown
@@ -158,7 +162,7 @@ changes nothing; it never asks, and `--json` with `--apply` is a usage error. Th
 An example, formatted:
 
 ```json
-{"format": "oasis-setup-plan", "version": 1, "checkout": "/w/shop", "complete": true, "ready_to_apply": false,
+{"format": "oasis-setup-plan", "version": 1, "checkout": "/w/shop", "complete": true, "ready_to_apply": true,
  "inferred": {"checkout": {"value": "/w/shop", "origin": "main"},
               "workspace": {"value": "/w/shop", "origin": "new"},
               "series": {"value": "15.0", "origin": "from the module manifests"},
@@ -166,7 +170,7 @@ An example, formatted:
               "enterprise": {"value": null, "origin": "from --no-enterprise"},
               "name": {"value": "shop", "origin": "from the checkout name"},
               "db_port": {"value": 5433, "origin": "a free port"},
-              "environment": {"value": "/w/shop/.oasis/venv/15.0", "origin": "open"}},
+              "environment": {"value": "/w/shop/.oasis/venv/15.0", "origin": "recommended (no terminal)"}},
  "changes": [{"kind": "mkdir", "path": "/w/shop/.oasis", "summary": "create the directory /w/shop/.oasis/"},
              {"kind": "create", "path": "/w/shop/.oasis/config/15.0/odoo.conf",
               "summary": "create /w/shop/.oasis/config/15.0/odoo.conf (mode 0600): path-free; db_port 5433; db_user and db_password empty"}],
@@ -177,8 +181,8 @@ An example, formatted:
                {"id": "environment",
                 "text": "The Python environment of Odoo 15.0: an existing one (a directory with pyvenv.cfg) or where you will create it; a path relative to /w/shop, or absolute",
                 "options": [{"value": ".oasis/venv/15.0", "label": "the recommended layout"}], "recommended": ".oasis/venv/15.0",
-                "flag": "--environment <path>", "answer": null, "origin": null}],
- "open": ["environment"],
+                "flag": "--environment <path>", "answer": ".oasis/venv/15.0", "origin": "recommended (no terminal)"}],
+ "open": [],
  "lines": ["checkout: /w/shop (main)", "series: 15.0 (from the module manifests)", "..."]}
 ```
 
@@ -188,9 +192,9 @@ An example, formatted:
 | `checkout` | The checkout setup plans for. |
 | `complete` | `false` when the plan stopped at a question it cannot go on without; `changes` is then empty. |
 | `ready_to_apply` | `complete` and no open question: `--apply` with the same flags and answers would run. |
-| `inferred` | Each value setup found, with its `origin`: `checkout` (`main`, `linked`, `outside git`), `workspace` (its directory; `new` or `existing`), `series`, `community`, `enterprise` (`null`: none), `name` (a new workspace), `db_port` (`a free port`, `from <odoo.conf>`, `from <compose file>`; when docker could not be checked, the question `db_port`: `from --answer db_port`, `answered`, `open`) and `environment` (a new workspace or series section: `from --environment`, `from --answer environment`, `from --answers environment`, `answered`, `open`; an existing configuration: `existing` or `missing`); `python` is no longer listed (v0.22.0). A plan that stopped lists what it found before. |
+| `inferred` | Each value setup found, with its `origin`: `checkout` (`main`, `linked`, `outside git`), `workspace` (its directory; `new` or `existing`), `series`, `community`, `enterprise` (`null`: none), `name` (a new workspace), `db_port` (`a free port`, `from <odoo.conf>`, `from <compose file>`; when docker could not be checked, the question `db_port`: `from --answer db_port`, `answered`, `open`) and `environment` (a new workspace or series section: `from --environment`, `from --answer environment`, `from --answers environment`, `answered`, `recommended (no terminal)` (`open` before v0.25.0); an existing configuration: `existing` or `missing`); `python` is no longer listed (v0.22.0). A plan that stopped lists what it found before. |
 | `changes` | Every change `--apply` would make, in order: `kind` (`mkdir`, `create`, `extend` (appended), `fill` (account variables filled in), `edit` (lines removed), `convert` (the workspace file rewritten as version 3); since v0.22.0 never `compile` nor `environment`), `path`, and `summary` (its plan line). Never a value of the account. |
-| `questions` | Every question the plan met: `id`, `text`, `options` (`value`, `label`), `recommended` (or `null`), `flag` (what answers it), and `answer` with its `origin` (`from --answer`, `from --answers`, `from --environment` or `from --answer environment` for the environment, `answered` on a terminal, `recommended (no terminal)` for `workspace` and `development`), both `null` while it is open. |
+| `questions` | Every question the plan met: `id`, `text`, `options` (`value`, `label`), `recommended` (or `null`), `flag` (what answers it), and `answer` with its `origin` (`from --answer`, `from --answers`, `from --environment` or `from --answer environment` for the environment, `answered` on a terminal, `recommended (no terminal)` for `workspace`, `development`, the paths of a new section and `environment`), both `null` while it is open. |
 | `open` | The ids of the open questions. |
 | `lines` | The human plan, line by line (without the open questions, which are in `questions`). |
 
@@ -382,11 +386,12 @@ logs = 'logs'
 data_dir = 'data'
 ```
 
-The agent relays the recommended answers (or yours) and the plan shows the section:
+The agent relays the sources (yours); without a terminal the paths and the environment take their recommended
+answers (v0.25.0; `--answer <id>=<path>` or `--environment <path>` changes one), and the plan shows the section:
 
 ```bash
 cd corpus-cafe/codigo/facturacion
-~/.agents/skills/oasis/oasis setup --community <15.0 source> --no-enterprise --exception report_xlsx --environment venv/15.0 --answer config=config/15.0/odoo.conf --answer env_file=config/15.0/.env --answer compose=config/15.0/compose.yml --answer addons_paths=. --answer logs=logs/15.0 --answer data_dir=data/15.0
+~/.agents/skills/oasis/oasis setup --community <15.0 source> --no-enterprise --exception report_xlsx
 ```
 
 ```text
@@ -467,11 +472,11 @@ what is missing.`):
 - A path where nothing exists yet is written as given, and the plan says `not created: the environment <dir>
   (setup never creates one): create it with your own tool (uv or pip), then run oasis --project <checkout>
   doctor`; after `--apply` the first [next step](#next-steps) says to create it with your own tool (uv or pip), after which doctor says what it is missing.
-- Without a terminal (`--plan --json` included) it is an [open question](#questions-and-answers) until
-  answered: `open question environment: The Python environment of Odoo 19.0: an existing one (a directory with
-  pyvenv.cfg) or where you will create it; a path relative to <workspace directory>, or absolute. Answer with
-  --environment <path> (recommended: .oasis/venv/19.0).`; the plan shows what the recommended answer would write, and
-  `--apply` refuses. On a terminal Enter takes the recommended path; a path that is refused is asked again.
+- Without a terminal (`--plan --json` included) and without an answer the recommended path is written (v0.25.0,
+  as for [`workspace` and `development`](#questions-and-answers); from v0.20.0 to v0.24.0 it was an open question
+  and `--apply` refused): `--plan --json` lists the question with that answer and the origin `recommended (no
+  terminal)`, the plan shows it in the section and still says `not created: the environment ...`. On a terminal
+  Enter takes the recommended path; a path that is refused is asked again.
 
 ### A new environment and its Python
 
@@ -572,11 +577,12 @@ series in `config/`, `logs/` and `data/`:
 
 - Paths are relative to the workspace directory (or absolute) and written as answered; when the workspace is the
   clone itself, the recommended ones are under the git-excluded `.oasis/` (`.oasis/config/19.0/odoo.conf`).
-- Without a terminal each question stays open until answered (`--answer config=config/19.0/odoo.conf`, or
-  `--answers <file.json>`): the plan shows what the recommended answers would create, lists `open question config:
-  The odoo.conf of Odoo 19.0: a path relative to <workspace directory>, or absolute. Answer with --answer
-  config=<path> (recommended: config/19.0/odoo.conf).`, and `--apply` refuses. A community without a recommended
-  answer ends the plan once every question is listed. On a terminal Enter takes the recommended answer; an
+- Without a terminal and without an answer each path takes its recommended answer (v0.25.0, as `workspace` and
+  `development` do; from v0.22.0 to v0.24.0 each stayed open and `--apply` refused): the plan shows it in the
+  section and `--plan --json` lists it with the origin `recommended (no terminal)`. `--answer
+  config=config/19.0/odoo.conf` (or `--answers <file.json>`) writes another path. `community` (whose recommended
+  answer is never taken alone) and `enterprise` stay open; a community without a recommended answer ends the plan
+  once every question is listed. On a terminal each path is asked and Enter takes the recommended answer; an
   invalid one (`Invalid answer ., for addons_paths: answer paths relative to each checkout, separated by
   commas.`) is asked again, and refused from `--answer`.
 - No machine file is read or written. The environment is the question

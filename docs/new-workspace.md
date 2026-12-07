@@ -61,9 +61,11 @@ an agent runs `setup --apply` alone (it creates only what is missing). Inside th
    `--enterprise <dir>` or `--no-enterprise`), every path of the section (`config`, `env_file`,
    `compose`, `addons_paths`, `logs`, `data_dir`: `--answer <key>=<path>`), and which Python environment
    the series uses: a path, an existing environment or where you will create one (`--environment <path>`).
-   Each question recommends its place in the layout (`.oasis/config/19.0/odoo.conf` in the clone); on a
-   terminal Enter takes it, and without one it stays an [open question](setup.md#questions-and-answers)
-   until answered, so an agent relays it to you. Each piece is one `create <path>` or `kept <path>` line.
+   Each path and the environment recommend their place in the layout (`.oasis/config/19.0/odoo.conf` in the
+   clone); on a terminal Enter takes it, and without one the recommended answer is written (since v0.25.0; the
+   plan shows it and `--answer <key>=<path>` or `--environment <path>` changes it). The sources have no answer
+   setup takes alone: without a terminal they stay [open questions](setup.md#questions-and-answers), so an agent
+   relays them to you. Each piece is one `create <path>` or `kept <path>` line.
    Abridged, with the recommended answers:
 
    ```text
@@ -86,8 +88,8 @@ an agent runs `setup --apply` alone (it creates only what is missing). Inside th
    ~/.agents/skills/oasis/oasis setup --apply
    ```
 
-   On a terminal it asks the same questions again; without one, pass the answers the plan
-   listed (for example `--environment .oasis/venv/19.0 --answer config=.oasis/config/19.0/odoo.conf`), or
+   On a terminal it asks the same questions again; without one, pass the answers to the open questions
+   the plan listed (for example `--community /home/you/odoo/19.0/source/odoo --no-enterprise`), or
    `--apply` refuses with each open question and changes nothing.
 
    It creates only the `create` pieces (an existing file is never replaced), checks that the
