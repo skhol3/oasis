@@ -15,9 +15,9 @@ server; `next` is the command of the first one that is not ready (null when all 
   database_service  start-postgres, which starts it (stopped or starting) and names no env file (an agent harness
                     may refuse a command that does; list-databases would start it too, but the policy says it only
                     reads), doctor when it is unhealthy or its state cannot be read
-  databases         create-database --plan --json, the plan of the one command that creates a database: creating
-                    one is the user's decision, its name included (v0.20.0 S5, S6, S12: the plan asks it); doctor
-                    when they cannot be read
+  databases         create-database --plan --json, the plan of the one command that creates a database (v0.20.0 S6,
+                    S12): the agent answers its name and kind (Tier A since v0.25.0 S17); doctor when they cannot
+                    be read
   server            start
 """
 from __future__ import annotations

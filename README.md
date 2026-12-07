@@ -57,9 +57,10 @@ checkout, database or install; passing them does not authorize an operation on a
 
 1. In a clone of the project, read the plan of `oasis setup`, then apply it yourself. It infers
    the series, asks every path of the series (the Odoo source, the environment, `odoo.conf`, the env
-   file, the compose file, logs, data), each with a recommended answer, keeps what exists and creates
-   the rest: the workspace file (`workspace_version = 3`), a path-free `odoo.conf`, a PostgreSQL compose
-   file and the env file with the database account. The Python environment is yours: setup only asks its
+   file, the compose file, logs, data), each with a recommended answer that it takes without a terminal
+   (only the Odoo sources stay open until answered; `--answer <id>=<value>` changes any), keeps what
+   exists and creates the rest: the workspace file (`workspace_version = 3`), a path-free `odoo.conf`, a
+   PostgreSQL compose file and the env file with the database account. The Python environment is yours: setup only asks its
    path; create it there with uv or pip ([Setting up a new workspace](docs/new-workspace.md)):
 
    ```bash
@@ -117,12 +118,13 @@ that passes `--confirm` runs a Tier B command. [Docs →](docs/agent-contract.md
 
 The Tier B commands that take `--confirm <exact name>` are the ones in `CONFIRM` of `tools/policy.py`:
 `drop-database` (the database name), `trash empty` (the project root), `worktree-init` (the worktree path),
-`recreate-postgres-volume` and `stop --postgres` (the compose project), `create-database` (the database name),
-`adopt-database` (the old database name) and `copy-database` (the target database name); without it they exit 2,
-change nothing and name the exact command (`trash empty` without `--confirm` only lists the expired entries). The
-Gentle Shell guard asks before every Tier B command, with or without its `--confirm`. New Tier B command:
-`recreate-postgres-volume --confirm <compose project>` runs `docker compose -p <compose project> down -v`
-(the project's containers and networks, every named volume of its compose file and every anonymous
+`recreate-postgres-volume` and `stop --postgres` (the compose project), `adopt-database` (the old database name)
+and `copy-database` (the target database name); without it they exit 2, change nothing and name the exact command
+(`trash empty` without `--confirm` only lists the expired entries). The Gentle Shell guard asks before every Tier B
+command, with or without its `--confirm`. `create-database` is Tier A since v0.25.0: an agent creates a database of
+its checkout's namespace by itself, and `--confirm <database>` is optional (when given, it must name the database).
+New Tier B command: `recreate-postgres-volume --confirm <compose project>` runs
+`docker compose -p <compose project> down -v` (the project's containers and networks, every named volume of its compose file and every anonymous
 volume of its containers: every database of its PostgreSQL) and starts the service again with the
 account of the env file; it replaces a raw `docker compose down -v`.
 
@@ -139,8 +141,10 @@ No command needs a terminal: `oasis setup --plan --json` prints the plan as one 
 inferred and from where, the changes, the questions with their options, the recommended answer and the
 flag that answers each), and `--answer <id>=<value>` or `--answers <file.json>` answers them; every path of
 a series is a question whose id is its key (`config`, `env_file`, `compose`, `addons_paths`, `logs`,
-`data_dir`, `environment`, `community`, `enterprise`). Without a terminal an unanswered question is listed in
-the plan and `--apply` refuses, naming its flag.
+`data_dir`, `environment`, `community`, `enterprise`). Without a terminal the paths and the environment take
+their recommended answers (v0.25.0), and any other unanswered question (the Odoo sources) is listed in the plan
+and `--apply` refuses, naming its flag. `create-database --plan --json` asks only the name and the kind (and the
+module when the checkout has several) and applies the recommended answers of the rest.
 `oasis status --json` says what is ready, what is missing and the next oasis command to run
 (`start-postgres` for a stopped database service). A new workspace gets the `[development]` table
 `create-database` needs (the question `development`, recommended `add`: `administrator_login =
@@ -203,7 +207,7 @@ The [changelog](CHANGELOG.md) has each change in full, and
 
 | Version | What changed |
 | --- | --- |
-| v0.25.0 | `gc --trash` and `gc --apply --trash` are gone, with no alias (exit 2, like any unknown option): `trash empty [--older-than <days>] [--confirm <project root>]` replaces them, and `gc` handles only disposable test databases. Four names changed with no alias (the old ones exit 2 like any unknown command or option): `module-status` is `module-state`, `setup-postgres` is `start-postgres`, `gc` is `prune-test-databases` and `stop --database` is `stop --postgres`. `stop --postgres` runs only with `--confirm <compose project>` (the top-level `name:` of the compose file, as `recreate-postgres-volume` takes it): a script that ran `oasis stop --postgres` runs `oasis stop --postgres --confirm <compose project>`. The policy rows `create a branch` and `type a password` are gone (nothing enforced them). The Gentle Shell tools `oasis_module_status` and `oasis_check_environment` are `oasis_module_state` and `oasis_doctor_environment`, with no alias (`/oasis setup` updates the subagent overlay). |
+| v0.25.0 | `gc --trash` and `gc --apply --trash` are gone, with no alias (exit 2, like any unknown option): `trash empty [--older-than <days>] [--confirm <project root>]` replaces them, and `gc` handles only disposable test databases. Four names changed with no alias (the old ones exit 2 like any unknown command or option): `module-status` is `module-state`, `setup-postgres` is `start-postgres`, `gc` is `prune-test-databases` and `stop --database` is `stop --postgres`. `stop --postgres` runs only with `--confirm <compose project>` (the top-level `name:` of the compose file, as `recreate-postgres-volume` takes it): a script that ran `oasis stop --postgres` runs `oasis stop --postgres --confirm <compose project>`. The policy rows `create a branch` and `type a password` are gone (nothing enforced them). The Gentle Shell tools `oasis_module_status` and `oasis_check_environment` are `oasis_module_state` and `oasis_doctor_environment`, with no alias (`/oasis setup` updates the subagent overlay). Without a terminal `oasis setup` takes the recommended answer of the paths and the environment (`config`, `env_file`, `compose`, `addons_paths`, `logs`, `data_dir`, `environment`), so only the Odoo sources stay open. `create-database` is Tier A (it was Tier B since v0.20.0): `--confirm <database>` is optional, and its plan applies the recommended module, demo data, language and country, leaving the name and the kind open. |
 | v0.23.0 | `odoo-shell`'s usage line names `[--script <file.py>]`, the refusal of an unknown series key ends with `development`, and `doctor --environment` has an optional `debugpy` line. |
 | v0.22.1 | `./install.sh` links `~/.local/bin/oasis` to the entry point, and a command run in the folder that holds `oasis-workspace.toml` says it is the workspace directory and names the checkouts below it. |
 | v0.22.0 | The workspace file is `workspace_version = 3` (setup converts 1 and 2), oasis no longer manages the Python environment (`bootstrap`, `audit-dependencies` and `code_python` are gone), and `start --help`, `restart`, setup's ports and the messages naming the series keys changed. |

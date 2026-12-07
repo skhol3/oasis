@@ -28,8 +28,8 @@ names) may still change in a minor release; every such change is listed here und
 - The policy reasons of `test-module` and `verify-module` say that an explicit or configured test database is reset
   and kept (only the default is a disposable database dropped afterwards), and `verify-module` no longer claims to
   lint.
-- The Gentle Shell layer page lists every Tier B command (`create-database`, `adopt-database` and
-  `recreate-postgres-volume` were missing).
+- The Gentle Shell layer page lists every Tier B command (`adopt-database` and `recreate-postgres-volume` were
+  missing).
 - The Gentle Shell prompt context says that a Tier B command waits for the user only when
   `[tooling].agent_destructive` is `ask` (it said they always did).
 
@@ -95,6 +95,24 @@ names) may still change in a minor release; every such change is listed here und
   no longer registered. The subagent overlay template lists the new names, so an installed overlay that lists the
   old ones is outdated and `/oasis setup` updates it; an allowlist of your own that names an old tool needs the new
   name. The prompt context and the docs use the new names.
+- Contract change: `oasis setup` without a terminal now takes the recommended answer of `config`, `env_file`,
+  `compose`, `addons_paths`, `logs`, `data_dir` and `environment` (origin `recommended (no terminal)` in `--plan
+  --json`), as it already did for `workspace` and `development`, so a new clone of one series has only `community`
+  and `enterprise` open (and `series` when the manifests do not say it). The plan still shows each path, `--answer
+  <id>=<value>` or `--environment` still changes it, and setup still never creates the environment. A script that
+  passed those answers needs no change: an explicit answer still wins.
+- Contract change: `create-database` is Tier A (it was Tier B since v0.20.0): an agent creates a database in its
+  checkout's namespace by itself, and `drop-database` moves it to the trash. `--confirm <database>` is no longer
+  required. It stays accepted, and when given it must still name the database (another value exits 2 and names the
+  exact command), so scripts and the menu that pass it keep working. The policy row has no `confirm` value and its
+  example has no `--confirm`. The Gentle Shell guard no longer asks for `create-database`; a direct call of its
+  Python scripts (`dev_users.py`, `dev_users_runtime.py`) still asks. `create-database --plan` applies the
+  recommended answers of unanswered questions with the origin `recommended`: demo data `no`, language `en_US`,
+  country `none`, and the module when the checkout has exactly one. Only the name (`suffix`) and the kind stay open,
+  and the module with several modules or none. An answer still wins. `country`'s `recommended` is `none` (was
+  `null`), and `module`'s is the one module (else `null`). The plan prints each database's command without
+  `--confirm` and ends with `nothing changed: run the command above to create the database` (or `run each command
+  above to create its database`). `drop-database`, `copy-database` and `adopt-database` stay Tier B.
 
 ## [0.24.0] - 2026-12-03
 

@@ -132,8 +132,8 @@ class StatusJsonTests(unittest.TestCase):
         status = self.status_json()
         self.assertEqual(status['checks']['database_service'], {'ready': True, 'detail': 'running'})
         self.assertEqual(status['checks']['databases'], {'ready': False, 'detail': []})
-        # setup wrote [development] (its recommended answer without a terminal): create-database works; its plan
-        # asks the user the name, the module and the demo data (v0.20.0 S6: none is chosen here).
+        # setup wrote [development] (its recommended answer without a terminal): create-database works; the agent
+        # answers its plan's name and kind (Tier A since v0.25.0 S17; none is chosen here).
         self.assertEqual(status['next'], f'{program} create-database --plan --json')
         self.env['FAKE_DATABASES'] = 'other_dev_x\nshop_dev_manual\nshop_test_x\n'
         status = self.status_json()
@@ -194,8 +194,8 @@ class StatusJsonTests(unittest.TestCase):
     def test_the_next_database_command_follows_the_workspace(self):
         program = self.configured('--answer', 'development=none')
         self.env['FAKE_PS'] = RUNNING
-        # v0.20.0 S5, S6, S12: creating a database is the user's decision, its name included: the next command is the
-        # plan of create-database, the one command that creates a database, which asks it, with or without
+        # v0.20.0 S6, S12: the next command is the plan of create-database, the one command that creates a database,
+        # whose name and kind the agent answers (Tier A since v0.25.0 S17), with or without
         # [development] and modules (before: the plan of an empty PostgreSQL database without them; earlier
         # install-module shop_sale, create-database shop_sale shop_dev_manual or an empty shop_dev_manual).
         self.assertEqual(self.status_json()['next'], f'{program} create-database --plan --json')

@@ -129,14 +129,14 @@ an agent runs `setup --apply` alone (it creates only what is missing). Inside th
    `ODOO_ADMIN_PASSWORD` of `.oasis/config/19.0/.env` when you set one there; it is never asked. No
    password file is written and no password is printed: the output says what each account uses.
 
-   Creating it is your decision (Tier B since v0.20.0): `create-database --plan`, the one command
-   that creates a database, asks the name after `acme_dev_` (or `acme_test_`), dev, test or both, the
-   module, whether with demo data, the language and the country, then prints the command with
-   `--confirm <database>` ([The plan of a new database](dev-database.md#the-plan-of-a-new-database)).
+   `create-database --plan`, the one command that creates a database, asks only the name after
+   `acme_dev_` (or `acme_test_`) and dev, test or both (and the module when the checkout has several),
+   applies the recommended module, demo data (no), language (`en_US`) and country (none) unless answered,
+   then prints the command of each database ([The plan of a new database](dev-database.md#the-plan-of-a-new-database)).
 
    ```bash
    ~/.agents/skills/oasis/oasis create-database --plan
-   ~/.agents/skills/oasis/oasis create-database acme_sale acme_dev_manual --confirm acme_dev_manual
+   ~/.agents/skills/oasis/oasis create-database acme_sale acme_dev_manual
    ~/.agents/skills/oasis/oasis doctor --environment --full
    ```
 

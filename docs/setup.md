@@ -131,20 +131,27 @@ question has an id that `--answer <id>=<value>` (repeatable) or `--answers <file
 - The file is one JSON object of ids and text answers; anything else, an unknown id, or an answer given
   twice (by a flag and by an answer) is refused (exit 2) and changes nothing. An answer to a question that
   does not arise is not used.
-- Without a terminal and without an answer, setup uses the recommended answer of `workspace`, of
-  `development` (a new workspace gets its `[development]` table, v0.16.0) and, since v0.25.0, of the paths of a
-  new section (`config`, `env_file`, `compose`, `addons_paths`, `logs`, `data_dir`) and of `environment` (from
-  v0.20.0 to v0.24.0 those seven stayed open). The plan shows each value (the section it writes) and, in
-  `--plan --json`, the origin `recommended (no terminal)`; `--answer <id>=<value>`, `--answers` or the flag
-  changes one. A new clone of one series therefore has only `community` and `enterprise` open (and `series` when
-  the module manifests do not say it). Every other question is open (`community`, `enterprise`,
-  `series_exceptions`, `db_port`): the plan prints the lines it has, then `open question <id>: <what it needs and
-  the flag that answers it>` and `nothing changed: answer the open questions above
-  (docs/setup.md#questions-and-answers), then run with --apply to set up` (exit 0). A question setup cannot go on
-  without (the series, the community source) ends the plan there, and `--apply` refuses with its message. The
-  other open questions do not stop the plan (it shows what their recommended answers would create); `--apply`
-  refuses with one `ERROR: open question <id>: ...` line per open question, then `ERROR: nothing changed: answer
-  the open questions, then run oasis setup --apply again.` (exit 2).
+- Without a terminal and without an answer, each question is one of three kinds:
+  - Applied: setup takes the recommended answer, and it never blocks `--apply`. These are `workspace`,
+    `development` (a new workspace gets its `[development]` table, v0.16.0) and, since v0.25.0, the paths of a
+    new section (`config`, `env_file`, `compose`, `addons_paths`, `logs`, `data_dir`) and `environment` (from
+    v0.20.0 to v0.24.0 those seven stayed open). The plan shows each value (the section it writes) and
+    `--plan --json` gives the origin `recommended (no terminal)`; `--answer <id>=<value>`, `--answers` or the
+    flag changes one.
+  - Open: the plan goes on (it shows what the recommended answer would create, or no Enterprise source for
+    `enterprise`) and `--apply` refuses. These are `community` when setup found a source near the checkout (its
+    recommended answer, never taken alone), `enterprise` (no recommended answer), `series_exceptions` (asked only
+    when modules declare another series) and `db_port` (asked only when docker could not be checked).
+  - Ending the plan: the plan stops there, after listing every question met, and `--apply` refuses with its
+    message. These are `community` when no source was found near the checkout, and `series` when the module
+    manifests do not declare one.
+
+  A new clone of one series therefore blocks `--apply` only on `community` and `enterprise` (and `series` when
+  the manifests do not say it). With open questions the plan prints the lines it has, then `open question <id>:
+  <what it needs and the flag that answers it>` and `nothing changed: answer the open questions above
+  (docs/setup.md#questions-and-answers), then run with --apply to set up` (exit 0); `--apply` refuses with one
+  `ERROR: open question <id>: ...` line per open question, then `ERROR: nothing changed: answer the open
+  questions, then run oasis setup --apply again.` (exit 2).
 - v0.22.0 removed the answers `environment=create`, `python` and its flag `--python`, `python_ldap`,
   `requirement:<name>` and `requirements` (setup neither asks nor writes the requirements key), and the flag
   `--config-dir` (it adopted a series folder of a version 1 or 2 file, which setup now converts first): an unknown
