@@ -1,30 +1,34 @@
 #!/usr/bin/env python3
 """The plan of a new database (v0.20.0 S6, S12): `create-database --plan`, the one command that creates a database.
 
-Creating a database is the user's decision (Tier B in tools/policy.py, v0.20.0 S5), and so are the questions of
-Odoo's database manager form: the plan lists them as questions, in the shape `setup --plan --json` uses
+The plan lists the questions of Odoo's database manager form, in the shape `setup --plan --json` uses
 (docs/setup.md#questions-and-answers: id, text, options, recommended, flag, answer, origin; `open` lists the
-ids still unanswered), and chooses none of them. An agent relays the open questions to the user and passes the
-answers with --answer <id>=<value> (repeatable) or --answers <file.json> (one JSON object of ids and text
-answers):
+ids still unanswered). An unanswered question with a recommended answer takes it, with the origin `recommended`
+(v0.25.0 S16; setup says `recommended (no terminal)`, and this plan never asks on a terminal); the name and the kind
+have none and stay open until answered. An agent answers them, and any other it wants to change, with
+--answer <id>=<value> (repeatable) or --answers <file.json> (one JSON object of ids and text answers); an answer wins
+over the recommended one:
 
   suffix    the part of the name after the prefix and the checkout slug (no recommended answer).
   kind      dev, test or both (no recommended answer): <dev_prefix>[<slug>_]<suffix>, <test_prefix>[<slug>_]<suffix>
             or both, each created the same way (a test one fits in 56 bytes, as [tooling].test_database).
-  module    the module it installs, one of the checkout's addon modules (no recommended answer).
-  demo      no (recommended: without demo data) or yes (Odoo's demo data); open until answered.
+  module    the module it installs, one of the checkout's addon modules: recommended when the checkout has exactly
+            one, else no recommended answer (open until answered).
+  demo      no (recommended: without demo data) or yes (Odoo's demo data).
   language  one of the Odoo source's languages, as the form lists them (exp_list_lang: base/data/res.lang.csv,
-            en_US alone when it cannot be read); recommended en_US, open until answered.
-  country   none or one of the Odoo source's countries (exp_list_countries: base/data/res_country_data.xml; a
-            code in either case); no recommended answer. Every supported series takes it the same way (country_code of
-            exp_create_database: the company's country and currency, the users' time zone when it has one).
+            en_US alone when it cannot be read); recommended en_US.
+  country   none (recommended) or one of the Odoo source's countries (exp_list_countries:
+            base/data/res_country_data.xml; a code in either case). Every supported series takes it the same way
+            (country_code of exp_create_database: the company's country and currency, the users' time zone when it
+            has one).
 
 The prefixes are the workspace's [tooling].dev_prefix and test_prefix, shown as inferred values: changing one is
 a workspace setting (docs/workspace-file.md), not an answer of this plan. Once every question is answered, the
 plan runs create-database --dry-run for each database, so the name guards of tools/common.sh and the checks of
-tools/dev_users.py decide whether it is valid, prints it, then the exact --confirm command of each database. It
-never creates anything: exit 0 with open questions or with the commands, exit 2 when an answer is refused (an
-unknown id, an answer that is not one of the options, a name the guards refuse).
+tools/dev_users.py decide whether it is valid, prints it, then the exact command of each database (without
+--confirm since v0.25.0 S17: create-database is Tier A). It never creates anything: exit 0 with open questions or
+with the commands, exit 2 when an answer is refused (an unknown id, an answer that is not one of the options, a name
+the guards refuse).
 
 Usage (through create-database --plan, which goes anywhere among these options, v0.24.0 S8 F2):
   database_plan.py create-database [--json] [--answer <id>=<value>]... [--answers <file.json>]
@@ -151,7 +155,8 @@ def questions(command: str, values: dict, development: str = 'development') -> l
          'recommended': None, 'flag': '--answer kind=<dev|test|both>'},
         {'id': 'module', 'text': f'Module {command} installs in the new database',
          'options': [{'value': module, 'label': module} for module in modules],
-         'recommended': None, 'flag': '--answer module=<module>'},
+         # v0.25.0 S16: the checkout's one module is the recommended answer; with several or none, no answer is.
+         'recommended': modules[0] if len(modules) == 1 else None, 'flag': '--answer module=<module>'},
         {'id': 'demo', 'text': "Load Odoo's demo data into the new database",
          'options': [{'value': 'no', 'label': 'without demo data'},
                      {'value': 'yes', 'label': f"with Odoo's demo data and [{development}].demo_modules"}],
@@ -162,7 +167,7 @@ def questions(command: str, values: dict, development: str = 'development') -> l
          'recommended': dev_users.DEFAULT_LANGUAGE, 'flag': '--answer language=<code>'},
         {'id': 'country', 'text': "Country of the new database's company: Odoo sets the company's country and currency "
                                   f"(and the users' time zone when the country has only one), {form}",
-         'options': country_options(values['ODOO_SOURCE']), 'recommended': None,
+         'options': country_options(values['ODOO_SOURCE']), 'recommended': NO_COUNTRY,
          'flag': f'--answer country=<code|{NO_COUNTRY}>'},
     ]
 
@@ -177,8 +182,9 @@ def inferred(values: dict) -> dict:
 
 
 def resolve(listed: list[dict], answers: dict) -> list[dict]:
-    """The questions with their answers (None: open); an answer that is not one of a question's options is
-    refused (the suffix has none: the guards of the dry run decide)."""
+    """The questions with their answers; an unanswered one takes its recommended answer (origin `recommended`,
+    v0.25.0 S16), else stays open (None). An answer that is not one of a question's options is refused (the suffix
+    has none: the guards of the dry run decide)."""
     result = []
     for question in listed:
         answer, origin = None, None
@@ -200,13 +206,15 @@ def resolve(listed: list[dict], answers: dict) -> list[dict]:
             if question['id'] == 'suffix' and not answer:
                 raise Refused('Invalid answer for suffix: the name needs at least one character after the prefix.')
             origin = f'from {source.split()[0]}'
+        elif question['recommended'] is not None:
+            answer, origin = question['recommended'], 'recommended'
         result.append({**question, 'answer': answer, 'origin': origin})
     return result
 
 
 def databases(command: str, values: dict, answer: dict) -> list[dict]:
-    """The databases the answers give, in order (dev first), each with its dry-run arguments and its
-    --confirm command."""
+    """The databases the answers give, in order (dev first), each with its dry-run arguments and its command
+    (no --confirm: create-database is Tier A since v0.25.0 S17)."""
     slug = values.get('CHECKOUT_SLUG', '')
     kinds = ('dev', 'test') if answer['kind'] == 'both' else (answer['kind'],)
     country = None if answer['country'] == NO_COUNTRY else answer['country']
@@ -218,7 +226,7 @@ def databases(command: str, values: dict, answer: dict) -> list[dict]:
         arguments = [*options, answer['module'], name]
         found.append({'database': name, 'kind': kind, 'arguments': arguments,
                       'command': shlex.join([config.program_name(), '--project', values['PROJECT_ROOT'], command,
-                                             *arguments, '--confirm', name]),
+                                             *arguments]),
                       'module': answer['module'], 'demo': answer['demo'] == 'yes', 'language': answer['language'],
                       'country': country})
     return found
@@ -262,8 +270,8 @@ def plan(command: str, options: dict, root: Path) -> dict:
         for entry in planned:
             lines += dry_run(command, entry.pop('arguments'))
         lines += [f'run: {entry["command"]}' for entry in planned]
-        lines.append(f'nothing changed: creating a database is Tier B (oasis policy --json): the user confirms '
-                     f'{"each command" if len(planned) > 1 else "the command"} above')
+        lines.append('nothing changed: run each command above to create its database' if len(planned) > 1
+                     else 'nothing changed: run the command above to create the database')
     return {'format': 'oasis-database-plan', 'version': 1, 'command': command, 'checkout': str(root),
             'complete': not still_open, 'inferred': found, 'questions': resolved, 'open': still_open,
             'databases': planned, 'lines': lines}

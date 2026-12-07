@@ -47,15 +47,16 @@ OPERATIONS = (
      'oasis --project /p setup --apply'),
     ('create-database --plan', 'A', 'oasis',
      'prints the questions of a new database (its name, dev, test or both, module, demo data, language and country) '
-     'and, once answered, the dry run and --confirm command of each database; changes nothing',
+     'and, once answered, the dry run and the command of each database; changes nothing',
      'oasis --project /p create-database --plan --json'),
     ('create-database --dry-run', 'A', 'oasis',
      'prints the database it would create, its kind, module, demo data, language and country; changes nothing',
      'oasis --project /p create-database coffee cc_dev_x --dry-run'),
-    ('create-database', 'B', 'oasis',
-     'creates a dev or test database with role accounts through Odoo, the one oasis command that creates a '
-     'database: the user decides it, its name, module, demo data, language and country (drop-database moves it '
-     'to the trash)', 'oasis --project /p create-database coffee cc_dev_x --confirm cc_dev_x'),
+    # v0.25.0 S17: Tier A (Tier B from v0.20.0 S5): a new database of the checkout's own namespace overwrites nothing.
+    ('create-database', 'A', 'oasis',
+     "creates a dev or test database of this checkout's namespace with role accounts through Odoo, the one oasis "
+     'command that creates a database; drop-database moves it to the trash',
+     'oasis --project /p create-database coffee cc_dev_x'),
     ('start', 'A', 'oasis', "starts this checkout's Odoo server", 'oasis --project /p start'),
     ('restart', 'A', 'oasis', "restarts this checkout's Odoo server", 'oasis --project /p restart'),
     ('stop', 'A', 'oasis', "stops this checkout's Odoo server; start runs it again", 'oasis --project /p stop'),
@@ -186,7 +187,6 @@ CONFIRM = {'drop-database': 'database name', 'trash empty --confirm': 'project r
            'worktree-init': 'worktree path',
            'recreate-postgres-volume': 'compose project',
            'stop --postgres': 'compose project',
-           'create-database': 'database name',
            'adopt-database': 'old database name',
            'copy-database': 'target database name'}
 

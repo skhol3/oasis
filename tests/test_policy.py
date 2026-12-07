@@ -67,12 +67,24 @@ class PolicyTableTests(unittest.TestCase):
             if row['tier'] == 'B' and row['kind'] == 'oasis':
                 self.assertIn('--confirm', row['example'], row['operation'])
 
-    def test_creating_a_database_is_tier_b_v0_20_0(self):
-        # v0.20.0 S5, S12: create-database, the one command that creates a database, is Tier B; its plan and dry
-        # run change nothing. install-module installs into an existing database only: one Tier A row, no --confirm
-        # and no --dry-run. The disposable and the kept test databases of test-module/verify-module stay A.
+    def test_creating_a_database_is_tier_a_v0_25_0(self):
+        # v0.25.0 S17 (reverses the Tier B of v0.20.0 S5): create-database, the one command that creates a database,
+        # is Tier A with no --confirm entry: a new database of the checkout's namespace overwrites nothing and
+        # drop-database moves it to the trash. Its plan and dry run keep their rows. drop-database, copy-database and
+        # adopt-database stay Tier B (L9). install-module installs into an existing database only: one Tier A row, no
+        # --confirm and no --dry-run. The disposable and the kept test databases of test-module/verify-module stay A.
         table, rows = tiers(), {row['operation']: row for row in policy.operations()}
-        self.assertEqual((table['create-database'], rows['create-database']['confirm']), ('B', 'database name'))
+        self.assertEqual({key: rows['create-database'][key] for key in ('tier', 'kind', 'confirm', 'example')},
+                         {'tier': 'A', 'kind': 'oasis', 'confirm': None,
+                          'example': 'oasis --project /p create-database coffee cc_dev_x'})
+        self.assertNotIn('create-database', policy.CONFIRM)
+        self.assertIn('drop-database moves it to the trash', rows['create-database']['reason'])
+        self.assertEqual([operation for operation in table if operation.split()[0] == 'create-database'],
+                         ['create-database --plan', 'create-database --dry-run', 'create-database'])
+        for operation in ('drop-database', 'copy-database', 'adopt-database'):
+            self.assertEqual(table[operation], 'B', operation)
+        self.assertIn('Decision (v0.25.0): `create-database` is Tier A',
+                      (ROOT / 'docs/agent-contract.md').read_text(encoding='utf-8'))
         for operation in ('create-database --plan', 'create-database --dry-run', 'install-module',
                           'test-module', 'verify-module'):
             self.assertEqual((table[operation], rows[operation]['confirm']), ('A', None), operation)

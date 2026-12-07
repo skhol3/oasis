@@ -147,9 +147,10 @@ Who enforces it:
    setting file. Details: [Bash guard](bash-guard.md).
 2. **The scripts (everywhere).** A Tier B script refuses without `--confirm <exact name>`, changes
    nothing and prints the exact command to run. `common.sh` `confirm_command` builds that line. The
-   check is in `drop-database`, `adopt-database`, `copy-database`, `create-database`, `recreate-postgres-volume`,
+   check is in `drop-database`, `adopt-database`, `copy-database`, `recreate-postgres-volume`,
    `stop` (`--postgres`, v0.25.0; `common.sh` `confirmed_compose_project` reads the compose project for both),
-   `trash` (`empty --confirm`) and `worktree_init.py`. `dev_users.py` checks it again for direct calls. It marks a
+   `trash` (`empty --confirm`) and `worktree_init.py`. `create-database` (Tier A since v0.25.0) takes it optionally and
+   checks it when given; `dev_users.py` requires it for direct calls. It marks a
    deliberate step; it does not tell who passed it.
 3. **The menu.** `tools/actions.py` asks the person to type the name or `yes` and then adds `--confirm`.
    `menu` is Tier C: agents run the commands it lists ([Action menu](action-menu.md)).

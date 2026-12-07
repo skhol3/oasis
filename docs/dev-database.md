@@ -42,19 +42,19 @@ groups = ['your_15_module.group_clerk']
 
 The workspace file checks it with the other keys of the section, whichever series the checkout uses, so a mistake in it stops every command (exit 2) with `Invalid series."<x.y>".development in <file>: <reason>.`, the reason one of: `use a table with administrator_login, and optional users and demo_modules`, `unknown key <key>; it may set administrator_login, users and demo_modules` (a password, say), `set administrator_login`, `demo_modules must be a list of distinct module names`, `users must be a list of [[series."<x.y>".development.users]] tables`, `each user sets login, name (one line of text) and groups (a non-empty list of XML ids <module>.<name>), nothing else` and `the logins (administrator_login and every user login) must be distinct, of letters, digits and . _ @ + -`. The top-level `[development]` keeps its own refusal, from `create-database` only: `ERROR: Invalid development user configuration.` The plan's `demo` question names the table it uses: `with Odoo's demo data and [series."15.0".development].demo_modules`.
 
-Run the full executable path with the actual module and a fresh database name under the series section's `dev_prefix` (a development database) or `test_prefix` (a test database, created the same way; at most 56 bytes, as the section's `test_database`, so verify-module's `_update` sibling fits), from a terminal or not. Any other name exits 2 with `ERROR: Initialization requires a named development or test database.` Creating a database is the user's decision (v0.20.0: Tier B in the [agent contract](agent-contract.md)): the command creates it only with `--confirm` naming that database:
+Run the full executable path with the actual module and a fresh database name under the series section's `dev_prefix` (a development database) or `test_prefix` (a test database, created the same way; at most 56 bytes, as the section's `test_database`, so verify-module's `_update` sibling fits), from a terminal or not. Any other name exits 2 with `ERROR: Initialization requires a named development or test database.` Creating a database is Tier A in the [agent contract](agent-contract.md) since v0.25.0 (Tier B from v0.20.0): a new database in the checkout's own namespace overwrites nothing, and `drop-database` moves it to the trash. The command creates it after its checks, without `--confirm`:
 
 ```bash
-~/.agents/skills/oasis/oasis --project /absolute/project create-database your_module project_dev_manual --confirm project_dev_manual
+~/.agents/skills/oasis/oasis --project /absolute/project create-database your_module project_dev_manual
 ```
 
-Without `--confirm`, or with another name, it checks the configuration, then changes nothing, exits 2 and names the exact command:
+`--confirm <database>` is no longer required and stays accepted, so scripts and the menu that pass it keep working. Given with another name, it checks the configuration, then changes nothing, exits 2 and names the exact command:
 
 ```text
-ERROR: create-database creates the development database project_dev_manual with its accounts and installs your_module, demo data: no (Tier B: it needs explicit confirmation); nothing changed. Run: oasis --project /absolute/project create-database your_module project_dev_manual --confirm project_dev_manual
+ERROR: --confirm project_dev_other does not name the database project_dev_manual; nothing changed. Run: oasis --project /absolute/project create-database your_module project_dev_manual --confirm project_dev_manual
 ```
 
-The confirmation goes with the command into its Python scripts (v0.20.0): `tools/dev_users.py` creates a database only when its first two arguments are `--confirm <database>`, after the same name guards (prefix, checkout slug, letters, digits and underscores, 63 bytes, 56 for a test database, no trash or disposable run name), and refuses anything else with exit 2 naming the `create-database` command; `tools/dev_users_runtime.py` runs only with the payload `dev_users.py` sends it, which names the confirmed database (`ERROR: dev_users_runtime.py runs only under create-database (tools/dev_users.py), which confirms the database; nothing was created.`, exit 3). The Gentle Shell bash guard asks for a direct call of either script like for `create-database` ([Bash guard](bash-guard.md)).
+The command passes the confirmation to its Python scripts (v0.20.0): `tools/dev_users.py` creates a database only when its first two arguments are `--confirm <database>`, after the same name guards (prefix, checkout slug, letters, digits and underscores, 63 bytes, 56 for a test database, no trash or disposable run name), and refuses anything else with exit 2 naming the `create-database` command; `tools/dev_users_runtime.py` runs only with the payload `dev_users.py` sends it, which names the confirmed database (`ERROR: dev_users_runtime.py runs only under create-database (tools/dev_users.py), which confirms the database; nothing was created.`, exit 3). The Gentle Shell bash guard asks for a direct call of either script, as it asked for `create-database` before v0.25.0 ([Bash guard](bash-guard.md)).
 
 `--dry-run` prints what it would create and changes nothing (exit 0):
 
@@ -70,26 +70,26 @@ dry run: nothing changed
 
 ## The plan of a new database
 
-A database is created only when the user asks for one, and the user chooses what Odoo's database manager form asks: its name, its kind, its module, its demo data, its language and its country; oasis chooses none of them. `create-database --plan` lists them as questions, and `--json` prints them as one JSON object in the shape of [setup's plan](setup.md#questions-and-answers): an agent relays the open questions to the user and passes the answers back with `--answer <id>=<value>` (repeatable) or `--answers <file.json>` (one JSON object of ids and text answers):
+`create-database --plan` lists what Odoo's database manager form asks as questions: the name, the kind, the module, the demo data, the language and the country. `--json` prints them as one JSON object in the shape of [setup's plan](setup.md#questions-and-answers). Since v0.25.0 an unanswered question with a recommended answer takes it, with the origin `recommended` (setup's applied answers say `recommended (no terminal)`; this plan never asks on a terminal), so only the name and the kind stay open, and the module too when the checkout has several modules or none. An agent answers the name and the kind with the user's intent, and any other question to change it, with `--answer <id>=<value>` (repeatable) or `--answers <file.json>` (one JSON object of ids and text answers); an answer wins over the recommended one:
 
-| Id | Answer | Recommended |
+| Id | Answer | Recommended (applied when unanswered) |
 | --- | --- | --- |
 | `suffix` | the part of the name after the prefix (and the checkout slug): letters, digits and underscores | none |
 | `kind` | `dev`, `test` or `both`: `<dev_prefix>[<slug>_]<suffix>`, `<test_prefix>[<slug>_]<suffix>` or both, each created the same way | none |
-| `module` | one of the checkout's addon modules (the options it lists) | none |
-| `demo` | `no` (without demo data) or `yes` (`--with-demo`) | `no`, still asked |
-| `language` | one of the Odoo source's languages (the options it lists, by name, as the form does) | `en_US`, still asked |
-| `country` | `none` or one of the Odoo source's countries (the options it lists; either case) | none |
+| `module` | one of the checkout's addon modules (the options it lists) | the module, when the checkout has exactly one; else none |
+| `demo` | `no` (without demo data) or `yes` (`--with-demo`) | `no` |
+| `language` | one of the Odoo source's languages (the options it lists, by name, as the form does) | `en_US` |
+| `country` | `none` or one of the Odoo source's countries (the options it lists; either case) | `none` |
 
 ```bash
 ~/.agents/skills/oasis/oasis --project /absolute/project create-database --plan --json
-~/.agents/skills/oasis/oasis --project /absolute/project create-database --plan --json --answer suffix=shop --answer kind=both --answer module=your_module --answer demo=no --answer language=en_US --answer country=none
+~/.agents/skills/oasis/oasis --project /absolute/project create-database --plan --json --answer suffix=shop --answer kind=both
 ```
 
 - The prefixes are the series section's `dev_prefix` and `test_prefix`, shown under `inferred` (with the checkout slug of a linked worktree): changing a prefix is a workspace setting ([Workspace file](workspace-file.md)), not an answer of the plan.
-- The document holds `format` (`oasis-database-plan`), `version` (1), `command`, `checkout`, `complete`, `inferred` (`{"<key>": {"value", "origin"}}`), `questions` (each with `id`, `text`, `options` (`[{"value", "label"}]`), `recommended`, `flag`, `answer` and `origin`, as in setup's plan), `open` (the ids still unanswered), `databases` and `lines` (the text plan, which `--plan` without `--json` prints).
+- The document holds `format` (`oasis-database-plan`), `version` (1), `command`, `checkout`, `complete`, `inferred` (`{"<key>": {"value", "origin"}}`), `questions` (each with `id`, `text`, `options` (`[{"value", "label"}]`), `recommended`, `flag`, `answer` and `origin`, as in setup's plan; `origin` is `from --answer`, `from --answers` or `recommended`, and the text plan prints each answered question as `<id>: <answer> (<origin>)`), `open` (the ids still unanswered), `databases` and `lines` (the text plan, which `--plan` without `--json` prints).
 - With an open question the plan lists it (`open question <id>: <text>. Answer with <flag> (no recommended answer).`) and ends with `nothing changed: answer the open questions above (docs/dev-database.md#the-plan-of-a-new-database), then run the plan again` (exit 0).
-- Once every question is answered, the plan runs `create-database --dry-run` for each database (dev first), so the database name guards decide (letters, digits and underscores, the checkout's namespace, at most 63 bytes, 56 for a test database, no trash or disposable-run suffix) and the development table of the series (its own, else `[development]`) is checked, prints it, then `run: <the exact --confirm command>` of each database (`--lang <code>` always, `--country <code>` unless `none`); `databases` lists `{"database", "kind", "command", "module", "demo", "language", "country"}` (`country` null for none). The user confirms each command; the plan itself never creates anything.
+- Once every question is answered, the plan runs `create-database --dry-run` for each database (dev first), so the database name guards decide (letters, digits and underscores, the checkout's namespace, at most 63 bytes, 56 for a test database, no trash or disposable-run suffix) and the development table of the series (its own, else `[development]`) is checked, prints it, then `run: <the exact command>` of each database (`--lang <code>` always, `--country <code>` unless `none`; no `--confirm` since v0.25.0), and ends with `nothing changed: run the command above to create the database` (`run each command above to create its database` for both); `databases` lists `{"database", "kind", "command", "module", "demo", "language", "country"}` (`country` null for none). The plan itself never creates anything; the agent runs each command.
 - An unknown id, an answer outside a question's options (a question with more than 10 options says `answer one of the <n> options of the question (create-database --plan --json lists them)` instead of listing them), an answer given twice, or a name the guards refuse is refused (exit 2) with the reason, and nothing changes.
 - `--plan` and its options go in any order (since v0.24.0): `create-database --answers answers.json --plan` is the plan of `create-database --plan --answers answers.json`. A line with `--plan` anywhere only plans: a word the plan does not take (a module, a database, `--dry-run`, `--confirm`, a second `--plan`) exits 2 with its usage, `Usage: <the oasis entry point> create-database --plan [--json] [--answer <id>=<value>]... [--answers <file.json>]`, and nothing changes. The usage of `create-database` itself names both forms (`... or create-database --plan [--json] [--answer <id>=<value>]... [--answers <file.json>]`).
 
@@ -255,7 +255,7 @@ them with the source, so keep such a copy away from those services. The copy has
 ## Optional native demo loading
 
 ```bash
-~/.agents/skills/oasis/oasis --project /absolute/project create-database --with-demo your_module project_dev_training --confirm project_dev_training
+~/.agents/skills/oasis/oasis --project /absolute/project create-database --with-demo your_module project_dev_training
 ```
 
 This opts in to native Odoo demo loading for base, installed dependencies, and the selected module's manifest `demo` files. It does not generate product records or import custom scenario scripts. Demo data is module-owned; the global tool contains no customer catalog. Without the flag, no demo is loaded and optional demo environment modules are not installed.

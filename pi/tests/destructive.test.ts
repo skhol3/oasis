@@ -1095,7 +1095,8 @@ const NO_DIALOG = (label: string) =>
 
 test("OASIS_SCRATCH_ALLOW=1 runs an ask command on a scratch project without a dialog, and records it (S7)", async () => {
   const fromOutside: [string, string][] = [
-    [`oasis --project ${SCRATCH_A} create-database --confirm oasis_s7_dev_lib`, OUTSIDE_CWD],
+    // v0.25.0 S17: create-database (here before) is Tier A and asks nothing; adopt-database takes its place.
+    [`oasis --project ${SCRATCH_A} adopt-database oasis_s7_dev_lib --confirm oasis_s7_dev_lib`, OUTSIDE_CWD],
     [`cd ${SCRATCH_A} && oasis copy-database a_dev_lib a_dev_copy --confirm a_dev_copy`, OUTSIDE_CWD],
     [`oasis --project ${SCRATCH_A} drop-database a_dev_old --confirm a_dev_old`, OUTSIDE_CWD],
     [`oasis --project ${SCRATCH_A}/addons worktree-init feat feature/x`, OUTSIDE_CWD],
@@ -1107,7 +1108,7 @@ test("OASIS_SCRATCH_ALLOW=1 runs an ask command on a scratch project without a d
     [`cd ${SCRATCH_B} && oasis copy-database b_dev_lib b_dev_copy --confirm b_dev_copy; oasis stop --postgres`,
       `${SCRATCH_A}/addons`],
     // A link from outside into the temporary directory counts by its real path.
-    [`oasis --project ${LINK_IN} create-database --confirm link_dev_lib`, OUTSIDE_CWD],
+    [`oasis --project ${LINK_IN} copy-database link_dev_lib link_dev_copy --confirm link_dev_copy`, OUTSIDE_CWD],
   ];
   for (const [command, cwd] of fromOutside) {
     for (const hasUI of [true, false]) {
@@ -1128,10 +1129,14 @@ test("OASIS_SCRATCH_ALLOW=1 runs an ask command on a scratch project without a d
 });
 
 test("without OASIS_SCRATCH_ALLOW=1 exactly, a scratch project still asks (S7)", async () => {
-  const command = `oasis --project ${SCRATCH_A} create-database --confirm oasis_s7_dev_lib`;
+  // v0.25.0 S17: create-database (here before) is Tier A and runs without a dialog; copy-database takes its place.
+  const command = `oasis --project ${SCRATCH_A} copy-database a_dev_lib a_dev_copy --confirm a_dev_copy`;
   for (const scratch of [undefined, "", "0", "true", "yes", " 1", "1 ", "01", "on"]) {
+    const created = harness({ roots: scratchRoots, exists: scratchExists, cwd: OUTSIDE_CWD, scratch, hasUI: false });
+    assert.equal(await created.gate(`oasis --project ${SCRATCH_A} create-database lib oasis_s7_dev_lib`), undefined);
+    assert.deepEqual([created.prompts, created.entries], [[], []], String(scratch));
     const run = harness({ roots: scratchRoots, exists: scratchExists, cwd: OUTSIDE_CWD, scratch, hasUI: false });
-    assert.deepEqual(await run.gate(command), { block: true, reason: NO_DIALOG("create-database") }, String(scratch));
+    assert.deepEqual(await run.gate(command), { block: true, reason: NO_DIALOG("copy-database") }, String(scratch));
     assert.deepEqual(run.entries.map((entry) => entry.note), ["no dialog"], String(scratch));
     const asked = harness({ roots: scratchRoots, exists: scratchExists, cwd: OUTSIDE_CWD, scratch, answers: ["yes"] });
     assert.equal(await asked.gate(command), undefined, String(scratch));
@@ -1369,13 +1374,23 @@ test("a Tier A form with quoted variables runs without a dialog; one a variable 
     assert.equal(await run.gate(command), undefined, command);
   }
   assert.deepEqual([run.prompts, run.entries, run.settingsRead], [[], [], []]);
+  // v0.25.0 S17: create-database is Tier A, so these lines (which asked before) run without a dialog; worktree-init's
+  // dry run takes their place below.
   for (const command of [
     "oasis --project /work/shop create-database --plan $ARGS",
     'oasis --project /work/shop create-database --plan "$x"',
   ]) {
+    const quiet = harness();
+    assert.equal(await quiet.gate(command), undefined, command);
+    assert.deepEqual([quiet.prompts, quiet.entries], [[], []], command);
+  }
+  for (const command of [
+    "oasis --project /work/shop worktree-init feat feature/x --dry-run $ARGS",
+    'oasis --project /work/shop worktree-init "$x" feature/x --dry-run',
+  ]) {
     const asking = harness({ answers: ["yes"] });
     assert.equal(await asking.gate(command), undefined, command);
     assert.equal(asking.prompts.length, 1, command);
-    assert.match(asking.prompts[0].title, /Type yes to allow create-database\./, command);
+    assert.match(asking.prompts[0].title, /Type yes to allow worktree-init\./, command);
   }
 });

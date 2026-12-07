@@ -904,18 +904,17 @@ test("setup runs through the entry points and its scripts, --apply included", ()
   }
 });
 
-// v0.20.0 S5, S12: create-database, the one oasis command that creates a database, asks (Tier B), with any of
-// its options and a test database too. Its plan and dry run, install-module (it installs into an existing database
-// only: one Tier A row) and the test databases of test-module/verify-module (--reuse, a configured test_database)
-// run.
-test("creating a database asks; plans, dry runs, installs and test runs run", () => {
+// v0.20.0 S5, S12: create-database, the one oasis command that creates a database, asked (Tier B), with any of
+// its options and a test database too; v0.25.0 S17 made it Tier A, so it runs like its plan and dry run.
+// install-module (it installs into an existing database only: one Tier A row) and the test databases of
+// test-module/verify-module (--reuse, a configured test_database) run.
+test("creating a database, plans, dry runs, installs and test runs run (v0.25.0 S17)", () => {
   const cases: [string, string[]][] = [
-    ["oasis --project /p create-database coffee cc_dev_x", ["create-database"]],
-    ["oasis --project /p create-database --with-demo coffee cc_dev_x --confirm cc_dev_x", ["create-database"]],
-    ["oasis --project /p create-database --lang es_AR --country ar coffee cc_test_x --confirm cc_test_x",
-      ["create-database"]],
-    ["oasis --project /p create-database coffee $DB --dry-run", ["create-database"]],
-    ["~/.agents/skills/oasis/tools/create-database coffee cc_dev_x", ["create-database"]],
+    ["oasis --project /p create-database coffee cc_dev_x", []],
+    ["oasis --project /p create-database --with-demo coffee cc_dev_x --confirm cc_dev_x", []],
+    ["oasis --project /p create-database --lang es_AR --country ar coffee cc_test_x --confirm cc_test_x", []],
+    ["oasis --project /p create-database coffee $DB --dry-run", []],
+    ["~/.agents/skills/oasis/tools/create-database coffee cc_dev_x", []],
     ["oasis --project /p create-database --plan --json", []],
     ["oasis --project /p create-database --plan --answer kind=both --answer suffix=shop", []],
     ["oasis --project /p create-database coffee cc_dev_x --dry-run", []],
@@ -933,8 +932,26 @@ test("creating a database asks; plans, dry runs, installs and test runs run", ()
     const { programs, asks: found } = classifyBash(command);
     assert.deepEqual([programs, found.map((action) => action.command)], [[], asks], command);
   }
-  assert.deepEqual(classifyBash("oasis --project /p create-database coffee cc_dev_x").asks,
-    [{ command: "create-database", project: "/p" }]);
+  assert.deepEqual(classifyBash("oasis --project /p create-database coffee cc_dev_x").asks, []);
+});
+
+// v0.25.0 S17: create-database is Tier A (the policy table's row): the guard asks nothing for it, with or without
+// --confirm, while drop-database, copy-database and adopt-database still ask.
+test("create-database asks nothing with or without --confirm; drop, copy and adopt still ask (v0.25.0 S17)", () => {
+  const cases: [string, string[]][] = [
+    ["oasis --project /p create-database coffee cc_dev_x", []],
+    ["oasis --project /p create-database coffee cc_dev_x --confirm cc_dev_x", []],
+    ["oasis --project /p drop-database cc_dev_x", ["drop-database"]],
+    ["oasis --project /p drop-database cc_dev_x --confirm cc_dev_x", ["drop-database"]],
+    ["oasis --project /p copy-database cc_dev_x cc_dev_y", ["copy-database"]],
+    ["oasis --project /p copy-database cc_dev_x cc_dev_y --confirm cc_dev_y", ["copy-database"]],
+    ["oasis --project /p adopt-database cc15_dev_x", ["adopt-database"]],
+    ["oasis --project /p adopt-database cc15_dev_x --confirm cc15_dev_x", ["adopt-database"]],
+  ];
+  for (const [command, asks] of cases) {
+    const { programs, asks: found } = classifyBash(command);
+    assert.deepEqual([programs, found.map((action) => action.command)], [[], asks], command);
+  }
 });
 
 // v0.24.0 S3, S5: copy-database is Tier B: it asks through the entry point and its tools script, with or without
@@ -1077,10 +1094,9 @@ test("a redirection is not an argument: create-database --plan with any redirect
 
 test("a Tier B command with a redirection still asks, also when the redirection is attached to an option", () => {
   const cases: [string, object[]][] = [
-    ["oasis --project /p create-database coffee cc_dev_x --confirm cc_dev_x > \"$LOG\"",
-      [{ command: "create-database", project: "/p" }]],
-    ["oasis --project /p create-database coffee cc_dev_x --confirm cc_dev_x > /tmp/log 2>&1",
-      [{ command: "create-database", project: "/p" }]],
+    // v0.25.0 S17: create-database is Tier A; these asked before.
+    ["oasis --project /p create-database coffee cc_dev_x --confirm cc_dev_x > \"$LOG\"", []],
+    ["oasis --project /p create-database coffee cc_dev_x --confirm cc_dev_x > /tmp/log 2>&1", []],
     ["oasis --project /p drop-database cc_dev_x 2>&1", [AT(DROP("cc_dev_x"), "/p")]],
     ["oasis --project /p drop-database cc_dev_x --confirm cc_dev_x &> \"$LOG\"", [AT(DROP("cc_dev_x"), "/p")]],
     ["oasis --project /p > \"$LOG\" drop-database cc_dev_x", [AT(DROP("cc_dev_x"), "/p")]],
@@ -1093,7 +1109,7 @@ test("a Tier B command with a redirection still asks, also when the redirection 
     ["oasis --project /p trash empty '2>' --confirm /p", [AT(PURGE, "/p")]],
     ["oasis --project /p trash empty \\> --confirm /p", [AT(PURGE, "/p")]],
     // A word that is not literal is still one among the arguments.
-    ["oasis --project /p create-database --plan $EXTRA > /tmp/x", [{ command: "create-database", project: "/p" }]],
+    ["oasis --project /p create-database --plan $EXTRA > /tmp/x", []],
   ];
   for (const [command, asks] of cases) {
     assert.deepEqual(classifyBash(command), { program: null, programs: [], asks }, command);
@@ -1219,7 +1235,8 @@ test("Tier A forms with quoted variables that cannot be options run; anything un
   for (const command of runs) {
     assert.deepEqual(classifyBash(command), { program: null, programs: [], asks: [] }, command);
   }
-  const CREATE = [{ command: "create-database", project: "/p" }];
+  // v0.25.0 S17: every create-database row is Tier A, so its lines below ask nothing (they asked, Tier B, before).
+  const CREATE: object[] = [];
   const asks: [string, object[]][] = [
     // Unquoted: bash may split it into several words (`--confirm db`) or glob it.
     ["oasis --project /p create-database --plan $ARGS", CREATE],
@@ -1281,7 +1298,8 @@ test("Tier A forms with quoted variables that cannot be options run; anything un
 // own options refuse a value that starts with `-` (tools/create-database:66) and it refuses `--answer`, `--answers`
 // and a later `--plan` (:71); worktree-init refuses one too (tools/worktree_init.py:93).
 test("a Tier A selector a value option may take, or a --plan not first, keeps asking (S8 F4, R3-001)", () => {
-  const CREATE = [{ command: "create-database", project: "/p" }];
+  // v0.25.0 S17: every create-database row is Tier A, so its lines below ask nothing (they asked, Tier B, before).
+  const CREATE: object[] = [];
   const WORKTREE = [{ command: "worktree-init", project: "/p" }];
   const asks: [string, object[]][] = [
     ['oasis --project /p create-database --answer --dry-run library "cc_$x"', CREATE],
@@ -1293,7 +1311,7 @@ test("a Tier A selector a value option may take, or a --plan not first, keeps as
     ['oasis --project /p create-database --answers --plan library "cc_$x"', CREATE],
     ['oasis --project /p create-database --with-demo --plan --answers "$f"', CREATE],
     ['oasis --project /p create-database library "cc_dev_$x" --plan', CREATE],
-    ['~/.agents/skills/oasis/tools/create-database --answer --dry-run library "cc_$x"', [{ command: "create-database" }]],
+    ['~/.agents/skills/oasis/tools/create-database --answer --dry-run library "cc_$x"', []],
     ['oasis --project /p worktree-init "feat_$x" feature/x --path --dry-run', WORKTREE],
     ['oasis --project /p worktree-init "feat_$x" feature/x --confirm --dry-run', WORKTREE],
     // A redirection between them is not a word: `--dry-run` is still the word after `--answer`.
@@ -1337,7 +1355,8 @@ test("redirections next to quoted variables keep each word's place (S8 F4, R3-00
   for (const command of runs) {
     assert.deepEqual(classifyBash(command), { program: null, programs: [], asks: [] }, command);
   }
-  const CREATE = [{ command: "create-database", project: "/p" }];
+  // v0.25.0 S17: every create-database row is Tier A, so its lines below ask nothing (they asked, Tier B, before).
+  const CREATE: object[] = [];
   const asks: [string, object[]][] = [
     ['oasis --project /p create-database --plan > "$OUT" "$x"', CREATE],
     ['oasis --project /p create-database --plan 2>&1 "$x"', CREATE],
@@ -1366,7 +1385,8 @@ test("quoted variables relax only Tier A forms whose parser cannot read them as 
   for (const command of runs) {
     assert.deepEqual(classifyBash(command), { program: null, programs: [], asks: [] }, command);
   }
-  const CREATE = [{ command: "create-database", project: "/p" }];
+  // v0.25.0 S17: every create-database row is Tier A, so its lines below ask nothing (they asked, Tier B, before).
+  const CREATE: object[] = [];
   const TRASH = [{ command: "trash empty --confirm", project: "/p" }];
   const STOP = [{ command: "stop --postgres", project: "/p" }];
   const asks: [string, object[]][] = [
@@ -1394,7 +1414,8 @@ test("quoted variables relax only Tier A forms whose parser cannot read them as 
 // command position are group syntax; a word with an unquoted brace expansion is not literal, so the command gets its
 // strictest row, and a quiet word never relaxes it to Tier A (the expansion can add words).
 test("a brace expansion in an oasis command is not literal; { } groups and ${var} still work (S8 F4, verify)", () => {
-  const CREATE = [{ command: "create-database", project: "/p" }];
+  // v0.25.0 S17: every create-database row is Tier A, so its lines below ask nothing (they asked, Tier B, before).
+  const CREATE: object[] = [];
   const TRASH = [{ command: "trash empty --confirm", project: "/p" }];
   const STOP = [{ command: "stop --postgres", project: "/p" }];
   const asks: [string, object[]][] = [

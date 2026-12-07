@@ -36,9 +36,9 @@ no machine file is read: setup asks the Odoo source of each series.
    and is named in the row's Notes, with the evals result per series.
 8. Daily commands (since 0.20.0), on every supported series' checkout, against its real Odoo and
    PostgreSQL:
-   - `oasis create-database --plan --json`, answer it without demo data, run its dry run, then the
-     same with `--confirm <database>` (a genuine decision: Tier B); again with demo data on a second
-     database.
+   - `oasis create-database --plan --json`, answer its name and kind (demo data takes its recommended `no`), run
+     its dry run, then the command it prints (Tier A since 0.25.0: no `--confirm`); again with demo data on a
+     second database.
    - `oasis start --detach -d <database> --dev <features>` on the dev database, with dev features of that
      series (15.0 and 19.0 offer different ones: `tools/odoo_versions.py`), then `oasis restart` (expect
      the port and the database kept) and `oasis stop`.

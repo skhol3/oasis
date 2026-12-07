@@ -56,7 +56,6 @@ Every Tier B oasis command runs only with `--confirm` naming exactly what it cha
 | `worktree-init <feature> <branch> [--path <dir>]` | the worktree path the plan names (`worktree: <path>`) |
 | `recreate-postgres-volume` | the compose project (the top-level `name:` of the compose file, `compose_project=<name>` in the plan); see [The database account](setup.md#the-database-account) |
 | `stop --postgres` (since v0.25.0) | the compose project, as `recreate-postgres-volume` takes it |
-| `create-database [--with-demo] [--lang <code>] [--country <code>] <module> <name>` | the database name |
 | `adopt-database <old> [<new name or suffix>] [--terminate]` (since v0.23.0) | the old database name |
 | `copy-database <source> <target> [--terminate]` (since v0.24.0) | the target database name (the new copy) |
 
@@ -71,13 +70,12 @@ ERROR: drop-database moves shop_dev_old and its filestore to the trash (Tier B: 
 `--confirm`. It is no guarantee against an agent that adds it by itself (see [What enforces a
 tier](#what-enforces-a-tier)). `worktree-init --dry-run` and resuming an existing worktree need none.
 
-Decision (v0.20.0): a database is created only when the user asks for it, with what Odoo's database
-manager form asks, as the user chose it. `create-database` is the one command that creates a database,
-through Odoo's own database creation, and it is Tier B; its `--dry-run` prints the database it would create
-and changes nothing; `create-database --plan --json` lists the questions the agent relays to the user (the
-suffix after the workspace's prefix, dev, test or both, the module, demo data or not, the language and the
-country) and, once answered, the dry run and the exact `--confirm` command of each database
-([The plan of a new database](dev-database.md#the-plan-of-a-new-database)). `install-module` installs into an
+Decision (v0.25.0): `create-database` is Tier A, reversing the Tier B of v0.20.0: the agent creates a database by
+itself, with the name and kind of the user's intent, because a new database in the checkout's own namespace
+overwrites nothing and `drop-database` moves it to the trash. `--confirm <database>` is no longer required (given,
+it must still name the database); `drop-database`, `copy-database` and `adopt-database` stay Tier B.
+`create-database` is the one command that creates a database, through Odoo's own database creation ([The plan of a
+new database](dev-database.md#the-plan-of-a-new-database)). `install-module` installs into an
 existing database only (Tier A): a missing one exits 2 naming `create-database --plan` before Odoo starts,
 which would create it, and so do `start` and `restart` for the database they would open (`-d`, else
 `odoo.conf`'s `db_name`). `create-database` was named `init-dev-database` before v0.20.0 (that name is gone, no
@@ -105,9 +103,9 @@ guard enforced them.
 | --- | --- | --- | --- |
 | `setup` | A | prints the plan of the configuration; changes nothing |  |
 | `setup --apply` | A | creates only the missing configuration; rebuildable |  |
-| `create-database --plan` | A | prints the questions of a new database (its name, dev, test or both, module, demo data, language and country) and, once answered, the dry run and --confirm command of each database; changes nothing |  |
+| `create-database --plan` | A | prints the questions of a new database (its name, dev, test or both, module, demo data, language and country) and, once answered, the dry run and the command of each database; changes nothing |  |
 | `create-database --dry-run` | A | prints the database it would create, its kind, module, demo data, language and country; changes nothing |  |
-| `create-database` | B | creates a dev or test database with role accounts through Odoo, the one oasis command that creates a database: the user decides it, its name, module, demo data, language and country (drop-database moves it to the trash) | database name |
+| `create-database` | A | creates a dev or test database of this checkout's namespace with role accounts through Odoo, the one oasis command that creates a database; drop-database moves it to the trash |  |
 | `start` | A | starts this checkout's Odoo server |  |
 | `restart` | A | restarts this checkout's Odoo server |  |
 | `stop` | A | stops this checkout's Odoo server; start runs it again |  |

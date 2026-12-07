@@ -199,19 +199,10 @@ class DevelopmentUsersTests(unittest.TestCase):
         (directory / 'res_country_data.xml').write_text(COUNTRIES, encoding='utf-8')
         return directory
 
-    def test_without_confirm_it_refuses_naming_the_exact_command(self):
-        # v0.20.0 S5: Tier B. The configuration is checked first; nothing runs, no password is asked.
-        for args, demo in ((('coffee', 'cc_dev_coffee'), 'no'), (('--with-demo', 'coffee', 'cc_dev_coffee'), 'yes')):
-            with self.subTest(args=args):
-                result = self.invoke(*args, confirm=False)
-                command = self.confirmation(*args, '--confirm', 'cc_dev_coffee')
-                self.assertEqual((result.returncode, result.stdout, result.stderr), (2, '', (
-                    'ERROR: create-database creates the development database cc_dev_coffee with its accounts and '
-                    f'installs coffee, demo data: {demo} (Tier B: it needs explicit confirmation); nothing changed. '
-                    f'Run: {command}\n')))
-                self.assertFalse(self.state.exists())
-                self.assertFalse(self.commands.exists())
-                self.assertFalse(self.logins_file().exists())
+    def test_a_wrong_confirm_is_refused_naming_the_exact_command(self):
+        # v0.25.0 S17: without --confirm it creates the database (test_without_confirm_it_creates_the_database_v0_25_0;
+        # it refused there from v0.20.0 S5 to v0.24.0). The configuration is checked first; nothing runs, no password
+        # is asked.
         result = self.invoke('coffee', 'cc_dev_coffee', '--confirm', 'cc_dev_other', confirm=False)
         self.assertEqual((result.returncode, result.stdout, result.stderr), (2, '', (
             'ERROR: --confirm cc_dev_other does not name the database cc_dev_coffee; nothing changed. Run: '
@@ -247,9 +238,10 @@ class DevelopmentUsersTests(unittest.TestCase):
         return json.loads(result.stdout)
 
     def test_plan_asks_the_name_kind_module_demo_language_and_country(self):
-        # v0.20.0 S6, S12: the questions of Odoo's database manager form, and dev, test or both; nothing is chosen
-        # for the user: demo data is recommended off and en_US recommended, both still asked; no country is
-        # recommended. The languages and countries are the Odoo source's, as the form lists them (by name).
+        # v0.20.0 S6, S12: the questions of Odoo's database manager form, and dev, test or both. v0.25.0 S16: demo
+        # data off, en_US and no country are recommended and applied when unanswered; the module is applied only when
+        # the checkout has one (two here: open). The languages and countries are the Odoo source's, as the form lists
+        # them (by name).
         self.base_data()
         (self.root / 'tea').mkdir()
         (self.root / 'tea/__manifest__.py').touch()
@@ -257,7 +249,7 @@ class DevelopmentUsersTests(unittest.TestCase):
         self.assertEqual((document['format'], document['version'], document['command'], document['checkout'],
                           document['complete'], document['open'], document['databases']),
                          ('oasis-database-plan', 1, 'create-database', str(self.root), False,
-                          ['suffix', 'kind', 'module', 'demo', 'language', 'country'], []))
+                          ['suffix', 'kind', 'module'], []))
         self.assertEqual(document['questions'], [
             {'id': 'suffix', 'text': 'Name of the new database after cc_dev_ or cc_test_ (letters, digits and '
                                      'underscores)',
@@ -273,27 +265,33 @@ class DevelopmentUsersTests(unittest.TestCase):
             {'id': 'demo', 'text': "Load Odoo's demo data into the new database",
              'options': [{'value': 'no', 'label': 'without demo data'},
                          {'value': 'yes', 'label': "with Odoo's demo data and [development].demo_modules"}],
-             'recommended': 'no', 'flag': '--answer demo=<no|yes>', 'answer': None, 'origin': None},
+             'recommended': 'no', 'flag': '--answer demo=<no|yes>', 'answer': 'no', 'origin': 'recommended'},
             {'id': 'language', 'text': 'Language of the new database: Odoo loads it and gives it to the '
                                        'administrator, as its database manager form does',
-             'options': LANGUAGE_OPTIONS, 'recommended': 'en_US', 'flag': '--answer language=<code>', 'answer': None,
-             'origin': None},
+             'options': LANGUAGE_OPTIONS, 'recommended': 'en_US', 'flag': '--answer language=<code>',
+             'answer': 'en_US', 'origin': 'recommended'},
             {'id': 'country', 'text': "Country of the new database's company: Odoo sets the company's country and "
                                       "currency (and the users' time zone when the country has only one), as its "
                                       'database manager form does',
              'options': [COUNTRY_NONE, {'value': 'ar', 'label': 'Argentina'},
                          {'value': 'us', 'label': 'United States'}],
-             'recommended': None, 'flag': '--answer country=<code|none>', 'answer': None, 'origin': None}])
+             'recommended': 'none', 'flag': '--answer country=<code|none>', 'answer': 'none',
+             'origin': 'recommended'}])
         self.assertNotIn('kind', document['inferred'])
         self.assertEqual(document['inferred']['dev_prefix']['value'], 'cc_dev_')
         self.assertEqual(document['inferred']['test_prefix']['value'], 'cc_test_')
         self.assertIn('not per database', document['inferred']['test_prefix']['origin'])
-        self.assertIn('open question demo: Load Odoo\'s demo data into the new database. Answer with '
-                      '--answer demo=<no|yes> (recommended: no).', document['lines'])
-        self.assertIn('open question country: Country of the new database\'s company: Odoo sets the company\'s '
-                      "country and currency (and the users' time zone when the country has only one), as its database "
-                      'manager form does. Answer with --answer country=<code|none> (no recommended answer).',
-                      document['lines'])
+        for line in ('demo: no (recommended)', 'language: en_US (recommended)', 'country: none (recommended)',
+                     'open question module: Module create-database installs in the new database. Answer with '
+                     '--answer module=<module> (no recommended answer).'):
+            self.assertIn(line, document['lines'])
+        self.assertEqual([line for line in document['lines'] if line.startswith('open question')],
+                         ['open question suffix: Name of the new database after cc_dev_ or cc_test_ (letters, digits '
+                          'and underscores). Answer with --answer suffix=<name> (no recommended answer).',
+                          'open question kind: Kind of the new database: dev, test or both. Answer with --answer '
+                          'kind=<dev|test|both> (no recommended answer).',
+                          'open question module: Module create-database installs in the new database. Answer with '
+                          '--answer module=<module> (no recommended answer).'])
         self.assertEqual(document['lines'][-1], 'nothing changed: answer the open questions above '
                          '(docs/dev-database.md#the-plan-of-a-new-database), then run the plan again')
 
@@ -306,7 +304,8 @@ class DevelopmentUsersTests(unittest.TestCase):
 
     ANSWERS = ('--answer', 'suffix=training', '--answer', 'module=coffee')
 
-    def test_answered_plan_prints_the_dry_run_and_the_confirm_command(self):
+    def test_answered_plan_prints_the_dry_run_and_the_command(self):
+        # v0.25.0 S17: the command has no --confirm (Tier A).
         self.base_data()
         for kind, demo, language, country, options in (
                 ('dev', 'no', 'en_US', 'none', ('--lang', 'en_US')),
@@ -316,7 +315,7 @@ class DevelopmentUsersTests(unittest.TestCase):
                 document = self.plan(*self.ANSWERS, '--answer', f'kind={kind}', '--answer', f'demo={demo}',
                                      '--answer', f'language={language}', '--answer', f'country={country}')
                 self.assertEqual((document['complete'], document['open']), (True, []))
-                command = self.confirmation(*options, 'coffee', database, '--confirm', database)
+                command = self.confirmation(*options, 'coffee', database)
                 self.assertEqual(document['databases'], [{'database': database, 'kind': kind, 'command': command,
                                                           'module': 'coffee', 'demo': demo == 'yes',
                                                           'language': language,
@@ -326,23 +325,21 @@ class DevelopmentUsersTests(unittest.TestCase):
                 self.assertEqual(tail, [f'database: {database}', f'kind: {kind}', 'module: coffee', f'demo: {demo}',
                                         f'language: {language}', f'country: {country.lower()}',
                                         'dry run: nothing changed', f'run: {command}',
-                                        'nothing changed: creating a database is Tier B (oasis policy --json): '
-                                        'the user confirms the command above'])
+                                        'nothing changed: run the command above to create the database'])
 
-    def test_both_gives_the_dry_run_and_the_confirm_command_of_each_database(self):
+    def test_both_gives_the_dry_run_and_the_command_of_each_database(self):
         answers = self.root / 'answers.json'
         answers.write_text(json.dumps({'suffix': 'shop', 'kind': 'both', 'module': 'coffee', 'demo': 'no',
                                        'language': 'en_US', 'country': 'none'}))
         result = self.invoke('--plan', '--answers', str(answers), confirm=False)
         self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
-        dev = self.confirmation('--lang', 'en_US', 'coffee', 'cc_dev_shop', '--confirm', 'cc_dev_shop')
-        test = self.confirmation('--lang', 'en_US', 'coffee', 'cc_test_shop', '--confirm', 'cc_test_shop')
+        dev = self.confirmation('--lang', 'en_US', 'coffee', 'cc_dev_shop')
+        test = self.confirmation('--lang', 'en_US', 'coffee', 'cc_test_shop')
         dry_run = 'module: coffee\ndemo: no\nlanguage: en_US\ncountry: none\ndry run: nothing changed\n'
         self.assertTrue(result.stdout.endswith(
             f'database: cc_dev_shop\nkind: dev\n{dry_run}database: cc_test_shop\nkind: test\n{dry_run}'
             f'run: {dev}\nrun: {test}\n'
-            'nothing changed: creating a database is Tier B (oasis policy --json): the user confirms each command '
-            'above\n'), result.stdout)
+            'nothing changed: run each command above to create its database\n'), result.stdout)
         self.assertIn('kind: both (from --answers)\n', result.stdout)
         self.assertFalse(self.state.exists())
         self.assertFalse(self.commands.exists())
@@ -398,6 +395,111 @@ class DevelopmentUsersTests(unittest.TestCase):
             'ERROR: Invalid answer en_US for language: answer one of the 11 options of the question '
             '(create-database --plan --json lists them).\n')))
 
+    BASE = ('--answer', 'suffix=shop', '--answer', 'kind=dev')
+
+    def test_unanswered_demo_language_and_country_take_their_recommended_answers_v0_25_0(self):
+        # v0.25.0 S16: demo (no), language (en_US) and country (none) are applied when unanswered, with the origin
+        # recommended (setup's applied answers say `recommended (no terminal)`; the plan has no terminal): with the
+        # checkout's one module applied too, the name and the kind are all the plan needs, in JSON and in text.
+        self.base_data()
+        document = self.plan(*self.BASE)
+        self.assertEqual((document['complete'], document['open']), (True, []))
+        self.assertEqual({question['id']: (question['recommended'], question['answer'], question['origin'])
+                          for question in document['questions']},
+                         {'suffix': (None, 'shop', 'from --answer'), 'kind': (None, 'dev', 'from --answer'),
+                          'module': ('coffee', 'coffee', 'recommended'), 'demo': ('no', 'no', 'recommended'),
+                          'language': ('en_US', 'en_US', 'recommended'),
+                          'country': ('none', 'none', 'recommended')})
+        command = self.confirmation('--lang', 'en_US', 'coffee', 'cc_dev_shop')
+        self.assertEqual(document['databases'], [{'database': 'cc_dev_shop', 'kind': 'dev', 'command': command,
+                                                  'module': 'coffee', 'demo': False, 'language': 'en_US',
+                                                  'country': None}])
+        result = self.invoke('--plan', *self.BASE, confirm=False)
+        self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
+        self.assertEqual(result.stdout, '\n'.join(document['lines']) + '\n')
+        lines = result.stdout.splitlines()
+        self.assertEqual(lines[lines.index('suffix: shop (from --answer)'):], [
+            'suffix: shop (from --answer)', 'kind: dev (from --answer)', 'module: coffee (recommended)',
+            'demo: no (recommended)', 'language: en_US (recommended)', 'country: none (recommended)',
+            'database: cc_dev_shop', 'kind: dev', 'module: coffee', 'demo: no', 'language: en_US', 'country: none',
+            'dry run: nothing changed', f'run: {command}',
+            'nothing changed: run the command above to create the database'])
+        self.assertFalse(self.state.exists())
+        self.assertFalse(self.commands.exists())
+
+    def test_the_one_module_is_applied_and_several_or_none_stay_open_v0_25_0(self):
+        # v0.25.0 S16: the module is applied only when the checkout has exactly one; with two, or none, it stays open
+        # with no recommended answer and nothing is planned.
+        module = self.plan(*self.BASE)['questions'][2]
+        self.assertEqual((module['id'], module['recommended'], module['answer'], module['origin']),
+                         ('module', 'coffee', 'coffee', 'recommended'))
+        (self.root / 'tea').mkdir()
+        (self.root / 'tea/__manifest__.py').touch()
+        for options in ([{'value': 'coffee', 'label': 'coffee'}, {'value': 'tea', 'label': 'tea'}], []):
+            with self.subTest(modules=len(options)):
+                if not options:
+                    (self.root / 'tea/__manifest__.py').unlink()
+                    (self.root / 'coffee/__manifest__.py').unlink()
+                document = self.plan(*self.BASE)
+                self.assertEqual((document['complete'], document['open'], document['databases']),
+                                 (False, ['module'], []))
+                module = document['questions'][2]
+                self.assertEqual((module['options'], module['recommended'], module['answer'], module['origin']),
+                                 (options, None, None, None))
+                self.assertEqual(document['lines'][-2:], [
+                    'open question module: Module create-database installs in the new database. Answer with '
+                    '--answer module=<module> (no recommended answer).',
+                    'nothing changed: answer the open questions above (docs/dev-database.md#the-plan-of-a-new-database), '
+                    'then run the plan again'])
+
+    def test_an_explicit_answer_wins_over_the_recommended_one_v0_25_0(self):
+        # v0.25.0 S16: an answer, by --answer or --answers, replaces the recommended one.
+        self.base_data()
+        document = self.plan(*self.BASE, '--answer', 'module=coffee', '--answer', 'demo=yes', '--answer',
+                             'language=es_AR', '--answer', 'country=AR')
+        self.assertEqual([(question['answer'], question['origin']) for question in document['questions']],
+                         [('shop', 'from --answer'), ('dev', 'from --answer'), ('coffee', 'from --answer'),
+                          ('yes', 'from --answer'), ('es_AR', 'from --answer'), ('ar', 'from --answer')])
+        self.assertEqual(document['databases'][0]['command'], self.confirmation(
+            '--with-demo', '--lang', 'es_AR', '--country', 'ar', 'coffee', 'cc_dev_shop'))
+        answers = self.root / 'answers.json'
+        answers.write_text(json.dumps({'suffix': 'shop', 'kind': 'dev', 'country': 'us'}))
+        document = self.plan('--answers', str(answers), '--answer', 'demo=yes')
+        self.assertEqual([(question['id'], question['answer'], question['origin'])
+                          for question in document['questions']],
+                         [('suffix', 'shop', 'from --answers'), ('kind', 'dev', 'from --answers'),
+                          ('module', 'coffee', 'recommended'), ('demo', 'yes', 'from --answer'),
+                          ('language', 'en_US', 'recommended'), ('country', 'us', 'from --answers')])
+        self.assertEqual(document['databases'][0]['command'], self.confirmation(
+            '--with-demo', '--lang', 'en_US', '--country', 'us', 'coffee', 'cc_dev_shop'))
+
+    def test_without_confirm_it_creates_the_database_v0_25_0(self):
+        # v0.25.0 S17 (reverses v0.20.0 S5): Tier A, so --confirm is no longer required; the database is created after
+        # the same checks, as with it.
+        for args, demo in ((('coffee', 'cc_dev_coffee'), False), (('--with-demo', 'coffee', 'cc_dev_coffee'), True)):
+            with self.subTest(args=args):
+                result = self.invoke(*args, confirm=False)
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (0, (
+                    'Development database initialized: cc_dev_coffee\nAccounts ready: 3\n' + ACCOUNTS), ''))
+                state = json.loads(self.state.read_text())
+                self.assertEqual((set(state['users']), state['demo']), ({'local_admin', 'planner', 'manager'}, demo))
+                self.assertFalse(self.logins_file().exists())
+                self.state.unlink()
+                self.commands.unlink(missing_ok=True)
+
+    def test_the_right_confirm_still_creates_and_a_wrong_one_is_refused_v0_25_0(self):
+        # v0.25.0 S17: --confirm <database> stays accepted and checked, so existing scripts and the menu keep working.
+        result = self.invoke('coffee', 'cc_dev_coffee', '--confirm', 'cc_dev_other', confirm=False)
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (2, '', (
+            'ERROR: --confirm cc_dev_other does not name the database cc_dev_coffee; nothing changed. Run: '
+            + self.confirmation('coffee', 'cc_dev_coffee', '--confirm', 'cc_dev_coffee') + '\n')))
+        self.assertFalse(self.state.exists())
+        self.assertFalse(self.commands.exists())
+        result = self.invoke('coffee', 'cc_dev_coffee', '--confirm', 'cc_dev_coffee', confirm=False)
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, (
+            'Development database initialized: cc_dev_coffee\nAccounts ready: 3\n' + ACCOUNTS), ''))
+        self.assertEqual(set(json.loads(self.state.read_text())['users']), {'local_admin', 'planner', 'manager'})
+
     def test_plan_usage_error(self):
         result = self.invoke('--plan', 'cc_dev_x', confirm=False)
         self.assertEqual((result.returncode, result.stdout), (2, ''))
@@ -414,8 +516,7 @@ class DevelopmentUsersTests(unittest.TestCase):
                                        'language': 'en_US', 'country': 'none'}))
         expected = self.invoke('--plan', '--answers', str(answers), confirm=False)
         self.assertEqual((expected.returncode, expected.stderr), (0, ''), expected.stdout)
-        self.assertIn('run: ' + self.confirmation('--lang', 'en_US', 'coffee', 'cc_dev_shop', '--confirm',
-                                                  'cc_dev_shop') + '\n', expected.stdout)
+        self.assertIn('run: ' + self.confirmation('--lang', 'en_US', 'coffee', 'cc_dev_shop') + '\n', expected.stdout)
         for args in (('--answers', str(answers), '--plan'), (f'--answers={answers}', '--plan')):
             with self.subTest(args=args):
                 result = self.invoke(*args, confirm=False)
@@ -485,7 +586,9 @@ class DevelopmentUsersTests(unittest.TestCase):
         for option in ('--lang', '-l'):
             with self.subTest(option=option):
                 dry = self.invoke(option, 'fr_FR', 'coffee', 'cc_dev_coffee', '--dry-run')
-                refused = self.invoke('--with-demo', option, 'fr_FR', 'coffee', 'cc_dev_coffee', confirm=False)
+                # v0.25.0 S17: a wrong --confirm is the refusal left (without one it creates the database).
+                refused = self.invoke('--with-demo', option, 'fr_FR', 'coffee', 'cc_dev_coffee', '--confirm',
+                                      'cc_dev_other', confirm=False)
                 self.assertFalse(self.state.exists())
                 created = self.invoke(option, 'fr_FR', '--country', 'US', 'coffee', 'cc_dev_coffee')
                 state = json.loads(self.state.read_text())
@@ -524,13 +627,12 @@ class DevelopmentUsersTests(unittest.TestCase):
         self.assertFalse(self.state.exists())
 
     def test_a_test_database_is_created_the_same_way(self):
-        # v0.20.0 S12: <test_prefix>[slug_]<suffix>, Tier B as a development one.
+        # v0.20.0 S12: <test_prefix>[slug_]<suffix>, as a development one: v0.25.0 S17, without --confirm too.
         result = self.invoke('coffee', 'cc_test_coffee', confirm=False)
-        self.assertEqual((result.returncode, result.stdout, result.stderr), (2, '', (
-            'ERROR: create-database creates the test database cc_test_coffee with its accounts and installs coffee, '
-            'demo data: no (Tier B: it needs explicit confirmation); nothing changed. Run: '
-            + self.confirmation('coffee', 'cc_test_coffee', '--confirm', 'cc_test_coffee') + '\n')))
-        self.assertFalse(self.state.exists())
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, (
+            'Development database initialized: cc_test_coffee\nAccounts ready: 3\n' + ACCOUNTS), ''))
+        self.state.unlink()
+        self.commands.unlink(missing_ok=True)
         result = self.invoke('coffee', 'cc_test_coffee')
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, (
             'Development database initialized: cc_test_coffee\nAccounts ready: 3\n' + ACCOUNTS), ''))
@@ -607,8 +709,8 @@ class DevelopmentUsersTests(unittest.TestCase):
 
     def test_requires_explicit_module_and_database(self):
         usage = ('Usage: create-database [--with-demo] [--lang <code>] [--country <code>] <module> <database>\n'
-                 '       ... <module> <database> --dry-run | --confirm <database>; or create-database --plan [--json]'
-                 ' [--answer <id>=<value>]... [--answers <file.json>]\n')
+                 '       ... <module> <database> [--dry-run | --confirm <database>]; or create-database --plan '
+                 '[--json] [--answer <id>=<value>]... [--answers <file.json>]\n')
         for args in (('coffee',), ('coffee', 'cc_dev_coffee', '--bogus'), ('coffee', 'cc_dev_coffee', '--confirm'),
                      ('coffee', 'cc_dev_coffee', 'extra'), ('--lang', 'coffee', 'cc_dev_coffee'),
                      ('--lang', 'en_US', '--lang', 'en_US', 'coffee', 'cc_dev_coffee'),
@@ -1265,7 +1367,7 @@ class DirectScriptTests(unittest.TestCase):
         command = shlex.join(['oasis', '--project', str(self.root), 'create-database', 'coffee', 'cc_dev_coffee',
                               '--confirm', 'cc_dev_coffee'])
         refusal = ('ERROR: dev_users.py creates the database cc_dev_coffee only with --confirm cc_dev_coffee, the '
-                   'confirmation create-database asks (Tier B); nothing changed. Run: ' + command + '\n')
+                   'confirmation create-database passes; nothing changed. Run: ' + command + '\n')
         for args in (self.arguments(), ('--confirm', 'cc_dev_other', *self.arguments()),
                      ('--confirm=cc_dev_coffee', *self.arguments())):
             with self.subTest(args=args[:2]):

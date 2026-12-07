@@ -161,8 +161,9 @@ def flag(id, name):
 
 
 def confirmed(template: list) -> list:
-    """The template of create-database, the command that creates a database (Tier B since v0.20.0 S5), with
-    --confirm <database> after it: the database the person chose and typed again."""
+    """The template of create-database, the command that creates a database (Tier B from v0.20.0 S5, Tier A since
+    v0.25.0 S17, which still accepts and checks --confirm), with --confirm <database> after it: the database the
+    person chose and typed again."""
     return [*template, option('database', '--confirm')]
 
 
@@ -248,8 +249,8 @@ def actions(values: dict, class_filter: bool, run: dict | None = None) -> list[d
                [MODULE, database()]),
         action('modules.status', "Show a module's state", 'module-state', [value('module'), value('database')],
                [MODULE, database()]),
-        # The one command that creates a database (v0.20.0 S12), Tier B (tools/policy.py, v0.20.0 S5): --confirm
-        # <exact name> after the typed confirmation.
+        # The one command that creates a database (v0.20.0 S12): --confirm <exact name> after the typed confirmation,
+        # kept for the person at the menu although create-database is Tier A since v0.25.0 S17 (tools/policy.py).
         action('modules.create_database', 'Create a database with role accounts', 'create-database', confirmed(
                [flag('demo', '--with-demo'), value('module'), value('database')],
                ), [MODULE, new_database(), DEMO], confirm='database', terminal_only=True),

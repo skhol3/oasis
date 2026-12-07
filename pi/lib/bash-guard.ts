@@ -13,9 +13,11 @@ const BLOCKED = new Set([...PROGRAMS].filter((program) => tierOf(program) !== "A
 const WORKTREE_INIT = "worktree-init";
 const WORKTREE_INIT_SCRIPTS = new Set([WORKTREE_INIT, "worktree_init.py"]);
 // create-database's Python scripts create the database themselves (v0.20.0 L19): in any directory, with any
-// arguments, they ask like create-database (its Tier B row, never its plan's or dry run's).
+// arguments, they ask as create-database's Tier B row did before v0.25.0. S17 made the create-database row Tier A
+// (the command runs); a direct call of its scripts still asks, under the create-database name, as before.
 const CREATE_DATABASE = "create-database";
 const CREATE_DATABASE_SCRIPTS = new Set(["dev_users.py", "dev_users_runtime.py"]);
+const CREATE_DATABASE_SCRIPT_ENTRY: PolicyEntry = { ...policyEntry(CREATE_DATABASE), tier: "B" };
 // The interactive action menu (its catalog included) is for the user, in a terminal or the Gentle
 // Shell panel; agents run the commands it lists directly.
 const MENU = "menu";
@@ -799,12 +801,12 @@ function toolFinding(words: string[], index: number, where?: Where, raws?: strin
   }
   const rest = args.filter((arg) => !REDIRECTION.test(arg));
   const restWritten = written?.filter((_raw, k) => !REDIRECTION.test(args[k]));
-  // create-database's Python scripts have no plan, dry run or help of their own: always its Tier B row.
+  // create-database's Python scripts have no plan, dry run or help of their own: they always ask (Tier B).
   const creating = !ENTRY_POINTS.has(basename(words[index])) && CREATE_DATABASE_SCRIPTS.has(basename(words[index]));
   if (!tool || (!undetermined && !creating && onlyHelp(rest))) return [];
   const literal = literalArguments(rest);
   let entry = creating
-    ? policyEntry(CREATE_DATABASE)
+    ? CREATE_DATABASE_SCRIPT_ENTRY
     : undetermined
     ? strictestPresent(words.slice(index + 1).filter((word) => !REDIRECTION.test(word)))
     : operationOf(tool, rest, literal);
