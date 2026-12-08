@@ -202,7 +202,9 @@ neither reads nor writes the machine file:
     checkout's addon roots). The Odoo source is the questions community (--community <dir>;
     recommended: a source found near the checkout) and enterprise (--enterprise <dir> or
     --no-enterprise; no recommended answer). Without a terminal each path takes its recommended
-    answer and the sources stay open until answered; on one Enter takes the recommended answer. No
+    answer and the sources stay open until answered; on one Enter takes the recommended answer. An
+    existing path must be a file for config, env_file and compose, a directory for logs, data_dir and
+    each addons path (a link: what it points to); another one is refused, whatever gave the answer. No
     requirements key is asked or written (a section may set one: doctor reads its runtime.in and dev.in).
   - By default the workspace is the checkout's root, oasis-workspace.toml and .oasis/ excluded from
     git in .git/info/exclude; --workspace <dir> puts it in <dir>, which must be at or above the
@@ -551,8 +553,10 @@ class Questions:
             try:
                 value = check(recommended)
             except Refused as exc:
+                # A refusal that already names the flag (path_kind_refusal) does not name it twice.
+                named = f'Answer with {question["flag"]}.'
                 raise Refused(f'The recommended answer {recommended} of the question {key} cannot be taken without a '
-                              f'terminal: {exc} Answer with {question["flag"]}.') from None
+                              f'terminal: {exc}' + ('' if str(exc).endswith(named) else f' {named}')) from None
             self.met(question, recommended, NO_TERMINAL)
             return value, NO_TERMINAL
         if not self.interactive:
@@ -729,19 +733,53 @@ def version3_answer(questions: Questions, text: str, label: str) -> bool:
     return True
 
 
+# The kind each path question expects at an existing path (v0.25.0 S18): a file for these, a directory for logs,
+# data_dir and each addons path.
+FILE_KEYS = ('config', 'env_file', 'compose')
+
+
+def path_kind_refusal(key: str, path: Path, flag: str) -> str | None:
+    """The refusal of an existing path of the wrong kind for the question key (v0.25.0 S18), None when nothing is
+    at path or it is of the expected kind. A symbolic link is judged by what it points to; a dangling one is refused."""
+    if not os.path.lexists(path):
+        return None
+    expected = 'a file' if key in FILE_KEYS else 'a directory'
+    if not os.path.exists(path):
+        found = 'a dangling symbolic link'
+    elif os.path.isdir(path):
+        found = 'a directory'
+    elif os.path.isfile(path):
+        found = 'a file'
+    else:
+        found = 'neither a file nor a directory'
+    if found == expected:
+        return None
+    return (f'The {key} {path} is {found} where {expected} is expected: answer {expected}, or a path where nothing '
+            f'exists yet. Answer with {flag}.')
+
+
 def path_answer(answer: str, key: str, directory: Path) -> str:
-    """A path answer as written: one path, relative to the workspace directory or absolute."""
+    """A path answer as written: one path, relative to the workspace directory or absolute; an existing path of the
+    wrong kind is refused (path_kind_refusal)."""
     if not answer or '\x00' in answer or '\n' in answer:
         raise Refused(f'Invalid answer {answer} for {key}: answer one path (relative to {directory}, or absolute).')
+    refusal = path_kind_refusal(key, directory / answer, f'--answer {key}=<path>')
+    if refusal:
+        raise Refused(refusal)
     return answer
 
 
-def addons_answer(answer: str) -> list[str]:
-    """The addons paths of an answer: paths relative to each checkout, separated by commas."""
+def addons_answer(answer: str, root: Path) -> list[str]:
+    """The addons paths of an answer: paths relative to each checkout, separated by commas. An entry need not exist;
+    one that exists in the checkout root must be a directory (path_kind_refusal)."""
     paths = [path.strip() for path in answer.split(',')]
     if not all(path and '\x00' not in path and '\n' not in path for path in paths):
         raise Refused(f'Invalid answer {answer} for addons_paths: answer paths relative to each checkout, separated '
                       'by commas.')
+    for path in paths:
+        refusal = path_kind_refusal('addons_paths', root / path, '--answer addons_paths=<path>[,<path>...]')
+        if refusal:
+            raise Refused(refusal)
     return paths
 
 
@@ -779,7 +817,8 @@ def version3_section(root: Path, series: str, options: dict, questions: Question
     paths = {}
     for key in VERSION3_KEYS:
         if key == 'addons_paths':
-            recommended, check, flag = ','.join(addon_roots(root)), addons_answer, f'--answer {key}=<path>[,<path>...]'
+            recommended, flag = ','.join(addon_roots(root)), f'--answer {key}=<path>[,<path>...]'
+            check = lambda answer: addons_answer(answer, root)  # noqa: E731
             text = f'The addons paths of Odoo {series}: paths relative to each checkout, separated by commas'
         else:
             label, place = VERSION3_PATHS[key]

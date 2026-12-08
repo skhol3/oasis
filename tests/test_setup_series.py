@@ -173,9 +173,13 @@ class SeriesSetupTests(unittest.TestCase):
                               env=self.env)
 
     def tree(self):
+        """Every path below the scratch directory but the fake uv's log and git's own lock files, with its mode and
+        content. A *.lock below a .git directory is git's (a background `git maintenance run --auto` creates and removes
+        .git/objects/maintenance.lock at any time): setup writes no such file, and its one write under .git,
+        .git/info/exclude, is still compared."""
         found = {}
         for path in sorted(self.scratch.rglob('*')):
-            if path == self.log:
+            if path == self.log or (path.name.endswith('.lock') and '.git' in path.relative_to(self.scratch).parts):
                 continue
             info = path.lstat()
             found[str(path.relative_to(self.scratch))] = (

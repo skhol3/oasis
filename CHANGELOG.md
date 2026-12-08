@@ -41,6 +41,14 @@ names) may still change in a minor release; every such change is listed here und
 
 ### Changed
 
+- Contract change: `oasis setup` refuses an existing path of the wrong kind for a new section: a directory or a
+  dangling link where `config`, `env_file` or `compose` goes, a file or a dangling link where `logs`, `data_dir` or an
+  `addons_paths` entry goes (a link is judged by what it points to). The recommended answer and an answer from
+  `--answer` or `--answers` are refused by `--plan`, `--plan --json` and `--apply` (exit 2, nothing written) with
+  `The <key> <path> is <what it is> where <a file | a directory> is expected: answer <a file | a directory>, or a
+  path where nothing exists yet. Answer with --answer <key>=<path>.`; a terminal asks again. Before, setup kept it
+  (`kept <path>`) and the failure came later, in another command. A path where nothing exists is accepted as
+  before, and an existing configuration is not checked again.
 - Contract change: the trash is emptied under `trash`, and `gc` handles only disposable test databases. `oasis
   trash empty [--older-than <days>]` lists the expired trash entries and changes nothing (was `oasis gc --trash
   [--older-than <days>]`); `oasis trash empty [--older-than <days>] --confirm <project root>` drops them with their

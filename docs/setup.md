@@ -596,6 +596,14 @@ series in `config/`, `logs/` and `data/`:
   once every question is listed. On a terminal each path is asked and Enter takes the recommended answer; an
   invalid one (`Invalid answer ., for addons_paths: answer paths relative to each checkout, separated by
   commas.`) is asked again, and refused from `--answer`.
+- A path that already exists must be of its kind (v0.25.0; a symbolic link is judged by what it points to): a file
+  for `config`, `env_file` and `compose`, a directory for `logs`, `data_dir` and each `addons_paths` entry
+  (resolved from the checkout; an entry need not exist). Otherwise the recommended answer, `--answer`/`--answers`,
+  `--plan`, `--plan --json` and `--apply` are refused (exit 2, nothing changed), and a terminal asks again: `The
+  config <path> is a directory where a file is expected: answer a file, or a path where nothing exists yet. Answer
+  with --answer config=<path>.` (a recommended answer: after `The recommended answer <value> of the question
+  <key> cannot be taken without a terminal: `). A dangling link is refused too. A path where nothing exists is
+  accepted, and setup does not check again the paths of an existing configuration.
 - No machine file is read or written. The environment is the question
   [above](#an-existing-environment), recommended at `venv/<x.y>` (`.oasis/venv/<x.y>`).
 - No `requirements` key is asked or written (v0.22.0): a section may set one yourself, and `doctor --environment`

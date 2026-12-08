@@ -63,6 +63,18 @@ def flag(key):
     return '--answer addons_paths=<path>[,<path>...]' if key == 'addons_paths' else f'--answer {key}=<path>'
 
 
+def wrong_kind(key, path, found):
+    """The refusal of an existing path of the wrong kind (v0.25.0 S18)."""
+    expected = 'a file' if key in ('config', 'env_file', 'compose') else 'a directory'
+    return (f'The {key} {path} is {found} where {expected} is expected: answer {expected}, or a path where nothing '
+            f'exists yet. Answer with {flag(key)}.')
+
+
+def recommended_refused(key, value, reason):
+    """The refusal of a recommended answer taken without a terminal (v0.25.0 S15, S18)."""
+    return f'The recommended answer {value} of the question {key} cannot be taken without a terminal: {reason}'
+
+
 def section(source, paths, environment, series='19.0', prefix='shop'):
     addons = ', '.join(f"'{path}'" for path in paths['addons_paths'].split(','))
     return (f'[series."{series}"]\ncommunity = \'{source}\'\nenvironment = \'{environment}\'\n'
@@ -373,6 +385,105 @@ class Version3SetupTests(unittest.TestCase):
                             '--answer: unknown question requirements (setup asks series, community, enterprise, '
                             'environment, workspace, series_exceptions, development, workspace_version, config, '
                             'env_file, compose, addons_paths, logs, data_dir and db_port).', before)
+
+    # -- an existing path of the wrong kind (v0.25.0 S18) -----------------------------------------
+
+    def assert_kind_refused(self, recommended, explicit):
+        """recommended: the refusal of the recommended answers without a terminal; explicit: (the answer arguments, the
+        refusal). Each is refused by --plan, --plan --json and --apply (exit 2), nothing printed or changed."""
+        before = self.tree()
+        sources = ('--community', str(self.source), *SOURCES)
+        for extra, message in ((), recommended), explicit:
+            for mode in (('--plan',), ('--plan', '--json'), ('--apply',)):
+                with self.subTest(answers=extra, mode=mode):
+                    self.assert_refused(self.setup_cmd(*sources, *extra, *mode), message, before)
+
+    def test_a_directory_where_config_goes_is_refused(self):
+        conf = self.checkout / '.oasis/config/19.0/odoo.conf'
+        conf.mkdir(parents=True)
+        (self.checkout / 'etc/shop.conf').mkdir(parents=True)
+        self.assert_kind_refused(
+            recommended_refused('config', '.oasis/config/19.0/odoo.conf', wrong_kind('config', conf, 'a directory')),
+            (('--answer', 'config=etc/shop.conf'),
+             wrong_kind('config', self.checkout / 'etc/shop.conf', 'a directory')))
+
+    def test_a_file_where_logs_goes_is_refused(self):
+        logs = self.checkout / '.oasis/logs/19.0'
+        logs.parent.mkdir(parents=True)
+        logs.write_text('')
+        (self.scratch / 'var').mkdir()
+        (self.scratch / 'var/logs').write_text('')
+        self.assert_kind_refused(
+            recommended_refused('logs', '.oasis/logs/19.0', wrong_kind('logs', logs, 'a file')),
+            (('--answer', f'logs={self.scratch / "var/logs"}'),
+             wrong_kind('logs', self.scratch / 'var/logs', 'a file')))
+
+    def test_a_file_where_an_addons_path_goes_is_refused(self):
+        # The recommended addons paths are the checkout's addon roots, directories by construction: only an answer
+        # can name a file. Each entry resolves from the checkout; one that does not exist is written as today.
+        (self.checkout / 'notes.txt').write_text('')
+        refusal = wrong_kind('addons_paths', self.checkout / 'notes.txt', 'a file')
+        before = self.tree()
+        sources = ('--community', str(self.source), *SOURCES)
+        for extra in (('--answer', 'addons_paths=.,notes.txt'), ('--answer', 'addons_paths=.,missing,notes.txt')):
+            for mode in (('--plan',), ('--plan', '--json'), ('--apply',)):
+                with self.subTest(answers=extra, mode=mode):
+                    self.assert_refused(self.setup_cmd(*sources, *extra, *mode), refusal, before)
+        # --answers answers as --answer does.
+        answers_file = self.scratch / 'answers.json'
+        answers_file.write_text(json.dumps({'addons_paths': 'notes.txt'}))
+        before = self.tree()
+        self.assert_refused(self.setup_cmd(*sources, '--answers', str(answers_file), '--apply'), refusal, before)
+
+    def test_a_dangling_link_where_a_file_or_a_directory_goes_is_refused(self):
+        compose = self.checkout / '.oasis/config/19.0/compose.yml'
+        compose.parent.mkdir(parents=True)
+        compose.symlink_to('missing.yml')
+        (self.checkout / 'var').mkdir()
+        (self.checkout / 'var/data').symlink_to(self.scratch / 'nowhere')
+        self.assert_kind_refused(
+            recommended_refused('compose', '.oasis/config/19.0/compose.yml',
+                                wrong_kind('compose', compose, 'a dangling symbolic link')),
+            # compose answered where nothing exists, so the refusal is data_dir's.
+            (('--answer', 'compose=etc/compose.yml', '--answer', 'data_dir=var/data'),
+             wrong_kind('data_dir', self.checkout / 'var/data', 'a dangling symbolic link')))
+
+    def test_an_existing_path_of_the_right_kind_is_kept(self):
+        # A link is judged by what it points to: a link to a file where odoo.conf goes, a directory where the logs go
+        # and an addons path that is a link to a directory are kept as before (a kept env file:
+        # test_an_existing_env_file_keeps_its_values).
+        conf = self.scratch / 'mine.conf'
+        conf.write_text('[options]\n')
+        (self.checkout / 'etc').mkdir()
+        (self.checkout / 'etc/shop.conf').symlink_to(conf)
+        logs = self.checkout / '.oasis/logs/19.0'
+        logs.mkdir(parents=True)
+        (self.scratch / 'extra').mkdir()
+        (self.checkout / 'extra').symlink_to(self.scratch / 'extra')
+        result = self.setup_cmd('--community', str(self.source), *SOURCES, '--answer', 'config=etc/shop.conf',
+                                '--answer', 'addons_paths=.,extra', '--apply')
+        self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
+        self.assertIn(f'\nkept {conf}\n', result.stdout)
+        self.assertIn(f'\nkept {logs}/\n', result.stdout)
+        self.assertIn("\n  addons_paths = ['.', 'extra']\n", result.stdout)
+        self.assertEqual(conf.read_text(), '[options]\n')
+
+    def test_on_a_terminal_a_path_of_the_wrong_kind_is_asked_again(self):
+        (self.checkout / 'etc/shop.conf').mkdir(parents=True)
+        before = self.tree()
+        recommended = layout('.oasis/')
+        steps = [(f'{question_text(key, "19.0", self.checkout)} [Enter: {recommended[key]}]: ', b'\n')
+                 for key in PATHS]
+        steps[0:1] = [(steps[0][0], b'etc/shop.conf\n'),
+                      (wrong_kind('config', self.checkout / 'etc/shop.conf', 'a directory') + f'\n{steps[0][0]}',
+                       b'\n')]
+        steps += [(environment_prompt('19.0', self.checkout, '.oasis/venv/19.0'), b'\n'), ('[Enter: add]: ', b'\n')]
+        status, stdout, written = on_terminal(['--project', str(self.checkout), 'setup', '--community',
+                                               str(self.source), '--no-enterprise'], self.env, self.scratch, steps)
+        self.assertEqual(status, 0, written)
+        port = self.port_of(stdout)
+        self.assertEqual(stdout, self.plan_lines(port, self.checkout, recommended, '.oasis/venv/19.0') + DRY_RUN)
+        self.assertEqual(self.tree(), before)
 
     # -- the default (v0.22.0 T8) ---------------------------------------------------------------
 
