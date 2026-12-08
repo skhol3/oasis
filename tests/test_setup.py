@@ -218,13 +218,14 @@ class SetupTests(unittest.TestCase):
                               text=True, env=self.env, stdin=subprocess.DEVNULL, cwd=kwargs.get('cwd', self.scratch))
 
     def tree(self):
-        """Every path below the scratch directory but the fake uv's log and git's own lock files, with its mode and
-        content. A *.lock below a .git directory is git's (a background `git maintenance run --auto` creates and removes
-        .git/objects/maintenance.lock at any time): setup writes no such file, and its one write under .git,
-        .git/info/exclude, is still compared."""
+        """Every path below the scratch directory but the fake uv's log and git's lock files in .git/objects, with its
+        mode and content. A background `git maintenance run --auto` creates and removes .git/objects/maintenance.lock
+        at any time. Only that directory is skipped: a lock left anywhere else under .git, next to .git/info/exclude
+        (setup's one write there) included, is still compared."""
         found = {}
         for path in sorted(self.scratch.rglob('*')):
-            if path == self.log or (path.name.endswith('.lock') and '.git' in path.relative_to(self.scratch).parts):
+            if path == self.log or (path.name.endswith('.lock') and path.parent.name == 'objects'
+                                    and path.parent.parent.name == '.git'):
                 continue
             info = path.lstat()
             found[str(path.relative_to(self.scratch))] = (
