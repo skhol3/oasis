@@ -20,7 +20,7 @@ citations checked against the Odoo sources). Branch feat/v0.25.0, after the audi
 
 ## Tasks
 
-- [ ] T1 (S1-S4) worker: `recipes/odoo-backend/controllers.md` with its rendered files and registration. Commit:
+- [x] T1 (S1-S4) worker: `recipes/odoo-backend/controllers.md` with its rendered files and registration. Commit: 29d8e8d
 - [ ] T2 ask: the user validates the level of T1 before the other three.
 - [ ] T3 (S1, S3, S4) worker: wizards. Commit:
 - [ ] T4 (S1, S3, S4) worker: crons. Commit:
@@ -32,3 +32,9 @@ citations checked against the Odoo sources). Branch feat/v0.25.0, after the audi
   first or recipes): "vamos por alli luego por las recetas"
 - L2 (2026-12-08, user): "entonces seguimos con las recetas?"
 - L3 (2026-12-08, user, to the request for the two Odoo source paths): "/home/andres/Work/odoo/source aqui estan"
+- L4 (2026-12-14, evidence): T1 done in 29d8e8d. The worker could not commit and asked whether to wire
+  `library/__init__.py` in module.md (the shared copy lacked `from . import controllers`, so the assembled routes
+  would answer 404); the parent took that technical decision (wire it) and edited module.md inline. Full suite on
+  the tree of 29d8e8d: Python 1195 OK, node 300 pass; recipe_module builds 15.0 and 19.0. Slice: 1,298+/17-
+  lines, mostly rendered copies. Spot-checked citations: 15.0 odoo/http.py:451, 19.0 odoo/http.py:812-818,
+  :2272-2276, ir_http.py:330-334. Not run against a live Odoo. Next: T2, the user validates the level.
