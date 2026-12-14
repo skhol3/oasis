@@ -29,7 +29,7 @@ odoo_versions = load('odoo_versions')
 
 # v0.18.0: the recipe files of each code skill.
 RECIPES = {
-    'odoo-backend': ('module.md', 'model.md', 'compute-constraint.md', 'inheritance.md'),
+    'odoo-backend': ('module.md', 'model.md', 'compute-constraint.md', 'inheritance.md', 'controllers.md'),
     'odoo-views-frontend': ('views.md', 'actions-menus.md', 'view-inheritance.md', 'owl-component.md'),
     'odoo-security': ('access.md', 'record-rules.md'),
     'odoo-testing': ('model-tests.md', 'tours.md'),

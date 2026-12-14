@@ -21,14 +21,15 @@ Common to every series: run `oasis doctor` and open `references/<series>/` for i
 - Declare accurate `@api.depends`; weigh stored recomputation cost.
 - Enforce invariants server-side, never with `onchange` alone. Prefer ORM; justify raw SQL with parameterization and cache/flush handling.
 - Minimize and justify `sudo()`; respect permissions, company context, transactions and side effects.
-- Take controller route types and access checks from the series' `module.md` and `model.md`.
+- Take controller route types and access checks from `controllers.md`.
 - While writing code, apply validated project/Odoo criteria; do not query SonarQube per edit. At verification, follow the [bounded SonarQube workflow](../odoo-testing/references/evidence-policy.md); static analysis does not replace functional checks.
 
 ## Decision Gates
 
 | Situation | Action |
 | --- | --- |
-| New module, manifest, `__init__`, hook or controller | `references/<series>/module.md` |
+| New module, manifest, `__init__` or hook | `references/<series>/module.md` |
+| Controller route | `references/<series>/controllers.md` |
 | New model, fields, display name, access check | `references/<series>/model.md` |
 | Compute, constraint, index, `create`/`write` override | `references/<series>/compute-constraint.md` |
 | `_inherit`, `_inherits` or a mixin | `references/<series>/inheritance.md` |
@@ -49,6 +50,6 @@ Report changed files, database and command evidence when used, skipped checks, a
 
 ## References
 
-- Recipes in `references/<series>/`: `module.md`, `model.md`, `compute-constraint.md`, `inheritance.md`.
+- Recipes in `references/<series>/`: `module.md`, `model.md`, `compute-constraint.md`, `inheritance.md`, `controllers.md`.
 - [Project capability contract](../odoo-environment/references/project-contract.md).
 - [Verification evidence policy](../odoo-testing/references/evidence-policy.md).

@@ -9,7 +9,8 @@ series written before it (15.0 at commit 3a28e5b0, 19.0 at commit 8a2481dfc). Th
 `addons/lunch` (`__manifest__.py`, `__init__.py`, `models/__init__.py`), which has the same shape in both.
 
 The recipes of the code skills build one module, `library`: this one, then [model.md](model.md),
-[compute-constraint.md](compute-constraint.md) and [inheritance.md](inheritance.md) of this skill, the
+[compute-constraint.md](compute-constraint.md), [inheritance.md](inheritance.md) and
+[controllers.md](controllers.md) of this skill, the
 `access` and `record-rules` recipes of `odoo-security`, the `views`, `actions-menus`, `view-inheritance` and
 `owl-component` recipes of `odoo-views-frontend`, and the `model-tests` and `tours` recipes of
 `odoo-testing`, each under `references/<series>/` of its skill. This recipe gives, final, the files they all
@@ -23,13 +24,15 @@ repeats a file shows the same copy.
 A new addon, or a new Python package or manifest key in an existing one: `__manifest__.py`, the
 `__init__.py` files that import the models, the `data` list, `assets`, install hooks and controllers. The
 fields of a model are in [model.md](model.md); computes and constraints in
-[compute-constraint.md](compute-constraint.md); `_inherit` in [inheritance.md](inheritance.md).
+[compute-constraint.md](compute-constraint.md); `_inherit` in [inheritance.md](inheritance.md); routes in
+[controllers.md](controllers.md).
 
 ## Files
 
 1. `library/__manifest__.py`: `name`, `version`, `depends`, `data`, `assets`, `author`, `license`. The
    directory name is the technical name (`library`).
-2. `library/__init__.py`: `from . import models` (plus `controllers`, `wizard`, hooks when there are some).
+2. `library/__init__.py`: `from . import controllers` and `from . import models` (plus `wizard` and hooks
+   when there are some).
    It does not import `tests`: Odoo finds the tests package itself.
 3. `library/models/__init__.py`: one `from . import <file>` per model file. A file that extends a model
    defined in this module comes after the file that defines it: models are built in import order, and an
@@ -116,6 +119,7 @@ Python: 3.10 to 3.14 (`odoo/release.py:39-40`); the default environment is 3.12.
 `library/__init__.py`:
 
 ```python
+from . import controllers
 from . import models
 ```
 
@@ -154,6 +158,7 @@ An install hook is a function of the package named in the manifest: `'post_init_
 `:556`):
 
 ```python
+from . import controllers
 from . import models
 
 
@@ -166,7 +171,8 @@ impossible through the api": prefer data files and model code.
 
 A controller lives in `library/controllers/`, imported by `library/__init__.py`. A route that answers JSON
 calls from the web client takes `type='jsonrpc'`; `type='json'` still works but warns "Since 19.0,
-@route(type='json') is a deprecated alias to @route(type='jsonrpc')" (`odoo/http.py:812-818`).
+@route(type='json') is a deprecated alias to @route(type='jsonrpc')" (`odoo/http.py:812-818`). The routes of
+`library` are in [controllers.md](controllers.md).
 
 ## Mistakes
 

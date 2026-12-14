@@ -11,6 +11,12 @@ names) may still change in a minor release; every such change is listed here und
 
 ### Added
 
+- `odoo-backend` has a `controllers.md` recipe for 15.0 and 19.0 (`references/<series>/controllers.md`): HTTP and
+  JSON-RPC routes of the `library` module, `auth` and `methods`, CSRF, JSON, file and QWeb responses, the access
+  check before `sudo()`, what a public route publishes and the extension of another module's controller, with the
+  series' differences cited from the Odoo sources (`type='json'` against `type='jsonrpc'`, `auth='bearer'`,
+  `make_json_response`, the `context` parameter, an undecorated override, `web.controllers.main` against
+  `web.controllers.home`). The backend skill's gates send controller work there instead of `module.md`.
 - `oasis --help` prints one line per command after the `Commands:` list, with what the command does; `oasis policy
   --json` holds the same summaries in a new top-level `commands` object (`version` stays 1).
 - `oasis find-module [--limit <n>] [--] <word>...` finds the modules of the checkout's addons paths from words of a
