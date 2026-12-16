@@ -31,7 +31,7 @@ citations checked against the Odoo sources). Branch feat/v0.25.0, after the audi
 
 - [x] T1 (S1-S4) worker: `recipes/odoo-backend/controllers.md` with its rendered files and registration. Commit: 29d8e8d
 - [ ] T6 (S5) inline: the hybrid format in `recipes/README.md`, the recipe checks and tests, `odoo-backend/SKILL.md`,
-  and controllers rewritten as the pilot. Commit:
+  and controllers rewritten as the pilot. Commit: 4f5db75
 - [ ] T2 ask: the user validates the level of T1 (in the T6 format) before the other three.
 - [ ] T3 (S1, S3, S4) worker: wizards. Commit:
 - [ ] T4 (S1, S3, S4) worker: crons. Commit:
@@ -66,3 +66,7 @@ citations checked against the Odoo sources). Branch feat/v0.25.0, after the audi
   15.0, `bearer_scope` does not exist on 19.0). Answers: upstream "Solo como referencia (recomendado)"; live run
   "Sí, agregar una tarea"; style, after the before/after: "dale vamos con hibrido entonces para no perder el
   esqueleto de oasis".
+- L8 (2026-12-16, evidence): T6 done in 4f5db75. RED: the new hybrid checks failed only on controllers 15.0/19.0 ("no Rule
+  line first"); GREEN after the worker's rewrite. Full suite: Python 1197 OK, node 300 pass; recipe_module builds
+  15.0 and 19.0. Left out of Odoo 20: `bearer_scope` (absent in 19.0) and loosening `readonly` (unchecked). Open for
+  T2: `Source:` lines cite both series in each rendered file (the recipes' existing convention) or only their own.
