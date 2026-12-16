@@ -34,6 +34,7 @@ Common to every series: run `oasis doctor` and open `references/<series>/` for i
 | Owl component or field widget | `references/<series>/owl-component.md` |
 | New asset | Verify bundle membership and loading |
 | Service or state change | Trace registry dependencies and affected flows |
+| QWeb PDF report | `references/<series>/qweb-reports.md` |
 | Report or template change | Render affected output when feasible |
 
 ## Execution Steps
@@ -48,6 +49,6 @@ Report changed files, verified parent IDs, installation/update and UI evidence, 
 
 ## References
 
-- Recipes in `references/<series>/`: `views.md`, `actions-menus.md`, `view-inheritance.md`, `owl-component.md`.
+- Recipes in `references/<series>/`: `views.md`, `actions-menus.md`, `view-inheritance.md`, `owl-component.md`, `qweb-reports.md`.
 - [Project capability contract](../odoo-environment/references/project-contract.md).
 - [Verification evidence policy](../odoo-testing/references/evidence-policy.md).

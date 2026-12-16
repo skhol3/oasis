@@ -31,6 +31,16 @@ names) may still change in a minor release; every such change is listed here und
   sources (`numbercall` and `doall` removed on 19.0, `_commit_progress` against a commit skipped under tests,
   failure counting and deactivation on 19.0, the interval constraint, "Run Manually" in a new cursor). The
   `library` manifest lists `data/ir_cron_data.xml`, and the backend skill's cron gate sends the agent there.
+- `odoo-views-frontend` has a `qweb-reports.md` recipe for 15.0 and 19.0 (`references/<series>/qweb-reports.md`), in
+  the hybrid format: a PDF card of a `library` book, its `ir.actions.report` record (`report_type`, `report_name`,
+  `report_file`, `print_report_name`, the Print binding, the paper format), the template with `web.html_container`,
+  `web.external_layout` and `t-foreach docs`, translation with `t-lang`, an optional report model and what it
+  changes about `docs`, rendering from code, wkhtmltopdf and a test of the report, with the series' differences
+  cited from the Odoo sources (`_render_qweb_pdf(res_ids)` on the report against `_render_qweb_pdf(report_ref,
+  res_ids)` on the model, `t-lang` without `t-call` ignored against a `SyntaxError`, the `<report>` tag deprecated
+  against refused, `groups_id` against `group_ids`, the report `domain`, wkhtmltopdf with patched Qt for several
+  records). The `library` manifest lists `report/library_book_templates.xml` and `report/library_book_reports.xml`;
+  the views and frontend skill's report gate sends the agent there.
 - `oasis --help` prints one line per command after the `Commands:` list, with what the command does; `oasis policy
   --json` holds the same summaries in a new top-level `commands` object (`version` stays 1).
 - `oasis find-module [--limit <n>] [--] <word>...` finds the modules of the checkout's addons paths from words of a

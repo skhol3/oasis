@@ -11,8 +11,8 @@ series written before it (15.0 at commit 3a28e5b0, 19.0 at commit 8a2481dfc). Th
 The recipes of the code skills build one module, `library`: this one, then [model.md](model.md),
 [compute-constraint.md](compute-constraint.md), [inheritance.md](inheritance.md),
 [controllers.md](controllers.md), [wizards.md](wizards.md) and [crons.md](crons.md) of this skill, the
-`access` and `record-rules` recipes of `odoo-security`, the `views`, `actions-menus`, `view-inheritance` and
-`owl-component` recipes of `odoo-views-frontend`, and the `model-tests` and `tours` recipes of
+`access` and `record-rules` recipes of `odoo-security`, the `views`, `actions-menus`, `view-inheritance`,
+`owl-component` and `qweb-reports` recipes of `odoo-views-frontend`, and the `model-tests` and `tours` recipes of
 `odoo-testing`, each under `references/<series>/` of its skill. This recipe gives, final, the files they all
 share: the manifest lists every file the other recipes add, `models/__init__.py` every model file and
 `security/ir.model.access.csv` the rows of every model. An agent building only one piece keeps the entries of
@@ -71,6 +71,8 @@ fields of a model are in [model.md](model.md); computes and constraints in
         'security/library_groups.xml',
         'security/ir.model.access.csv',
         'security/library_rules.xml',
+        'report/library_book_templates.xml',
+        'report/library_book_reports.xml',
         'wizard/library_book_borrow_wizard_views.xml',
         'views/library_book_views.xml',
         'views/library_author_views.xml',
@@ -107,6 +109,8 @@ fields of a model are in [model.md](model.md); computes and constraints in
         'security/library_groups.xml',
         'security/ir.model.access.csv',
         'security/library_rules.xml',
+        'report/library_book_templates.xml',
+        'report/library_book_reports.xml',
         'wizard/library_book_borrow_wizard_views.xml',
         'views/library_book_views.xml',
         'views/library_author_views.xml',
@@ -128,12 +132,13 @@ fields of a model are in [model.md](model.md); computes and constraints in
 ```
 
 What the manifest lists, by recipe: the three `security/` files come from the `access` and `record-rules`
-recipes, `wizard/library_book_borrow_wizard_views.xml` from [wizards.md](wizards.md),
-`views/library_book_views.xml` from `views`, `views/library_author_views.xml` from
+recipes, the two `report/` files from `qweb-reports`, `wizard/library_book_borrow_wizard_views.xml` from
+[wizards.md](wizards.md), `views/library_book_views.xml` from `views`, `views/library_author_views.xml` from
 [inheritance.md](inheritance.md), `views/res_partner_views.xml` from `view-inheritance`,
 `views/library_menus.xml` from `actions-menus`, `data/ir_cron_data.xml` from [crons.md](crons.md),
-`static/src/` from `owl-component` and `static/tests/tours/` from `tours`. Building only some of them, keep their entries and delete the others: a `data` file that does
-not exist stops the install, an asset glob that matches nothing loads nothing.
+`static/src/` from `owl-component` and `static/tests/tours/` from `tours`. Building only some of them, keep
+their entries and delete the others: a `data` file that does not exist stops the install, an asset glob that
+matches nothing loads nothing.
 
 `depends`: `mail` for `mail.thread` ([inheritance.md](inheritance.md)), `web` for the Owl widget's imports
 and bundles; `base` comes with both. No `web_tour`: `mail` depends on it (15.0

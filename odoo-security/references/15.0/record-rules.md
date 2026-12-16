@@ -72,6 +72,8 @@ How rules combine (15.0 `odoo/addons/base/models/ir_rule.py:148-170`; 19.0
         'security/library_groups.xml',
         'security/ir.model.access.csv',
         'security/library_rules.xml',
+        'report/library_book_templates.xml',
+        'report/library_book_reports.xml',
         'wizard/library_book_borrow_wizard_views.xml',
         'views/library_book_views.xml',
         'views/library_author_views.xml',
