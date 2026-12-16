@@ -18,13 +18,26 @@ citations checked against the Odoo sources). Branch feat/v0.25.0, after the audi
 - S4. Placement, by the existing split of the skills: controllers, wizards and crons in `odoo-backend`; QWeb PDF
   reports in `odoo-views-frontend`.
 
+- S5. Hybrid format (L7, from the audit's option B and the parent's before/after proposal the user approved: "dale
+  vamos con hibrido entonces para no perder el esqueleto de oasis"): keep the oasis skeleton (the `library` example,
+  `since=` series blocks, `path:line` citations, `Changed from`); write each Mistake as Odoo 20 writes a rule: a
+  `Rule:` line a reviewer answers yes or no that names the alternative, then `Why:` without citations, `Exceptions:`,
+  minimal bad/good snippets, and a `Source:` line with the citations; one-line conventions go as bullets under
+  `## Conventions`; the skill's gate table gains a "Read it when" column. Odoo 20 is a reference only: no text is
+  copied, and every rule taken from it is checked in the 15.0 and 19.0 sources first. Controllers is the pilot; the
+  twelve existing recipes move to the format in a later task.
+
 ## Tasks
 
 - [x] T1 (S1-S4) worker: `recipes/odoo-backend/controllers.md` with its rendered files and registration. Commit: 29d8e8d
-- [ ] T2 ask: the user validates the level of T1 before the other three.
+- [ ] T6 (S5) inline: the hybrid format in `recipes/README.md`, the recipe checks and tests, `odoo-backend/SKILL.md`,
+  and controllers rewritten as the pilot. Commit:
+- [ ] T2 ask: the user validates the level of T1 (in the T6 format) before the other three.
 - [ ] T3 (S1, S3, S4) worker: wizards. Commit:
 - [ ] T4 (S1, S3, S4) worker: crons. Commit:
 - [ ] T5 (S1, S3, S4) worker: QWeb PDF reports. Commit:
+- [ ] T7 (S5): the twelve existing recipes in the hybrid format. Commit:
+- [ ] T8 (L6 answer): build `library` and run its tests on disposable 15.0 and 19.0 databases with oasis. Commit:
 
 ## Log
 
@@ -49,3 +62,7 @@ citations checked against the Odoo sources). Branch feat/v0.25.0, after the audi
   analisis/auditoria para ver que nos conviene, segun yo deberiamos tomar o seguir el estilo de odoo 20 pero al
   final nose". A read-only audit runs before any rewrite; T2 to T5 wait on its decision, and the native review of the
   pending slice waits until the recipe is final.
+- L7 (2026-12-16, user): audit done (option B recommended; 6 of 7 checked Odoo 20 rules do not hold as written on
+  15.0, `bearer_scope` does not exist on 19.0). Answers: upstream "Solo como referencia (recomendado)"; live run
+  "Sí, agregar una tarea"; style, after the before/after: "dale vamos con hibrido entonces para no perder el
+  esqueleto de oasis".
