@@ -90,3 +90,9 @@ citations checked against the Odoo sources). Branch feat/v0.25.0, after the audi
   library/report/ on 15.0 and 19.0. Spot-checked `_render_qweb_pdf` (15.0 ir_actions_report.py:853, 19.0 :1035).
   Recipe slices for native review: 29d8e8d (controllers), 4f5db75 + b2a9f2f (hybrid format), 6d95593 (wizards),
   5d3e8b8 (crons), feb5658 (reports).
+- L13 (2026-12-16, evidence): native review of the recipe range from 1230e58 stopped with
+  lens_context_budget_exceeded (no authority created). The last slice alone (9dd8e46..c6afa1c, the reports recipe)
+  was approved: review-1f63289b42d35114, lenses readability and reliability, receipt burned. Advisory, non-blocking:
+  R2-001 the renderer's `## Changed from` lists truncated first lines with block ids instead of what changed (all
+  recipes); R3 the report example is not executed on a live Odoo (T8). The slices 29d8e8d, 4f5db75, b2a9f2f, 6d95593
+  and 5d3e8b8 can only be reviewed alone from a checkout of each commit.
