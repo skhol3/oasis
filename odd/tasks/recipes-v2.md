@@ -38,3 +38,14 @@ citations checked against the Odoo sources). Branch feat/v0.25.0, after the audi
   the tree of 29d8e8d: Python 1195 OK, node 300 pass; recipe_module builds 15.0 and 19.0. Slice: 1,298+/17-
   lines, mostly rendered copies. Spot-checked citations: 15.0 odoo/http.py:451, 19.0 odoo/http.py:812-818,
   :2272-2276, ir_http.py:330-334. Not run against a live Odoo. Next: T2, the user validates the level.
+- L5 (2026-12-16, user, after the native review of the whole branch stopped with lens_context_budget_exceeded):
+  "pero eso lo venia pidiendo desde hace tienpo y revisar la rrrrama en tramos pequeños / para armar las skills
+  checa como lo hace odoo20 para sus skill, /home/andres/Work/odoo/source/odoo-20 alli esta el source, pero no se
+  si alli ya vienen las skills para lo que queremos armar". Finding: Odoo master (odoo-20/odoo at ddc89c84) ships
+  `skills/` (odoo-guidelines with guidelines/controllers.md and reports.md, odoo-web-guidelines, odoo-security,
+  odoo-review, odoo-git, odoo-stable-policy): short checkable rules, schematic examples, no real-file citations.
+  Answers: recipe style "Adoptar el estilo de Odoo 20"; review "Revisar solo el tramo pendiente".
+- L6 (2026-12-16, user, to the conflict between the Odoo 20 style and the recipe tests): "aqui convendria hacer una
+  analisis/auditoria para ver que nos conviene, segun yo deberiamos tomar o seguir el estilo de odoo 20 pero al
+  final nose". A read-only audit runs before any rewrite; T2 to T5 wait on its decision, and the native review of the
+  pending slice waits until the recipe is final.
