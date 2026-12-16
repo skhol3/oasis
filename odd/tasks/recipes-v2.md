@@ -30,7 +30,7 @@ citations checked against the Odoo sources). Branch feat/v0.25.0, after the audi
 ## Tasks
 
 - [x] T1 (S1-S4) worker: `recipes/odoo-backend/controllers.md` with its rendered files and registration. Commit: 29d8e8d
-- [ ] T6 (S5) inline: the hybrid format in `recipes/README.md`, the recipe checks and tests, `odoo-backend/SKILL.md`,
+- [x] T6 (S5) inline: the hybrid format in `recipes/README.md`, the recipe checks and tests, `odoo-backend/SKILL.md`,
   and controllers rewritten as the pilot. Commit: 4f5db75
 - [x] T2 ask: the user validates the level of T1 (in the T6 format) before the other three. Per-series Source: b2a9f2f
 - [x] T3 (S1, S3, S4) worker: wizards. Commit: 6d95593
@@ -96,3 +96,12 @@ citations checked against the Odoo sources). Branch feat/v0.25.0, after the audi
   R2-001 the renderer's `## Changed from` lists truncated first lines with block ids instead of what changed (all
   recipes); R3 the report example is not executed on a live Odoo (T8). The slices 29d8e8d, 4f5db75, b2a9f2f, 6d95593
   and 5d3e8b8 can only be reviewed alone from a checkout of each commit.
+- L14 (2026-12-16, user "si dale" to reviewing the other recipe slices one by one from scratch worktrees): all
+  approved, receipts burned. 29d8e8d (controllers) review-e1a17a142fca3bcd; 4f5db75..b2a9f2f (hybrid format)
+  review-e8e8383fa8786f15; 6d95593 (wizards) review-f4d0a4dc7a575c18; 5d3e8b8 (crons) review-b6aea0f4db15d57e;
+  feb5658 (reports) review-1f63289b42d35114. Advisory follow-ups, not done: controllers example: the extended CSV
+  route turns auth='public' but books_csv reads without sudo (would fail for anonymous users), the borrow check is
+  not race-safe, the public catalog and the books route have no record limit, CSV values are not escaped against
+  formula injection; crons 19.0 test should invalidate the cache after method_direct_trigger; wizards Verify covers
+  the happy path only; the hybrid checker does not enforce Source last; the gate header "Read it when" fits some
+  rows badly; every recipe's `Changed from` lists truncated lines (R2-001). The T6 checkbox was left unticked; fixed.
