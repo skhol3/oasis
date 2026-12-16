@@ -35,7 +35,7 @@ citations checked against the Odoo sources). Branch feat/v0.25.0, after the audi
 - [x] T2 ask: the user validates the level of T1 (in the T6 format) before the other three. Per-series Source: b2a9f2f
 - [x] T3 (S1, S3, S4) worker: wizards. Commit: 6d95593
 - [x] T4 (S1, S3, S4) worker: crons. Commit: 5d3e8b8
-- [ ] T5 (S1, S3, S4) worker: QWeb PDF reports. Commit:
+- [x] T5 (S1, S3, S4) worker: QWeb PDF reports. Commit: feb5658
 - [ ] T7 (S5): the twelve existing recipes in the hybrid format. Commit:
 - [ ] T8 (L6 answer): build `library` and run its tests on disposable 15.0 and 19.0 databases with oasis. Commit:
 
@@ -85,3 +85,8 @@ citations checked against the Odoo sources). Branch feat/v0.25.0, after the audi
   recipe_module builds library/data/ir_cron_data.xml on 15.0 and 19.0. Spot-checked `_commit_progress` (19.0
   ir_cron.py:845). Follow-up found by the worker, not fixed: shared_copy_problems misses a label on a wrapped
   paragraph, so a stale shared copy is caught only by recipe_module.
+- L12 (2026-12-16, evidence): T5 done in feb5658. The parent restored the general "Report or template change" gate the
+  worker had replaced, beside the new recipe gate. Full suite: Python 1197 OK, node 300 pass; recipe_module builds
+  library/report/ on 15.0 and 19.0. Spot-checked `_render_qweb_pdf` (15.0 ir_actions_report.py:853, 19.0 :1035).
+  Recipe slices for native review: 29d8e8d (controllers), 4f5db75 + b2a9f2f (hybrid format), 6d95593 (wizards),
+  5d3e8b8 (crons), feb5658 (reports).
