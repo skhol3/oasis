@@ -597,6 +597,7 @@ class TestLibraryCron(TransactionCase):
         with freeze_time(fields.Datetime.now() + timedelta(days=91)), self.enter_registry_test_mode():
             cron.method_direct_trigger()
             cron.method_direct_trigger()
+        self.env.invalidate_all()  # the job wrote through its own environment; drop this test's cached values
         self.assertEqual(borrowed.state, 'lost')
         self.assertEqual(available.state, 'available')
 ```

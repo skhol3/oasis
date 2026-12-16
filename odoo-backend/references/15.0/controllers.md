@@ -143,7 +143,8 @@ What each part does:
 Extending a controller of another module: subclass its class, override the method, decorate the override with
 `@http.route()` (its arguments merge into the parent's, so an empty decorator keeps the URL, type and auth) and
 call `super()`. `addons/auth_signup/controllers/main.py` extends `Home.web_login` that way (15.0 lines 16-19;
-19.0 lines 23-26). A module that depends on `library` changes the CSV route the same way:
+19.0 lines 23-26). A module that depends on `library` extends the CSV route the same way, keeping its URL and
+auth:
 
 ```python
 from odoo import http
@@ -152,10 +153,16 @@ from odoo.addons.library.controllers.main import LibraryController
 
 class LibraryControllerExtra(LibraryController):
 
-    @http.route(auth='public')
+    @http.route()
     def books_csv(self):
-        return super().books_csv()
+        response = super().books_csv()
+        response.headers['Cache-Control'] = 'no-store'
+        return response
 ```
+
+An override that loosens `auth` (to `'public'`) also runs the parent's code as that user: the parent reads books
+without `sudo()`, so the public user gets an access error. Loosen auth only on a method that reads what it
+publishes itself, as the catalog route does.
 
 - The routes of a controller are built from its subclasses in installed modules only, merging the `@route`
   arguments along the classes (`odoo/http.py:951-990`); an override that changes `type` keeps the original
