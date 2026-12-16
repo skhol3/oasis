@@ -113,28 +113,24 @@ What each part does:
 
 - A page rendered from a QWeb template is `request.render('<module>.<template id>', values)`, a lazy response
   rendered at the end of the request (15.0 `odoo/http.py:844`; 19.0 `odoo/http.py:2192`), for a
-  `<template>` of a `data` file the manifest lists. A file download sets `Content-Disposition` with
-  `content_disposition(filename)` from `odoo.http` (15.0 `odoo/http.py:1738`; 19.0 `odoo/http.py:352`).
+  `<template>` of a `data` file the manifest lists.
 - `methods` restricts the HTTP verbs; without it every verb is accepted (15.0 `odoo/http.py:463-464`; 19.0
-  `odoo/http.py:789-790`). Give `GET` to routes that only read.
+  `odoo/http.py:789-790`).
 - CSRF: an `http` route called with a verb other than `GET`, `HEAD`, `OPTIONS` or `TRACE` needs a valid
   `csrf_token` parameter, or answers 400 "Session expired (invalid CSRF token)" (15.0 `odoo/http.py:785-817`;
-  19.0 `odoo/http.py:2568-2577`). A QWeb form sends it with
-  `<input type="hidden" name="csrf_token" t-att-value="request.csrf_token()"/>`. JSON-RPC routes are not
-  checked in either series (19.0 `odoo/http.py:792-794`). `csrf=False` is for callers outside Odoo (webhooks),
-  which then need a check of their own (a signature, a token).
+  19.0 `odoo/http.py:2568-2577`). JSON-RPC routes are not checked in either series (19.0
+  `odoo/http.py:792-794`).
 
 - `auth` (default `'user'`, `odoo/http.py:978`) is one of three methods (`odoo/http.py:452-462`,
   implemented at `odoo/addons/base/models/ir_http.py:98-112`): `'user'` needs a logged-in session (an `http`
   route redirects to `/web/login`, `odoo/http.py:764-770`), `'public'` runs as the logged-in user or as
   `base.public_user`, and `'none'` has no user and no database environment, for the framework.
 
-- `request.env` runs as that user, so `search_read`, `search` and `write` in a route apply the access rows and
-  record rules: the list and the CSV show only what the user may read. `sudo()` drops both, so a route that
-  uses it checks first: `borrow` checks that the user may read the book, then writes only the two fields the
-  borrowing sets, as `addons/lunch/controllers/main.py` checks before it writes the user's location with
-  `sudo()` (15.0 lines 66-70 and 122-124; 19.0 lines 83-89 and 144-146). The public catalog uses `sudo()`
-  because the public user has no access row on books; its domain and its field list are what it publishes.
+- `request.env` runs as that user, so `search_read`, `search` and `write` apply the access rows and record
+  rules: the list and the CSV show only what the user may read. `borrow` checks that the user may read the book
+  before it writes the two borrowing fields with `sudo()`, as `addons/lunch/controllers/main.py` checks before it
+  writes the user's location (15.0 lines 66-70 and 122-124; 19.0 lines 83-89 and 144-146). The public catalog
+  uses `sudo()` because the public user has no access row on books.
 
 - The check before `sudo()` is `check_access_rights(operation)` for the access rows plus
   `check_access_rule(operation)` for the record rules (`odoo/models.py:3559`, `:3565`), as in
@@ -172,9 +168,20 @@ class LibraryControllerExtra(LibraryController):
 
 The route type itself is a rule of [module.md](module.md) ("Write the route type of the checkout's series").
 
+## Conventions
+
+- Give `methods=['GET']` to a route that only reads.
+- Take a record id as `<int:book_id>`, browse it with `exists()` and raise `request.not_found()` when it is empty.
+- An override keeps the parent's `type`; a route of another type is a new method with its own URL.
+- Name a download with `content_disposition(filename)` from `odoo.http` (15.0 `odoo/http.py:1738`; 19.0
+  `odoo/http.py:352`).
+
 ## Mistakes
 
 ### Decorate every override of a route with `@http.route()`
+
+Rule: every method that overrides a route carries `@http.route()`; an empty one keeps the parent's URL, type and
+auth.
 
 Why: the routes are built from the most derived method only, so an override without the decorator has no
 routing and its URL answers 404.
@@ -182,34 +189,28 @@ routing and its URL answers 404.
 Exceptions: a helper method that is not a route in the parent class.
 
 ```python
-from odoo.addons.library.controllers.main import LibraryController
-
-
 class LibraryControllerExtra(LibraryController):
-
     def books_csv(self):
         return super().books_csv()
 ```
 
 ```python
-from odoo import http
-from odoo.addons.library.controllers.main import LibraryController
-
-
 class LibraryControllerExtra(LibraryController):
-
     @http.route()
     def books_csv(self):
         return super().books_csv()
 ```
 
-### Import the controller to extend from its module in the checkout's series
+Source: 15.0 `odoo/http.py:951-990`, `:977`; 19.0 `odoo/http.py:759-762`, `:926-928`.
+
+### Import `Home` from its module in the checkout's series
+
+Rule: `Home` is imported from `odoo.addons.web.controllers.main`, never from `odoo.addons.web.controllers.home`.
 
 Why: `odoo.addons.web.controllers.home` does not exist on this series, so the import fails and the module does
 not load.
 
-Exceptions: controllers of the module's own dependencies that did not move, such as
-`odoo.addons.library.controllers.main`.
+Exceptions: controllers that did not move, such as `odoo.addons.library.controllers.main`.
 
 ```python
 from odoo.addons.web.controllers.home import Home
@@ -219,36 +220,39 @@ from odoo.addons.web.controllers.home import Home
 from odoo.addons.web.controllers.main import Home
 ```
 
+Source: 15.0 `addons/web/controllers/main.py:809`; 19.0 `addons/web/controllers/home.py:34`, `addons/web/controllers/main.py:1-8`.
+
 ### Check the user's access before `sudo()`
 
-Why: `sudo()` skips the access rows and the record rules, so a route that browses an id from the request and
-writes as superuser lets any user change a book of another company or one a rule hides.
+Rule: a route that writes with `sudo()` to a record whose id comes from the request first calls
+`check_access_rights` and `check_access_rule` on it as the user.
+
+Why: `sudo()` skips the access rows and the record rules, so any user could change a book of another company or
+one a rule hides.
 
 Exceptions: data meant for everyone, read with a fixed domain and field list (the public catalog).
 
 ```python
-@http.route('/library/book/<int:book_id>/borrow', type='json', auth='user')
-def borrow(self, book_id):
-    book = request.env['library.book'].sudo().browse(book_id)
-    book.write({'state': 'borrowed', 'borrower_id': request.env.user.partner_id.id})
+book = request.env['library.book'].sudo().browse(book_id)
+book.write({'state': 'borrowed'})
 ```
 
 ```python
-@http.route('/library/book/<int:book_id>/borrow', type='json', auth='user')
-def borrow(self, book_id):
-    book = request.env['library.book'].browse(book_id).exists()
-    if not book:
-        raise request.not_found()
-    book.check_access_rights('read')
-    book.check_access_rule('read')
-    book.sudo().write({'state': 'borrowed', 'borrower_id': request.env.user.partner_id.id})
+book = request.env['library.book'].browse(book_id).exists()
+book.check_access_rights('read')
+book.check_access_rule('read')
+book.sudo().write({'state': 'borrowed'})
 ```
+
+Source: 15.0 `odoo/models.py:5264-5269`, `:3559`, `:3565`; 19.0 `odoo/orm/models.py:5976-5981`, `:4106`.
 
 ### Name the records and fields a public route publishes
 
-Why: under `sudo()` no access row or record rule filters anything, so `search_read([])` on an `auth='public'`
-route sends anyone every book of every company, lost and borrowed ones included, with every field: the price,
-the borrower, the librarian.
+Rule: an `auth='public'` route that reads with `sudo()` passes a domain and a field list that name what it
+publishes.
+
+Why: under `sudo()` nothing filters, so `search_read([])` sends anyone every book of every company, lost and
+borrowed ones included, with every field: the price, the borrower, the librarian.
 
 Exceptions: none.
 
@@ -260,46 +264,55 @@ books = request.env['library.book'].sudo().search_read([])
 books = request.env['library.book'].sudo().search_read([('state', '=', 'available')], ['name', 'isbn'])
 ```
 
+Source: 15.0 `odoo/addons/base/models/ir_http.py:98-112`, `odoo/models.py:5264-5269`; 19.0 `odoo/addons/base/models/ir_http.py:212-268`, `odoo/orm/models.py:5976-5981`.
+
 ### Keep CSRF on routes a browser posts to
 
-Why: `csrf=False` on a form route lets another site post to it with the user's session; the token costs one
-hidden input.
+Rule: an `http` route a browser form posts to has no `csrf=False`, and its form sends
+`<input type="hidden" name="csrf_token" t-att-value="request.csrf_token()"/>`.
 
-Exceptions: an endpoint called from outside Odoo (a webhook), with `csrf=False` and a check of its own.
+Why: without the check another site can post to the route with the user's session.
+
+Exceptions: an endpoint called from outside Odoo (a webhook), with `csrf=False` and a check of its own (a
+signature, a token).
 
 ```python
 @http.route('/library/book/suggest', type='http', auth='user', methods=['POST'], csrf=False)
 def suggest(self, name):
-    request.env['library.book'].create({'name': name})
-    return request.redirect('/library/books.csv')
+    ...
 ```
 
 ```python
 @http.route('/library/book/suggest', type='http', auth='user', methods=['POST'])
 def suggest(self, name):
-    request.env['library.book'].create({'name': name})
-    return request.redirect('/library/books.csv')
+    ...
 ```
+
+Source: 15.0 `odoo/http.py:785-817`; 19.0 `odoo/http.py:2568-2577`.
 
 ### Return a response from an `http` route
 
-Why: a dict returned by an `http` route is not a response: it logs "returns an invalid response type for an
-http request", and the request then fails with a server error instead of the data.
+Rule: an `http` route returns text, bytes or a response, never a dict; JSON goes out as
+`request.make_response(json.dumps(data), headers=[('Content-Type', 'application/json')])`.
+
+Why: a dict only logs "returns an invalid response type for an http request", and the request then fails with a
+server error.
 
 Exceptions: a JSON-RPC route, which returns plain values.
 
 ```python
 @http.route('/library/catalog', type='http', auth='public', methods=['GET'])
 def catalog(self):
-    return {'books': request.env['library.book'].sudo().search_read([], ['name'])}
+    return {'books': books}
 ```
 
 ```python
 @http.route('/library/catalog', type='http', auth='public', methods=['GET'])
 def catalog(self):
-    books = request.env['library.book'].sudo().search_read([], ['name'])
     return request.make_response(json.dumps({'books': books}), headers=[('Content-Type', 'application/json')])
 ```
+
+Source: 15.0 `odoo/http.py:547-560`, `:824`, `:1446-1448`; 19.0 `odoo/http.py:1618-1647`, `:2150-2167`.
 
 ## Verify
 

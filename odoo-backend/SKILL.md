@@ -17,7 +17,7 @@ Common to every series: run `oasis doctor` and open `references/<series>/` for i
 
 - Inspect the manifest, dependencies, inherited models, security and nearby tests before editing.
 - Confirm uncertain APIs against the Odoo source of the checkout's series only when permitted; keep upstream read-only; never copy an API from another series.
-- Preserve recordset cardinality and batch behavior in `create`, `write`, computes and jobs.
+- Preserve recordset cardinality and batch behavior in `create`/`write`, computes and jobs.
 - Declare accurate `@api.depends`; weigh stored recomputation cost.
 - Enforce invariants server-side, never with `onchange` alone. Prefer ORM; justify raw SQL with parameterization and cache/flush handling.
 - Minimize and justify `sudo()`; respect permissions, company context, transactions and side effects.
@@ -26,14 +26,14 @@ Common to every series: run `oasis doctor` and open `references/<series>/` for i
 
 ## Decision Gates
 
-| Situation | Action |
+| Read it when | Action |
 | --- | --- |
 | New module, manifest, `__init__` or hook | `references/<series>/module.md` |
 | Controller route | `references/<series>/controllers.md` |
 | New model, fields, display name, access check | `references/<series>/model.md` |
 | Compute, constraint, index, `create`/`write` override | `references/<series>/compute-constraint.md` |
 | `_inherit`, `_inherits` or a mixin | `references/<series>/inheritance.md` |
-| Behavior change with a deterministic test | Observe the failure first, then verify the fix |
+| Behavior change with a deterministic test | Observe the failure, then verify the fix |
 | Stored field added or changed | Plan a fresh installation and a separate module update |
 | Cron or external call | Address idempotency, timeout, failure visibility and retries |
 | Only a functional module name is known | `oasis --project <root> find-module <words>` (Gentle Shell: `oasis_find_module`) |
