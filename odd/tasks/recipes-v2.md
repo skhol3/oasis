@@ -33,7 +33,7 @@ citations checked against the Odoo sources). Branch feat/v0.25.0, after the audi
 - [ ] T6 (S5) inline: the hybrid format in `recipes/README.md`, the recipe checks and tests, `odoo-backend/SKILL.md`,
   and controllers rewritten as the pilot. Commit: 4f5db75
 - [x] T2 ask: the user validates the level of T1 (in the T6 format) before the other three. Per-series Source: b2a9f2f
-- [ ] T3 (S1, S3, S4) worker: wizards. Commit:
+- [x] T3 (S1, S3, S4) worker: wizards. Commit: 6d95593
 - [ ] T4 (S1, S3, S4) worker: crons. Commit:
 - [ ] T5 (S1, S3, S4) worker: QWeb PDF reports. Commit:
 - [ ] T7 (S5): the twelve existing recipes in the hybrid format. Commit:
@@ -75,3 +75,8 @@ citations checked against the Odoo sources). Branch feat/v0.25.0, after the audi
   que debo valdiar"; then "donde lo reviso?" and "si luego del analisis y auditoria es la mejor opcion dale,
   continua con los 3 siguientes". T3-T5 run one writer at a time: they share module.md's manifest and
   `__init__.py`, the RECIPES and HYBRID sets of the tests, the SKILL.md gates and the changelog.
+- L10 (2026-12-16, evidence): T3 done in 6d95593. The worker wired module.md and access.md; the parent copied the same
+  manifest line and access row into inheritance, record-rules, tours, actions-menus and owl-component. Full suite:
+  Python 1197 OK, node 300 pass; recipe_module builds library/wizard/ on 15.0 and 19.0. Spot-checked: default_get
+  `fields_list` (15.0 models.py:1381) vs `fields` (19.0 orm/models.py:1271), Cancel hotkey z vs x
+  (mailing_list_merge_views.xml:23), `group_ids` (19.0 ir_actions.py:329). Not run on a live Odoo (T8).
