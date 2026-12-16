@@ -9,8 +9,8 @@ series written before it (15.0 at commit 3a28e5b0, 19.0 at commit 8a2481dfc). Th
 `addons/lunch` (`__manifest__.py`, `__init__.py`, `models/__init__.py`), which has the same shape in both.
 
 The recipes of the code skills build one module, `library`: this one, then [model.md](model.md),
-[compute-constraint.md](compute-constraint.md), [inheritance.md](inheritance.md) and
-[controllers.md](controllers.md) of this skill, the
+[compute-constraint.md](compute-constraint.md), [inheritance.md](inheritance.md),
+[controllers.md](controllers.md) and [wizards.md](wizards.md) of this skill, the
 `access` and `record-rules` recipes of `odoo-security`, the `views`, `actions-menus`, `view-inheritance` and
 `owl-component` recipes of `odoo-views-frontend`, and the `model-tests` and `tours` recipes of
 `odoo-testing`, each under `references/<series>/` of its skill. This recipe gives, final, the files they all
@@ -25,14 +25,14 @@ A new addon, or a new Python package or manifest key in an existing one: `__mani
 `__init__.py` files that import the models, the `data` list, `assets`, install hooks and controllers. The
 fields of a model are in [model.md](model.md); computes and constraints in
 [compute-constraint.md](compute-constraint.md); `_inherit` in [inheritance.md](inheritance.md); routes in
-[controllers.md](controllers.md).
+[controllers.md](controllers.md); dialogs in [wizards.md](wizards.md).
 
 ## Files
 
 1. `library/__manifest__.py`: `name`, `version`, `depends`, `data`, `assets`, `author`, `license`. The
    directory name is the technical name (`library`).
-2. `library/__init__.py`: `from . import controllers` and `from . import models` (plus `wizard` and hooks
-   when there are some).
+2. `library/__init__.py`: `from . import controllers`, `from . import models` and `from . import wizard`
+   (plus hooks when there are some).
    It does not import `tests`: Odoo finds the tests package itself.
 3. `library/models/__init__.py`: one `from . import <file>` per model file. A file that extends a model
    defined in this module comes after the file that defines it: models are built in import order, and an
@@ -46,7 +46,8 @@ fields of a model are in [model.md](model.md); computes and constraints in
    warns "The models ... have no access rules in module ...", `odoo/modules/loading.py:259` in both series).
 6. The manifest `data`, in this order (the order of `addons/lunch/__manifest__.py`, 15.0 lines 24-39, 19.0
    lines 22-37), because each file may refer only to XML ids loaded before it: the groups XML,
-   `security/ir.model.access.csv`, record rules, reports, views (each file declares its window action before
+   `security/ir.model.access.csv`, record rules, reports, wizard views (before the views whose buttons open
+   them), views (each file declares its window action before
    the menu that opens it; the file of root menus last), then `data/*.xml`. Demo records go under `demo`
    (loaded only in demo mode), never `data`. The loader reads each list in order (15.0
    `odoo/modules/loading.py:64`; 19.0 `odoo/modules/loading.py:55`); the official module page states no
@@ -70,6 +71,7 @@ fields of a model are in [model.md](model.md); computes and constraints in
         'security/library_groups.xml',
         'security/ir.model.access.csv',
         'security/library_rules.xml',
+        'wizard/library_book_borrow_wizard_views.xml',
         'views/library_book_views.xml',
         'views/library_author_views.xml',
         'views/res_partner_views.xml',
@@ -89,7 +91,8 @@ fields of a model are in [model.md](model.md); computes and constraints in
 ```
 
 What the manifest lists, by recipe: the three `security/` files come from the `access` and `record-rules`
-recipes, `views/library_book_views.xml` from `views`, `views/library_author_views.xml` from
+recipes, `wizard/library_book_borrow_wizard_views.xml` from [wizards.md](wizards.md),
+`views/library_book_views.xml` from `views`, `views/library_author_views.xml` from
 [inheritance.md](inheritance.md), `views/res_partner_views.xml` from `view-inheritance`,
 `views/library_menus.xml` from `actions-menus`, `static/src/` from `owl-component` and `static/tests/tours/`
 from `tours`. Building only some of them, keep their entries and delete the others: a `data` file that does
@@ -121,6 +124,7 @@ Python: 3.10 to 3.14 (`odoo/release.py:39-40`); the default environment is 3.12.
 ```python
 from . import controllers
 from . import models
+from . import wizard
 ```
 
 `library/models/__init__.py`:
@@ -145,12 +149,14 @@ access_library_loan_manager,library.loan.manager,model_library_loan,group_librar
 access_library_author_employee,library.author.employee,model_library_author,base.group_user,1,0,0,0
 access_library_author_user,library.author.user,model_library_author,group_library_user,1,1,1,0
 access_library_author_manager,library.author.manager,model_library_author,group_library_manager,1,1,1,1
+access_library_book_borrow_wizard_user,library.book.borrow.wizard.user,model_library_book_borrow_wizard,group_library_user,1,1,1,0
 ```
 
 The model XML id is `model_` plus the model name with dots as underscores. The rows that name
 `group_library_user` and `group_library_manager` need `security/library_groups.xml` of the `access` recipe,
 which also explains this matrix; without that file, keep the `base.group_user` row of each model you build
-and give it the rights the piece needs.
+and give it the rights the piece needs. The wizard of [wizards.md](wizards.md) has one row, for the library
+user, who may write books.
 
 An install hook is a function of the package named in the manifest: `'post_init_hook': 'post_init_hook'` in
 `__manifest__.py` and, in `library/__init__.py`, a function that takes an environment
@@ -160,6 +166,7 @@ An install hook is a function of the package named in the manifest: `'post_init_
 ```python
 from . import controllers
 from . import models
+from . import wizard
 
 
 def post_init_hook(env):

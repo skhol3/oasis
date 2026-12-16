@@ -103,6 +103,7 @@ the pieces you build and the `web.assets_tests` bundle):
         'security/library_groups.xml',
         'security/ir.model.access.csv',
         'security/library_rules.xml',
+        'wizard/library_book_borrow_wizard_views.xml',
         'views/library_book_views.xml',
         'views/library_author_views.xml',
         'views/res_partner_views.xml',

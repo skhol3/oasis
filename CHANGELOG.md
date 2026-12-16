@@ -17,6 +17,13 @@ names) may still change in a minor release; every such change is listed here und
   series' differences cited from the Odoo sources (`type='json'` against `type='jsonrpc'`, `auth='bearer'`,
   `make_json_response`, the `context` parameter, an undecorated override, `web.controllers.main` against
   `web.controllers.home`). The backend skill's gates send controller work there instead of `module.md`.
+- `odoo-backend` has a `wizards.md` recipe for 15.0 and 19.0 (`references/<series>/wizards.md`), in the hybrid
+  format: a `TransientModel` of the `library` module that lends the selected books, its dialog form and the window
+  action bound to the book list, `default_get` with `active_model` and `active_ids`, buttons that close the dialog
+  or return an action, and the access row a wizard needs in both series, with the series' differences cited from
+  the Odoo sources (`<tree>` against `<list>` in the embedded list, `tree` refused in a returned `view_mode` on
+  19.0, `groups_id` against `group_ids`, the translation call, the Cancel hotkey). The `library` manifest, its
+  `__init__.py` and its access CSV list the wizard; the backend skill has a gate for it.
 - `oasis --help` prints one line per command after the `Commands:` list, with what the command does; `oasis policy
   --json` holds the same summaries in a new top-level `commands` object (`version` stays 1).
 - `oasis find-module [--limit <n>] [--] <word>...` finds the modules of the checkout's addons paths from words of a

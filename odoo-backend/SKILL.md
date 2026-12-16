@@ -1,6 +1,6 @@
 ---
 name: odoo-backend
-description: "Trigger: Odoo model, ORM, field, compute, constraint, create, write, cron, controller, backend. Implement batch-safe server behavior."
+description: "Trigger: Odoo model, ORM, field, compute, constraint, create, write, cron, controller, wizard, backend. Implement batch-safe server behavior."
 license: Apache-2.0
 metadata:
   author: openalliance
@@ -16,7 +16,7 @@ Common to every series: run `oasis doctor` and open `references/<series>/` for i
 ## Hard Rules
 
 - Inspect the manifest, dependencies, inherited models, security and nearby tests before editing.
-- Confirm uncertain APIs against the Odoo source of the checkout's series only when permitted; keep upstream read-only; never copy an API from another series.
+- Confirm uncertain APIs in the checkout series' Odoo source only when permitted; keep upstream read-only; never copy another series' API.
 - Preserve recordset cardinality and batch behavior in `create`/`write`, computes and jobs.
 - Declare accurate `@api.depends`; weigh stored recomputation cost.
 - Enforce invariants server-side, never with `onchange` alone. Prefer ORM; justify raw SQL with parameterization and cache/flush handling.
@@ -30,6 +30,7 @@ Common to every series: run `oasis doctor` and open `references/<series>/` for i
 | --- | --- |
 | New module, manifest, `__init__` or hook | `references/<series>/module.md` |
 | Controller route | `references/<series>/controllers.md` |
+| `TransientModel` wizard | `references/<series>/wizards.md` |
 | New model, fields, display name, access check | `references/<series>/model.md` |
 | Compute, constraint, index, `create`/`write` override | `references/<series>/compute-constraint.md` |
 | `_inherit`, `_inherits` or a mixin | `references/<series>/inheritance.md` |
@@ -41,15 +42,15 @@ Common to every series: run `oasis doctor` and open `references/<series>/` for i
 ## Execution Steps
 
 1. Trace callers, exact field names and tests in scope. Before opening Odoo source to learn a model, run `oasis --project <root> model-info <model>` (Gentle Shell: `oasis_model_info`); add `--field`, `--module` or `--methods`.
-2. Implement the smallest Odoo-native change following the gate's recipe in the checkout's series form.
+2. Implement the smallest Odoo-native change following the gate's recipe for the checkout's series.
 3. Run supported focused tests and applicable install/update checks; do not invent a runner.
 
 ## Output Contract
 
-Report changed files, database and command evidence when used, skipped checks, and security or recomputation risks.
+Report changed files, database and command evidence, skipped checks, and security or recomputation risks.
 
 ## References
 
-- Recipes in `references/<series>/`: `module.md`, `model.md`, `compute-constraint.md`, `inheritance.md`, `controllers.md`.
+- Recipes in `references/<series>/`: `module.md`, `model.md`, `compute-constraint.md`, `inheritance.md`, `controllers.md`, `wizards.md`.
 - [Project capability contract](../odoo-environment/references/project-contract.md).
 - [Verification evidence policy](../odoo-testing/references/evidence-policy.md).
