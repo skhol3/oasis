@@ -105,3 +105,7 @@ citations checked against the Odoo sources). Branch feat/v0.25.0, after the audi
   formula injection; crons 19.0 test should invalidate the cache after method_direct_trigger; wizards Verify covers
   the happy path only; the hybrid checker does not enforce Source last; the gate header "Read it when" fits some
   rows badly; every recipe's `Changed from` lists truncated lines (R2-001). The T6 checkbox was left unticked; fixed.
+- L15 (2026-12-16): the user, asked about v0.25.0 ("no estaba pendiente subir unos cambios para la version 0.25?"),
+  chose "Corregir primero y después publicar" and "PRs encadenados". Fixed in 3404930: the controllers extension example
+  (no auth='public' over a parent that reads without sudo) and the 19.0 cron test (invalidate_all after the job).
+  Full suite: Python 1197 OK, node 300 pass. The other advisories stay follow-ups.
