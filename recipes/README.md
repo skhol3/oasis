@@ -75,7 +75,9 @@ T7), and then the set covers every recipe. In a hybrid recipe:
 - A rule is, in this order: a `Rule:` line as its first prose line, a statement a reviewer answers yes or no
   that names what to write instead; `Why:` without `path:line` citations; `Exceptions:`; the bad and the good
   snippet, only the lines that matter and still valid Python or XML; and a one-line `Source:` that holds every
-  `path:line` citation of the rule (with the series written before each when they differ).
+  `path:line` citation of the rule in the rendered series only: a rule whose sources differ per series gives
+  one `Source:` prose block per series (`<!-- since=19.0 id=<rule>-source -->`), and a rendered `Source:`
+  names no series.
 
   ````markdown
   ### <rule>
@@ -94,7 +96,13 @@ T7), and then the set covers every recipe. In a hybrid recipe:
   <the good form>
   ```
 
-  Source: 15.0 `<path>:<line>`; 19.0 `<path>:<line>`.
+  <!-- since=15.0 id=<rule>-source -->
+  Source: `<path>:<line>`.
+  <!-- end -->
+
+  <!-- since=19.0 id=<rule>-source -->
+  Source: `<path>:<line>`.
+  <!-- end -->
   ````
 
   What differs per series goes in `since=` blocks, as anywhere else.

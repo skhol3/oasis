@@ -322,7 +322,13 @@ class LibraryControllerExtra(LibraryController):
         return super().books_csv()
 ```
 
-Source: 15.0 `odoo/http.py:951-990`, `:977`; 19.0 `odoo/http.py:759-762`, `:926-928`.
+<!-- since=15.0 id=redecorate-source -->
+Source: `odoo/http.py:951-990`, `:977`.
+<!-- end -->
+
+<!-- since=19.0 id=redecorate-source -->
+Source: `odoo/http.py:759-762`, `:926-928`.
+<!-- end -->
 
 ### Import `Home` from its module in the checkout's series
 
@@ -360,7 +366,13 @@ from odoo.addons.web.controllers.home import Home
 ```
 <!-- end -->
 
-Source: 15.0 `addons/web/controllers/main.py:809`; 19.0 `addons/web/controllers/home.py:34`, `addons/web/controllers/main.py:1-8`.
+<!-- since=15.0 id=import-source -->
+Source: `addons/web/controllers/main.py:809`.
+<!-- end -->
+
+<!-- since=19.0 id=import-source -->
+Source: `addons/web/controllers/home.py:34`, `addons/web/controllers/main.py:1-8`.
+<!-- end -->
 
 ### Check the user's access before `sudo()`
 
@@ -397,7 +409,13 @@ book.check_access('read')
 book.sudo().write({'state': 'borrowed'})
 ```
 
-Source: 15.0 `odoo/models.py:5264-5269`, `:3559`, `:3565`; 19.0 `odoo/orm/models.py:5976-5981`, `:4106`.
+<!-- since=15.0 id=sudo-source -->
+Source: `odoo/models.py:5264-5269`, `:3559`, `:3565`.
+<!-- end -->
+
+<!-- since=19.0 id=sudo-source -->
+Source: `odoo/orm/models.py:5976-5981`, `:4106`.
+<!-- end -->
 
 ### Name the records and fields a public route publishes
 
@@ -417,7 +435,13 @@ books = request.env['library.book'].sudo().search_read([])
 books = request.env['library.book'].sudo().search_read([('state', '=', 'available')], ['name', 'isbn'])
 ```
 
-Source: 15.0 `odoo/addons/base/models/ir_http.py:98-112`, `odoo/models.py:5264-5269`; 19.0 `odoo/addons/base/models/ir_http.py:212-268`, `odoo/orm/models.py:5976-5981`.
+<!-- since=15.0 id=public-source -->
+Source: `odoo/addons/base/models/ir_http.py:98-112`, `odoo/models.py:5264-5269`.
+<!-- end -->
+
+<!-- since=19.0 id=public-source -->
+Source: `odoo/addons/base/models/ir_http.py:212-268`, `odoo/orm/models.py:5976-5981`.
+<!-- end -->
 
 ### Keep CSRF on routes a browser posts to
 
@@ -441,7 +465,13 @@ def suggest(self, name):
     ...
 ```
 
-Source: 15.0 `odoo/http.py:785-817`; 19.0 `odoo/http.py:2568-2577`.
+<!-- since=15.0 id=csrf-source -->
+Source: `odoo/http.py:785-817`.
+<!-- end -->
+
+<!-- since=19.0 id=csrf-source -->
+Source: `odoo/http.py:2568-2577`.
+<!-- end -->
 
 ### Return a response from an `http` route
 
@@ -480,7 +510,13 @@ def catalog(self):
     return request.make_json_response({'books': books})
 ```
 
-Source: 15.0 `odoo/http.py:547-560`, `:824`, `:1446-1448`; 19.0 `odoo/http.py:1618-1647`, `:2150-2167`.
+<!-- since=15.0 id=http-return-source -->
+Source: `odoo/http.py:547-560`, `:824`, `:1446-1448`.
+<!-- end -->
+
+<!-- since=19.0 id=http-return-source -->
+Source: `odoo/http.py:1618-1647`, `:2150-2167`.
+<!-- end -->
 
 ## Verify
 

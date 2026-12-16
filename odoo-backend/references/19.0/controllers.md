@@ -204,7 +204,7 @@ class LibraryControllerExtra(LibraryController):
         return super().books_csv()
 ```
 
-Source: 15.0 `odoo/http.py:951-990`, `:977`; 19.0 `odoo/http.py:759-762`, `:926-928`.
+Source: `odoo/http.py:759-762`, `:926-928`.
 
 ### Import `Home` from its module in the checkout's series
 
@@ -223,7 +223,7 @@ from odoo.addons.web.controllers.main import Home
 from odoo.addons.web.controllers.home import Home
 ```
 
-Source: 15.0 `addons/web/controllers/main.py:809`; 19.0 `addons/web/controllers/home.py:34`, `addons/web/controllers/main.py:1-8`.
+Source: `addons/web/controllers/home.py:34`, `addons/web/controllers/main.py:1-8`.
 
 ### Check the user's access before `sudo()`
 
@@ -246,7 +246,7 @@ book.check_access('read')
 book.sudo().write({'state': 'borrowed'})
 ```
 
-Source: 15.0 `odoo/models.py:5264-5269`, `:3559`, `:3565`; 19.0 `odoo/orm/models.py:5976-5981`, `:4106`.
+Source: `odoo/orm/models.py:5976-5981`, `:4106`.
 
 ### Name the records and fields a public route publishes
 
@@ -266,7 +266,7 @@ books = request.env['library.book'].sudo().search_read([])
 books = request.env['library.book'].sudo().search_read([('state', '=', 'available')], ['name', 'isbn'])
 ```
 
-Source: 15.0 `odoo/addons/base/models/ir_http.py:98-112`, `odoo/models.py:5264-5269`; 19.0 `odoo/addons/base/models/ir_http.py:212-268`, `odoo/orm/models.py:5976-5981`.
+Source: `odoo/addons/base/models/ir_http.py:212-268`, `odoo/orm/models.py:5976-5981`.
 
 ### Keep CSRF on routes a browser posts to
 
@@ -290,7 +290,7 @@ def suggest(self, name):
     ...
 ```
 
-Source: 15.0 `odoo/http.py:785-817`; 19.0 `odoo/http.py:2568-2577`.
+Source: `odoo/http.py:2568-2577`.
 
 ### Return a response from an `http` route
 
@@ -313,7 +313,7 @@ def catalog(self):
     return request.make_json_response({'books': books})
 ```
 
-Source: 15.0 `odoo/http.py:547-560`, `:824`, `:1446-1448`; 19.0 `odoo/http.py:1618-1647`, `:2150-2167`.
+Source: `odoo/http.py:1618-1647`, `:2150-2167`.
 
 ## Verify
 
@@ -353,10 +353,16 @@ class TestLibraryController(HttpCase):
 - `model-converter`: A route argument `<model("library.book"):book>` is checked for read access before the method runs: a missing
 - `extend-routing`: The routes of a controller are built from its subclasses in installed modules only, merging the `@route`
 - `redecorate-rule`: Why: the framework decorates the override itself but logs a warning for it at every start, which buries real
+- `redecorate-source`: Source: `odoo/http.py:759-762`, `:926-928`.
 - `import-rule`: Rule: `Home` is imported from `odoo.addons.web.controllers.home`, never from `odoo.addons.web.controllers.main`.
+- `import-source`: Source: `addons/web/controllers/home.py:34`, `addons/web/controllers/main.py:1-8`.
 - `sudo-rule`: Rule: a route that writes with `sudo()` to a record whose id comes from the request first calls `check_access`
 - `sudo-good`: `book.check_access('read')`
+- `sudo-source`: Source: `odoo/orm/models.py:5976-5981`, `:4106`.
+- `public-source`: Source: `odoo/addons/base/models/ir_http.py:212-268`, `odoo/orm/models.py:5976-5981`.
+- `csrf-source`: Source: `odoo/http.py:2568-2577`.
 - `http-return-rule`: Rule: an `http` route returns text, bytes or a response, never a dict; JSON goes out as
 - `http-return-good`: `return request.make_json_response({'books': books})`
+- `http-return-source`: Source: `odoo/http.py:1618-1647`, `:2150-2167`.
 - `route-test`: `books = self.make_jsonrpc_request('/library/books', {})`
 - `route-test-helper`: `make_jsonrpc_request` (`odoo/tests/common.py:2643`) wraps the parameters, posts them and returns the `result`

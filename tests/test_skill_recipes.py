@@ -117,6 +117,9 @@ def rule_problems(mistakes, hybrid=False):
                 problems.append(f'rule {title}: no Source')
             if any(CITATION.search(line) for line in prose if not line.startswith('Source:')):
                 problems.append(f'rule {title}: citation outside Source')
+            source = re.search(r'^Source: (.+)$', outside, re.M)
+            if source and re.search(r'\b\d+\.0 `', source[1]):
+                problems.append(f'rule {title}: Source names a series')
     return problems
 
 
@@ -400,6 +403,9 @@ class RecipeCheckTests(unittest.TestCase):
         cited = HYBRID_GOOD.replace('the technical name.', 'the technical name (`odoo/models.py:610`).')
         self.assertEqual(recipe_problems(cited, ['19.0'], hybrid=True),
                          ['rule Give every model a description: citation outside Source'])
+        both = HYBRID_GOOD.replace('Source: `odoo/models.py:610`.', 'Source: 15.0 `odoo/models.py:600`; 19.0 `odoo/models.py:610`.')
+        self.assertEqual(recipe_problems(both, ['19.0'], hybrid=True),
+                         ['rule Give every model a description: Source names a series'])
         late = HYBRID_GOOD.replace(HYBRID_RULE, '').replace('Exceptions: none.', f'Exceptions: none.\n\n{HYBRID_RULE}')
         self.assertEqual(recipe_problems(late, ['19.0'], hybrid=True),
                          ['rule Give every model a description: no Rule line first'])

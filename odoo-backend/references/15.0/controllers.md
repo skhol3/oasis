@@ -201,7 +201,7 @@ class LibraryControllerExtra(LibraryController):
         return super().books_csv()
 ```
 
-Source: 15.0 `odoo/http.py:951-990`, `:977`; 19.0 `odoo/http.py:759-762`, `:926-928`.
+Source: `odoo/http.py:951-990`, `:977`.
 
 ### Import `Home` from its module in the checkout's series
 
@@ -220,7 +220,7 @@ from odoo.addons.web.controllers.home import Home
 from odoo.addons.web.controllers.main import Home
 ```
 
-Source: 15.0 `addons/web/controllers/main.py:809`; 19.0 `addons/web/controllers/home.py:34`, `addons/web/controllers/main.py:1-8`.
+Source: `addons/web/controllers/main.py:809`.
 
 ### Check the user's access before `sudo()`
 
@@ -244,7 +244,7 @@ book.check_access_rule('read')
 book.sudo().write({'state': 'borrowed'})
 ```
 
-Source: 15.0 `odoo/models.py:5264-5269`, `:3559`, `:3565`; 19.0 `odoo/orm/models.py:5976-5981`, `:4106`.
+Source: `odoo/models.py:5264-5269`, `:3559`, `:3565`.
 
 ### Name the records and fields a public route publishes
 
@@ -264,7 +264,7 @@ books = request.env['library.book'].sudo().search_read([])
 books = request.env['library.book'].sudo().search_read([('state', '=', 'available')], ['name', 'isbn'])
 ```
 
-Source: 15.0 `odoo/addons/base/models/ir_http.py:98-112`, `odoo/models.py:5264-5269`; 19.0 `odoo/addons/base/models/ir_http.py:212-268`, `odoo/orm/models.py:5976-5981`.
+Source: `odoo/addons/base/models/ir_http.py:98-112`, `odoo/models.py:5264-5269`.
 
 ### Keep CSRF on routes a browser posts to
 
@@ -288,7 +288,7 @@ def suggest(self, name):
     ...
 ```
 
-Source: 15.0 `odoo/http.py:785-817`; 19.0 `odoo/http.py:2568-2577`.
+Source: `odoo/http.py:785-817`.
 
 ### Return a response from an `http` route
 
@@ -312,7 +312,7 @@ def catalog(self):
     return request.make_response(json.dumps({'books': books}), headers=[('Content-Type', 'application/json')])
 ```
 
-Source: 15.0 `odoo/http.py:547-560`, `:824`, `:1446-1448`; 19.0 `odoo/http.py:1618-1647`, `:2150-2167`.
+Source: `odoo/http.py:547-560`, `:824`, `:1446-1448`.
 
 ## Verify
 
