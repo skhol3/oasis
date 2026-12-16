@@ -36,7 +36,7 @@ Common to every series: run `oasis doctor` and open `references/<series>/` for i
 | `_inherit`, `_inherits` or a mixin | `references/<series>/inheritance.md` |
 | Behavior change with a deterministic test | Observe the failure, then verify the fix |
 | Stored field added or changed | Plan a fresh installation and a separate module update |
-| Cron or external call | Address idempotency, timeout, failure visibility and retries |
+| Cron or external call | `references/<series>/crons.md`: idempotency, timeout, failure visibility, retries |
 | Only a functional module name is known | `oasis --project <root> find-module <words>` (Gentle Shell: `oasis_find_module`) |
 
 ## Execution Steps
@@ -51,6 +51,6 @@ Report changed files, database and command evidence, skipped checks, and securit
 
 ## References
 
-- Recipes in `references/<series>/`: `module.md`, `model.md`, `compute-constraint.md`, `inheritance.md`, `controllers.md`, `wizards.md`.
+- Recipes in `references/<series>/`: `module.md`, `model.md`, `compute-constraint.md`, `inheritance.md`, `controllers.md`, `wizards.md`, `crons.md`.
 - [Project capability contract](../odoo-environment/references/project-contract.md).
 - [Verification evidence policy](../odoo-testing/references/evidence-policy.md).

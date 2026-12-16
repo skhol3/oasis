@@ -106,6 +106,7 @@ the pieces you build and the `web.assets_tests` bundle):
         'views/library_author_views.xml',
         'views/res_partner_views.xml',
         'views/library_menus.xml',
+        'data/ir_cron_data.xml',
     ],
     'assets': {
         'web.assets_backend': [

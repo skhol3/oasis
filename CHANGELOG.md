@@ -24,6 +24,13 @@ names) may still change in a minor release; every such change is listed here und
   the Odoo sources (`<tree>` against `<list>` in the embedded list, `tree` refused in a returned `view_mode` on
   19.0, `groups_id` against `group_ids`, the translation call, the Cancel hotkey). The `library` manifest, its
   `__init__.py` and its access CSV list the wizard; the backend skill has a gate for it.
+- `odoo-backend` has a `crons.md` recipe for 15.0 and 19.0 (`references/<series>/crons.md`), in the hybrid format:
+  an `ir.cron` record of the `library` module that calls one book method through `model_id` and `code`, its
+  interval, `nextcall`, `priority` and `user_id`, batches committed as they go, what a failure or a timeout does,
+  idempotency and a test that runs the job through its record, with the series' differences cited from the Odoo
+  sources (`numbercall` and `doall` removed on 19.0, `_commit_progress` against a commit skipped under tests,
+  failure counting and deactivation on 19.0, the interval constraint, "Run Manually" in a new cursor). The
+  `library` manifest lists `data/ir_cron_data.xml`, and the backend skill's cron gate sends the agent there.
 - `oasis --help` prints one line per command after the `Commands:` list, with what the command does; `oasis policy
   --json` holds the same summaries in a new top-level `commands` object (`version` stays 1).
 - `oasis find-module [--limit <n>] [--] <word>...` finds the modules of the checkout's addons paths from words of a

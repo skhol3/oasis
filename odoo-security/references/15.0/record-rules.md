@@ -77,6 +77,7 @@ How rules combine (15.0 `odoo/addons/base/models/ir_rule.py:148-170`; 19.0
         'views/library_author_views.xml',
         'views/res_partner_views.xml',
         'views/library_menus.xml',
+        'data/ir_cron_data.xml',
     ],
     'assets': {
         'web.assets_backend': [

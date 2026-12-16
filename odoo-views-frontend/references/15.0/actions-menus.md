@@ -56,6 +56,7 @@ the security entries and `views/library_menus.xml` of `data`, and drop `assets`)
         'views/library_author_views.xml',
         'views/res_partner_views.xml',
         'views/library_menus.xml',
+        'data/ir_cron_data.xml',
     ],
     'assets': {
         'web.assets_backend': [

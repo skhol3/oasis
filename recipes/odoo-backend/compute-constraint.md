@@ -216,6 +216,9 @@ class LibraryLoan(models.Model):
 `library/models/library_book.py`, the same copy as [model.md](model.md):
 
 ```python id=book-display-name-search since=15.0
+import threading
+from datetime import timedelta
+
 from odoo import _, api, fields, models
 from odoo.exceptions import ValidationError
 from odoo.osv import expression
@@ -267,9 +270,22 @@ class LibraryBook(models.Model):
         for book in self:
             if book.pages < 1:
                 raise ValidationError(_("%(book)s needs at least one page.", book=book.name))
+
+    @api.model
+    def _cron_mark_lost(self, days=90, batch_size=100):
+        domain = [('state', '=', 'borrowed'), ('write_date', '<', fields.Datetime.now() - timedelta(days=days))]
+        auto_commit = not getattr(threading.current_thread(), 'testing', False)
+        books = self.search(domain, limit=batch_size)
+        while books:
+            books.write({'state': 'lost'})
+            if auto_commit:
+                self.env.cr.commit()
+            books = self.search(domain, limit=batch_size)
 ```
 
 ```python id=book-display-name-search since=19.0
+from datetime import timedelta
+
 from odoo import api, fields, models
 from odoo.exceptions import ValidationError
 
@@ -310,6 +326,15 @@ class LibraryBook(models.Model):
         for book in self:
             if book.pages < 1:
                 raise ValidationError(self.env._("%(book)s needs at least one page.", book=book.name))
+
+    @api.model
+    def _cron_mark_lost(self, days=90, batch_size=100):
+        domain = [('state', '=', 'borrowed'), ('write_date', '<', fields.Datetime.now() - timedelta(days=days))]
+        books = self.search(domain, limit=batch_size)
+        remaining = len(books) if len(books) < batch_size else self.search_count(domain)
+        self.env['ir.cron']._commit_progress(remaining=remaining)
+        books.write({'state': 'lost'})
+        self.env['ir.cron']._commit_progress(len(books))
 ```
 
 How the parts behave:

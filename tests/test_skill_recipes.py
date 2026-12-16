@@ -30,14 +30,14 @@ odoo_versions = load('odoo_versions')
 # v0.18.0: the recipe files of each code skill.
 RECIPES = {
     'odoo-backend': ('module.md', 'model.md', 'compute-constraint.md', 'inheritance.md', 'controllers.md',
-                     'wizards.md'),
+                     'wizards.md', 'crons.md'),
     'odoo-views-frontend': ('views.md', 'actions-menus.md', 'view-inheritance.md', 'owl-component.md'),
     'odoo-security': ('access.md', 'record-rules.md'),
     'odoo-testing': ('model-tests.md', 'tours.md'),
 }
 # recipes-v2 S5: the recipes written in the hybrid format (Odoo 20 rules in the oasis skeleton); T7 moves the
 # others and then the hybrid checks apply to every recipe.
-HYBRID = {('odoo-backend', 'controllers.md'), ('odoo-backend', 'wizards.md')}
+HYBRID = {('odoo-backend', 'controllers.md'), ('odoo-backend', 'wizards.md'), ('odoo-backend', 'crons.md')}
 # v0.19.0 S2: the last section is the one the renderer writes, `## Changed from <previous series>`.
 SECTIONS = ('When to use', 'Files', 'Example', 'Mistakes', 'Verify')
 # recipes-v2 S5: one-line conventions, as bullets, in an optional section right before Mistakes.

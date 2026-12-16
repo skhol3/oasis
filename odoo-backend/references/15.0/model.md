@@ -33,6 +33,9 @@ an existing model use `_inherit` ([inheritance.md](inheritance.md)); computed fi
 and it refers to no model of another recipe:
 
 ```python
+import threading
+from datetime import timedelta
+
 from odoo import _, api, fields, models
 from odoo.exceptions import ValidationError
 from odoo.osv import expression
@@ -84,6 +87,17 @@ class LibraryBook(models.Model):
         for book in self:
             if book.pages < 1:
                 raise ValidationError(_("%(book)s needs at least one page.", book=book.name))
+
+    @api.model
+    def _cron_mark_lost(self, days=90, batch_size=100):
+        domain = [('state', '=', 'borrowed'), ('write_date', '<', fields.Datetime.now() - timedelta(days=days))]
+        auto_commit = not getattr(threading.current_thread(), 'testing', False)
+        books = self.search(domain, limit=batch_size)
+        while books:
+            books.write({'state': 'lost'})
+            if auto_commit:
+                self.env.cr.commit()
+            books = self.search(domain, limit=batch_size)
 ```
 
 What each part does:

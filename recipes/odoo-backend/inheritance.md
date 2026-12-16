@@ -64,6 +64,7 @@ Views of an inherited model are extended with XPath: the `view-inheritance` reci
         'views/library_author_views.xml',
         'views/res_partner_views.xml',
         'views/library_menus.xml',
+        'data/ir_cron_data.xml',
     ],
     'assets': {
         'web.assets_backend': [
@@ -99,6 +100,7 @@ Views of an inherited model are extended with XPath: the `view-inheritance` reci
         'views/library_author_views.xml',
         'views/res_partner_views.xml',
         'views/library_menus.xml',
+        'data/ir_cron_data.xml',
     ],
     'assets': {
         'web.assets_backend': [
