@@ -52,27 +52,27 @@ series). A report model (below) is optional and not part of the built module.
                 <table class="table table-sm">
                     <tr>
                         <th>ISBN</th>
-                        <td t-field="doc.isbn"/>
+                        <td><span t-field="doc.isbn"/></td>
                     </tr>
                     <tr>
                         <th>Author</th>
-                        <td t-field="doc.author_id"/>
+                        <td><span t-field="doc.author_id"/></td>
                     </tr>
                     <tr>
                         <th>Published</th>
-                        <td t-field="doc.date_published"/>
+                        <td><span t-field="doc.date_published"/></td>
                     </tr>
                     <tr>
                         <th>Pages</th>
-                        <td t-field="doc.pages"/>
+                        <td><span t-field="doc.pages"/></td>
                     </tr>
                     <tr>
                         <th>Status</th>
-                        <td t-field="doc.state"/>
+                        <td><span t-field="doc.state"/></td>
                     </tr>
                     <tr t-if="doc.borrower_id">
                         <th>Borrower</th>
-                        <td t-field="doc.borrower_id"/>
+                        <td><span t-field="doc.borrower_id"/></td>
                     </tr>
                 </table>
             </div>
