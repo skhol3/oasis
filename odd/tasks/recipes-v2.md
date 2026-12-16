@@ -34,7 +34,7 @@ citations checked against the Odoo sources). Branch feat/v0.25.0, after the audi
   and controllers rewritten as the pilot. Commit: 4f5db75
 - [x] T2 ask: the user validates the level of T1 (in the T6 format) before the other three. Per-series Source: b2a9f2f
 - [x] T3 (S1, S3, S4) worker: wizards. Commit: 6d95593
-- [ ] T4 (S1, S3, S4) worker: crons. Commit:
+- [x] T4 (S1, S3, S4) worker: crons. Commit: 5d3e8b8
 - [ ] T5 (S1, S3, S4) worker: QWeb PDF reports. Commit:
 - [ ] T7 (S5): the twelve existing recipes in the hybrid format. Commit:
 - [ ] T8 (L6 answer): build `library` and run its tests on disposable 15.0 and 19.0 databases with oasis. Commit:
@@ -80,3 +80,8 @@ citations checked against the Odoo sources). Branch feat/v0.25.0, after the audi
   Python 1197 OK, node 300 pass; recipe_module builds library/wizard/ on 15.0 and 19.0. Spot-checked: default_get
   `fields_list` (15.0 models.py:1381) vs `fields` (19.0 orm/models.py:1271), Cancel hotkey z vs x
   (mailing_list_merge_views.xml:23), `group_ids` (19.0 ir_actions.py:329). Not run on a live Odoo (T8).
+- L11 (2026-12-16, evidence): T4 done in 5d3e8b8. The parent pasted the worker's final `library_book.py` (with
+  `_cron_mark_lost`) into model.md and compute-constraint.md. Full suite: Python 1197 OK, node 300 pass;
+  recipe_module builds library/data/ir_cron_data.xml on 15.0 and 19.0. Spot-checked `_commit_progress` (19.0
+  ir_cron.py:845). Follow-up found by the worker, not fixed: shared_copy_problems misses a label on a wrapped
+  paragraph, so a stale shared copy is caught only by recipe_module.
