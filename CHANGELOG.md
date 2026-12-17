@@ -11,6 +11,9 @@ names) may still change in a minor release; every such change is listed here und
 
 ### Fixed
 
+- `test-module --compact`: `failed=` counts only the test runner's `FAIL:`/`ERROR:` lines (test module, class error
+  holder and test result loggers) and documents the name it gives any other description; a new `tests=<n>` line, from
+  Odoo's summary, says how many tests ran. The six Python tools share one usage helper; their output is unchanged.
 - Recipes: entries with the same place in a rendered `Changed from` section name their block by its first
   words (an ordinal when the words match); `recipe_module.py` ignores `## ` lines inside fences; the hybrid recipe check
   requires `Source:` to be the last part of each rule.

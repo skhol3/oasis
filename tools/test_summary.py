@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""The skipped tests (v0.24.0 S8 F5) and the failing tests (v0.26.0 S5) of an Odoo test run, for test-module
---compact.
+"""The skipped tests (v0.24.0 S8 F5), the failing tests (v0.26.0 S5) and the number of tests (v0.27.0 S2) of an
+Odoo test run, for test-module --compact.
 
 Odoo ends a run whose tests were skipped as a passing one: exit 0 and `0 failed, 0 error(s) of <n> tests`, the
 skips only in its log, so a tour skipped because websocket-client is missing (recipes/odoo-testing/tours.md) looked
@@ -22,12 +22,24 @@ empty: the summary never changes the run's result.
 
 <n> counts the failing tests, each named once, space-separated, in the order of the log: Odoo logs each failure or
 error at ERROR as `FAIL: <description>` or `ERROR: <description>` (logError of odoo/tests/result.py, or
-odoo/tests/runner.py in older series), where the description is `Class.method`, `Subtest Class.method (<params>)` for a
-subtest (named as its test), or `setUpClass (<module>.Class)` for an error before the class's tests ran (named
-`Class.setUpClass`). Nothing is printed without such lines; a run that failed before any test (a module that does
-not load) has none. Like `skipped`, it never changes the run's result.
+odoo/tests/runner.py in older series), with the logger of the test's module (`logging.getLogger(test.__module__)`).
+Only these lines count (v0.27.0 S1): the logger is a test module's (`odoo.addons.<module>.tests...`, the description
+`Class.method`, or `Subtest Class.method (<params>)` for a subtest, named as its test), the error holder's for an
+error before the class's tests ran (`setUpClass (<module>.Class)`, named `Class.setUpClass`; odoo.tests.suite in the
+newer series, unittest.suite in the older ones), or the test result's (TEST_RESULT_LOGGERS). A description of
+another shape is named as written, its whitespace runs replaced by `_`, so failed_tests stays a space-separated list.
+Nothing is printed without such lines; a run that failed before any test (a module that does not load) has none.
+Like `skipped`, it never changes the run's result.
 
-Usage: test_summary.py skipped|failed <log>...
+`tests` prints how many tests ran (v0.27.0 S2):
+
+  tests=<n>
+
+from Odoo's summary `<f> failed, <e> error(s) of <n> tests when loading database ...`, logged by the test result's
+logger (odoo.tests.result in the newer series, odoo.tests.runner in the older ones) once per database; the last one
+when the log has several, nothing when it has none.
+
+Usage: test_summary.py skipped|failed|tests <log>...
 """
 import re
 import sys
@@ -45,6 +57,13 @@ FAILURE = re.compile(r'^(?:FAIL|ERROR): (.+)$')
 TEST = re.compile(r'^(?:Subtest )?([A-Za-z_][\w.]*\.[A-Za-z_]\w*)(?: .*)?$')
 # A class-level error (unittest's _ErrorHolder): `setUpClass (odoo.addons.<module>...Class)`.
 CLASS_ERROR = re.compile(r'^(\w+) \((?:[\w.]+\.)?(\w+)\)$')
+# The loggers of the test runner's failure lines: a test module's, the error holder's (odoo/tests/suite.py
+# _ErrorHolder in the newer series, unittest.suite's in the older ones) and the test result's.
+TEST_LOGGER = re.compile(r'^odoo\.addons\.\w+\.tests(?:\.\w+)*$')
+ERROR_HOLDER_LOGGERS = ('odoo.tests.suite', 'unittest.suite')
+TEST_RESULT_LOGGERS = ('odoo.tests.result', 'odoo.tests.runner')
+# Odoo's summary of a database's tests (the test result's __str__): `<f> failed, <e> error(s) of <n> tests`.
+SUMMARY = re.compile(r'^\d+ failed, \d+ error\(s\) of (\d+) tests\b')
 REASON_CHARS = 200
 
 
@@ -89,12 +108,29 @@ def skipped(paths: list[str]) -> tuple[int, str | None]:
     return count, reason
 
 
+def runner_logger(logger: str) -> bool:
+    """Whether the test runner writes its failure lines with this logger."""
+    return bool(TEST_LOGGER.match(logger)) or logger in ERROR_HOLDER_LOGGERS or logger in TEST_RESULT_LOGGERS
+
+
+def tests(paths: list[str]) -> str | None:
+    """The number of tests of Odoo's last summary line, or None without one."""
+    count = None
+    for line in lines(paths):
+        match = LOG_LINE.match(line.rstrip('\n'))
+        if match and match.group(2) in TEST_RESULT_LOGGERS:
+            summary = SUMMARY.match(match.group(3))
+            if summary:
+                count = summary.group(1)
+    return count
+
+
 def failed(paths: list[str]) -> list[str]:
     """The failing tests (Class.method), each once, in the order of the log."""
     names: list[str] = []
     for line in lines(paths):
         match = LOG_LINE.match(line.rstrip('\n'))
-        if not match or match.group(1) != 'ERROR':
+        if not match or match.group(1) != 'ERROR' or not runner_logger(match.group(2)):
             continue
         failure = FAILURE.match(match.group(3))
         if not failure:
@@ -114,9 +150,14 @@ def failed(paths: list[str]) -> list[str]:
 
 
 def main(arguments: list[str]) -> int:
-    if not arguments or arguments[0] not in ('skipped', 'failed'):
-        print('Usage: test_summary.py skipped|failed <log>...', file=sys.stderr)
+    if not arguments or arguments[0] not in ('skipped', 'failed', 'tests'):
+        print('Usage: test_summary.py skipped|failed|tests <log>...', file=sys.stderr)
         return 2
+    if arguments[0] == 'tests':
+        count = tests(arguments[1:])
+        if count is not None:
+            print(f'tests={count}')
+        return 0
     if arguments[0] == 'failed':
         names = failed(arguments[1:])
         if names:

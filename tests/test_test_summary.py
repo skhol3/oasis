@@ -2,7 +2,8 @@
 
 Odoo ends a run with skipped tests as a passing one (exit 0, `0 failed, 0 error(s) of <n> tests`): a tour skipped
 because websocket-client is missing looked like a pass. The compact output keeps its lines and adds, last, the line
-`skipped=<n> skip_reason=<reason>` when the run's logs have skipped tests (tools/test_summary.py).
+`skipped=<n> skip_reason=<reason>` when the run's logs have skipped tests (tools/test_summary.py). v0.26.0 S5 adds the
+failing tests (`failed=`), v0.27.0 S1 counts only the test runner's failure lines and S2 adds `tests=<n>`.
 
 Synthetic fixtures with the fake docker and python of test_lifecycle, through the oasis entry point."""
 import oasis_test_env  # noqa: F401  first: XDG_CONFIG_HOME is scratch (tests/oasis_test_env.py)
@@ -48,10 +49,12 @@ UNLOGGED = (
     "Traceback text that says skipped TestOrder.test_other is not a log line\n")
 PASSED = (f"{STAMP} INFO cc_test_shared odoo.tests.result: 0 failed, 0 error(s) of 3 tests when loading database "
           "'cc_test_shared'\n")
-# v0.26.0 S5: the failing tests of a run. Both series log each one at ERROR, with the test module's logger, as
-# `<FAIL|ERROR>: <description>` and the traceback on the next lines (logError of odoo/tests/result.py in 19.0,
-# odoo/tests/runner.py in 15.0): the description is `Class.method`, `Subtest Class.method (<params>)` for a
-# subtest, and `setUpClass (<module>.Class)` for an error before the class's tests ran.
+# v0.26.0 S5: the failing tests of a run. Both series log each one at ERROR as `<FAIL|ERROR>: <description>` and the
+# traceback on the next lines (logError of odoo/tests/result.py in 19.0, odoo/tests/runner.py in 15.0), with the
+# logger of the test's module (`logging.getLogger(test.__module__)`): the test module's for `Class.method` and
+# `Subtest Class.method (<params>)` (a subtest is logged as its test), the error holder's for
+# `setUpClass (<module>.Class)`, an error before the class's tests ran (odoo.tests.suite in 19.0, whose suite.py has
+# its own _ErrorHolder; unittest.suite in 15.0, common.py OdooSuite). v0.27.0 S1: only these loggers count.
 FAILED = (
     f"{STAMP} INFO cc_test_shared odoo.addons.coffee.tests.test_order: Starting TestOrder.test_total ...\n"
     f"{STAMP} INFO cc_test_shared odoo.addons.coffee.tests.test_order: " + '=' * 70 + "\n"
@@ -65,13 +68,30 @@ FAILED = (
     "FAIL: Subtest TestOrder.test_lines (line=1)\n"
     f"{STAMP} ERROR cc_test_shared odoo.addons.coffee.tests.test_order: "
     "FAIL: Subtest TestOrder.test_lines (line=2)\n"
-    f"{STAMP} ERROR cc_test_shared odoo.addons.coffee.tests.test_ui: "
+    f"{STAMP} ERROR cc_test_shared odoo.tests.suite: "
     "ERROR: setUpClass (odoo.addons.coffee.tests.test_ui.TestCoffeeUi)\n"
-    f"{STAMP} ERROR cc_test_shared odoo.modules.loading: Module coffee: 4 failures\n"
+    f"{STAMP} ERROR cc_test_shared odoo.modules.loading: Module coffee: 3 failures, 2 errors of 5 tests\n"
     f"{STAMP} ERROR cc_test_shared odoo.tests.result: 3 failed, 2 error(s) of 5 tests when loading database "
     "'cc_test_shared'\n")
 FAILED_LINE = ('failed=4 failed_tests=TestOrder.test_total TestOrder.test_tax TestOrder.test_lines '
                'TestCoffeeUi.setUpClass\n')
+# 15.0: the same lines, the class error with unittest.suite's logger and the summary with odoo.tests.runner's.
+FAILED15 = (
+    f"{STAMP} ERROR cc_test_shared odoo.addons.coffee.tests.test_order: FAIL: TestOrder.test_total\n"
+    f"{STAMP} ERROR cc_test_shared unittest.suite: "
+    "ERROR: setUpClass (odoo.addons.coffee.tests.test_ui.TestCoffeeUi)\n"
+    f"{STAMP} ERROR cc_test_shared odoo.tests.runner: 1 failed, 1 error(s) of 2 tests when loading database "
+    "'cc_test_shared'\n")
+# v0.27.0 S1: ERROR lines that start like a failure but are not the test runner's (another logger).
+OTHER_LOGGERS = (
+    f"{STAMP} ERROR cc_test_shared odoo.sql_db: ERROR: bad query\n"
+    f"{STAMP} ERROR cc_test_shared odoo.addons.coffee.models.order: FAIL: TestOrder.test_model\n"
+    f"{STAMP} ERROR cc_test_shared odoo.addons.coffee.testsuite: FAIL: TestOrder.test_prefix\n"
+    f"{STAMP} ERROR cc_test_shared odoo.tests.common: ERROR: TestOrder.test_common\n"
+    f"{STAMP} INFO cc_test_shared odoo.tests.stats: 9 failed, 0 error(s) of 9 tests\n"
+    f"{STAMP} ERROR cc_test_shared odoo.modules.loading: 8 failed, 0 error(s) of 8 tests\n")
+# v0.27.0 S2: the number of tests that ran, from Odoo's summary line (`<f> failed, <e> error(s) of <n> tests`).
+TESTS3, TESTS5 = 'tests=3\n', 'tests=5\n'
 
 
 class CompactSkippedTests(unittest.TestCase):
@@ -103,13 +123,13 @@ class CompactSkippedTests(unittest.TestCase):
                 result, out, err, _rest = self.run_tests(stderr, stdout, code)
                 self.assertEqual((result.returncode, result.stdout, result.stderr), (code, (
                     f'phase=tests database=cc_test_shared exit={code}\nstdout_log={out}\nstderr_log={err}\n'
-                    'skipped=2 skip_reason=websocket-client module is not installed\n'), ''))
+                    + TESTS3 + 'skipped=2 skip_reason=websocket-client module is not installed\n'), ''))
 
     def test_odoo15_gives_the_warning_its_test_logged(self):
         result, out, err, _rest = self.run_tests(ODOO15)
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, (
             f'phase=tests database=cc_test_shared exit=0\nstdout_log={out}\nstderr_log={err}\n'
-            'skipped=1 skip_reason=websocket-client module is not installed\n'), ''))
+            'tests=1\nskipped=1 skip_reason=websocket-client module is not installed\n'), ''))
 
     def test_a_skip_without_a_logged_reason_says_so(self):
         result, out, err, _rest = self.run_tests(UNLOGGED)
@@ -118,10 +138,18 @@ class CompactSkippedTests(unittest.TestCase):
             'skipped=1 skip_reason=not logged\n'), ''))
 
     def test_a_run_without_skipped_tests_keeps_its_lines(self):
-        # PRESERVE: the compact output of a run without skips is the one before v0.24.0.
+        # PRESERVE: the compact output of a run without skips is the one before v0.24.0, with its number of tests
+        # (v0.27.0 S2).
         result, out, err, rest = self.run_tests(PASSED)
         self.assertEqual((result.returncode, result.stdout, result.stderr, rest), (
-            0, f'phase=tests database=cc_test_shared exit=0\nstdout_log={out}\nstderr_log={err}\n', '', ''))
+            0, f'phase=tests database=cc_test_shared exit=0\nstdout_log={out}\nstderr_log={err}\n' + TESTS3, '', TESTS3))
+
+    def test_a_log_without_odoos_summary_has_no_tests_line(self):
+        # v0.27.0 S2: `tests=<n>` only when the log has Odoo's summary line.
+        result, out, err, rest = self.run_tests(UNLOGGED)
+        self.assertEqual((result.returncode, result.stdout, result.stderr, rest), (0, (
+            f'phase=tests database=cc_test_shared exit=0\nstdout_log={out}\nstderr_log={err}\n'
+            'skipped=1 skip_reason=not logged\n'), '', 'skipped=1 skip_reason=not logged\n'))
 
 
 class CompactFailedTests(unittest.TestCase):
@@ -138,13 +166,27 @@ class CompactFailedTests(unittest.TestCase):
                 result, out, err, _rest = self.run_tests(stderr, stdout, 1)
                 self.assertEqual((result.returncode, result.stdout, result.stderr), (1, (
                     f'phase=tests database=cc_test_shared exit=1\nstdout_log={out}\nstderr_log={err}\n'
-                    + FAILED_LINE), ''))
+                    + TESTS5 + FAILED_LINE), ''))
+
+    def test_only_the_test_runners_failure_lines_count(self):
+        # v0.27.0 S1: an ERROR line of another logger that starts with FAIL:/ERROR: is not a failing test.
+        result, out, err, _rest = self.run_tests(OTHER_LOGGERS + FAILED, code=1)
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (1, (
+            f'phase=tests database=cc_test_shared exit=1\nstdout_log={out}\nstderr_log={err}\n'
+            + TESTS5 + FAILED_LINE), ''))
+
+    def test_odoo15_failures_and_summary_count(self):
+        result, out, err, _rest = self.run_tests(FAILED15, code=1)
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (1, (
+            f'phase=tests database=cc_test_shared exit=1\nstdout_log={out}\nstderr_log={err}\n'
+            'tests=2\nfailed=2 failed_tests=TestOrder.test_total TestCoffeeUi.setUpClass\n'), ''))
 
     def test_the_skipped_line_stays_last_after_the_failing_tests(self):
+        # Two summary lines (FAILED's `of 5 tests`, then ODOO19's `of 3 tests`): the last one gives tests=.
         result, out, err, _rest = self.run_tests(FAILED + ODOO19, code=1)
         self.assertEqual((result.returncode, result.stdout, result.stderr), (1, (
             f'phase=tests database=cc_test_shared exit=1\nstdout_log={out}\nstderr_log={err}\n'
-            + FAILED_LINE + 'skipped=2 skip_reason=websocket-client module is not installed\n'), ''))
+            + TESTS3 + FAILED_LINE + 'skipped=2 skip_reason=websocket-client module is not installed\n'), ''))
 
     def test_a_failure_without_a_failing_test_adds_no_line(self):
         # PRESERVE: a run that fails before any test (a module that does not load) keeps its lines.
@@ -184,11 +226,50 @@ class SummaryHelperTests(unittest.TestCase):
                                  capture_output=True, text=True)
             self.assertEqual((run.returncode, run.stdout, run.stderr), (0, '', ''))
 
+    def test_other_loggers_failure_lines_name_no_test(self):
+        # v0.27.0 S1: only the test runner's lines count, in the helper too.
+        import tempfile
+        with tempfile.TemporaryDirectory() as scratch:
+            log = Path(scratch) / 'stderr.log'
+            log.write_text(OTHER_LOGGERS)
+            for summary in ('failed', 'tests'):
+                with self.subTest(summary=summary):
+                    run = subprocess.run([sys.executable, '-I', '-B', str(TOOLS / 'test_summary.py'), summary,
+                                          str(log)], capture_output=True, text=True)
+                    self.assertEqual((run.returncode, run.stdout, run.stderr), (0, '', ''))
+
+    def test_a_description_of_another_shape_is_named_as_written(self):
+        # v0.27.0 S1: a description that is not Class.method, a subtest or a class error keeps its words, joined by
+        # `_` so that failed_tests stays a space-separated list.
+        import tempfile
+        with tempfile.TemporaryDirectory() as scratch:
+            log = Path(scratch) / 'stderr.log'
+            log.write_text(f"{STAMP} ERROR db odoo.addons.coffee.tests.test_doc: ERROR: check  the totals\n")
+            run = subprocess.run([sys.executable, '-I', '-B', str(TOOLS / 'test_summary.py'), 'failed', str(log)],
+                                 capture_output=True, text=True)
+            self.assertEqual((run.returncode, run.stdout, run.stderr),
+                             (0, 'failed=1 failed_tests=check_the_totals\n', ''))
+
+    def test_the_tests_summary_reads_the_logs_and_never_fails(self):
+        # v0.27.0 S2: tests=<n> from the summary line of 19.0 (odoo.tests.result) or 15.0 (odoo.tests.runner).
+        import tempfile
+        with tempfile.TemporaryDirectory() as scratch:
+            log = Path(scratch) / 'stderr.log'
+            for text, expected in ((FAILED, TESTS5), (FAILED15, 'tests=2\n'), (PASSED, TESTS3), (UNLOGGED, ''),
+                                   (f"{STAMP} WARNING db odoo.tests.runner: 0 failed, 0 error(s) of 0 tests when "
+                                    "loading database 'db'\n", 'tests=0\n')):
+                with self.subTest(expected=expected):
+                    log.write_text(text)
+                    run = subprocess.run([sys.executable, '-I', '-B', str(TOOLS / 'test_summary.py'), 'tests',
+                                          str(Path(scratch) / 'missing.log'), str(log)],
+                                         capture_output=True, text=True)
+                    self.assertEqual((run.returncode, run.stdout, run.stderr), (0, expected, ''))
+
     def test_an_unknown_summary_is_a_usage_error(self):
         run = subprocess.run([sys.executable, '-I', '-B', str(TOOLS / 'test_summary.py'), 'other'],
                              capture_output=True, text=True)
         self.assertEqual((run.returncode, run.stdout, run.stderr),
-                         (2, '', 'Usage: test_summary.py skipped|failed <log>...\n'))
+                         (2, '', 'Usage: test_summary.py skipped|failed|tests <log>...\n'))
 
 
 if __name__ == '__main__':

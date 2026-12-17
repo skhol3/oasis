@@ -71,12 +71,6 @@ _spec.loader.exec_module(siblings := importlib.util.module_from_spec(_spec))
 sibling = siblings.loader('oasis_module_info_')
 
 
-def usage(line=None):
-    """The usage line (v0.26.0 S5): the entry point that ran the tool (tools/config.py usage_name), then the command
-    and its arguments."""
-    return f'Usage: {siblings.load("config", "oasis_config").usage_name()} {line or USAGE}'
-
-
 def parse_arguments(arguments):
     """(module, section or None), or None for a usage error."""
     if not arguments or arguments[0].startswith('-'):
@@ -510,11 +504,11 @@ def header(module):
 
 def main(arguments):
     if arguments in (['--help'], ['-h']):
-        print(usage() + HELP, end='')
+        print(siblings.load('config', 'oasis_config').usage(USAGE) + HELP, end='')
         return 0
     parsed = parse_arguments(arguments)
     if parsed is None:
-        return fail(usage())
+        return fail(siblings.load('config', 'oasis_config').usage(USAGE))
     name, section = parsed
     model_info, xml_info = sibling('model_info'), sibling('xml_info')
     if not model_info.MODULE.fullmatch(name):
