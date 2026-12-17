@@ -47,6 +47,9 @@ It follows `crm`'s `crm_rainbowman` tour (`addons/crm/static/tests/tours/crm_rai
    series' `requirements.txt` lists it, so `oasis doctor --environment` does not report it missing, and oasis
    installs nothing: install it into the environment yourself, for example
    `uv pip install --python <environment>/bin/python websocket-client`; check the log for `skipped TestLibraryUi`.
+7. A tour of an add-on module that depends on `library` (`library_member`): the same files in the add-on's own
+   directory, with its own `web.assets_tests` glob, and the list, form and action of a model that has no views
+   yet; see the end of the Example.
 
 ## Example
 
@@ -302,8 +305,9 @@ class TestLibraryUi(HttpCase):
   its tour (`addons/web/static/src/webclient/actions/action_service.js:256-267`).
 
 - A step without `run` performs a default action, a click or typing in an input, except on the last step
-  (`addons/web_tour/static/src/js/tour_manager.js:516-525`): write `run` on every action step and only the
-  last step without it.
+  (`addons/web_tour/static/src/js/tour_manager.js:516-525`): write `run` on every action step, give a step that
+  only checks in the middle of the tour `run: function () {}`, which does nothing
+  (`addons/crm/static/tests/tours/crm_rainbowman.js:34`), and leave `run` out only on the last step.
 
 - Typing is `run: "text Dune"` (`addons/web_tour/static/src/js/running_tour_action_helper.js:28-29`), which
   replaces the value of the input (`:85-96`).
@@ -348,12 +352,187 @@ class TestLibraryUi(HttpCase):
 - JavaScript unit tests are QUnit, bundled in `web.qunit_suite_tests` (`addons/web/__manifest__.py:498`); a tour
   is not one.
 
+A tour in an add-on module, a `library_member` that depends on `library`, lives in the add-on's directory and
+names the add-on's ids. The add-on here opens the loans of `library` (the `library.loan` of `compute-constraint.md`
+of `odoo-backend`), a model `library` gives no views:
+
+- A model without views still opens in Odoo's default views, a list of its `_rec_name` alone and a form of every
+  field (15.0 `odoo/models.py:1512-1551`, used at `:1693-1695`; 19.0
+  `odoo/addons/base/models/ir_ui_view.py:2788-2849`, used at `:3053-3056`), but no action or menu opens it. The
+  add-on brings its own list and form with the fields the tour uses, and a window action with its menu; the tour
+  starts at that action.
+- The tour file goes under `library_member/static/tests/tours/`, and the add-on's manifest lists the glob
+  `library_member/static/tests/tours/**/*` in `web.assets_tests`: the first part of an asset path is the
+  installed module whose files it reads (15.0 `odoo/addons/base/models/ir_asset.py:316-324`; 19.0
+  `odoo/addons/base/models/ir_asset.py:340-349`), so the glob of `library`'s manifest never reaches them.
+- The start URL names the action with the add-on's prefix, `/web#action=library_member.library_loan_action`:
+  without it the XML id is not found and no action loads (`addons/web/controllers/main.py:1584-1592`), so the
+  tour waits for a list that never opens.
+
+- The tour name carries the add-on's name, `library_member_loan_tour`: a second tour of an existing name is
+  ignored with "Tour ... is already defined" (`addons/web_tour/static/src/js/tour_manager.js:78-81`).
+
+- The test creates the book and the borrower the tour picks; the tour checks in the middle that the add-on's form
+  opened, then types each many2one and clicks its suggestion.
+
+`library_member/__manifest__.py` (and an `__init__.py`, empty without models):
+
+```python
+{
+    'name': 'Library Members',
+    'version': '15.0.1.0.0',
+    'summary': 'Loans of the library',
+    'category': 'Services',
+    'author': 'Your Company',
+    'license': 'LGPL-3',
+    'depends': ['library'],
+    'data': [
+        'views/library_loan_views.xml',
+        'views/library_member_menus.xml',
+    ],
+    'assets': {
+        'web.assets_tests': [
+            'library_member/static/tests/tours/**/*',
+        ],
+    },
+    'installable': True,
+}
+```
+
+`library_member/views/library_loan_views.xml`, the views `library.loan` did not have:
+
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="library_loan_view_form" model="ir.ui.view">
+        <field name="name">library.loan.form</field>
+        <field name="model">library.loan</field>
+        <field name="arch" type="xml">
+            <form string="Loan">
+                <sheet>
+                    <group>
+                        <field name="book_id"/>
+                        <field name="borrower_id"/>
+                        <field name="date"/>
+                        <field name="duration"/>
+                        <field name="date_due"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="library_loan_view_list" model="ir.ui.view">
+        <field name="name">library.loan.list</field>
+        <field name="model">library.loan</field>
+        <field name="arch" type="xml">
+            <tree string="Loans">
+                <field name="book_id"/>
+                <field name="borrower_id"/>
+                <field name="date"/>
+                <field name="date_due"/>
+            </tree>
+        </field>
+    </record>
+</odoo>
+```
+
+`library_member/views/library_member_menus.xml`, the action (its `view_mode` left to the series' default, list
+then form) and its menu under the Library app, with the prefix on the ids of `library`:
+
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="library_loan_action" model="ir.actions.act_window">
+        <field name="name">Loans</field>
+        <field name="res_model">library.loan</field>
+    </record>
+    <menuitem id="library_loan_menu" action="library_loan_action" parent="library.library_menu_root"
+              groups="library.group_library_user" sequence="20"/>
+</odoo>
+```
+
+`library_member/static/tests/tours/library_member_loan_tour.js`:
+
+```javascript
+/** @odoo-module **/
+
+import tour from 'web_tour.tour';
+
+tour.register('library_member_loan_tour', {
+    test: true,
+}, [
+    {
+        content: "create a loan from the list",
+        trigger: ".o_list_button_add",
+        run: "click",
+    },
+    {
+        content: "check that the loan form opened",
+        trigger: ".o_form_editable .o_field_widget[name=book_id]",
+        run: function () {},
+    },
+    {
+        content: "type the book",
+        trigger: ".o_field_widget[name=book_id] input, input[name=book_id]",
+        run: "text Dune",
+    },
+    {
+        content: "pick the book",
+        trigger: ".ui-menu-item a:contains('Dune')",
+        run: "click",
+    },
+    {
+        content: "type the borrower",
+        trigger: ".o_field_widget[name=borrower_id] input, input[name=borrower_id]",
+        run: "text Paul Atreides",
+    },
+    {
+        content: "pick the borrower",
+        trigger: ".ui-menu-item a:contains('Paul Atreides')",
+        run: "click",
+    },
+    {
+        content: "save it",
+        trigger: ".o_form_button_save",
+        run: "click",
+    },
+    {
+        content: "the loan is saved",
+        trigger: ".o_form_readonly",
+    },
+]);
+```
+
+The form view carries `o_form_editable` while it is in edit mode
+(`addons/web/static/src/legacy/js/views/form/form_renderer.js:1189`).
+
+`library_member/tests/__init__.py` holds `from . import test_ui`, and `library_member/tests/test_ui.py`:
+
+```python
+from odoo.tests import HttpCase, tagged
+
+
+@tagged('post_install', '-at_install')
+class TestLibraryMemberUi(HttpCase):
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.book = cls.env['library.book'].create({'name': 'Dune'})
+        cls.borrower = cls.env['res.partner'].create({'name': 'Paul Atreides'})
+
+    def test_create_loan_tour(self):
+        self.start_tour('/web#action=library_member.library_loan_action', 'library_member_loan_tour', login='admin')
+        loan = self.env['library.loan'].search([('book_id', '=', self.book.id)])
+        self.assertEqual(loan.borrower_id, self.borrower)
+```
+
 ## Conventions
 
 - Write `run` on every step that acts; give each step a `content` that says what it does.
 - Give a tour user a login of 8 characters or more: `start_tour` logs in with the login as the password, and
-  `new_test_user` pads a shorter one with `x` (15.0 `odoo/tests/common.py:141-143`, `:1723`; 19.0
-  `odoo/tests/common.py:225-227`, `:2541`).
+  `new_test_user` pads a shorter one with `x` (`odoo/tests/common.py:141-143`, `:1723`).
 
 ## Mistakes
 
@@ -531,6 +710,8 @@ Source: `odoo/tests/common.py:1723`, `odoo/addons/base/models/ir_model.py:1786`.
   between runs; run once without it at the end. The kept database stays afterwards (`prune-test-databases` drops
   only disposable `_r<hex>` ones): `oasis --project <root> drop-database <name>` moves it to the trash, and it
   runs only with `--confirm <name>`.
+- `oasis --project <root> test-module --compact library_member`: the add-on's tour, with `library` installed as
+  its dependency; the same `skipped` check applies (`skipped TestLibraryMemberUi`).
 - `oasis --project <root> view-info library.book` and
   `oasis --project <root> xmlid-info library.library_book_action`: the fields and the action the tour depends
   on.
