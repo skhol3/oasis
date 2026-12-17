@@ -18,7 +18,8 @@ filter on).
 
 An access row ([access.md](access.md)) allows an operation on a whole model; a record rule narrows it to the
 records its domain matches. Use one when a group may see or change only some records (its own, its team's,
-its companies'), and a global rule for company isolation.
+its companies'), and a global rule for company isolation. "The records the user created" are the ones whose
+`create_uid` is the user (the rule on it below).
 
 How rules combine (15.0 `odoo/addons/base/models/ir_rule.py:148-170`; 19.0
 `odoo/addons/base/models/ir_rule.py:141-174`):
@@ -176,6 +177,12 @@ companies, as the multi-company rules of `addons/maintenance/security/maintenanc
 `addons/fleet/security/fleet_security.xml:86`; 19.0 `addons/fleet/security/fleet_security.xml:46`); it is
 harmless here because `company_id` is required.
 
+The manager rule leaves its four `perm_` flags at their default, true, so it covers every operation the user
+rule filters (write, create and delete): the group rules are OR-ed per operation among the rules whose flag for
+it is true, so a manager rule without one of those flags leaves managers under the user rule for that operation
+(15.0 `odoo/addons/base/models/ir_rule.py:131-136`, `:164-170`; 19.0 `odoo/addons/base/models/ir_rule.py:123-130`,
+`:165-173`).
+
 `library/tests/__init__.py`, the file of the `model-tests` recipe (building only this piece, keep the
 `test_library_rules` import):
 
@@ -276,9 +283,11 @@ on widening below).
 ## Conventions
 
 - Put the rules in `<data noupdate="1">`, after the groups they name, as core modules do.
+
 - Name a rule after its model, who it applies to and what it lets them do (`Books: managers change all books`):
-  the access error a user in debug mode gets lists the failing rules by that name (15.0
-  `odoo/addons/base/models/ir_rule.py:245-266`; 19.0 `odoo/addons/base/models/ir_rule.py:253-259`).
+  the access error a user in debug mode gets lists the failing rules by that name
+  (`odoo/addons/base/models/ir_rule.py:253-259`).
+
 - Write `[(1, '=', 1)]` for a rule that matches everything, as the manager rule of the example does.
 
 ## Mistakes
@@ -350,7 +359,8 @@ Rule: when the user group has a restricting rule and the manager group implies i
 rule for the same operations with `[(1, '=', 1)]`.
 
 Why: the manager implies the user group, so the user rule applies to managers too; without a manager rule to
-OR it with, managers are restricted to their own books.
+OR it with, managers are restricted to their own books, and a manager rule that leaves out one of the user
+rule's operations (`perm_write` false) restricts them on that one.
 
 Exceptions: a manager that should be restricted like the user.
 
@@ -382,7 +392,46 @@ Exceptions: a manager that should be restricted like the user.
 </odoo>
 ```
 
-Source: `odoo/addons/base/models/ir_rule.py:158`, `:165-173`.
+Source: `odoo/addons/base/models/ir_rule.py:123-130`, `:158`, `:165-173`.
+
+### Filter the records a user created on `create_uid`
+
+Rule: a rule on "the records the user created" compares `create_uid` with `user.id`, never a field of its own
+whose default is the current user.
+
+Why: the ORM sets `create_uid` to the creating user and drops any value a create or write gives it, while a
+field with a default can be set to another user in the create values or changed later. It is set before the
+rule's create check runs, so with `perm_create` true the rule always matches the user's new record and never
+refuses a create: forbid creating in the access row.
+
+Exceptions: a model with `_log_access = False` has no `create_uid`; an owner that can be handed over, as the
+librarian `user_id` of the example, is a field of its own.
+
+```xml
+<odoo>
+    <record id="library_book_rule_created" model="ir.rule">
+        <field name="name">Books: users change the books they created</field>
+        <field name="model_id" ref="model_library_book"/>
+        <field name="groups" eval="[Command.link(ref('group_library_user'))]"/>
+        <field name="domain_force">[('creator_id', '=', user.id)]</field>
+        <field name="perm_read" eval="False"/>
+    </record>
+</odoo>
+```
+
+```xml
+<odoo>
+    <record id="library_book_rule_created" model="ir.rule">
+        <field name="name">Books: users change the books they created</field>
+        <field name="model_id" ref="model_library_book"/>
+        <field name="groups" eval="[Command.link(ref('group_library_user'))]"/>
+        <field name="domain_force">[('create_uid', '=', user.id)]</field>
+        <field name="perm_read" eval="False"/>
+    </record>
+</odoo>
+```
+
+Source: `odoo/orm/models.py:4392-4399`, `:4786-4790`, `:4808`, `:4957`, `addons/base_import/security/base_import_security.xml:6`.
 
 ### Narrow a group's access in its existing rule, not with another group rule
 
@@ -619,9 +668,11 @@ Source: `odoo/tests/common.py:1080`, `odoo/addons/base/models/ir_rule.py:120-121
 - Example, "`sudo()` keeps the user but...": adds `assert isinstance(flag, bool)`; drops `with_user`, `"deprecated use of sudo(user), use with_user(user) instead"`
 - Example, "A `Many2one` with `check_company=True` gets...": reworded; its `path:line` sources change
 - Example, "A controller that returns records...": adds `type='jsonrpc'`; drops `'http'`, `'json'`
+- Conventions: only its `path:line` sources change
 - Rule "Remove an operation from the access row, not with `perm_read="False"`": only its `path:line` sources change
 - Rule "Isolate companies in one global rule and put ownership in group rules": only its `path:line` sources change
 - Rule "Give the manager a rule that matches everything": only its `path:line` sources change
+- Rule "Filter the records a user created on `create_uid`": only its `path:line` sources change
 - Rule "Narrow a group's access in its existing rule, not with another group rule": only its `path:line` sources change
 - Rule "Prove a changed `noupdate` rule on a fresh install": only its `path:line` sources change
 - Rule "Filter companies on `company_ids`": only its `path:line` sources change

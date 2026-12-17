@@ -180,8 +180,7 @@ The route type itself is a rule of [module.md](module.md) ("Write the route type
 - Give `methods=['GET']` to a route that only reads.
 - Take a record id as `<int:book_id>`, browse it with `exists()` and raise `request.not_found()` when it is empty.
 - An override keeps the parent's `type`; a route of another type is a new method with its own URL.
-- Name a download with `content_disposition(filename)` from `odoo.http` (15.0 `odoo/http.py:1738`; 19.0
-  `odoo/http.py:352`).
+- Name a download with `content_disposition(filename)` from `odoo.http` (`odoo/http.py:1738`).
 
 ## Mistakes
 

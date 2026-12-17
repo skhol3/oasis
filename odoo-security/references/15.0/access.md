@@ -172,7 +172,8 @@ those points rely on the source.
 - Name a row `access_<model with dots as underscores>_<group>` and its `name` `<model>.<group>`, the id the
   loader's warning suggests (`access_<model>`) followed by the group.
 - Name the access file `security/ir.model.access.csv`: a CSV data file loads into the model its file name spells
-  (15.0 `odoo/tools/convert.py:763-764`; 19.0 `odoo/tools/convert.py:721-722`).
+  (`odoo/tools/convert.py:763-764`).
+
 - Link groups with `Command.link(ref('<group>'))`, not the numeric `(4, ref('<group>'))`.
 
 ## Mistakes

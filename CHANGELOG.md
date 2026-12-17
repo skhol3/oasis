@@ -9,6 +9,13 @@ names) may still change in a minor release; every such change is listed here und
 
 ## [Unreleased]
 
+### Changed
+
+- Recipes, from the gaps the 0.26.0 evals named: record-rules names `create_uid` for the records a user created and
+  says the manager rule must cover the user rule's operations; module shows a minimal add-on that depends on `library`
+  and a rule to prefix other modules' XML ids; owl-component covers singular and plural as two `_t` terms and an add-on
+  that switches an existing field to its own widget; Conventions bullets cite only the rendered series.
+
 ### Fixed
 
 - `test-module --compact`: `failed=` counts only the test runner's `FAIL:`/`ERROR:` lines (test module, class error
