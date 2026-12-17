@@ -342,12 +342,22 @@ The official 19.0 testing page still shows the older form, `import tour from 'we
 the 19.0 source registers with `registry.category("web_tour.tours").add(...)`, and this recipe follows the
 source.
 
+## Conventions
+
+- Write `run` on every step that acts; give each step a `content` that says what it does.
+- Give a tour user a login of 8 characters or more: `start_tour` logs in with the login as the password, and
+  `new_test_user` pads a shorter one with `x` (15.0 `odoo/tests/common.py:141-143`, `:1723`; 19.0
+  `odoo/tests/common.py:225-227`, `:2541`).
+
 ## Mistakes
 
 ### Put the tour in `static/tests/tours` and `web.assets_tests`
 
-Why: a tour in `static/src` or in `web.assets_backend` is loaded for every user of the web client, not only for
-the test browser.
+Rule: the tour file lives under `static/tests/tours` and is listed in the `web.assets_tests` bundle, never under
+`static/src` or in `web.assets_backend`.
+
+Why: a tour in `static/src` or in `web.assets_backend` is loaded for every user of the web client, while
+`web.assets_tests` is loaded only for the test browser or with `debug=tests`.
 
 Exceptions: none.
 
@@ -359,7 +369,11 @@ Exceptions: none.
 {'assets': {'web.assets_tests': ['library/static/tests/tours/**/*']}}
 ```
 
+Source: `addons/web/views/webclient_templates.xml:5-6`, `addons/crm/__manifest__.py:83`.
+
 ### Start the tour by the name it is registered with
+
+Rule: the name passed to `start_tour` is the exact name the tour is registered with.
 
 Why: `start_tour` waits for a tour of that name to be ready, so a different name fails the test after the
 timeout without running a step.
@@ -374,10 +388,14 @@ self.start_tour(self.url, 'library_tour', login='admin')
 self.start_tour(self.url, 'library_book_tour', login='admin')
 ```
 
+Source: `odoo/tests/common.py:2602`, `addons/web_tour/static/src/js/tour_service.js:286`.
+
 ### Tag an `HttpCase` `post_install`
 
+Rule: an `HttpCase` class is tagged `@tagged('post_install', '-at_install')`, never `at_install`.
+
 Why: at install time the registry is not fully loaded, and the browser run warns "HttpCase test should be in
-post_install only" (`odoo/tests/common.py:2507-2508`).
+post_install only".
 
 Exceptions: none.
 
@@ -393,7 +411,12 @@ class TestLibraryUi(HttpCase):
     pass
 ```
 
+Source: `odoo/tests/common.py:2507-2508`.
+
 ### Register the tour in the form of the checkout's series
+
+Rule: a tour is added to `registry.category("web_tour.tours")` with `steps` as a function that returns the
+steps, never registered with `tour.register` from `web_tour.tour`.
 
 Why: `web_tour.tour` and `tour.register` no longer exist, and the service calls `steps()`, so a tour written
 for 15.0 either fails to load or has an array where a function is expected.
@@ -416,7 +439,12 @@ registry.category("web_tour.tours").add("library_book_tour", {
 });
 ```
 
+Source: `addons/web_tour/static/src/js/tour_service.js:53`, `:58`, `:95`.
+
 ### Write the field steps the way the series renders and types them
+
+Rule: a field step triggers on `.o_field_widget[name=<field>] :is(input, textarea)` and types with
+`run: "edit <value>"`, never with `text`.
 
 Why: the 19.0 input sits inside `.o_field_widget`, which carries the `name`, the inner element depends on the
 widget (`<textarea>` for `widget="text"`), and `text` is not an action, so a step written for 15.0 or for one
@@ -432,7 +460,12 @@ const step = { trigger: "input[name=name]", run: "text Dune" };
 const step = { trigger: ".o_field_widget[name=name] :is(input, textarea)", run: "edit Dune" };
 ```
 
+Source: `addons/web/static/src/views/fields/field.js:375`, `addons/web/static/src/views/fields/text/text_field.xml:10`, `addons/web_tour/static/src/js/tour_automatic/tour_helpers_hoot.js:130-133`, `addons/web_tour/static/src/js/tour_automatic/tour_step_automatic.js:112-116`.
+
 ### End on a check of the saved form, then assert in Python
+
+Rule: a tour that saves ends on a step that only waits for `.o_form_saved`, and the test asserts the record in
+Python after `start_tour`.
 
 Why: a tour that ends on the save click can finish before the server saved, so the Python assertion races the
 browser; a last step on `.o_form_saved` waits for the save.
@@ -452,7 +485,12 @@ const steps = [
 ];
 ```
 
+Source: `addons/web/static/src/views/form/form_compiler.js:227`.
+
 ### Log in as a user with the groups the flow needs
+
+Rule: `start_tour` logs in as a user whose groups allow every step of the flow, a `new_test_user` with those
+groups, never one the access rows forbid.
 
 Why: a user without the library groups cannot create books, so the tour stops at the first step the access
 rows forbid.
@@ -467,6 +505,8 @@ self.start_tour(self.url, 'library_book_tour', login='reader')
 user = new_test_user(self.env, login='librarian', groups='library.group_library_manager')
 self.start_tour(self.url, 'library_book_tour', login=user.login)
 ```
+
+Source: `odoo/tests/common.py:2541`, `odoo/addons/base/models/ir_model.py:2178`.
 
 ## Verify
 
@@ -510,7 +550,10 @@ self.start_tour(self.url, 'library_book_tour', login=user.login)
 - Example: reworded; its `path:line` sources change
 - Example: adds `web.assets_unit_tests`; drops `web.qunit_suite_tests`
 - Example: new; adds `import tour from 'web_tour.tour'; tour.register(...)`, `registry.category("web_tour.tours").add(...)`
+- Rule "Put the tour in `static/tests/tours` and `web.assets_tests`": only its `path:line` sources change
+- Rule "Start the tour by the name it is registered with": only its `path:line` sources change
 - Rule "Tag an `HttpCase` `post_install`": only its `path:line` sources change
 - Rule "Register the tour in the form of the checkout's series": good form adds `import { registry } from "@web/core/registry";`, `"web_tour.tours"`, `"library_book_tour"`, `registry.category`; drops `import tour from 'web_tour.tour';`, `'library_book_tour'`, `tour.register`
-- Rule "Write the field steps the way the series renders and types them": explanation adds `.o_field_widget`, `name`, `<textarea>`, `widget="text"`, `text`, `run`; drops `.o_field_widget[name=...]`, `edit`
+- Rule "Write the field steps the way the series renders and types them": explanation adds `.o_field_widget[name=<field>] :is(input, textarea)`, `run: "edit <value>"`, `text`, `.o_field_widget`, `name`, `<textarea>`, `widget="text"`, `run`; drops `.o_field_widget[name=<field>] input, input[name=<field>]`, `run: "text <value>"`, `edit`, `.o_field_widget[name=...]`
 - Rule "End on a check of the saved form, then assert in Python": good form adds `".o_form_saved"`; drops `".o_form_readonly"`
+- Rule "Log in as a user with the groups the flow needs": only its `path:line` sources change

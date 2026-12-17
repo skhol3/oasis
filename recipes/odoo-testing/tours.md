@@ -646,12 +646,22 @@ the 19.0 source registers with `registry.category("web_tour.tours").add(...)`, a
 source.
 <!-- end -->
 
+## Conventions
+
+- Write `run` on every step that acts; give each step a `content` that says what it does.
+- Give a tour user a login of 8 characters or more: `start_tour` logs in with the login as the password, and
+  `new_test_user` pads a shorter one with `x` (15.0 `odoo/tests/common.py:141-143`, `:1723`; 19.0
+  `odoo/tests/common.py:225-227`, `:2541`).
+
 ## Mistakes
 
 ### Put the tour in `static/tests/tours` and `web.assets_tests`
 
-Why: a tour in `static/src` or in `web.assets_backend` is loaded for every user of the web client, not only for
-the test browser.
+Rule: the tour file lives under `static/tests/tours` and is listed in the `web.assets_tests` bundle, never under
+`static/src` or in `web.assets_backend`.
+
+Why: a tour in `static/src` or in `web.assets_backend` is loaded for every user of the web client, while
+`web.assets_tests` is loaded only for the test browser or with `debug=tests`.
 
 Exceptions: none.
 
@@ -663,7 +673,17 @@ Exceptions: none.
 {'assets': {'web.assets_tests': ['library/static/tests/tours/**/*']}}
 ```
 
+<!-- since=15.0 id=assets-source -->
+Source: `addons/web/views/webclient_templates.xml:5-6`, `addons/crm/__manifest__.py:91`.
+<!-- end -->
+
+<!-- since=19.0 id=assets-source -->
+Source: `addons/web/views/webclient_templates.xml:5-6`, `addons/crm/__manifest__.py:83`.
+<!-- end -->
+
 ### Start the tour by the name it is registered with
+
+Rule: the name passed to `start_tour` is the exact name the tour is registered with.
 
 Why: `start_tour` waits for a tour of that name to be ready, so a different name fails the test after the
 timeout without running a step.
@@ -678,17 +698,20 @@ self.start_tour(self.url, 'library_tour', login='admin')
 self.start_tour(self.url, 'library_book_tour', login='admin')
 ```
 
+<!-- since=15.0 id=tour-name-source -->
+Source: `odoo/tests/common.py:1777`, `:1368`.
+<!-- end -->
+
+<!-- since=19.0 id=tour-name-source -->
+Source: `odoo/tests/common.py:2602`, `addons/web_tour/static/src/js/tour_service.js:286`.
+<!-- end -->
+
 ### Tag an `HttpCase` `post_install`
 
-<!-- since=15.0 id=post-install-why -->
-Why: at install time the registry is not fully loaded, and the browser run warns "HttpCase test should be in
-post_install only" (`odoo/tests/common.py:1713-1714`).
-<!-- end -->
+Rule: an `HttpCase` class is tagged `@tagged('post_install', '-at_install')`, never `at_install`.
 
-<!-- since=19.0 id=post-install-why -->
 Why: at install time the registry is not fully loaded, and the browser run warns "HttpCase test should be in
-post_install only" (`odoo/tests/common.py:2507-2508`).
-<!-- end -->
+post_install only".
 
 Exceptions: none.
 
@@ -704,9 +727,20 @@ class TestLibraryUi(HttpCase):
     pass
 ```
 
+<!-- since=15.0 id=post-install-source -->
+Source: `odoo/tests/common.py:1713-1714`.
+<!-- end -->
+
+<!-- since=19.0 id=post-install-source -->
+Source: `odoo/tests/common.py:2507-2508`.
+<!-- end -->
+
 ### Register the tour in the form of the checkout's series
 
 <!-- since=15.0 id=register-rule -->
+Rule: a tour is registered with `tour.register(name, options, steps)` from `web_tour.tour`, never added to
+`registry.category("web_tour.tours")`.
+
 Why: the 15.0 tour manager reads only the tours of `tour.register`, so a tour added to a registry category is
 never found and `start_tour` times out.
 
@@ -729,9 +763,14 @@ tour.register('library_book_tour', { test: true }, [
     { trigger: ".o_list_button_add", run: "click" },
 ]);
 ```
+
+Source: `addons/web_tour/static/src/js/tour_manager.js:74`, `odoo/tests/common.py:1777`.
 <!-- end -->
 
 <!-- since=19.0 id=register-rule -->
+Rule: a tour is added to `registry.category("web_tour.tours")` with `steps` as a function that returns the
+steps, never registered with `tour.register` from `web_tour.tour`.
+
 Why: `web_tour.tour` and `tour.register` no longer exist, and the service calls `steps()`, so a tour written
 for 15.0 either fails to load or has an array where a function is expected.
 
@@ -752,11 +791,16 @@ registry.category("web_tour.tours").add("library_book_tour", {
     steps: () => [{ trigger: ".o_list_button_add", run: "click" }],
 });
 ```
+
+Source: `addons/web_tour/static/src/js/tour_service.js:53`, `:58`, `:95`.
 <!-- end -->
 
 ### Write the field steps the way the series renders and types them
 
 <!-- since=15.0 id=field-step-rule -->
+Rule: a field step triggers on `.o_field_widget[name=<field>] input, input[name=<field>]` and types with
+`run: "text <value>"`, never with `edit`.
+
 Why: depending on the widget, the 15.0 input is the `.o_field_widget[name=...]` element itself or sits inside
 it, and `edit` is not an action, so a step written for one of the two shapes, or for 19.0, waits for an element
 that never appears.
@@ -770,9 +814,14 @@ const step = { trigger: ".o_field_widget[name=name] input", run: "edit Dune" };
 ```javascript
 const step = { trigger: ".o_field_widget[name=name] input, input[name=name]", run: "text Dune" };
 ```
+
+Source: `addons/web/static/src/legacy/js/fields/abstract_field.js:223-224`, `addons/web_tour/static/src/js/running_tour_action_helper.js:28-29`, `addons/web_tour/static/src/js/tour_manager.js:519-520`.
 <!-- end -->
 
 <!-- since=19.0 id=field-step-rule -->
+Rule: a field step triggers on `.o_field_widget[name=<field>] :is(input, textarea)` and types with
+`run: "edit <value>"`, never with `text`.
+
 Why: the 19.0 input sits inside `.o_field_widget`, which carries the `name`, the inner element depends on the
 widget (`<textarea>` for `widget="text"`), and `text` is not an action, so a step written for 15.0 or for one
 widget waits for an element that never appears or fails on its `run`.
@@ -786,11 +835,16 @@ const step = { trigger: "input[name=name]", run: "text Dune" };
 ```javascript
 const step = { trigger: ".o_field_widget[name=name] :is(input, textarea)", run: "edit Dune" };
 ```
+
+Source: `addons/web/static/src/views/fields/field.js:375`, `addons/web/static/src/views/fields/text/text_field.xml:10`, `addons/web_tour/static/src/js/tour_automatic/tour_helpers_hoot.js:130-133`, `addons/web_tour/static/src/js/tour_automatic/tour_step_automatic.js:112-116`.
 <!-- end -->
 
 ### End on a check of the saved form, then assert in Python
 
 <!-- since=15.0 id=end-check-rule -->
+Rule: a tour that saves ends on a step that only waits for `.o_form_readonly`, and the test asserts the record
+in Python after `start_tour`.
+
 Why: a tour that ends on the save click can finish before the server saved, so the Python assertion races the
 browser; a last step on `.o_form_readonly` waits for the save.
 
@@ -808,9 +862,14 @@ const steps = [
     { trigger: ".o_form_readonly" },
 ];
 ```
+
+Source: `addons/web/static/src/legacy/js/views/form/form_renderer.js:1189-1190`.
 <!-- end -->
 
 <!-- since=19.0 id=end-check-rule -->
+Rule: a tour that saves ends on a step that only waits for `.o_form_saved`, and the test asserts the record in
+Python after `start_tour`.
+
 Why: a tour that ends on the save click can finish before the server saved, so the Python assertion races the
 browser; a last step on `.o_form_saved` waits for the save.
 
@@ -828,9 +887,14 @@ const steps = [
     { trigger: ".o_form_saved" },
 ];
 ```
+
+Source: `addons/web/static/src/views/form/form_compiler.js:227`.
 <!-- end -->
 
 ### Log in as a user with the groups the flow needs
+
+Rule: `start_tour` logs in as a user whose groups allow every step of the flow, a `new_test_user` with those
+groups, never one the access rows forbid.
 
 Why: a user without the library groups cannot create books, so the tour stops at the first step the access
 rows forbid.
@@ -845,6 +909,14 @@ self.start_tour(self.url, 'library_book_tour', login='reader')
 user = new_test_user(self.env, login='librarian', groups='library.group_library_manager')
 self.start_tour(self.url, 'library_book_tour', login=user.login)
 ```
+
+<!-- since=15.0 id=login-source -->
+Source: `odoo/tests/common.py:1723`, `odoo/addons/base/models/ir_model.py:1786`.
+<!-- end -->
+
+<!-- since=19.0 id=login-source -->
+Source: `odoo/tests/common.py:2541`, `odoo/addons/base/models/ir_model.py:2178`.
+<!-- end -->
 
 ## Verify
 
