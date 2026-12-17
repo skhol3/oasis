@@ -28,10 +28,11 @@ Common to every series: run `oasis doctor` and open `references/<series>/` for i
 
 ## Decision Gates
 
-| Situation | Action |
+| Read it when | Action |
 | --- | --- |
-| Meaningful behavior change | Capture a failing test first when a deterministic runner exists; passive documentation has no meaningful RED |
-| Test layer | Model logic: `TransactionCase`, `references/<series>/model-tests.md`; UI flow: `HttpCase` tour, `references/<series>/tours.md` |
+| Meaningful behavior change | Capture a failing test first when a deterministic runner exists; passive documentation has no RED |
+| Model logic | `TransactionCase`: `references/<series>/model-tests.md` |
+| UI flow | `HttpCase` tour: `references/<series>/tours.md` |
 | Manifest, model, security, data or view change | Fresh install when the project requires it |
 | Stored fields, XML, data, security or migrations | Separate update check |
 | Missing runner | Mark unavailable; never substitute unguarded database commands |
@@ -40,7 +41,7 @@ Common to every series: run `oasis doctor` and open `references/<series>/` for i
 
 1. Identify test conventions, database policy and authorized commands.
 2. Add narrow tests, reproduce the failure when applicable, verify the fix.
-3. Keep install, update, test and manual UI evidence separate; rerun affected phases after changes.
+3. Keep install, update, test and manual UI evidence separate; rerun affected phases.
 
 ## Output Contract
 

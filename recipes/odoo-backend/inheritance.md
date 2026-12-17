@@ -276,40 +276,28 @@ How it behaves:
   `odoo/addons/base/models/res_users.py:214` declares on `partner_id`).
 <!-- end -->
 
+## Conventions
+
+- Name an extension's file and class after the extended model: `res_partner.py`, `class ResPartner`.
+- Import the extensions of other modules' models last in `models/__init__.py`.
+- Declare the `Many2one` of `_inherits` with `required=True`, `ondelete='cascade'` and `index=True`.
+
 ## Mistakes
 
 ### Write an extension with a string `_inherit`
 
+Rule: a class that extends one model sets `_inherit = '<model>'` as a string and no `_name`; a list goes only
+with `_name` set to the extended model, to add mixins.
+
 <!-- since=15.0 id=inherit-rule -->
 Why: a list of the model plus a mixin without `_name` takes the class name as `_name`, so it defines a new
 model instead of extending the partner.
-
-Exceptions: adding mixins to an existing model takes a list, with `_name` set to that model.
-
-```python
-from odoo import fields, models
-
-
-class LibraryPartner(models.Model):
-    _inherit = ['res.partner', 'mail.activity.mixin']
-
-    library_card = fields.Char()
-```
-
-```python
-from odoo import fields, models
-
-
-class ResPartner(models.Model):
-    _inherit = 'res.partner'
-
-    library_card = fields.Char()
-```
 <!-- end -->
 
 <!-- since=19.0 id=inherit-rule -->
-Why: a list without `_name` takes `_name` from the class name, so unless the class name spells the model it
-defines a new model instead of extending it.
+Why: a list without `_name` takes `_name` from the class name, with the warning "has no _name, please make it
+explicit", so unless the class name spells the model it defines a new model instead of extending it.
+<!-- end -->
 
 Exceptions: adding mixins to an existing model takes a list, with `_name` set to that model.
 
@@ -332,9 +320,19 @@ class ResPartner(models.Model):
 
     library_card = fields.Char()
 ```
+
+<!-- since=15.0 id=inherit-source -->
+Source: `odoo/models.py:170-174`.
+<!-- end -->
+
+<!-- since=19.0 id=inherit-source -->
+Source: `odoo/orm/models.py:241-249`.
 <!-- end -->
 
 ### Extend a model instead of copying it when its users must see the change
+
+Rule: a field every user of `res.partner` must see goes in a class with `_inherit = 'res.partner'` and no
+`_name`, never in a new `_name` that inherits the partner.
 
 Why: a new `_name` with `_inherit = 'res.partner'` creates a second table that copies the partner fields, and
 nothing that uses `res.partner` sees the new field.
@@ -363,11 +361,21 @@ class ResPartner(models.Model):
     library_card = fields.Char()
 ```
 
+<!-- since=15.0 id=prototype-source -->
+Source: `odoo/models.py:627-637`, `:706`.
+<!-- end -->
+
+<!-- since=19.0 id=prototype-source -->
+Source: `odoo/orm/model_classes.py:178-189`, `:266`.
+<!-- end -->
+
 ### Depend on the module of every inherited model
 
-Why: "Model ... inherits from non-existing model ..." on a fresh database (15.0 `odoo/models.py:642-643`;
-19.0 `odoo/orm/model_classes.py:195-196`), or a module that works only where the other one happens to be
-installed first.
+Rule: `depends` lists the module that defines each model of `_inherit` and `_inherits` (`mail` for
+`mail.thread`), not only `base`.
+
+Why: a fresh database stops the install with "Model ... inherits from non-existing model ...", or the module
+works only where the other one happens to be installed first.
 
 Exceptions: `base`, which every module gets.
 
@@ -379,11 +387,21 @@ Exceptions: `base`, which every module gets.
 {'name': 'Library', 'depends': ['mail', 'web']}
 ```
 
+<!-- since=15.0 id=depends-source -->
+Source: `odoo/models.py:642-643`.
+<!-- end -->
+
+<!-- since=19.0 id=depends-source -->
+Source: `odoo/orm/model_classes.py:195-196`.
+<!-- end -->
+
 ### Extend an abstract model with an abstract class
 
-Why: a `models.Model` class under the `_name` of an `AbstractModel` such as `mail.thread` fails with
-"transforms the abstract model ... into a non-abstract model" (15.0 `odoo/models.py:682-685`; 19.0
-`odoo/orm/model_classes.py:236`).
+Rule: a class that extends an `AbstractModel` such as `mail.thread` is a `models.AbstractModel`, never a
+`models.Model`.
+
+Why: a `models.Model` class under the `_name` of an `AbstractModel` fails with "transforms the abstract model
+... into a non-abstract model", and the module does not load.
 
 Exceptions: none.
 
@@ -403,11 +421,21 @@ class MailThread(models.AbstractModel):
     _inherit = 'mail.thread'
 ```
 
+<!-- since=15.0 id=abstract-source -->
+Source: `odoo/models.py:682-685`.
+<!-- end -->
+
+<!-- since=19.0 id=abstract-source -->
+Source: `odoo/orm/model_classes.py:235-238`.
+<!-- end -->
+
 ### Add selection values with `selection_add`
 
+Rule: an extension adds values to a `Selection` with `selection_add`, plus an `ondelete` policy per new value
+when the field is required, never with `selection=`.
+
 Why: `selection=` in an extension replaces the list, with the warning "overrides existing selection; use
-selection_add instead" (15.0 `odoo/fields.py:2426`; 19.0 `odoo/orm/fields_selection.py:110`), and drops the
-values other modules added.
+selection_add instead", and drops the values other modules added.
 
 Exceptions: none.
 
@@ -431,10 +459,22 @@ class LibraryAuthor(models.Model):
     genre = fields.Selection(selection_add=[('essay', 'Essay')], ondelete={'essay': 'set default'})
 ```
 
+<!-- since=15.0 id=selection-source -->
+Source: `odoo/fields.py:2426`, `:2449-2451`.
+<!-- end -->
+
+<!-- since=19.0 id=selection-source -->
+Source: `odoo/orm/fields_selection.py:110`, `:134-136`.
+<!-- end -->
+
 ### Call `super()` and keep the signature in an override
 
-Why: an override that skips `super()`, drops its return value or changes its signature stops the overrides
-of other modules of the same method.
+Rule: an override keeps the signature and decorator of the method it overrides, calls `super()` and returns
+its result.
+
+Why: every extension class is a base of the model's class, and `super()` is what runs the next one, so an
+override that skips `super()`, drops its return value or changes its signature stops the overrides of other
+modules of the same method.
 
 Exceptions: replacing the behavior is the point, and no other module overrides the method.
 
@@ -461,7 +501,18 @@ class ResPartner(models.Model):
         return super().create(vals_list)
 ```
 
+<!-- since=15.0 id=super-source -->
+Source: `odoo/models.py:640-656`.
+<!-- end -->
+
+<!-- since=19.0 id=super-source -->
+Source: `odoo/orm/model_classes.py:193-209`.
+<!-- end -->
+
 ### Keep the parent's field names off a delegating model
+
+Rule: a model with `_inherits` gives its own fields names its parent does not use (`agent_email`, not
+`email`).
 
 Why: with `_inherits`, a local field with the name of a parent field hides it, so the value is no longer the
 partner's.
@@ -488,7 +539,18 @@ class LibraryAuthor(models.Model):
     agent_email = fields.Char()
 ```
 
+<!-- since=15.0 id=delegation-source -->
+Source: `odoo/models.py:2932-2934`.
+<!-- end -->
+
+<!-- since=19.0 id=delegation-source -->
+Source: `odoo/orm/model_classes.py:492-494`.
+<!-- end -->
+
 ### Track fields only on `mail.thread` models
+
+Rule: a field with `tracking=True` belongs to a model that inherits `mail.thread`; add the mixin, with `mail`
+in `depends`, before tracking.
 
 Why: `tracking=True` on a model without `mail.thread` only logs "unknown parameter", and nothing is tracked.
 
@@ -517,11 +579,22 @@ class LibraryShelf(models.Model):
     name = fields.Char(tracking=True)
 ```
 
+<!-- since=15.0 id=tracking-source -->
+Source: `odoo/fields.py:476-479`, `addons/mail/models/mail_thread.py:448-450`.
+<!-- end -->
+
+<!-- since=19.0 id=tracking-source -->
+Source: `odoo/orm/fields.py:530-533`, `addons/mail/models/mail_thread.py:502-504`.
+<!-- end -->
+
 ### Write the chatter of the checkout's series
 
 <!-- since=15.0 id=chatter-rule -->
-Why: the 15.0 form renderer builds the chatter only from a `div` of class `oe_chatter`
-(`addons/mail/static/src/widgets/form_renderer/form_renderer.js:133`), so `<chatter/>` shows no chatter.
+Rule: the chatter of a form is a `<div class="oe_chatter">` after `</sheet>` with `message_follower_ids`,
+`activity_ids` and `message_ids`, never `<chatter/>`.
+
+Why: the 15.0 form renderer builds the chatter only from a `div` of class `oe_chatter`, so `<chatter/>` shows
+no chatter.
 
 Exceptions: none.
 
@@ -545,8 +618,9 @@ Exceptions: none.
 <!-- end -->
 
 <!-- since=19.0 id=chatter-rule -->
-Why: the form compiler builds the chatter only from `<chatter/>`
-(`addons/mail/static/src/chatter/web/form_compiler.js:46-49`), so an `oe_chatter` block shows no chatter.
+Rule: the chatter of a form is `<chatter/>` after `</sheet>`, never a `<div class="oe_chatter">`.
+
+Why: the form compiler builds the chatter only from `<chatter/>`, so an `oe_chatter` block shows no chatter.
 
 Exceptions: none.
 
@@ -567,6 +641,14 @@ Exceptions: none.
     <chatter/>
 </form>
 ```
+<!-- end -->
+
+<!-- since=15.0 id=chatter-source -->
+Source: `addons/mail/static/src/widgets/form_renderer/form_renderer.js:133`, `addons/lunch/views/lunch_supplier_views.xml:112-116`.
+<!-- end -->
+
+<!-- since=19.0 id=chatter-source -->
+Source: `addons/mail/static/src/chatter/web/form_compiler.js:46-49`, `addons/lunch/views/lunch_supplier_views.xml:109`.
 <!-- end -->
 
 ## Verify

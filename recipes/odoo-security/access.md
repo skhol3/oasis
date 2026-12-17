@@ -292,12 +292,23 @@ checkout.
 The official security page of neither series describes `res.groups.privilege` or the order of the groups;
 those points rely on the source.
 
+## Conventions
+
+- Name a row `access_<model with dots as underscores>_<group>` and its `name` `<model>.<group>`, the id the
+  loader's warning suggests (`access_<model>`) followed by the group.
+- Name the access file `security/ir.model.access.csv`: a CSV data file loads into the model its file name spells
+  (15.0 `odoo/tools/convert.py:763-764`; 19.0 `odoo/tools/convert.py:721-722`).
+- Link groups with `Command.link(ref('<group>'))`, not the numeric `(4, ref('<group>'))`.
+
 ## Mistakes
 
 ### List the groups before the CSV that names them
 
-Why: the loader reads `data` in order, so a CSV row whose `group_id` is not loaded yet stops the install with
-an external ID that does not exist.
+Rule: in the manifest `data`, the file that defines a group comes before every access CSV whose `group_id:id`
+names it.
+
+Why: the loader reads `data` in order, so a CSV row whose group is not loaded yet stops the install with "No
+matching record found for external id".
 
 Exceptions: rows that name only groups of other modules (`base.group_user`) may come before the groups file.
 
@@ -319,7 +330,18 @@ Exceptions: rows that name only groups of other modules (`base.group_user`) may 
 }
 ```
 
+<!-- since=15.0 id=data-order-source -->
+Source: `odoo/modules/loading.py:64`, `odoo/addons/base/models/ir_fields.py:391-400`, `:438`, `addons/fleet/__manifest__.py:32-33`.
+<!-- end -->
+
+<!-- since=19.0 id=data-order-source -->
+Source: `odoo/modules/loading.py:55`, `odoo/addons/base/models/ir_fields.py:541-550`, `:591`, `addons/fleet/__manifest__.py:32-33`.
+<!-- end -->
+
 ### Write the model XML id in `model_id:id`
+
+Rule: `model_id:id` holds `model_<model with dots as underscores>`, with the module prefix for a model of another
+module (`sale.model_sale_order`), never the model name.
 
 Why: the column takes an XML id; the model name (`library.book`) is not one, so the import fails, and a model
 of another module without its prefix is looked up in this module.
@@ -338,9 +360,20 @@ access_library_book_employee,library.book.employee,model_library_book,base.group
 access_sale_order_library,sale.order.library,sale.model_sale_order,group_library_user,1,0,0,0
 ```
 
+<!-- since=15.0 id=model-xmlid-source -->
+Source: `odoo/addons/base/models/ir_model.py:48-50`, `odoo/addons/base/models/ir_fields.py:395-398`.
+<!-- end -->
+
+<!-- since=19.0 id=model-xmlid-source -->
+Source: `odoo/addons/base/models/ir_model.py:63-65`, `odoo/addons/base/models/ir_fields.py:545-548`.
+<!-- end -->
+
 ### Write the group fields of the checkout's series
 
 <!-- since=15.0 id=group-fields-rule -->
+Rule: a `res.groups` record names its application with `category_id` and its users with `users`, never
+`privilege_id`, `sequence` or `user_ids`.
+
 Why: `privilege_id`, `sequence` and `user_ids` do not exist on `res.groups` here, so a group written for 19.0
 fails the install with "Invalid field".
 
@@ -369,6 +402,9 @@ Exceptions: `name`, `implied_ids` and `comment` are the same in every series.
 <!-- end -->
 
 <!-- since=19.0 id=group-fields-rule -->
+Rule: a `res.groups` record names its application with `privilege_id` and its users with `user_ids`, never
+`category_id` or `users`.
+
 Why: `category_id` and `users` do not exist on `res.groups` here, so a group written for 15.0 fails the
 install with "Invalid field".
 
@@ -395,11 +431,21 @@ Exceptions: `name`, `implied_ids` and `comment` are the same in every series.
 ```
 <!-- end -->
 
+<!-- since=15.0 id=group-fields-source -->
+Source: `odoo/addons/base/models/res_users.py:197`, `:201`, `:208`, `odoo/models.py:4052`.
+<!-- end -->
+
+<!-- since=19.0 id=group-fields-source -->
+Source: `odoo/addons/base/models/res_groups.py:14-17`, `:35-36`, `odoo/orm/models.py:4659-4660`.
+<!-- end -->
+
 ### Write the user groups field of the checkout's series
 
 <!-- since=15.0 id=user-groups-rule -->
+Rule: the values of a `res.users` create or write name the groups `groups_id`, never `group_ids`.
+
 Why: `group_ids` does not exist on `res.users` here; a create or write with it raises "Invalid field
-'group_ids' on model 'res.users'" (`odoo/models.py:4052`).
+'group_ids' on model 'res.users'".
 
 Exceptions: `new_test_user(env, login, groups='...')` takes XML ids and fills the field of its series.
 
@@ -421,8 +467,10 @@ user = env['res.users'].create({
 <!-- end -->
 
 <!-- since=19.0 id=user-groups-rule -->
-Why: `groups_id` does not exist on `res.users` here; a create or write with it raises "Invalid field
-'groups_id' on model 'res.users'".
+Rule: the values of a `res.users` create or write name the groups `group_ids`, never `groups_id`.
+
+Why: `groups_id` does not exist on `res.users` here; a create raises "Invalid field 'groups_id' in
+'res.users'" and a write "Invalid field 'groups_id' on model 'res.users'".
 
 Exceptions: `new_test_user(env, login, groups='...')` takes XML ids and fills the field of its series.
 
@@ -443,7 +491,17 @@ user = env['res.users'].create({
 ```
 <!-- end -->
 
+<!-- since=15.0 id=user-groups-source -->
+Source: `odoo/addons/base/models/res_users.py:367`, `odoo/models.py:4052`, `odoo/tests/common.py:136-137`.
+<!-- end -->
+
+<!-- since=19.0 id=user-groups-source -->
+Source: `odoo/addons/base/models/res_users.py:257-258`, `odoo/orm/models.py:4659-4660`, `:4410-4411`, `odoo/tests/common.py:221-222`.
+<!-- end -->
+
 ### Give every row a group
+
+Rule: every row of `ir.model.access.csv` fills `group_id:id`; a read for every employee names `base.group_user`.
 
 Why: a row without group applies to every user, portal and public users included, so it opens the model far
 wider than intended.
@@ -461,10 +519,28 @@ access_library_book_employee,library.book.employee,model_library_book,base.group
 access_library_book_user,library.book.user,model_library_book,group_library_user,1,1,1,0
 ```
 
+<!-- since=15.0 id=no-group-source -->
+Source: `odoo/addons/base/models/ir_model.py:1811-1820`.
+<!-- end -->
+
+<!-- since=19.0 id=no-group-source -->
+Source: `odoo/addons/base/models/ir_model.py:2168-2171`, `:2229`.
+<!-- end -->
+
 ### Make the manager group imply the user group
 
+Rule: the manager group's `implied_ids` links the user group of the same application, not only
+`base.group_user`.
+
+<!-- since=15.0 id=implied-why -->
 Why: a manager that does not imply the user lacks the user's rows and record rules, and the user form shows two
 unrelated groups instead of one choice per application.
+<!-- end -->
+
+<!-- since=19.0 id=implied-why -->
+Why: a manager that does not imply the user lacks the user's rows and record rules, and the user form no longer
+orders the two groups as levels of one privilege.
+<!-- end -->
 
 Exceptions: groups that are meant to be independent (a separate feature), not levels of one application.
 
@@ -486,7 +562,18 @@ Exceptions: groups that are meant to be independent (a separate feature), not le
 </odoo>
 ```
 
+<!-- since=15.0 id=implied-source -->
+Source: `odoo/addons/base/models/res_users.py:1129-1130`, `:1203-1208`, `:1400-1411`, `odoo/addons/base/models/ir_rule.py:155`, `:164`.
+<!-- end -->
+
+<!-- since=19.0 id=implied-source -->
+Source: `odoo/addons/base/models/res_groups.py:69-73`, `:354`, `odoo/addons/base/models/res_users.py:258`, `odoo/addons/base/models/ir_rule.py:158`.
+<!-- end -->
+
 ### Grant each group only the operations of its matrix
+
+Rule: each row grants its group only the operations the written access matrix gives it; a user row is not a
+copy of the manager row.
 
 Why: a row copied from the manager's gives the user group delete (or write) rights nobody decided, and no test
 fails because the allowed path still works.
@@ -505,7 +592,18 @@ access_library_book_user,library.book.user,model_library_book,group_library_user
 access_library_book_manager,library.book.manager,model_library_book,group_library_manager,1,1,1,1
 ```
 
+<!-- since=15.0 id=matrix-source -->
+Source: `odoo/addons/base/models/ir_model.py:1801-1808`.
+<!-- end -->
+
+<!-- since=19.0 id=matrix-source -->
+Source: `odoo/addons/base/models/ir_model.py:2160-2175`.
+<!-- end -->
+
 ### Test access as a user of each group, not as admin
+
+Rule: an access test runs each allowed and denied operation `with_user` a user of the group it covers, made
+with `new_test_user`, never as `self.env` or `base.user_admin`.
 
 Why: the test environment is the superuser, and `base.user_admin` is usually a manager, so neither proves what
 the user group may or may not do.
@@ -526,17 +624,26 @@ def test_user_cannot_delete(self):
         book.with_user(user).unlink()
 ```
 
+<!-- since=15.0 id=test-user-source -->
+Source: `odoo/tests/common.py:832`, `odoo/addons/base/models/ir_model.py:1787-1789`.
+<!-- end -->
+
+<!-- since=19.0 id=test-user-source -->
+Source: `odoo/tests/common.py:1080`, `odoo/addons/base/models/ir_model.py:2179-2181`.
+<!-- end -->
+
 ### Check a group by its full XML id
+
+Rule: `has_group` gets the XML id with its module, `library.group_library_manager`, never the id alone.
 
 <!-- since=15.0 id=has-group-why -->
 Why: `has_group` asserts the XML id is fully qualified, so a name without the module prefix raises
-"External ID ... must be fully qualified" (`odoo/addons/base/models/res_users.py:914`) for every user.
+"External ID ... must be fully qualified" for every user.
 <!-- end -->
 
 <!-- since=19.0 id=has-group-why -->
-Why: `has_group` looks the XML id up as written and an unknown one has no group
-(`odoo/addons/base/models/res_users.py:1094-1096`), so without the module prefix the check is silently false
-for every user.
+Why: `has_group` looks the XML id up as written and an unknown one has no group, so without the module prefix
+the check is silently false for every user.
 <!-- end -->
 
 Exceptions: none.
@@ -550,6 +657,14 @@ if self.env.user.has_group('group_library_manager'):
 if self.env.user.has_group('library.group_library_manager'):
     self.state = 'lost'
 ```
+
+<!-- since=15.0 id=has-group-source -->
+Source: `odoo/addons/base/models/res_users.py:914`.
+<!-- end -->
+
+<!-- since=19.0 id=has-group-source -->
+Source: `odoo/addons/base/models/res_users.py:1094-1096`, `odoo/tools/set_expression.py:146-151`.
+<!-- end -->
 
 ## Verify
 

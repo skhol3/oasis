@@ -124,9 +124,17 @@ The official 15.0 testing page writes `odoo.tests.common.TransactionCase`, the 1
 `@tagged('post_install', '-at_install')`, `with_user` and `new_test_user(env, login, groups=...)`; and
 `test-module --only Class[.method]` becomes `--test-tags /<module>:Class.method` in both.
 
+## Conventions
+
+- Build the data a class shares in `setUpClass`; each test rolls back to its own savepoint.
+- Assert a rejection inside `with self.assertRaises(...)`, then check that the record kept its value.
+- Silence the `bad query` error an expected SQL failure logs with `mute_logger('odoo.sql_db')`.
+
 ## Mistakes
 
 ### Name test files `test_*.py` and import them
+
+Rule: every test file is named `test_<topic>.py` and `tests/__init__.py` imports it.
 
 Why: a file with another name, or one `tests/__init__.py` does not import, is never collected, and the run
 passes with no test of it.
@@ -141,7 +149,12 @@ from . import library_book_tests
 from . import test_library_book
 ```
 
+Source: `odoo/tests/loader.py:65`.
+
 ### Tag a class `post_install` and remove `at_install`
+
+Rule: a class that runs after installation is tagged `@tagged('post_install', '-at_install')`, never
+`@tagged('post_install')` alone.
 
 Why: `at_install` is a default tag, so `@tagged('post_install')` alone leaves both and `tagged` warns that the
 class is neither one nor the other.
@@ -160,7 +173,11 @@ class TestLibraryBook(TransactionCase):
     pass
 ```
 
+Source: `odoo/tests/common.py:316-317`, `:2767`.
+
 ### Call `super().setUpClass()` first
+
+Rule: an overridden `setUpClass` calls `super().setUpClass()` before it uses `cls.env`.
 
 Why: the parent's `setUpClass` opens the cursor and builds `cls.env`; without it there is no environment and
 the class fails before its first test.
@@ -180,10 +197,15 @@ def setUpClass(cls):
     cls.book = cls.env['library.book'].create({'name': 'Dune'})
 ```
 
+Source: `odoo/tests/common.py:1019`, `:1080`.
+
 ### Test access through `with_user`
 
-Why: `self.env` is the superuser and never raises `AccessError`, and a value it already cached is returned
-without a check; read through `read()` or a search as the user.
+Rule: a test of access rights runs the operation through `with_user(<user>)` and reads with `read()` or a
+search as that user, never through `self.env`.
+
+Why: `self.env` is the superuser and never raises `AccessError`, and a field value it already cached is
+returned without a check.
 
 Exceptions: none.
 
@@ -198,7 +220,11 @@ def test_reader_cannot_create(self):
         self.env['library.book'].with_user(self.reader).create({'name': 'Emma'})
 ```
 
+Source: `odoo/tests/common.py:1080`, `odoo/addons/base/models/ir_model.py:2178-2181`, `odoo/orm/fields.py:1671`.
+
 ### Create the users and records a test needs
+
+Rule: a test creates the users and records it uses (`new_test_user`, `create`), never `env.ref` to demo data.
 
 Why: oasis installs test databases without demo data, so `base.user_demo` and demo records do not exist and
 `env.ref` raises.
@@ -219,7 +245,12 @@ def setUpClass(cls):
     cls.reader = new_test_user(cls.env, login='reader', groups='base.group_user')
 ```
 
+Source: `odoo/tools/config.py:238-239`, `odoo/tests/common.py:195`.
+
 ### Flush before expecting an SQL error
+
+Rule: a test that expects an `IntegrityError` calls `self.env.flush_all()` inside the `assertRaises` block,
+never `records.flush()`.
 
 Why: the write stays pending in the cache until a flush, so the block ends without `IntegrityError` and the
 assertion fails; records have no `flush()` here.
@@ -238,12 +269,17 @@ with self.assertRaises(IntegrityError), mute_logger('odoo.sql_db'):
     self.env.flush_all()
 ```
 
+Source: `odoo/orm/environments.py:380`.
+
 ### Roll back to a savepoint, never commit
+
+Rule: a test never calls `self.env.cr.commit()` or `self.env.cr.rollback()`; it undoes a step with
+`self.env.cr.savepoint()` or `assertRaises`.
 
 Why: the test cursor refuses it with "Cannot commit or rollback a cursor from inside a test", and the test
 fails.
 
-Exceptions: none; `assertRaises` and `self.env.cr.savepoint()` give the rollback a test needs.
+Exceptions: none.
 
 ```python
 def test_name_is_unique(self):
@@ -257,7 +293,12 @@ def test_name_is_unique(self):
         self.env['library.book'].create({'name': 'Emma'})
 ```
 
+Source: `odoo/tests/common.py:1069-1073`.
+
 ### Keep shared setup in a base class without tests
+
+Rule: setup that several test classes share lives in a base class with no `test_` method, which each test
+class subclasses, never in a test class another one subclasses.
 
 Why: the loader runs only the methods a class defines itself, so a subclass that adds only setup runs none of
 the parent's tests.
@@ -289,7 +330,11 @@ class TestLibraryBook(LibraryCase):
         pass
 ```
 
+Source: `odoo/tests/loader.py:25`, `:29`.
+
 ### Write `TransactionCase`, not `SavepointCase`
+
+Rule: a test class subclasses `TransactionCase`, never `SavepointCase`.
 
 Why: `SavepointCase` does not exist here, so the import fails and no test of the file runs.
 
@@ -311,7 +356,11 @@ class TestLibraryBook(TransactionCase):
     pass
 ```
 
+Source: `odoo/tests/__init__.py:9-10`, `odoo/tests/common.py:990`.
+
 ### Import `Form` from `odoo.tests`
+
+Rule: `Form` is imported from `odoo.tests`, never from `odoo.tests.common`.
 
 Why: `odoo.tests` exports `Form` in every series, while the `odoo.tests.common` import warns as deprecated
 from 18.0 on.
@@ -325,6 +374,8 @@ from odoo.tests.common import Form
 ```python
 from odoo.tests import Form
 ```
+
+Source: `odoo/tests/__init__.py:10`, `odoo/tests/common.py:92-104`.
 
 ## Verify
 
@@ -356,7 +407,13 @@ from odoo.tests import Form
 - Example: reworded; its `path:line` sources change
 - Example: adds `--with-demo`; drops `--without-demo=all`
 - Example: adds `--gevent-port`; drops `--longpolling-port`
+- Rule "Name test files `test_*.py` and import them": only its `path:line` sources change
+- Rule "Tag a class `post_install` and remove `at_install`": only its `path:line` sources change
+- Rule "Call `super().setUpClass()` first": only its `path:line` sources change
+- Rule "Test access through `with_user`": only its `path:line` sources change
+- Rule "Create the users and records a test needs": only its `path:line` sources change
 - Rule "Flush before expecting an SQL error": good form adds `self.env.flush_all`; drops `other.flush`
 - Rule "Roll back to a savepoint, never commit": explanation adds `"Cannot commit or rollback a cursor from inside a test"`
 - Rule "Keep shared setup in a base class without tests": explanation drops `at_install`
-- Rule "Write `TransactionCase`, not `SavepointCase`": explanation drops `TransactionCase`
+- Rule "Write `TransactionCase`, not `SavepointCase`": reworded; its `path:line` sources change
+- Rule "Import `Form` from `odoo.tests`": only its `path:line` sources change

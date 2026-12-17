@@ -273,9 +273,19 @@ A rule of a module that extends `library` names the `library` ids with their pre
 one is looked up in that module. It is OR-ed with the `library` rules of the same groups like any other (the rule
 on widening below).
 
+## Conventions
+
+- Put the rules in `<data noupdate="1">`, after the groups they name, as core modules do.
+- Name a rule after its model, who it applies to and what it lets them do (`Books: managers change all books`):
+  the access error a user in debug mode gets lists the failing rules by that name (15.0
+  `odoo/addons/base/models/ir_rule.py:245-266`; 19.0 `odoo/addons/base/models/ir_rule.py:253-259`).
+- Write `[(1, '=', 1)]` for a rule that matches everything, as the manager rule of the example does.
+
 ## Mistakes
 
 ### Remove an operation from the access row, not with `perm_read="False"`
+
+Rule: an operation a group must not do is 0 in its access row, never a rule whose `perm_` flag for it is false.
 
 Why: `perm_read` false on a rule means the rule does not filter reads, so every record stays readable; it
 never forbids the operation.
@@ -299,7 +309,11 @@ id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
 access_library_book_user,library.book.user,model_library_book,group_library_user,1,1,1,0
 ```
 
+Source: `odoo/addons/base/models/ir_rule.py:27-30`, `:123-130`.
+
 ### Isolate companies in one global rule and put ownership in group rules
+
+Rule: a rule without `groups` filters on the company only; a rule on ownership (`user_id`) names its groups.
 
 Why: global rules are AND-ed for every user, admins included, so an ownership rule without group hides other
 librarians' books from the managers too; several global rules on one model can leave no record at all, which
@@ -328,7 +342,12 @@ Exceptions: none; one global company rule per model, the rest in group rules.
 </odoo>
 ```
 
+Source: `odoo/addons/base/models/ir_rule.py:160-173`.
+
 ### Give the manager a rule that matches everything
+
+Rule: when the user group has a restricting rule and the manager group implies it, the manager group has its own
+rule for the same operations with `[(1, '=', 1)]`.
 
 Why: the manager implies the user group, so the user rule applies to managers too; without a manager rule to
 OR it with, managers are restricted to their own books.
@@ -363,7 +382,12 @@ Exceptions: a manager that should be restricted like the user.
 </odoo>
 ```
 
+Source: `odoo/addons/base/models/ir_rule.py:158`, `:165-173`.
+
 ### Narrow a group's access in its existing rule, not with another group rule
+
+Rule: a condition that restricts a group goes into the domain of that group's existing rule, or into a global
+rule when it holds for everyone, never into a second rule of the same group.
 
 Why: the rules of a user's groups are OR-ed for each operation, so a second rule of `group_library_user` that
 grants write on the books of the user's companies matches the books the ownership rule left out, and users then
@@ -396,11 +420,15 @@ rule, which is AND-ed.
 </odoo>
 ```
 
+Source: `odoo/addons/base/models/ir_rule.py:165-173`.
+
 ### Prove a changed `noupdate` rule on a fresh install
 
-Why: an update does not overwrite a record of a `noupdate="1"` block that already exists
-(`odoo/tools/convert.py:360`), so the changed domain never reaches an existing database and the update
-"passes".
+Rule: a changed rule of a `noupdate="1"` block is proven with `verify-module`, which installs the module fresh,
+not with `update-module` alone.
+
+Why: an update does not overwrite a record of a `noupdate="1"` block that already exists, so the changed domain
+never reaches an existing database and the update "passes".
 
 Exceptions: a rule outside a `noupdate` block, which an update rewrites.
 
@@ -412,7 +440,11 @@ oasis --project <root> update-module --compact library <database>
 oasis --project <root> verify-module --compact library
 ```
 
+Source: `odoo/tools/convert.py:357-360`.
+
 ### Filter companies on `company_ids`
+
+Rule: a multi-company rule compares `company_id` with `company_ids` (`'in'`), never with `company_id` (`'='`).
 
 Why: `company_id` is only the current company, so a rule on it hides the records of the other companies the
 user enabled in the switcher.
@@ -440,10 +472,15 @@ it keeps them visible.
 </odoo>
 ```
 
+Source: `odoo/addons/base/models/ir_rule.py:47-51`, `odoo/orm/environments.py:266-283`.
+
 ### Check access with the methods of the checkout's series
 
-Why: `check_access_rights` and `check_access_rule` are deprecated aliases here and warn on every call;
-`check_access` does both checks.
+Rule: code that switches to `sudo()` first calls `check_access` (or tests `has_access`) as the user, never
+`check_access_rights` or `check_access_rule`.
+
+Why: `check_access_rights` and `check_access_rule` are deprecated aliases here and emit a `DeprecationWarning`
+when called; `check_access` does both checks.
 
 Exceptions: code that does not switch to `sudo()` needs no explicit check: the ORM checks the current user.
 
@@ -462,7 +499,12 @@ def action_mark_lost(self):
     return True
 ```
 
+Source: `odoo/orm/models.py:4106`, `:4123`, `:4166-4189`.
+
 ### Keep `time` out of `domain_force`
+
+Rule: a `domain_force` uses only `user`, `company_ids` and `company_id`, never `time`; it compares with a stored
+field instead.
 
 Why: the evaluation context of this series has no `time`, so the rule fails its domain constraint and the
 install stops with "Invalid domain".
@@ -489,7 +531,11 @@ Exceptions: none; compare with a stored field the model computes instead.
 </odoo>
 ```
 
+Source: `odoo/addons/base/models/ir_rule.py:47-51`, `:64-74`.
+
 ### Switch the user with `with_user`, not `sudo(user)`
+
+Rule: code that runs as another user calls `with_user(user)`, and passes `sudo()` no argument or a boolean.
 
 Why: `sudo()` accepts only a boolean here, so `sudo(user)` fails with an `AssertionError`.
 
@@ -503,7 +549,12 @@ book.sudo(self.user).write({'name': 'Taken'})
 book.with_user(self.user).write({'name': 'Taken'})
 ```
 
+Source: `odoo/orm/models.py:5994`.
+
 ### Fix the rule, not the caller, after an access error
+
+Rule: an `AccessError` a user should not get is fixed in the access row or the rule that refuses it, never by
+wrapping the failing call in `sudo()`.
 
 Why: `sudo()` around the failing call hides the bug, skips every rule and can mix companies; the next user of
 the method inherits the hole.
@@ -521,7 +572,12 @@ def action_borrow(self):
     self.write({'state': 'borrowed', 'borrower_id': self.env.user.partner_id.id})
 ```
 
+Source: `odoo/orm/models.py:5976-5983`.
+
 ### Test rules as a user of each group
+
+Rule: a rule test runs each allowed and denied operation `with_user` a non-admin user of the group it covers,
+never as `self.env` or `base.user_admin`.
 
 Why: `self.env` of a test is the superuser, which skips the rules, and `base.user_admin` is a manager, whose
 rule matches everything; neither shows what the user group sees.
@@ -538,6 +594,8 @@ def test_user_cannot_take_a_book(self):
     with self.assertRaises(AccessError):
         self.theirs.with_user(self.user).write({'name': 'Taken'})
 ```
+
+Source: `odoo/tests/common.py:1080`, `odoo/addons/base/models/ir_rule.py:120-121`.
 
 ## Verify
 
@@ -561,7 +619,14 @@ def test_user_cannot_take_a_book(self):
 - Example: adds `assert isinstance(flag, bool)`; drops `with_user`, `"deprecated use of sudo(user), use with_user(user) instead"`
 - Example: reworded; its `path:line` sources change
 - Example: adds `type='jsonrpc'`; drops `'http'`, `'json'`
+- Rule "Remove an operation from the access row, not with `perm_read="False"`": only its `path:line` sources change
+- Rule "Isolate companies in one global rule and put ownership in group rules": only its `path:line` sources change
+- Rule "Give the manager a rule that matches everything": only its `path:line` sources change
+- Rule "Narrow a group's access in its existing rule, not with another group rule": only its `path:line` sources change
 - Rule "Prove a changed `noupdate` rule on a fresh install": only its `path:line` sources change
+- Rule "Filter companies on `company_ids`": only its `path:line` sources change
 - Rule "Check access with the methods of the checkout's series": good form adds `self.check_access`; drops `self.check_access_rights`, `self.check_access_rule`
 - Rule "Keep `time` out of `domain_force`": new
-- Rule "Switch the user with `with_user`, not `sudo(user)`": explanation adds `sudo()`, `AssertionError`
+- Rule "Switch the user with `with_user`, not `sudo(user)`": explanation adds `AssertionError`
+- Rule "Fix the rule, not the caller, after an access error": only its `path:line` sources change
+- Rule "Test rules as a user of each group": only its `path:line` sources change

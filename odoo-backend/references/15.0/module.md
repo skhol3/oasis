@@ -196,9 +196,17 @@ calls from the web client takes `type='json'`; the only types are `'http'` and `
 (`odoo/http.py:451`, asserted at `odoo/http.py:519`). The routes of `library` are in
 [controllers.md](controllers.md).
 
+## Conventions
+
+- Name the module directory with its technical name (`library`); the manifest `name` is the label users see.
+- Put demo records under `demo`, never `data`.
+- Import `controllers` and `wizard` from `library/__init__.py` beside `models`.
+
 ## Mistakes
 
 ### Write the version of the checkout's series
+
+Rule: `version` starts with `15.0.` (`15.0.1.0.0`), never with the prefix of another series.
 
 Why: a version that does not start with `15.0.` is not refused but rewritten: `19.0.1.0.0` installs as
 `15.0.19.0.1.0.0`, greater than any real `15.0.x` version, and later updates and migration scripts compare
@@ -214,7 +222,11 @@ Exceptions: a version of two or three parts (`'1.0'`) is valid in every series: 
 {'name': 'Library', 'version': '15.0.1.0.0', 'depends': ['mail', 'web']}
 ```
 
+Source: `odoo/modules/module.py:463-466`.
+
 ### Depend on every module whose models, groups or views you use
+
+Rule: `depends` lists every module whose models, groups or views the module uses, not only `base`.
 
 Why: a model that is only installed by chance (`mail.thread` with `depends` on `base`) works on the developer's
 database and fails on a fresh one with "inherits from non-existing model".
@@ -229,10 +241,15 @@ Exceptions: modules that a listed dependency already pulls in (`base` through `m
 {'name': 'Library', 'depends': ['mail', 'web']}
 ```
 
+Source: `odoo/models.py:642-643`, `odoo/addons/base/models/ir_model.py:1968`.
+
 ### List each data file after the files it refers to
 
-Why: the loader reads `data` in order, so a menu before its action or an access row before its group stops
-the install with "External ID not found".
+Rule: each `data` file comes after the files whose XML ids it uses: groups, access CSV, record rules, reports,
+wizard views, views, menus, then `data/*.xml`.
+
+Why: the loader reads `data` in order, so a menu before its action stops the install with "External ID not
+found", and an access row before its group with "No matching record found for external id".
 
 Exceptions: files that refer to no XML id of the module may go anywhere after the security files.
 
@@ -256,10 +273,14 @@ Exceptions: files that refer to no XML id of the module may go anywhere after th
 }
 ```
 
+Source: `odoo/modules/loading.py:64`, `odoo/addons/base/models/ir_model.py:1968`, `odoo/addons/base/models/ir_fields.py:392`, `:438`.
+
 ### Import every model file
 
-Why: a model file not imported by `models/__init__.py` (or `models` not imported by `__init__.py`) silently
-defines nothing, and the access CSV then fails on `model_library_loan`.
+Rule: `models/__init__.py` imports every model file of the module, and `library/__init__.py` imports `models`.
+
+Why: a model class is registered only when its file is imported, so a file nothing imports silently defines
+nothing, and the access CSV then fails on `model_library_loan`.
 
 Exceptions: none.
 
@@ -274,7 +295,11 @@ from . import library_loan
 from . import res_partner
 ```
 
+Source: `odoo/models.py:186`, `odoo/modules/registry.py:235`.
+
 ### Give every new model an access row
+
+Rule: every new model has a row in `security/ir.model.access.csv` for each group that uses it.
 
 Why: the loader only warns "have no access rules", and every user but the superuser then gets an access
 error on the model.
@@ -293,7 +318,12 @@ access_library_book_employee,library.book.employee,model_library_book,base.group
 access_library_loan_employee,library.loan.employee,model_library_loan,base.group_user,1,0,0,0
 ```
 
+Source: `odoo/modules/loading.py:250-259`, `odoo/addons/base/models/ir_model.py:1786-1822`.
+
 ### Write the hook signature of the checkout's series
+
+Rule: `pre_init_hook` takes `(cr)`, and `post_init_hook` and `uninstall_hook` take `(cr, registry)`; never one
+`env`.
 
 Why: a hook written for 19.0 (`post_init_hook(env)`) is called with `(cr, registry)` and fails the install with
 a `TypeError`.
@@ -314,7 +344,11 @@ def post_init_hook(cr, registry):
     env['library.book'].search([]).write({'copies': 1})
 ```
 
+Source: `odoo/modules/loading.py:186`, `:240`, `:534`.
+
 ### Write the route type of the checkout's series
+
+Rule: a route that answers JSON calls takes `type='json'`, never `type='jsonrpc'`.
 
 Why: `type='jsonrpc'` does not exist on this series: the route decorator asserts the type is `'http'` or
 `'json'`, so the module fails to load.
@@ -341,7 +375,12 @@ class LibraryController(http.Controller):
         return http.request.env['library.book'].search_read([], ['name'])
 ```
 
+Source: `odoo/http.py:451`, `:519`.
+
 ### Write `auto_install`, not `active`
+
+Rule: a module that must install itself with its dependencies sets `'auto_install': True` (or a list of
+them), never `'active'`.
 
 Why: no manifest loader reads an `active` key, so the module never installs itself; the 19.0 module page
 calls it "Deprecated. Replaced by `auto_install`."
@@ -356,7 +395,11 @@ Exceptions: none.
 {'name': 'Library Mail Bridge', 'depends': ['library', 'mail'], 'auto_install': True}
 ```
 
+Source: `odoo/modules/module.py:338`, `:372-386`.
+
 ### Set `license` and `author`
+
+Rule: the manifest sets `license` and `author`.
 
 Why: the install works without them, but the defaults and their warnings fill the log and hide real ones.
 
@@ -370,7 +413,12 @@ Exceptions: none.
 {'name': 'Library', 'depends': ['mail', 'web'], 'author': 'Your Company', 'license': 'LGPL-3'}
 ```
 
+Source: `odoo/modules/module.py:337`, `:368-370`.
+
 ### Write Python the series' interpreter runs
+
+Rule: module code parses on Python 3.9, the default interpreter of 15.0 environments: an `if` chain, never a
+`match` statement.
 
 Why: the 15.0 environment runs Python 3.9 by default, so a `match` statement is a `SyntaxError` when the
 module is imported.
@@ -392,6 +440,8 @@ def label(state):
         return 'Lost'
     return 'On the shelf'
 ```
+
+Source: `odoo/__init__.py:19-20`.
 
 ## Verify
 

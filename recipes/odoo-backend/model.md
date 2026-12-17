@@ -269,9 +269,17 @@ What each part does:
   `check_access_rights` and `check_access_rule` are deprecated since 18.0 (`odoo/orm/models.py:4166-4183`).
 <!-- end -->
 
+## Conventions
+
+- One model per file, named after the model with dots as underscores: `library.book` in `library_book.py`.
+- End `_order` with `id`, so records with the same values keep a stable order.
+- Give a model of one company a required `company_id` with `default=lambda self: self.env.company`.
+
 ## Mistakes
 
 ### Give every model a description and an access row
+
+Rule: every new `_name` model sets `_description` and has an `ir.model.access` row for each group that uses it.
 
 Why: without `_description` the log warns at every start, and without an access row the model works for the
 superuser only.
@@ -299,9 +307,27 @@ class LibraryBook(models.Model):
     name = fields.Char(required=True)
 ```
 
+<!-- since=15.0 id=description-source -->
+Source: `odoo/models.py:716-717`, `odoo/modules/loading.py:259`.
+<!-- end -->
+
+<!-- since=19.0 id=description-source -->
+Source: `odoo/orm/model_classes.py:274-275`, `odoo/modules/loading.py:259`.
+<!-- end -->
+
 ### Set `_rec_name` on a model without `name`
 
-Why: the label becomes `library.loan,7` and the name search warns that there is no field to search.
+Rule: a model without a `name` field sets `_rec_name` to the field that labels its records (`book_id`).
+
+<!-- since=15.0 id=rec-name-why -->
+Why: the label becomes `library.loan,7` and the name search warns "Cannot execute name_search, no _rec_name
+defined".
+<!-- end -->
+
+<!-- since=19.0 id=rec-name-why -->
+Why: the label becomes `library.loan,7`, and the name search warns "Cannot search on display_name, no _rec_name
+or _rec_names_search defined" and matches every record.
+<!-- end -->
 
 Exceptions: a model that overrides its display name and name search itself.
 
@@ -328,9 +354,20 @@ class LibraryLoan(models.Model):
     book_id = fields.Many2one('library.book', required=True)
 ```
 
+<!-- since=15.0 id=rec-name-source -->
+Source: `odoo/models.py:1860-1862`, `:1925-1926`.
+<!-- end -->
+
+<!-- since=19.0 id=rec-name-source -->
+Source: `odoo/orm/models.py:1450-1452`, `:1464-1468`.
+<!-- end -->
+
 ### Build the label with the method of the checkout's series
 
 <!-- since=15.0 id=label-rule -->
+Rule: the label of a record is built by an override of `name_get`, never by a `_compute_display_name` override
+alone.
+
 Why: on this series the many2one fields and the name search show what `name_get` returns; a
 `_compute_display_name` override alone changes the `display_name` field and nothing users see in a
 many2one.
@@ -363,6 +400,9 @@ class LibraryBook(models.Model):
 <!-- end -->
 
 <!-- since=19.0 id=label-rule -->
+Rule: the label of a record is built by an override of `_compute_display_name`, never by `name_get` or
+`_name_search`.
+
 Why: `name_get` and `_name_search` are never called on this series, so a method copied from older code
 silently leaves the default label and search.
 
@@ -393,13 +433,24 @@ class LibraryBook(models.Model):
 ```
 <!-- end -->
 
+<!-- since=15.0 id=label-source -->
+Source: `odoo/models.py:1828-1843`, `:1845`, `:1913-1914`.
+<!-- end -->
+
+<!-- since=19.0 id=label-source -->
+Source: `odoo/orm/models.py:1437-1452`, `:1454-1468`.
+<!-- end -->
+
 ### Depend on every field the label reads
 
 <!-- since=15.0 id=label-depends-rule -->
-Why: `display_name` is computed from `name_get` but depends only on `_rec_name` (`odoo/models.py:1828`), so a
-`name_get` that also reads `isbn` leaves the label stale in the cache after the ISBN changes, in the form and
-the many2one fields of the same request; an `_compute_display_name` override with `@api.depends('isbn')` adds
-the dependency, since dependencies are collected along the class hierarchy (`odoo/fields.py:516-527`).
+Rule: a `name_get` that reads a field besides `_rec_name` comes with a `_compute_display_name` override that
+calls `super()` under `@api.depends` on that field.
+
+Why: `display_name` is computed from `name_get` but depends only on `_rec_name`, so a `name_get` that also
+reads `isbn` leaves the label stale in the cache after the ISBN changes, in the form and the many2one fields of
+the same request; an `_compute_display_name` override with `@api.depends('isbn')` adds the dependency, since
+dependencies are collected along the class hierarchy.
 
 Exceptions: a label built from `_rec_name` alone.
 
@@ -431,10 +482,11 @@ class LibraryBook(models.Model):
 <!-- end -->
 
 <!-- since=19.0 id=label-depends-rule -->
-Why: an override of `_compute_display_name` without `@api.depends` keeps only the dependency of the base
-method, `_rec_name` (`odoo/orm/models.py:1437`; dependencies are collected along the class hierarchy,
-`odoo/orm/fields.py:585-596`), so the label stays stale in the cache after the ISBN changes, in the form and the
-many2one fields of the same request.
+Rule: an override of `_compute_display_name` carries `@api.depends` on every field it reads.
+
+Why: an override without `@api.depends` keeps only the dependency of the base method, `_rec_name`, since
+dependencies are collected along the class hierarchy, so the label stays stale in the cache after the ISBN
+changes, in the form and the many2one fields of the same request.
 
 Exceptions: a label built from `_rec_name` alone.
 
@@ -464,11 +516,22 @@ class LibraryBook(models.Model):
 ```
 <!-- end -->
 
+<!-- since=15.0 id=label-depends-source -->
+Source: `odoo/models.py:1828`, `odoo/fields.py:516-528`.
+<!-- end -->
+
+<!-- since=19.0 id=label-depends-source -->
+Source: `odoo/orm/models.py:1437`, `odoo/orm/fields.py:584-596`.
+<!-- end -->
+
 ### Write the field attributes of the checkout's series
 
 <!-- since=15.0 id=attributes-rule -->
-Why: `aggregator=` only logs "Field ...: unknown parameter" (`odoo/fields.py:476-481`) and the average is
-missing, and `index='btree_not_null'` is merely truthy, so it creates a plain btree index.
+Rule: a field sets its aggregate with `group_operator=` and its index with `index=True`, never `aggregator=` or
+an index kind such as `'btree_not_null'`.
+
+Why: `aggregator=` only logs "Field ...: unknown parameter" and the average is missing, and
+`index='btree_not_null'` is merely truthy, so it creates a plain btree index.
 
 Exceptions: `index=True` is valid in every series.
 
@@ -488,7 +551,11 @@ isbn = fields.Char(index=True)
 <!-- end -->
 
 <!-- since=19.0 id=attributes-rule -->
-Why: `group_operator=` still works but warns as deprecated at every start, which hides real warnings.
+Rule: a field sets its aggregate with `aggregator=`, never `group_operator=`, and names its index kind when a
+plain btree does not fit (`index='btree_not_null'` for a column that is mostly empty).
+
+Why: `group_operator=` still works but warns "Since Odoo 18, 'group_operator' is deprecated" whenever the
+module is loaded, which hides real warnings.
 
 Exceptions: `index=True` is valid in every series.
 
@@ -507,9 +574,20 @@ isbn = fields.Char(index='btree_not_null')
 ```
 <!-- end -->
 
+<!-- since=15.0 id=attributes-source -->
+Source: `odoo/fields.py:285`, `:476-479`, `odoo/modules/registry.py:473-477`.
+<!-- end -->
+
+<!-- since=19.0 id=attributes-source -->
+Source: `odoo/orm/fields.py:109-117`, `:485-487`.
+<!-- end -->
+
 ### Check access with the methods of the checkout's series
 
 <!-- since=15.0 id=check-access-rule -->
+Rule: code that checks the user's rights before a `sudo()` calls `check_access_rights(operation)` and
+`check_access_rule(operation)`, never `check_access`.
+
 Why: `check_access` does not exist on this series (`AttributeError`), and `check_access_rights` alone checks
 the access rows but not the record rules.
 
@@ -530,7 +608,10 @@ def action_mark_lost(self):
 <!-- end -->
 
 <!-- since=19.0 id=check-access-rule -->
-Why: `check_access_rights` and `check_access_rule` are deprecated aliases here and warn on each call;
+Rule: code that checks the user's rights before a `sudo()` calls `check_access(operation)`, or
+`has_access(operation)` for a boolean, never `check_access_rights` and `check_access_rule`.
+
+Why: `check_access_rights` and `check_access_rule` are deprecated aliases here and warn when called;
 `check_access` does both checks.
 
 Exceptions: code that does not switch to `sudo()` needs no explicit check: the ORM checks the current user.
@@ -549,7 +630,18 @@ def action_mark_lost(self):
 ```
 <!-- end -->
 
+<!-- since=15.0 id=check-access-source -->
+Source: `odoo/models.py:3559`, `:3565`.
+<!-- end -->
+
+<!-- since=19.0 id=check-access-source -->
+Source: `odoo/orm/models.py:4106`, `:4123`, `:4166-4183`.
+<!-- end -->
+
 ### Point a `Monetary` field to a currency field of the model
+
+Rule: a `Monetary` field names in `currency_field` (by default `currency_id`) a currency field of its own
+model.
 
 Why: setup asserts the currency field exists, so the module fails to install.
 
@@ -579,7 +671,17 @@ class LibraryBook(models.Model):
     price = fields.Monetary(currency_field='currency_id')
 ```
 
+<!-- since=15.0 id=monetary-source -->
+Source: `odoo/fields.py:1487-1498`.
+<!-- end -->
+
+<!-- since=19.0 id=monetary-source -->
+Source: `odoo/orm/fields_numeric.py:223-234`.
+<!-- end -->
+
 ### Keep `ondelete='set null'` off required many2one fields
+
+Rule: a required `Many2one` takes `ondelete='restrict'` (its default) or `'cascade'`, never `'set null'`.
 
 Why: a required field cannot be emptied when its target is deleted, so setup refuses the field.
 
@@ -597,18 +699,27 @@ from odoo import fields
 company_id = fields.Many2one('res.company', required=True, ondelete='restrict')
 ```
 
+<!-- since=15.0 id=ondelete-source -->
+Source: `odoo/fields.py:2732-2737`.
+<!-- end -->
+
+<!-- since=19.0 id=ondelete-source -->
+Source: `odoo/orm/fields_relational.py:282-286`.
+<!-- end -->
+
 ### Give a `One2many` the `Many2one` it is the inverse of
+
+Rule: a `One2many` names as its second argument a `Many2one` of the comodel that points back to this model.
 
 <!-- since=15.0 id=one2many-why -->
 Why: a `One2many` finds its records through the comodel field named second, so when the comodel has no field
-of that name the registry setup fails with a `KeyError` (`odoo/fields.py:3381-3382`) and the module does not
-load.
+of that name the registry setup fails with a `KeyError` and the module does not load.
 <!-- end -->
 
 <!-- since=19.0 id=one2many-why -->
 Why: a `One2many` finds its records through the comodel field named second, so when the comodel has no field
-of that name the registry setup fails with "'book_id' declared in ... does not exist on 'library.loan'"
-(`odoo/orm/fields_relational.py:884-891`) and the module does not load.
+of that name the registry setup fails with "'book_id' declared in ... does not exist on 'library.loan'" and the
+module does not load.
 <!-- end -->
 
 Exceptions: none; the `Many2one` points back to this model.
@@ -647,12 +758,22 @@ class LibraryBook(models.Model):
     loan_ids = fields.One2many('library.loan', 'book_id')
 ```
 
+<!-- since=15.0 id=one2many-source -->
+Source: `odoo/fields.py:3381-3382`.
+<!-- end -->
+
+<!-- since=19.0 id=one2many-source -->
+Source: `odoo/orm/fields_relational.py:884-891`.
+<!-- end -->
+
 ### Give a new model a name of its own
 
+Rule: a new model takes a `_name` no other module defines; changing a model of another module is an extension,
+written with `_inherit` alone ([inheritance.md](inheritance.md)).
+
 Why: a `_name` another module already defines, without `_inherit`, builds that model again from this class
-alone and drops the other module's definition of it from the registry (15.0 `odoo/models.py:620-637`; 19.0
-`odoo/orm/model_classes.py:172-189`); with itself in `_inherit` it is an extension
-([inheritance.md](inheritance.md)). Neither gives a table of its own.
+alone and drops the other module's definition of it from the registry; with itself in `_inherit` it is an
+extension. Neither gives a table of its own.
 
 Exceptions: an extension is meant: then write `_inherit` alone.
 
@@ -673,6 +794,14 @@ class LibraryBook(models.Model):
     _name = 'library.book'
     _description = 'Library Book'
 ```
+
+<!-- since=15.0 id=own-name-source -->
+Source: `odoo/models.py:620-637`.
+<!-- end -->
+
+<!-- since=19.0 id=own-name-source -->
+Source: `odoo/orm/model_classes.py:172-189`.
+<!-- end -->
 
 ## Verify
 

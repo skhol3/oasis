@@ -9,6 +9,15 @@ names) may still change in a minor release; every such change is listed here und
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-17
+
+### Changed
+
+- The twelve earlier recipes follow the hybrid format of the second set: each mistake is a rule (a `Rule:` line,
+  `Why:`, `Exceptions:`, bad and good snippets, per-series `Source:` lines), one-line conventions go under
+  `## Conventions`, and each skill's gate table has a "Read it when" column. Every rule was checked again in the 15.0
+  and 19.0 sources: on 15.0 the action `view_mode` rule became a convention, since 15.0 accepts `list` there.
+
 ### Fixed
 
 - The generated `Changed from <series>` section of each rendered recipe says where each change is (section, example
@@ -2097,7 +2106,8 @@ First tagged release: one project checkout per Odoo project.
 - The bash guard is a guard rail, not a sandbox: piping into a shell, scripts and `ssh` are
   not detected.
 
-[Unreleased]: https://github.com/skhol3/oasis/compare/v0.25.0...HEAD
+[Unreleased]: https://github.com/skhol3/oasis/compare/v0.26.0...HEAD
+[0.26.0]: https://github.com/skhol3/oasis/releases/tag/v0.26.0
 [0.25.0]: https://github.com/skhol3/oasis/releases/tag/v0.25.0
 [0.24.0]: https://github.com/skhol3/oasis/releases/tag/v0.24.0
 [0.23.0]: https://github.com/skhol3/oasis/releases/tag/v0.23.0

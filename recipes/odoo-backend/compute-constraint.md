@@ -516,49 +516,32 @@ class LibraryBook(models.Model):
   "Deprecated since 19.0" (`odoo/orm/models.py:5808`, as `addons/lunch/models/lunch_product_category.py:41-47`).
 <!-- end -->
 
+## Conventions
+
+- Order the class: fields, SQL constraints and indexes, compute, inverse and search methods, constraints, then
+  `create` and `write`.
+- Name each method after its field, `_compute_<field>`, `_inverse_<field>`, `_search_<field>`, and a Python
+  constraint `_check_<what>`.
+- Keep a check that reads one row in a SQL constraint; a check that reads other records is an `@api.constrains`
+  method.
+
 ## Mistakes
 
 ### Create in batch
 
+Rule: an override of `create` carries `@api.model_create_multi`, takes `vals_list` and calls
+`super().create(vals_list)` once; never `@api.model` with one `vals`.
+
 <!-- since=15.0 id=create-rule -->
 Why: a `create(self, vals)` under `@api.model` is called once per record, and a loop that calls
 `super().create(vals)` per dict does the same: every record pays its own queries and recomputations.
-
-Exceptions: none.
-
-```python
-from odoo import api, models
-
-
-class LibraryLoan(models.Model):
-    _inherit = 'library.loan'
-
-    @api.model
-    def create(self, vals):
-        if vals.get('note'):
-            vals['note'] = vals['note'].strip()
-        return super().create(vals)
-```
-
-```python
-from odoo import api, models
-
-
-class LibraryLoan(models.Model):
-    _inherit = 'library.loan'
-
-    @api.model_create_multi
-    def create(self, vals_list):
-        for vals in vals_list:
-            if vals.get('note'):
-                vals['note'] = vals['note'].strip()
-        return super().create(vals_list)
-```
 <!-- end -->
 
 <!-- since=19.0 id=create-rule -->
-Why: `create` always receives a list here, so code written for one dict breaks (`vals.get` on a list), and a
-loop that calls `super().create(vals)` per dict pays the queries of every record.
+Why: `@api.model` on `create` turns it into a batch method, so `create` always receives a list here and code
+written for one dict breaks (`vals.get` on a list); a loop that calls `super().create(vals)` per dict pays the
+queries of every record.
+<!-- end -->
 
 Exceptions: none.
 
@@ -590,9 +573,19 @@ class LibraryLoan(models.Model):
                 vals['note'] = vals['note'].strip()
         return super().create(vals_list)
 ```
+
+<!-- since=15.0 id=create-source -->
+Source: `odoo/api.py:382-383`, `:392-398`, `:414-432`.
+<!-- end -->
+
+<!-- since=19.0 id=create-source -->
+Source: `odoo/orm/decorators.py:322-323`, `:357-369`.
 <!-- end -->
 
 ### Return what `super().write` returns, from a copy of the values
+
+Rule: an override of `write` returns `super().write(vals)` and changes a copy of the values (`dict(vals, ...)`),
+never the caller's dict.
 
 Why: a `write` that returns nothing breaks callers that test its result, and changing the caller's dict in
 place changes what the caller writes next.
@@ -624,9 +617,21 @@ class LibraryLoan(models.Model):
         return super().write(vals)
 ```
 
+<!-- since=15.0 id=write-source -->
+Source: `odoo/models.py:3732`, `:3933`.
+<!-- end -->
+
+<!-- since=19.0 id=write-source -->
+Source: `odoo/orm/models.py:4340`, `:4524`.
+<!-- end -->
+
 ### Depend on every field the compute reads
 
-Why: a stored value whose input is missing from `@api.depends` goes stale without any error.
+Rule: `@api.depends` names every field the compute reads, dotted paths included; a path left out on purpose has
+a comment that says so.
+
+Why: the ORM recomputes a stored value only when a listed field changes, so a value whose input is missing from
+`@api.depends` goes stale without any error.
 
 Exceptions: a dependency left out on purpose to freeze a value, said in a comment (`duration` above).
 
@@ -660,11 +665,21 @@ class LibraryLoan(models.Model):
             loan.date_due = loan.date + timedelta(days=loan.duration) if loan.date else False
 ```
 
+<!-- since=15.0 id=depends-source -->
+Source: `odoo/api.py:250`, `odoo/fields.py:516-528`.
+<!-- end -->
+
+<!-- since=19.0 id=depends-source -->
+Source: `odoo/orm/decorators.py:248`, `odoo/orm/fields.py:584-596`.
+<!-- end -->
+
 ### Assign the computed field on every record
 
+Rule: a compute method assigns the field on every record of `self`, in every branch; it neither returns the
+value nor calls `write`.
+
 Why: a record left unassigned raises "Compute method failed to assign" on a non-stored read-only field and
-silently gets an empty value otherwise (15.0 `odoo/fields.py:1140-1141`; 19.0 `odoo/orm/fields.py:1756-1757`);
-a compute that returns the value or calls `write` assigns nothing.
+silently gets an empty value otherwise; a compute that returns the value or calls `write` assigns nothing.
 
 Exceptions: none.
 
@@ -695,10 +710,22 @@ class LibraryLoan(models.Model):
             loan.borrower_email = loan.borrower_id.email
 ```
 
+<!-- since=15.0 id=assign-source -->
+Source: `odoo/fields.py:1140-1144`.
+<!-- end -->
+
+<!-- since=19.0 id=assign-source -->
+Source: `odoo/orm/fields.py:1756-1760`.
+<!-- end -->
+
 ### Constrain local fields, not dotted paths
 
-Why: dotted names in `@api.constrains` are ignored, so the check never runs; a field that create does not
-receive (no default, not in the form) does not trigger it on create either.
+Rule: `@api.constrains` names only fields of the model itself (`book_id`), never a dotted path
+(`book_id.copies`); the method reads the related value.
+
+Why: a dotted name is not a field of the model, so it is ignored with the warning "is not a field name" and the
+check never runs; a field that `create` does not receive (no default, not in the form) does not trigger it on
+create either.
 
 Exceptions: none; read the related value inside the method.
 
@@ -726,9 +753,20 @@ class LibraryLoan(models.Model):
         pass
 ```
 
+<!-- since=15.0 id=constrains-source -->
+Source: `odoo/api.py:122-131`, `odoo/models.py:778-781`.
+<!-- end -->
+
+<!-- since=19.0 id=constrains-source -->
+Source: `odoo/orm/decorators.py:110-119`, `odoo/orm/models.py:537-540`.
+<!-- end -->
+
 ### Declare SQL constraints and indexes in the form of the checkout's series
 
 <!-- since=15.0 id=sql-objects-rule -->
+Rule: a SQL constraint is an entry of `_sql_constraints` and an index on several columns is created with
+`tools.create_index` in `init()`, never `models.Constraint` or `models.Index`.
+
 Why: `models.Constraint` and `models.Index` do not exist on this series: the module fails to import with an
 `AttributeError` on `models`.
 
@@ -762,9 +800,12 @@ class LibraryLoan(models.Model):
 <!-- end -->
 
 <!-- since=19.0 id=sql-objects-rule -->
+Rule: a SQL constraint or index is a `models.Constraint`, `models.Index` or `models.UniqueIndex` attribute whose
+name starts with `_`, never an entry of `_sql_constraints` or an index created in `init()`.
+
 Why: `_sql_constraints` is ignored here with a warning, so the rule is silently missing from the database,
 and an `init()` index duplicates what `models.Index` declares; an attribute without the leading `_` fails
-with "Names of SQL objects in a model must start with '_'" (`odoo/orm/table_objects.py:44`).
+with "Names of SQL objects in a model must start with '_'".
 
 Exceptions: none.
 
@@ -792,9 +833,19 @@ class LibraryLoan(models.Model):
 ```
 <!-- end -->
 
+<!-- since=15.0 id=sql-objects-source -->
+Source: `odoo/models.py:497`, `odoo/tools/sql.py:223-229`.
+<!-- end -->
+
+<!-- since=19.0 id=sql-objects-source -->
+Source: `odoo/orm/model_classes.py:162-164`, `odoo/orm/table_objects.py:44`, `:79`, `:125`, `:185`.
+<!-- end -->
+
 ### Refuse the search conditions the method does not handle
 
 <!-- since=15.0 id=search-rule -->
+Rule: a search method raises `UserError` for an operator or a value it does not handle, never returns `[]`.
+
 Why: returning `[]` for a condition the method does not understand matches every record, so a wrong filter
 shows everything instead of failing.
 
@@ -830,6 +881,9 @@ class LibraryLoan(models.Model):
 <!-- end -->
 
 <!-- since=19.0 id=search-rule -->
+Rule: a search method returns `NotImplemented` for an operator it does not handle and a `Domain` for the others,
+never `[]`.
+
 Why: returning `[]` matches every record; `NotImplemented` lets the ORM try the equivalent operator it can
 handle, or fail.
 
@@ -861,9 +915,26 @@ class LibraryLoan(models.Model):
 ```
 <!-- end -->
 
+<!-- since=15.0 id=search-source -->
+Source: `addons/account/models/account_account.py:283-285`, `addons/fleet/models/fleet_vehicle.py:206`.
+<!-- end -->
+
+<!-- since=19.0 id=search-source -->
+Source: `odoo/orm/fields.py:148-157`, `addons/lunch/models/lunch_supplier.py:324-326`.
+<!-- end -->
+
 ### Flush before raw SQL and pass values as parameters
 
 <!-- since=15.0 id=raw-sql-rule -->
+Rule: raw SQL comes after a `flush(fnames)` of the model it reads and passes its values as parameters,
+`cr.execute(query, params)`; a value is never formatted into the query string.
+<!-- end -->
+
+<!-- since=19.0 id=raw-sql-rule -->
+Rule: raw SQL comes after a `flush_model(fnames)` of the model it reads and is built as `SQL(query, *values)`;
+a value is never formatted into the query string.
+<!-- end -->
+
 Why: the query reads the database, not the pending values of the cache, and a value formatted into the query
 string is an SQL injection.
 
@@ -884,7 +955,7 @@ class LibraryBook(models.Model):
         return dict(self.env.cr.fetchall())
 ```
 
-```python
+```python id=raw-sql-good since=15.0
 from odoo import models
 
 
@@ -900,30 +971,8 @@ class LibraryBook(models.Model):
         )
         return dict(self.env.cr.fetchall())
 ```
-<!-- end -->
 
-<!-- since=19.0 id=raw-sql-rule -->
-Why: the query reads the database, not the pending values of the cache, and a value formatted into the query
-string is an SQL injection.
-
-Exceptions: none; prefer the ORM when it can express the query.
-
-```python
-from odoo import models
-
-
-class LibraryBook(models.Model):
-    _inherit = 'library.book'
-
-    def _open_loan_counts(self):
-        self.env.cr.execute(
-            "SELECT book_id, count(*) FROM library_loan WHERE date_returned IS NULL "
-            "AND book_id IN (%s) GROUP BY book_id" % ','.join(map(str, self.ids))
-        )
-        return dict(self.env.cr.fetchall())
-```
-
-```python
+```python id=raw-sql-good since=19.0
 from odoo import models
 from odoo.tools import SQL
 
@@ -940,6 +989,13 @@ class LibraryBook(models.Model):
         ))
         return dict(self.env.cr.fetchall())
 ```
+
+<!-- since=15.0 id=raw-sql-source -->
+Source: `odoo/models.py:5668`, `addons/lunch/models/lunch_supplier.py:201`.
+<!-- end -->
+
+<!-- since=19.0 id=raw-sql-source -->
+Source: `odoo/orm/models.py:6372`, `odoo/tools/sql.py:46-60`, `addons/lunch/models/lunch_supplier.py:211`.
 <!-- end -->
 
 ## Verify

@@ -24,7 +24,7 @@ Common to every series: run `oasis doctor` and open `references/<series>/` for i
 
 ## Decision Gates
 
-| Situation | Action |
+| Read it when | Action |
 | --- | --- |
 | New model or new group | State ACL intent explicitly, including intentionally denied access; follow `references/<series>/access.md` |
 | Some records only, or cross-company access | Cover permitted and forbidden records and companies; follow `references/<series>/record-rules.md` |

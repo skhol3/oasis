@@ -332,8 +332,9 @@ class TestLibraryUi(HttpCase):
   `addons/web/static/src/legacy/js/views/kanban/kanban_controller.js:340`; 19.0
   `addons/web/static/src/views/kanban/kanban_controller.js:446`).
 
-- A many2one is typed in its input, then its suggestion is clicked by a step without `run` on
-  `.ui-menu-item a:contains(Dune)`, as `addons/account/static/tests/tours/tax_group_tests.js:34-41` does.
+- A many2one is typed in its input, then its suggestion is clicked by a step with `run: 'click'` on
+  `.ui-menu-item a:contains(Dune)`; `addons/account/static/tests/tours/tax_group_tests.js:34-41` leaves `run` out
+  there, which clicks too, but the rule above keeps `run` on every action step.
 
 - A list is checked on its cells: a step on `.o_data_row .o_data_cell:contains(Dune)` waits for a row that shows
   the text, `:contains` being jQuery's (`addons/sale_product_configurator/static/tests/tours/product_configurator_advanced_ui.js:102`).
@@ -347,12 +348,22 @@ class TestLibraryUi(HttpCase):
 - JavaScript unit tests are QUnit, bundled in `web.qunit_suite_tests` (`addons/web/__manifest__.py:498`); a tour
   is not one.
 
+## Conventions
+
+- Write `run` on every step that acts; give each step a `content` that says what it does.
+- Give a tour user a login of 8 characters or more: `start_tour` logs in with the login as the password, and
+  `new_test_user` pads a shorter one with `x` (15.0 `odoo/tests/common.py:141-143`, `:1723`; 19.0
+  `odoo/tests/common.py:225-227`, `:2541`).
+
 ## Mistakes
 
 ### Put the tour in `static/tests/tours` and `web.assets_tests`
 
-Why: a tour in `static/src` or in `web.assets_backend` is loaded for every user of the web client, not only for
-the test browser.
+Rule: the tour file lives under `static/tests/tours` and is listed in the `web.assets_tests` bundle, never under
+`static/src` or in `web.assets_backend`.
+
+Why: a tour in `static/src` or in `web.assets_backend` is loaded for every user of the web client, while
+`web.assets_tests` is loaded only for the test browser or with `debug=tests`.
 
 Exceptions: none.
 
@@ -364,7 +375,11 @@ Exceptions: none.
 {'assets': {'web.assets_tests': ['library/static/tests/tours/**/*']}}
 ```
 
+Source: `addons/web/views/webclient_templates.xml:5-6`, `addons/crm/__manifest__.py:91`.
+
 ### Start the tour by the name it is registered with
+
+Rule: the name passed to `start_tour` is the exact name the tour is registered with.
 
 Why: `start_tour` waits for a tour of that name to be ready, so a different name fails the test after the
 timeout without running a step.
@@ -379,10 +394,14 @@ self.start_tour(self.url, 'library_tour', login='admin')
 self.start_tour(self.url, 'library_book_tour', login='admin')
 ```
 
+Source: `odoo/tests/common.py:1777`, `:1368`.
+
 ### Tag an `HttpCase` `post_install`
 
+Rule: an `HttpCase` class is tagged `@tagged('post_install', '-at_install')`, never `at_install`.
+
 Why: at install time the registry is not fully loaded, and the browser run warns "HttpCase test should be in
-post_install only" (`odoo/tests/common.py:1713-1714`).
+post_install only".
 
 Exceptions: none.
 
@@ -398,7 +417,12 @@ class TestLibraryUi(HttpCase):
     pass
 ```
 
+Source: `odoo/tests/common.py:1713-1714`.
+
 ### Register the tour in the form of the checkout's series
+
+Rule: a tour is registered with `tour.register(name, options, steps)` from `web_tour.tour`, never added to
+`registry.category("web_tour.tours")`.
 
 Why: the 15.0 tour manager reads only the tours of `tour.register`, so a tour added to a registry category is
 never found and `start_tour` times out.
@@ -423,7 +447,12 @@ tour.register('library_book_tour', { test: true }, [
 ]);
 ```
 
+Source: `addons/web_tour/static/src/js/tour_manager.js:74`, `odoo/tests/common.py:1777`.
+
 ### Write the field steps the way the series renders and types them
+
+Rule: a field step triggers on `.o_field_widget[name=<field>] input, input[name=<field>]` and types with
+`run: "text <value>"`, never with `edit`.
 
 Why: depending on the widget, the 15.0 input is the `.o_field_widget[name=...]` element itself or sits inside
 it, and `edit` is not an action, so a step written for one of the two shapes, or for 19.0, waits for an element
@@ -439,7 +468,12 @@ const step = { trigger: ".o_field_widget[name=name] input", run: "edit Dune" };
 const step = { trigger: ".o_field_widget[name=name] input, input[name=name]", run: "text Dune" };
 ```
 
+Source: `addons/web/static/src/legacy/js/fields/abstract_field.js:223-224`, `addons/web_tour/static/src/js/running_tour_action_helper.js:28-29`, `addons/web_tour/static/src/js/tour_manager.js:519-520`.
+
 ### End on a check of the saved form, then assert in Python
+
+Rule: a tour that saves ends on a step that only waits for `.o_form_readonly`, and the test asserts the record
+in Python after `start_tour`.
 
 Why: a tour that ends on the save click can finish before the server saved, so the Python assertion races the
 browser; a last step on `.o_form_readonly` waits for the save.
@@ -459,7 +493,12 @@ const steps = [
 ];
 ```
 
+Source: `addons/web/static/src/legacy/js/views/form/form_renderer.js:1189-1190`.
+
 ### Log in as a user with the groups the flow needs
+
+Rule: `start_tour` logs in as a user whose groups allow every step of the flow, a `new_test_user` with those
+groups, never one the access rows forbid.
 
 Why: a user without the library groups cannot create books, so the tour stops at the first step the access
 rows forbid.
@@ -474,6 +513,8 @@ self.start_tour(self.url, 'library_book_tour', login='reader')
 user = new_test_user(self.env, login='librarian', groups='library.group_library_manager')
 self.start_tour(self.url, 'library_book_tour', login=user.login)
 ```
+
+Source: `odoo/tests/common.py:1723`, `odoo/addons/base/models/ir_model.py:1786`.
 
 ## Verify
 

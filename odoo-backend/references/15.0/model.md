@@ -159,9 +159,17 @@ What each part does:
   `check_access_rights(operation)` for the access rows and `check_access_rule(operation)` for the record
   rules of `self` (`odoo/models.py:3559`, `:3565`); there is no `check_access`.
 
+## Conventions
+
+- One model per file, named after the model with dots as underscores: `library.book` in `library_book.py`.
+- End `_order` with `id`, so records with the same values keep a stable order.
+- Give a model of one company a required `company_id` with `default=lambda self: self.env.company`.
+
 ## Mistakes
 
 ### Give every model a description and an access row
+
+Rule: every new `_name` model sets `_description` and has an `ir.model.access` row for each group that uses it.
 
 Why: without `_description` the log warns at every start, and without an access row the model works for the
 superuser only.
@@ -189,9 +197,14 @@ class LibraryBook(models.Model):
     name = fields.Char(required=True)
 ```
 
+Source: `odoo/models.py:716-717`, `odoo/modules/loading.py:259`.
+
 ### Set `_rec_name` on a model without `name`
 
-Why: the label becomes `library.loan,7` and the name search warns that there is no field to search.
+Rule: a model without a `name` field sets `_rec_name` to the field that labels its records (`book_id`).
+
+Why: the label becomes `library.loan,7` and the name search warns "Cannot execute name_search, no _rec_name
+defined".
 
 Exceptions: a model that overrides its display name and name search itself.
 
@@ -218,7 +231,12 @@ class LibraryLoan(models.Model):
     book_id = fields.Many2one('library.book', required=True)
 ```
 
+Source: `odoo/models.py:1860-1862`, `:1925-1926`.
+
 ### Build the label with the method of the checkout's series
+
+Rule: the label of a record is built by an override of `name_get`, never by a `_compute_display_name` override
+alone.
 
 Why: on this series the many2one fields and the name search show what `name_get` returns; a
 `_compute_display_name` override alone changes the `display_name` field and nothing users see in a
@@ -250,12 +268,17 @@ class LibraryBook(models.Model):
         return [(book.id, f'[{book.isbn}] {book.name}' if book.isbn else book.name) for book in self]
 ```
 
+Source: `odoo/models.py:1828-1843`, `:1845`, `:1913-1914`.
+
 ### Depend on every field the label reads
 
-Why: `display_name` is computed from `name_get` but depends only on `_rec_name` (`odoo/models.py:1828`), so a
-`name_get` that also reads `isbn` leaves the label stale in the cache after the ISBN changes, in the form and
-the many2one fields of the same request; an `_compute_display_name` override with `@api.depends('isbn')` adds
-the dependency, since dependencies are collected along the class hierarchy (`odoo/fields.py:516-527`).
+Rule: a `name_get` that reads a field besides `_rec_name` comes with a `_compute_display_name` override that
+calls `super()` under `@api.depends` on that field.
+
+Why: `display_name` is computed from `name_get` but depends only on `_rec_name`, so a `name_get` that also
+reads `isbn` leaves the label stale in the cache after the ISBN changes, in the form and the many2one fields of
+the same request; an `_compute_display_name` override with `@api.depends('isbn')` adds the dependency, since
+dependencies are collected along the class hierarchy.
 
 Exceptions: a label built from `_rec_name` alone.
 
@@ -285,10 +308,15 @@ class LibraryBook(models.Model):
         super()._compute_display_name()
 ```
 
+Source: `odoo/models.py:1828`, `odoo/fields.py:516-528`.
+
 ### Write the field attributes of the checkout's series
 
-Why: `aggregator=` only logs "Field ...: unknown parameter" (`odoo/fields.py:476-481`) and the average is
-missing, and `index='btree_not_null'` is merely truthy, so it creates a plain btree index.
+Rule: a field sets its aggregate with `group_operator=` and its index with `index=True`, never `aggregator=` or
+an index kind such as `'btree_not_null'`.
+
+Why: `aggregator=` only logs "Field ...: unknown parameter" and the average is missing, and
+`index='btree_not_null'` is merely truthy, so it creates a plain btree index.
 
 Exceptions: `index=True` is valid in every series.
 
@@ -306,7 +334,12 @@ price = fields.Monetary(group_operator='avg')
 isbn = fields.Char(index=True)
 ```
 
+Source: `odoo/fields.py:285`, `:476-479`, `odoo/modules/registry.py:473-477`.
+
 ### Check access with the methods of the checkout's series
+
+Rule: code that checks the user's rights before a `sudo()` calls `check_access_rights(operation)` and
+`check_access_rule(operation)`, never `check_access`.
 
 Why: `check_access` does not exist on this series (`AttributeError`), and `check_access_rights` alone checks
 the access rows but not the record rules.
@@ -326,7 +359,12 @@ def action_mark_lost(self):
     self.sudo().write({'state': 'lost'})
 ```
 
+Source: `odoo/models.py:3559`, `:3565`.
+
 ### Point a `Monetary` field to a currency field of the model
+
+Rule: a `Monetary` field names in `currency_field` (by default `currency_id`) a currency field of its own
+model.
 
 Why: setup asserts the currency field exists, so the module fails to install.
 
@@ -356,7 +394,11 @@ class LibraryBook(models.Model):
     price = fields.Monetary(currency_field='currency_id')
 ```
 
+Source: `odoo/fields.py:1487-1498`.
+
 ### Keep `ondelete='set null'` off required many2one fields
+
+Rule: a required `Many2one` takes `ondelete='restrict'` (its default) or `'cascade'`, never `'set null'`.
 
 Why: a required field cannot be emptied when its target is deleted, so setup refuses the field.
 
@@ -374,11 +416,14 @@ from odoo import fields
 company_id = fields.Many2one('res.company', required=True, ondelete='restrict')
 ```
 
+Source: `odoo/fields.py:2732-2737`.
+
 ### Give a `One2many` the `Many2one` it is the inverse of
 
+Rule: a `One2many` names as its second argument a `Many2one` of the comodel that points back to this model.
+
 Why: a `One2many` finds its records through the comodel field named second, so when the comodel has no field
-of that name the registry setup fails with a `KeyError` (`odoo/fields.py:3381-3382`) and the module does not
-load.
+of that name the registry setup fails with a `KeyError` and the module does not load.
 
 Exceptions: none; the `Many2one` points back to this model.
 
@@ -416,12 +461,16 @@ class LibraryBook(models.Model):
     loan_ids = fields.One2many('library.loan', 'book_id')
 ```
 
+Source: `odoo/fields.py:3381-3382`.
+
 ### Give a new model a name of its own
 
+Rule: a new model takes a `_name` no other module defines; changing a model of another module is an extension,
+written with `_inherit` alone ([inheritance.md](inheritance.md)).
+
 Why: a `_name` another module already defines, without `_inherit`, builds that model again from this class
-alone and drops the other module's definition of it from the registry (15.0 `odoo/models.py:620-637`; 19.0
-`odoo/orm/model_classes.py:172-189`); with itself in `_inherit` it is an extension
-([inheritance.md](inheritance.md)). Neither gives a table of its own.
+alone and drops the other module's definition of it from the registry; with itself in `_inherit` it is an
+extension. Neither gives a table of its own.
 
 Exceptions: an extension is meant: then write `_inherit` alone.
 
@@ -442,6 +491,8 @@ class LibraryBook(models.Model):
     _name = 'library.book'
     _description = 'Library Book'
 ```
+
+Source: `odoo/models.py:620-637`.
 
 ## Verify
 

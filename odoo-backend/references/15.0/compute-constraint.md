@@ -276,9 +276,21 @@ class LibraryBook(models.Model):
 - Side effects of archiving go in an override of `toggle_active`, which `action_archive` and
   `action_unarchive` call (`odoo/models.py:5099-5112`, as `addons/lunch/models/lunch_product_category.py:35`).
 
+## Conventions
+
+- Order the class: fields, SQL constraints and indexes, compute, inverse and search methods, constraints, then
+  `create` and `write`.
+- Name each method after its field, `_compute_<field>`, `_inverse_<field>`, `_search_<field>`, and a Python
+  constraint `_check_<what>`.
+- Keep a check that reads one row in a SQL constraint; a check that reads other records is an `@api.constrains`
+  method.
+
 ## Mistakes
 
 ### Create in batch
+
+Rule: an override of `create` carries `@api.model_create_multi`, takes `vals_list` and calls
+`super().create(vals_list)` once; never `@api.model` with one `vals`.
 
 Why: a `create(self, vals)` under `@api.model` is called once per record, and a loop that calls
 `super().create(vals)` per dict does the same: every record pays its own queries and recomputations.
@@ -314,7 +326,12 @@ class LibraryLoan(models.Model):
         return super().create(vals_list)
 ```
 
+Source: `odoo/api.py:382-383`, `:392-398`, `:414-432`.
+
 ### Return what `super().write` returns, from a copy of the values
+
+Rule: an override of `write` returns `super().write(vals)` and changes a copy of the values (`dict(vals, ...)`),
+never the caller's dict.
 
 Why: a `write` that returns nothing breaks callers that test its result, and changing the caller's dict in
 place changes what the caller writes next.
@@ -346,9 +363,15 @@ class LibraryLoan(models.Model):
         return super().write(vals)
 ```
 
+Source: `odoo/models.py:3732`, `:3933`.
+
 ### Depend on every field the compute reads
 
-Why: a stored value whose input is missing from `@api.depends` goes stale without any error.
+Rule: `@api.depends` names every field the compute reads, dotted paths included; a path left out on purpose has
+a comment that says so.
+
+Why: the ORM recomputes a stored value only when a listed field changes, so a value whose input is missing from
+`@api.depends` goes stale without any error.
 
 Exceptions: a dependency left out on purpose to freeze a value, said in a comment (`duration` above).
 
@@ -382,11 +405,15 @@ class LibraryLoan(models.Model):
             loan.date_due = loan.date + timedelta(days=loan.duration) if loan.date else False
 ```
 
+Source: `odoo/api.py:250`, `odoo/fields.py:516-528`.
+
 ### Assign the computed field on every record
 
+Rule: a compute method assigns the field on every record of `self`, in every branch; it neither returns the
+value nor calls `write`.
+
 Why: a record left unassigned raises "Compute method failed to assign" on a non-stored read-only field and
-silently gets an empty value otherwise (15.0 `odoo/fields.py:1140-1141`; 19.0 `odoo/orm/fields.py:1756-1757`);
-a compute that returns the value or calls `write` assigns nothing.
+silently gets an empty value otherwise; a compute that returns the value or calls `write` assigns nothing.
 
 Exceptions: none.
 
@@ -417,10 +444,16 @@ class LibraryLoan(models.Model):
             loan.borrower_email = loan.borrower_id.email
 ```
 
+Source: `odoo/fields.py:1140-1144`.
+
 ### Constrain local fields, not dotted paths
 
-Why: dotted names in `@api.constrains` are ignored, so the check never runs; a field that create does not
-receive (no default, not in the form) does not trigger it on create either.
+Rule: `@api.constrains` names only fields of the model itself (`book_id`), never a dotted path
+(`book_id.copies`); the method reads the related value.
+
+Why: a dotted name is not a field of the model, so it is ignored with the warning "is not a field name" and the
+check never runs; a field that `create` does not receive (no default, not in the form) does not trigger it on
+create either.
 
 Exceptions: none; read the related value inside the method.
 
@@ -448,7 +481,12 @@ class LibraryLoan(models.Model):
         pass
 ```
 
+Source: `odoo/api.py:122-131`, `odoo/models.py:778-781`.
+
 ### Declare SQL constraints and indexes in the form of the checkout's series
+
+Rule: a SQL constraint is an entry of `_sql_constraints` and an index on several columns is created with
+`tools.create_index` in `init()`, never `models.Constraint` or `models.Index`.
 
 Why: `models.Constraint` and `models.Index` do not exist on this series: the module fails to import with an
 `AttributeError` on `models`.
@@ -481,7 +519,11 @@ class LibraryLoan(models.Model):
         tools.create_index(self.env.cr, 'library_loan_book_date_idx', self._table, ['book_id', 'date'])
 ```
 
+Source: `odoo/models.py:497`, `odoo/tools/sql.py:223-229`.
+
 ### Refuse the search conditions the method does not handle
+
+Rule: a search method raises `UserError` for an operator or a value it does not handle, never returns `[]`.
 
 Why: returning `[]` for a condition the method does not understand matches every record, so a wrong filter
 shows everything instead of failing.
@@ -516,7 +558,12 @@ class LibraryLoan(models.Model):
         return [('date_due', '!=', today)]
 ```
 
+Source: `addons/account/models/account_account.py:283-285`, `addons/fleet/models/fleet_vehicle.py:206`.
+
 ### Flush before raw SQL and pass values as parameters
+
+Rule: raw SQL comes after a `flush(fnames)` of the model it reads and passes its values as parameters,
+`cr.execute(query, params)`; a value is never formatted into the query string.
 
 Why: the query reads the database, not the pending values of the cache, and a value formatted into the query
 string is an SQL injection.
@@ -554,6 +601,8 @@ class LibraryBook(models.Model):
         )
         return dict(self.env.cr.fetchall())
 ```
+
+Source: `odoo/models.py:5668`, `addons/lunch/models/lunch_supplier.py:201`.
 
 ## Verify
 

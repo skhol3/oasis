@@ -293,13 +293,28 @@ users (`view_mode` left to the series' default):
 </odoo>
 ```
 
+## Conventions
+
+- Put a model's window action and the menus that reach it in `views/<module>_menus.xml`, the action first.
+- List the menus file last in `data`, after the security files and the views.
+- Write an XML id of another module with its module prefix (`library.library_menu_root`), and your own ids
+  without one.
+<!-- since=15.0 id=view-mode-convention -->
+- Write the list mode of `view_mode` as `tree`, as the default `tree,form` does.
+<!-- end -->
+
+<!-- since=19.0 id=view-mode-convention -->
+<!-- end -->
+
 ## Mistakes
 
 ### Declare the action before the menu that opens it
 
-Why: `<menuitem action="...">` reads the action with `env.ref` when it loads (15.0 `odoo/tools/convert.py:459`;
-19.0 `odoo/tools/convert.py:308`), so a menu before its action, or in a file listed before the action's file,
-stops the install with "External ID not found".
+Rule: a `<menuitem action="...">` comes after the record of its action, later in the same file or in a file
+listed after the action's file in `data`.
+
+Why: the menu reads its action by XML id while it loads, so a menu before its action stops the install with
+"External ID not found".
 
 Exceptions: none.
 
@@ -323,24 +338,21 @@ Exceptions: none.
 </odoo>
 ```
 
-### Write the list mode of the checkout's series
+<!-- since=15.0 id=menu-order-source -->
+Source: `odoo/tools/convert.py:459`, `odoo/addons/base/models/ir_model.py:1968`.
+<!-- end -->
 
-<!-- since=15.0 id=view-mode-rule -->
-Why: `list` is not a view type here, so the action fails when the web client opens it.
-
-Exceptions: none.
-
-```xml
-<field name="view_mode">list,form</field>
-```
-
-```xml
-<field name="view_mode">tree,form</field>
-```
+<!-- since=19.0 id=menu-order-source -->
+Source: `odoo/tools/convert.py:308`, `odoo/addons/base/models/ir_model.py:2306`.
 <!-- end -->
 
 <!-- since=19.0 id=view-mode-rule -->
-Why: `tree` is not a view type here, so the action fails when the web client opens it.
+### Write the list mode as `list`
+
+Rule: `view_mode` names the list mode `list` (`list,form`), never `tree`.
+
+Why: `tree` is not a view type on this series, so the web client refuses the action with "View types not
+defined tree found in act_window action" when the menu opens it.
 
 Exceptions: none.
 
@@ -351,13 +363,17 @@ Exceptions: none.
 ```xml
 <field name="view_mode">list,form</field>
 ```
+
+Source: `addons/web/static/src/webclient/actions/action_service.js:1221-1233`, `addons/web/models/ir_ui_view.py:9-19`, `odoo/addons/base/models/ir_ui_view.py:149-156`.
 <!-- end -->
 
 <!-- since=15.0 id=path-rule -->
 ### Leave `path` out of an action
 
-Why: `ir.actions.act_window` has no `path` field here, so the record stops the install with "Invalid field
-'path' on model 'ir.actions.act_window'" (`odoo/models.py:4050-4052`).
+Rule: an `ir.actions.act_window` record sets no `path` field; the URL names the action by its id.
+
+Why: `ir.actions.act_window` has no `path` field on this series, so the record stops the install with "Invalid
+field 'path' on model 'ir.actions.act_window'".
 
 Exceptions: none.
 
@@ -375,13 +391,17 @@ Exceptions: none.
     <field name="res_model">library.book</field>
 </record>
 ```
+
+Source: `odoo/models.py:4050-4052`.
 <!-- end -->
 
 <!-- since=19.0 id=path-rule -->
 ### Write a `path` the action accepts
 
-Why: a `path` with upper case, a space, a reserved prefix (`m-`, `action-`) or the word `new` is refused, and
-the install stops.
+Rule: an action's `path` is lowercase letters, digits, `_` and `-`, starts with a letter, and is neither `new`
+nor starts with `m-` or `action-`, as `library-books` does.
+
+Why: any other `path` is refused by a constraint, and the install stops.
 
 Exceptions: none.
 
@@ -392,13 +412,17 @@ Exceptions: none.
 ```xml
 <field name="path">library-books</field>
 ```
+
+Source: `odoo/addons/base/models/ir_actions.py:82-92`.
 <!-- end -->
 
 ### Write the groups field of the checkout's series
 
 <!-- since=15.0 id=groups-rule -->
-Why: the field is `groups_id` here, so `group_ids` on an action or a menu record stops the install with
-"Invalid field 'group_ids' on model ..." (`odoo/models.py:4050-4052`).
+Rule: an action or a menu record writes its groups in `groups_id`, never `group_ids`.
+
+Why: the field is `groups_id` on this series, so `group_ids` stops the install with "Invalid field 'group_ids'
+on model ...".
 
 Exceptions: the `groups` attribute of `<menuitem>`, written the same in every series.
 
@@ -412,8 +436,10 @@ Exceptions: the `groups` attribute of `<menuitem>`, written the same in every se
 <!-- end -->
 
 <!-- since=19.0 id=groups-rule -->
-Why: the field is `group_ids` here, so `groups_id` on an action or a menu record stops the install with
-"Invalid field 'groups_id' in ..." (`odoo/orm/models.py:4658-4660`).
+Rule: an action or a menu record writes its groups in `group_ids`, never `groups_id`.
+
+Why: the field is `group_ids` on this series, so `groups_id` stops the install with "Invalid field 'groups_id'
+in ...".
 
 Exceptions: the `groups` attribute of `<menuitem>`, written the same in every series.
 
@@ -426,7 +452,18 @@ Exceptions: the `groups` attribute of `<menuitem>`, written the same in every se
 ```
 <!-- end -->
 
+<!-- since=15.0 id=groups-source -->
+Source: `odoo/addons/base/models/ir_actions.py:248`, `odoo/addons/base/models/ir_ui_menu.py:35`, `odoo/models.py:4050-4052`.
+<!-- end -->
+
+<!-- since=19.0 id=groups-source -->
+Source: `odoo/addons/base/models/ir_actions.py:329`, `odoo/addons/base/models/ir_ui_menu.py:29`, `odoo/orm/models.py:4658-4660`.
+<!-- end -->
+
 ### Give the menu's group read access to the action's model
+
+Rule: every group a menu names has an access row with `perm_read` on its action's model, or inherits one through
+`implied_ids`.
 
 Why: a menu shows only to users who can read its action's model, so a menu whose group has no access row on
 `library.book` is hidden, and so are its section and root menus.
@@ -444,10 +481,19 @@ access_library_book_user,library.book.user,model_library_book,group_library_user
 access_library_book_manager,library.book.manager,model_library_book,group_library_manager,1,1,1,1
 ```
 
+<!-- since=15.0 id=menu-access-source -->
+Source: `odoo/addons/base/models/ir_ui_menu.py:108-118`.
+<!-- end -->
+
+<!-- since=19.0 id=menu-access-source -->
+Source: `odoo/addons/base/models/ir_ui_menu.py:120-135`.
+<!-- end -->
+
 ### Put `web_icon` on the root menu only
 
-Why: `web_icon` is read only for a menu without a parent (15.0 `odoo/tools/convert.py:443-448`; 19.0
-`odoo/tools/convert.py:292-297`), so on a sub-menu it is dropped without a word.
+Rule: `web_icon` sits only on a `<menuitem>` without `parent`.
+
+Why: `web_icon` is read only for a menu without a parent, so on a sub-menu it is dropped without a word.
 
 Exceptions: none.
 
@@ -458,6 +504,14 @@ Exceptions: none.
 ```xml
 <menuitem id="library_menu_root" name="Library" web_icon="library,static/description/icon.png"/>
 ```
+
+<!-- since=15.0 id=web-icon-source -->
+Source: `odoo/tools/convert.py:443-448`.
+<!-- end -->
+
+<!-- since=19.0 id=web-icon-source -->
+Source: `odoo/tools/convert.py:292-297`.
+<!-- end -->
 
 ## Verify
 
