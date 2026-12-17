@@ -108,7 +108,7 @@ class ConfigCliTests(unittest.TestCase):
         self.workspace.write_text(WORKSPACE.replace('[series."19.0"]', '[series."18.0"]'))
         result = self.run_reader()
         self.assertEqual((result.returncode, result.stdout, result.stderr),
-                         (2, '', f'ERROR: Unknown series "18.0" in {self.workspace}; supported: 19.0, 15.0.\n'))
+                         (2, '', f'ERROR: Unknown series "18.0" in {self.workspace}; supported: 19.0, 15.0, 20.0.\n'))
 
     def test_origins_usage_needs_an_absolute_root(self):
         usage = ('ERROR: Usage: config.py <absolute-project-root>\n'

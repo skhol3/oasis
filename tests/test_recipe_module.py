@@ -313,8 +313,30 @@ class RecipeModuleTests(unittest.TestCase):
                    f'model.md and odoo-security/references/{SERIES}/access.md.\n'))
         self.assertFalse(self.destination.exists())
 
+    def test_a_supported_series_without_recipes_is_refused_and_writes_nothing(self):
+        # v0.27.0 S8: 20.0 has no recipe yet; the tool says so instead of reporting missing rendered files, whatever
+        # the root (a bundle with a references/20.0/ directory too).
+        for series in [series for series in odoo_versions.supported() if series not in odoo_versions.recipe_series()]:
+            for root in (False, True):
+                with self.subTest(series=series, root=root):
+                    if root:
+                        self.write_recipes(recipes(), series=series)
+                    result = self.run_tool(series, str(self.destination), root=root)
+                    self.assertEqual((result.returncode, result.stdout, result.stderr),
+                                     (2, '', f'ERROR: Odoo {series} has no recipe yet (recipes: '
+                                             f'{", ".join(odoo_versions.recipe_series())}).\n'))
+                    self.assertFalse(self.destination.exists())
+        self.assertIn('20.0', odoo_versions.supported())
+        self.assertNotIn('20.0', odoo_versions.recipe_series())
+
+    def test_an_unsupported_series_keeps_its_previous_refusal(self):
+        # PRESERVE: a series outside the table is still looked up under the root (no rendered recipes).
+        result = self.run_tool('17.0', str(self.destination))
+        self.assertEqual((result.returncode, result.stdout), (2, ''))
+        self.assertTrue(result.stderr.startswith('ERROR: No rendered recipes for 17.0 under '), result.stderr)
+
     def test_the_shipped_recipes_build_a_complete_module_for_every_supported_series(self):
-        for series in odoo_versions.supported():
+        for series in odoo_versions.recipe_series():
             with self.subTest(series=series):
                 destination = self.temp / series
                 result = self.run_tool(series, str(destination), root=False)

@@ -5,8 +5,10 @@ agent skills, and a thin Gentle Shell layer that wraps the CLI with compact, tok
 output. It runs tests, databases and servers per checkout without letting an agent bypass the
 database prefix guards.
 
-Odoo 19.0 and 15.0 are supported; [`tools/odoo_versions.py`](tools/odoo_versions.py) is the one
-table of what differs between them for the tools. The skills are named `odoo-<topic>` and each SKILL.md
+Odoo 19.0, 15.0 and 20.0 are supported; [`tools/odoo_versions.py`](tools/odoo_versions.py) is the one
+table of what differs between them for the tools. 20.0 (since 0.27.0) has the CLI and the environment and
+module lifecycle skills only: it has no recipes yet, and `recipe_module.py` and `recipe_evals.py` say
+`Odoo 20.0 has no recipe yet` (exit 2). The skills are named `odoo-<topic>` and each SKILL.md
 is common to every series. The code skills (backend, views and frontend, security, testing) send the agent
 to task recipes, such as a new model, a view, an access rule or a tour, written for each series in
 `references/<series>/` (since 0.19.0): on a 15.0 checkout the agent follows the 15.0 recipe, whose example

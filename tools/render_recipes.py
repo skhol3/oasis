@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Render the recipe sources under recipes/ into one file per supported Odoo series (v0.19.0 S2).
 
-Each `recipes/<skill>/<recipe>.md` renders, for every series tools/odoo_versions.py supports, into
+Each `recipes/<skill>/<recipe>.md` renders, for every series tools/odoo_versions.py supports with recipes
+(recipe_series(); v0.27.0 S8: a series without recipes gets no directory), into
 `<skill>/references/<series>/<recipe>.md`. recipes/README.md describes the source format: unmarked text
 is shared; a fenced block (```python id=book since=<series>) or a prose block
 (<!-- since=<series> id=book --> ... <!-- end -->) with an `id` applies from its `since` series (from the
@@ -73,7 +74,8 @@ def series_key(series):
 
 
 def supported_series():
-    return siblings.load('odoo_versions', 'render_recipes_odoo_versions').supported()
+    """The series recipes render for: the supported ones with recipes (v0.27.0 S8)."""
+    return siblings.load('odoo_versions', 'render_recipes_odoo_versions').recipe_series()
 
 
 class Variant:

@@ -29,7 +29,9 @@ class CapabilityTableTests(unittest.TestCase):
         # v0.22.0 S6: how doctor --environment reads the modules' external_dependencies (module.py:53, :594-599).
         'manifest_names': ['__manifest__.py'], 'manifest_python_markers': True,
         # v0.24.0 S1, S2: the i18n subcommand (odoo/cli/i18n.py).
-        'translations_command': 'i18n'}
+        'translations_command': 'i18n',
+        # v0.27.0 S8: recipes/ renders into references/19.0/.
+        'recipes': True}
     # v0.15.0 S2, read from the local 15.0 source (tools/odoo_versions.py cites the lines).
     ODOO_15 = {
         'python': ('3.7', '3.12'), 'python_default': '3.9', 'postgres_min': 12,
@@ -47,15 +49,26 @@ class CapabilityTableTests(unittest.TestCase):
         # v0.22.0 S6: __openerp__.py too (module.py:22); pkg_resources skips no entry on its marker (:472-488).
         'manifest_names': ['__manifest__.py', '__openerp__.py'], 'manifest_python_markers': False,
         # v0.24.0 S1, S2: the --i18n-export/--i18n-import options (odoo/tools/config.py:261-275).
-        'translations_command': 'options'}
+        'translations_command': 'options',
+        'recipes': True}
+    # v0.27.0 S8, read from the 20.0 source (commit ddc89c84; tools/odoo_versions.py cites the lines): 19.0's row but
+    # Python 3.12-3.14 and PostgreSQL 16 (release.py:39-41), with no recipes yet.
+    ODOO_20 = {**ODOO_19, 'python': ('3.12', '3.14'), 'python_default': '3.12', 'postgres_min': 16,
+               'postgres_default': 16, 'recipes': False}
 
-    def test_odoo_19_and_15_are_supported_with_their_capabilities(self):
-        self.assertEqual(odoo_versions.CAPABILITIES, {'19.0': self.ODOO_19, '15.0': self.ODOO_15})
-        # 19.0 stays first: the series a tool takes when it has to pick one (setup's machine file check).
-        self.assertEqual(odoo_versions.supported(), ['19.0', '15.0'])
+    def test_odoo_19_15_and_20_are_supported_with_their_capabilities(self):
+        self.assertEqual(odoo_versions.CAPABILITIES, {'19.0': self.ODOO_19, '15.0': self.ODOO_15, '20.0': self.ODOO_20})
+        # 19.0 stays first: the series a tool takes when it has to pick one (setup's machine file check); 20.0 is
+        # added after the existing rows (v0.27.0 S8, L3: no series is made a default).
+        self.assertEqual(odoo_versions.supported(), ['19.0', '15.0', '20.0'])
+
+    def test_recipe_series_are_the_supported_series_with_recipes(self):
+        # v0.27.0 S8: 20.0 has no recipe yet; the recipe tools name it in their refusal.
+        self.assertEqual(odoo_versions.recipe_series(), ['19.0', '15.0'])
+        self.assertEqual(odoo_versions.no_recipe('20.0'), 'Odoo 20.0 has no recipe yet (recipes: 19.0, 15.0).')
 
     def test_capability_reads_one_key(self):
-        for version, table in (('19.0', self.ODOO_19), ('15.0', self.ODOO_15)):
+        for version, table in (('19.0', self.ODOO_19), ('15.0', self.ODOO_15), ('20.0', self.ODOO_20)):
             for key, value in table.items():
                 with self.subTest(version=version, key=key):
                     self.assertEqual(odoo_versions.capability(version, key), value)
@@ -103,7 +116,7 @@ class CapabilityTableTests(unittest.TestCase):
             with self.subTest(version=version):
                 with self.assertRaises(odoo_versions.UnsupportedVersion) as caught:
                     odoo_versions.capability(version, 'python')
-                self.assertEqual(str(caught.exception), f'Unsupported Odoo version {shown}; supported: 19.0, 15.0.')
+                self.assertEqual(str(caught.exception), f'Unsupported Odoo version {shown}; supported: 19.0, 15.0, 20.0.')
         self.assertTrue(issubclass(odoo_versions.UnsupportedVersion, ValueError))
 
     def test_unknown_key_is_a_programming_error(self):
@@ -118,6 +131,11 @@ class CapabilityTableTests(unittest.TestCase):
         for python, expected in (('3.7', True), ('3.10', True), ('3.12', True), ('3.6', False), ('3.13', False)):
             with self.subTest(series='15.0', python=python):
                 self.assertIs(odoo_versions.python_supported('15.0', python), expected)
+        # v0.27.0 S8: 20.0 needs 3.12 to 3.14 (odoo/release.py:39-40 of the 20.0 source).
+        for python, expected in (('3.12', True), ('3.13', True), ('3.14', True), ('3.11', False), ('3.10', False),
+                                 ('3.15', False)):
+            with self.subTest(series='20.0', python=python):
+                self.assertIs(odoo_versions.python_supported('20.0', python), expected)
         for python in ('3', '3.12.1', '3.x', ' 3.12', '', 3.12, None, '03.12'):
             with self.subTest(python=python):
                 self.assertIs(odoo_versions.python_supported('19.0', python), False)
@@ -161,7 +179,7 @@ class VersionNeutralToolsTests(unittest.TestCase):
 
     # The series itself is read from the configuration (ODOO_VERSION) or the table: besides
     # odoo_versions.py, no tool names it.
-    SERIES = re.compile(r"(?<![\w.])19\.0(?!\d)|\(19, 0\)|release_is_19")
+    SERIES = re.compile(r"(?<![\w.])(?:19|20)\.0(?!\d)|\((?:19|20), 0\)|release_is_(?:19|20)")
 
     def test_no_tool_names_the_odoo_series(self):
         found = []
@@ -197,7 +215,15 @@ class VersionNeutralToolsTests(unittest.TestCase):
                                        ('19.0', 'manifest_python_markers', 'true\n'),
                                        ('15.0', 'manifest_python_markers', 'false\n'),
                                        ('19.0', 'translations_command', 'i18n\n'),
-                                       ('15.0', 'translations_command', 'options\n')):
+                                       ('15.0', 'translations_command', 'options\n'),
+                                       # v0.27.0 S8: the 20.0 row.
+                                       ('20.0', 'python', '3.12 3.14\n'), ('20.0', 'python_default', '3.12\n'),
+                                       ('20.0', 'postgres_min', '16\n'), ('20.0', 'postgres_default', '16\n'),
+                                       ('20.0', 'second_port_option', '--gevent-port\n'),
+                                       ('20.0', 'demo_off_args', '--without-demo\n'),
+                                       ('20.0', 'user_groups_field', 'group_ids\n'),
+                                       ('19.0', 'recipes', 'true\n'), ('15.0', 'recipes', 'true\n'),
+                                       ('20.0', 'recipes', 'false\n')):
             with self.subTest(version=version, key=key):
                 result = read(version, key)
                 self.assertEqual((result.returncode, result.stdout, result.stderr), (0, expected, ''))

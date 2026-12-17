@@ -1,8 +1,10 @@
 # Recipe sources
 
 One source per recipe: `recipes/<skill>/<recipe>.md` renders into `<skill>/references/<series>/<recipe>.md`
-for every series `tools/odoo_versions.py` supports. These files are not skills (no `SKILL.md`); agents
-read the rendered files, which are committed because `install.sh` installs the committed HEAD.
+for every series `tools/odoo_versions.py` supports with recipes (`recipes` true in its row, `recipe_series()`):
+20.0 has none yet (since 0.27.0), so nothing renders for it and `references/20.0/` does not exist. These
+files are not skills (no `SKILL.md`); agents read the rendered files, which are committed because
+`install.sh` installs the committed HEAD.
 
 ```bash
 python3 tools/render_recipes.py           # write the rendered files that differ

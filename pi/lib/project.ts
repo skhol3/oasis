@@ -181,6 +181,8 @@ const TOOL_LINES: Record<string, string> = {
  * `version` is the configured Odoo series ("19.0"); it names the project, the series the odoo-<topic>
  * skills are read for and the recipe directories of that series in the install directory
  * (odoo-<topic>/references/<series>/, v0.19.0 S5), so the route is visible before any skill is opened.
+ * `recipes` false (a supported series without recipes yet, such as 20.0: the `recipes` key of
+ * tools/odoo_versions.py, v0.27.0 S8) says so instead of naming a recipe directory that does not exist.
  * The last
  * line names the commands the bash guard asks the user about (docs/bash-guard.md).
  */
@@ -189,6 +191,7 @@ export function projectContext(
   workspace: string,
   tools?: readonly string[],
   version?: string,
+  recipes = true,
 ): string {
   // The series comes from the project's configuration; without it no number is made up.
   const odoo = version ? `Odoo ${version}` : "Odoo";
@@ -208,9 +211,11 @@ export function projectContext(
   return [
     `${odoo} project root: ${root} (workspace ${workspace}).`,
     ...routing,
-    version
-      ? `framework APIs; load the ${skills} first (recipes: ~/.agents/skills/oasis/odoo-*/references/${version}/).`
-      : `framework APIs; load the ${skills} first.`,
+    !version
+      ? `framework APIs; load the ${skills} first.`
+      : recipes
+        ? `framework APIs; load the ${skills} first (recipes: ~/.agents/skills/oasis/odoo-*/references/${version}/).`
+        : `framework APIs; load the ${skills} first (Odoo ${version} has no recipe yet).`,
     // v0.25.0: only [tooling].agent_destructive = ask (the default) waits for the user; deny refuses, allow runs.
     "Tier B (oasis policy --json) waits for the user if agent_destructive=ask; never bypass a refusal.",
   ].join("\n");

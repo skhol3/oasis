@@ -168,6 +168,17 @@ def use_odoo_15(case):
                            .replace('Odoo Server 19.0', 'Odoo Server 15.0', 1))
 
 
+def use_odoo_20(case):
+    """Turn a LifecycleTests fixture into an Odoo 20.0 checkout (v0.27.0 S8): the workspace's section, the source
+    release, a 20.0 module manifest and what the fake environment reports (Odoo Server 20.0; Python 3.12, the 20.0
+    python_default)."""
+    workspace = case.root / 'oasis-workspace.toml'
+    workspace.write_text(workspace.read_text().replace('[series."19.0"]', '[series."20.0"]', 1))
+    (case.source / 'odoo/release.py').write_text('version_info = (20, 0, 0, "final", 0)\n')
+    (case.root / 'coffee/__manifest__.py').write_text("{'name': 'Coffee', 'version': '20.0.1.0.0'}\n")
+    case.python.write_text(case.python.read_text().replace('Odoo Server 19.0', 'Odoo Server 20.0', 1))
+
+
 def any_run_database(line):
     """A disposable test database gets a fresh _r<6 hex> per run; compare the rest exactly.
 
@@ -970,6 +981,55 @@ class Odoo15CommandLineTests(unittest.TestCase):
             f'{self.odoo} -c {self.conf} --data-dir={self.data} --http-port={port} -d cc_dev_coffee --dev pdb,werkzeug',
             f'{self.odoo} -c {self.conf} --data-dir={self.data} --http-port={port} -d cc_dev_coffee --dev reload,qweb'])
 
+
+
+class Odoo20CommandLineTests(unittest.TestCase):
+    """v0.27.0 S8: an Odoo 20.0 checkout gets the 20.0 row's options, the same as 19.0's (--gevent-port,
+    --without-demo, --with-demo, --test-tags with a class filter, --dev)."""
+    setUp_fixture = LifecycleTests.setUp
+    invoke = LifecycleTests.invoke
+
+    def setUp(self):
+        self.setUp_fixture()
+        use_odoo_20(self)
+        self.odoo = 'odoo ' + str(self.source / 'odoo-bin')
+        self.conf = str(self.root / 'dev/odoo.conf')
+        self.data = str(self.root / 'data')
+
+    def odoo_lines(self):
+        return [any_run_database(any_test_port(line)) for line in self.commands.read_text().splitlines()
+                if line.startswith('odoo ')]
+
+    def test_odoo_command_lines_take_the_20_row(self):
+        odoo, conf, data = self.odoo, self.conf, self.data
+        port = free_port()
+        (self.root / 'dev/odoo.conf').write_text(conf_text(f'http_port = {port}\n'))
+        for command, args, exists, line in (
+                ('test-module', ('coffee',), '0', f'{odoo} -c {conf} --data-dir={data} --http-port=<free> '
+                 '--gevent-port=<free> -d cc_test_coffee_r<run> -i coffee --without-demo --test-tags /coffee '
+                 '--stop-after-init'),
+                ('test-module', ('--only', 'TestOrder.test_total', 'coffee'), '0',
+                 f'{odoo} -c {conf} --data-dir={data} --http-port=<free> --gevent-port=<free> -d cc_test_coffee_r<run> '
+                 '-i coffee --without-demo --test-tags /coffee:TestOrder.test_total --stop-after-init'),
+                ('install-module', ('coffee',), '1',
+                 f'{odoo} -c {conf} --data-dir={data} -d cc_dev_coffee -i coffee --without-demo --stop-after-init'),
+                ('install-module', ('--with-demo', 'coffee'), '1',
+                 f'{odoo} -c {conf} --data-dir={data} -d cc_dev_coffee -i coffee --with-demo --stop-after-init'),
+                ('update-module', ('coffee', 'cc_dev_coffee'), '1',
+                 f'{odoo} -c {conf} --data-dir={data} -d cc_dev_coffee -u coffee --stop-after-init'),
+                ('start', ('-d', 'cc_dev_coffee', '--dev', 'all'), '1',
+                 f'{odoo} -c {conf} --data-dir={data} --http-port={port} -d cc_dev_coffee --dev all')):
+            with self.subTest(command=command, args=args):
+                self.env['FAKE_EXISTS'] = exists
+                result = self.invoke(command, *args, input='')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                if command == 'start':
+                    self.assertRegex(result.stderr, rf'^oasis start: http://localhost:{port} \(pid \d+\)\n$')
+                    self.assertEqual(self.invoke('stop').returncode, 0)
+                else:
+                    self.assertEqual(result.stderr, '')
+                self.assertEqual(self.odoo_lines(), [line])
+                self.commands.unlink()
 
 
 class SecondPortConfTests(unittest.TestCase):

@@ -1,6 +1,6 @@
 ---
 name: odoo-environment
-description: "Trigger: Odoo 15.0 or 19.0 environment, dependencies, requirements, diagnostics, missing package. Discover local capabilities safely."
+description: "Trigger: Odoo 15.0, 19.0 or 20.0 environment, dependencies, requirements, diagnostics, missing package. Discover local capabilities safely."
 license: Apache-2.0
 metadata:
   author: openalliance
@@ -13,7 +13,7 @@ Use for Odoo runtime/dependency discovery and diagnostics. Not for running modul
 
 A checkout reads the nearest `oasis-workspace.toml` at or above it, else (linked worktrees) its main checkout's through git ([example](assets/oasis-workspace.example.toml)): paths from it, `addons_paths` from the checkout.
 
-Common to every series. Also read [15.0](references/15.0.md) or [19.0](references/19.0.md), per `oasis doctor` `series=`, else `odoo_release=`.
+Common to every series. Also read [15.0](references/15.0.md), [19.0](references/19.0.md) or [20.0](references/20.0.md), per `oasis doctor` `series=`, else `odoo_release=`.
 
 ## Hard Rules
 

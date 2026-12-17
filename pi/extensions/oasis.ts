@@ -30,6 +30,7 @@ import {
 const OASIS = fileURLToPath(new URL("../../oasis", import.meta.url));
 const CONFIG_PY = fileURLToPath(new URL("../../tools/config.py", import.meta.url));
 const RUNTIME_STATE_PY = fileURLToPath(new URL("../../tools/runtime_state.py", import.meta.url));
+const ODOO_VERSIONS_PY = fileURLToPath(new URL("../../tools/odoo_versions.py", import.meta.url));
 const OVERLAY_TEMPLATE = fileURLToPath(new URL("../agent-overlays/oasis.json", import.meta.url));
 const STATUS_TIMEOUT_MS = 15000;
 const MAX_LINES = 60;
@@ -111,6 +112,26 @@ export default function oasisLayer(pi: ExtensionAPI) {
       return version;
     } catch {
       return undefined;
+    }
+  }
+
+  // Whether the series has recipes (the `recipes` key of tools/odoo_versions.py, v0.27.0 S8: 20.0 has none
+  // yet), read once per series. Only an answer of `false` says no: a failed read keeps the recipe route.
+  const recipeAnswers = new Map<string, boolean>();
+  async function seriesRecipes(root: string, version: string | undefined): Promise<boolean> {
+    if (!version) return true;
+    const known = recipeAnswers.get(version);
+    if (known !== undefined) return known;
+    try {
+      const answer = await pi.exec("python3", ["-I", "-B", ODOO_VERSIONS_PY, version, "recipes"], {
+        cwd: root, timeout: STATUS_TIMEOUT_MS,
+      });
+      if (answer.code !== 0) return true;
+      const recipes = answer.stdout.trim() !== "false";
+      recipeAnswers.set(version, recipes);
+      return recipes;
+    } catch {
+      return true;
     }
   }
 
@@ -363,7 +384,8 @@ export default function oasisLayer(pi: ExtensionAPI) {
     // the overlay has none.
     const workspace = findWorkspaceFile(root);
     if (!workspace) return;
-    const context = projectContext(root, workspace, pi.getActiveTools(), await projectVersion(root));
+    const version = await projectVersion(root);
+    const context = projectContext(root, workspace, pi.getActiveTools(), version, await seriesRecipes(root, version));
     const sections = event.systemPromptOptions?.sections;
     if (sections) {
       sections.oasis = context;

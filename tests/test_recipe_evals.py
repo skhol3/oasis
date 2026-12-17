@@ -184,6 +184,17 @@ class RecipeEvalsTest(unittest.TestCase):
                          f'ERROR: Unknown series 18.5; supported: {", ".join(SUPPORTED)}.\n')
         self.assertEqual(result.returncode, 2)
 
+    def test_a_supported_series_without_recipes_is_a_usage_error_naming_it(self):
+        # v0.27.0 S8: 20.0 has no recipe yet, so no forms either: the tool says so before it reads a form.
+        self.write({'__init__.py': ''})
+        for series in [series for series in SUPPORTED if series not in odoo_versions.recipe_series()]:
+            with self.subTest(series=series):
+                result = run(series, str(self.module))
+                self.assertEqual((result.returncode, result.stdout, result.stderr),
+                                 (2, '', f'ERROR: Odoo {series} has no recipe yet (recipes: '
+                                         f'{", ".join(odoo_versions.recipe_series())}).\n'))
+        self.assertIn('20.0', SUPPORTED)
+
     def test_a_missing_directory_is_a_usage_error(self):
         result = run(SUPPORTED[0], str(self.module))
         self.assertEqual(result.stdout, '')
@@ -208,8 +219,8 @@ class RecipeEvalsTest(unittest.TestCase):
                          f'add the forms that are wrong on it to FORMS.\n')
         self.assertEqual(code, 2)
 
-    def test_every_supported_series_has_forms_with_a_source(self):
-        for series in SUPPORTED:
+    def test_every_series_with_recipes_has_forms_with_a_source(self):
+        for series in odoo_versions.recipe_series():
             with self.subTest(series=series):
                 forms = recipe_evals.load_forms().get(series)
                 self.assertTrue(forms)
@@ -238,7 +249,7 @@ class RecipeEvalsTest(unittest.TestCase):
         return written
 
     def test_every_form_fires_on_its_sample_at_the_sample_last_line(self):
-        for series in SUPPORTED:
+        for series in odoo_versions.recipe_series():
             with self.subTest(series=series):
                 module = self.module.parent / f'samples-{series}'
                 written = self.write_samples(module, series, 'samples')
@@ -252,7 +263,7 @@ class RecipeEvalsTest(unittest.TestCase):
                     self.assertEqual(reported, [f'wrong={name}:{last}{suffix}'], f'{series} {name}')
 
     def test_no_form_fires_on_the_negatives(self):
-        for series in SUPPORTED:
+        for series in odoo_versions.recipe_series():
             with self.subTest(series=series):
                 module = self.module.parent / f'negatives-{series}'
                 self.write_samples(module, series, 'negatives')

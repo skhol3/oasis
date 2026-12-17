@@ -22,12 +22,14 @@ database, `oasis --project <root> test-module --compact library`.
 
 Exit codes: 0 complete; 1 built but incomplete, a file does not parse or a Verify block is not a test
 (stdout lists what); 2 refused before writing anything (usage, `<destination>/library` already exists,
-two recipes give different content for one path (a Verify test's path included), a label leaves `library/`, or the series has no rendered recipes).
+two recipes give different content for one path (a Verify test's path included), a label leaves `library/`, the series has no rendered recipes,
+or it is a supported series without recipes yet: `Odoo <series> has no recipe yet (recipes: ...)`, v0.27.0 S8).
 Standard library only.
 """
 import ast
 import csv
 import glob
+import importlib.util
 import io
 import os
 from pathlib import Path, PurePosixPath
@@ -36,6 +38,9 @@ import re
 import sys
 import tempfile
 import xml.etree.ElementTree as ElementTree
+
+_spec = importlib.util.spec_from_file_location('oasis_siblings', Path(__file__).resolve().with_name('siblings.py'))
+_spec.loader.exec_module(siblings := importlib.util.module_from_spec(_spec))
 
 USAGE = 'Usage: recipe_module.py <series> <destination> [--root <dir>]'
 HELP = USAGE + '''
@@ -82,6 +87,9 @@ def parse_arguments(arguments):
     series, destination = positional
     if not SERIES.fullmatch(series):
         raise Refused(f'Invalid series {series!r}: expected <major>.0.')
+    versions = siblings.load('odoo_versions', 'recipe_module_odoo_versions')
+    if series in versions.supported() and series not in versions.recipe_series():
+        raise Refused(versions.no_recipe(series))
     return series, Path(destination), root
 
 

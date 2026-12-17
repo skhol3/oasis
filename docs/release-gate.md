@@ -27,7 +27,8 @@ under `$TMPDIR` because `OASIS_SCRATCH_ALLOW=1` covers only projects under the s
    genuine decision: Tier B).
 6. In the worktree: `oasis setup --plan --json`, answer what it asks, `--apply`, `oasis doctor`, and
    `oasis test-module --compact <module>`.
-7. Recipes (since 0.18.0; per series since 0.19.0), on every supported series' checkout:
+7. Recipes (since 0.18.0; per series since 0.19.0), on the checkout of every series with recipes (not 20.0,
+   which has none yet since 0.27.0):
    - `python3 <install>/tools/recipe_module.py <series> <checkout>` builds the `library` module from the
      recipes of that series, with the tests of their Verify sections since 0.26.0 (expect `ok`), then `oasis test-module --compact library` (expect `exit=0`,
      the tour run, no `skipped` test).
