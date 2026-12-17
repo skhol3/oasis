@@ -9,6 +9,13 @@ names) may still change in a minor release; every such change is listed here und
 
 ## [Unreleased]
 
+### Changed
+
+- The twelve earlier recipes follow the hybrid format of the second set: each mistake is a rule (a `Rule:` line,
+  `Why:`, `Exceptions:`, bad and good snippets, per-series `Source:` lines), one-line conventions go under
+  `## Conventions`, and each skill's gate table has a "Read it when" column. Every rule was checked again in the 15.0
+  and 19.0 sources: on 15.0 the action `view_mode` rule became a convention, since 15.0 accepts `list` there.
+
 ### Fixed
 
 - The generated `Changed from <series>` section of each rendered recipe says where each change is (section, example
