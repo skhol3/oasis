@@ -310,7 +310,7 @@ Exceptions: none.
 - Example: adds `list`, `list,form`; drops `tree`, `tree,form`
 - Example: adds `/odoo/library-books`, `_`, `-`, `new`, `m-`, `action-`
 - Example: adds `group_ids`; drops `groups_id`
-- Example: only its `path:line` sources change
+- Example: reworded; its `path:line` sources change
 - Rule "Write the list mode of the checkout's series": good form adds `<field name="view_mode">list,form</field>`; drops `<field name="view_mode">tree,form</field>`
 - Rule "Write a `path` the action accepts" (was "Leave `path` out of an action"): good form adds `<field name="path">library-books</field>`; drops `id="library_book_action"`, `model="ir.actions.act_window"`, `<record>`, `<field name="name">Books</field>`, `<field name="res_model">library.book</field>`
 - Rule "Write the groups field of the checkout's series": good form adds `name="group_ids"`; drops `name="groups_id"`

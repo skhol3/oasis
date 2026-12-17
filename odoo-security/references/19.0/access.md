@@ -382,11 +382,11 @@ if self.env.user.has_group('library.group_library_manager'):
 - Example, `library/__manifest__.py`: adds `'version': '19.0.1.0.0'`; drops `'version': '15.0.1.0.0'`, `'web.assets_qweb'`
 - Example: adds `privilege_id`, `res.groups.privilege`, `res.groups`, `user_ids`; drops `Library`, `parent_id`, `users`
 - Example, `library/security/library_groups.xml`: adds `id="res_groups_privilege_library"`, `model="res.groups.privilege"`, `<field name="sequence">10</field>`, `name="privilege_id"`, `ref="res_groups_privilege_library"`, `<field name="sequence">20</field>`, `name="user_ids"`; drops `id="module_category_library"`, `model="ir.module.category"`, `name="parent_id"`, `ref="module_category_library"`, `name="users"`
-- Example: only its `path:line` sources change
+- Example: reworded; its `path:line` sources change
 - Example: adds `self.env.user.has_groups(spec)`, `user_has_groups`; drops `self.user_has_groups(spec)`, `res.users`, `has_groups`
 - Example: adds `_order = 'privilege_id, sequence, name, id'`; drops `res.groups`, `_order = 'name'`, `"Invalid field 'sequence' on model 'res.groups'"`
 - Example: adds `user_ids`; drops `users`
-- Example: only its `path:line` sources change
+- Example: reworded; its `path:line` sources change
 - Example: adds `UNIQUE (privilege_id, name)`; drops `unique (category_id, name)`
 - Example: adds `all_implied_ids`, `implied_by_ids`; drops `trans_implied_ids`
 - Example: adds `"Rule ... has no group, this is a deprecated feature"`

@@ -281,6 +281,14 @@ class ChangedFromTests(unittest.TestCase):
         self.assertEqual(changed_from(renderer.render(source, '19.0', TWO)),
                          '## Changed from 15.0\n\n- Example: adds `"Invalid view"`; drops `"Field is gone"`\n')
 
+    def test_a_reworded_block_whose_sources_change_says_both(self):
+        # Only a block whose words are the same apart from its `path:line` sources says that only they change.
+        source = ('# Recipe: sources\n\nChecked against: every series.\n\nOfficial docs: ' + DOCS + '\n\n## Example\n\n'
+                  '<!-- since=15.0 id=cited -->\n- It warns on every call (`models.py:10`).\n<!-- end -->\n\n'
+                  '<!-- since=19.0 id=cited -->\n- It emits a warning when called (`decorators.py:42`).\n<!-- end -->\n')
+        self.assertEqual(changed_from(renderer.render(source, '19.0', TWO)),
+                         '## Changed from 15.0\n\n- Example: reworded; its `path:line` sources change\n')
+
     def test_the_oldest_and_an_unchanged_series_keep_their_lines(self):
         self.assertTrue(renderer.render(SOURCE, '15.0', TWO).endswith(
             '## Changed from earlier series\n\nOldest supported series.\n'))

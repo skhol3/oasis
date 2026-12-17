@@ -357,7 +357,7 @@ class TestLibraryController(HttpCase):
 - Example: adds `None`, `TypeError`, `Response.load`, `request.make_json_response(data)`, `"returns an invalid value"`; drops `request.make_response(json.dumps(data), headers=[('Content-Type', 'application/json')])`, `make_json_response`, `"returns an invalid response type for an http request"`
 - Example: adds `'bearer'`, `Authorization: Bearer`, `readonly=True`, `auth='none'`
 - Example: adds `check_access(operation)`, `has_access(operation)`; drops `check_access_rights(operation)`, `check_access_rule(operation)`
-- Example: only its `path:line` sources change
+- Example: reworded; its `path:line` sources change
 - Example: adds `odoo.addons.web.controllers.home`, `"The endpoint ... changes the route type"`, `"is not decorated by @route(), decorating it myself"`; drops `"Subclass re-defines ... with different type than original"`
 - Rule "Decorate every override of a route with `@http.route()`": explanation adds `route`
 - Rule "Import `Home` from its module in the checkout's series": good form adds `from odoo.addons.web.controllers.home import Home`; drops `from odoo.addons.web.controllers.main import Home`

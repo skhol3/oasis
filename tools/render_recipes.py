@@ -366,9 +366,18 @@ def describe(old, new, rule):
         return ('new' if old is None else 'removed') + (f'; {found}' if found else '')
     if found:
         return found
-    if citations(split(old)[0]) != citations(split(new)[0]):
-        return 'only its `path:line` sources change'
+    old_prose, new_prose = split(old)[0], split(new)[0]
+    if citations(old_prose) != citations(new_prose):
+        if without_citations(old_prose) == without_citations(new_prose):
+            return 'only its `path:line` sources change'
+        return 'reworded; its `path:line` sources change'
     return 'reworded; no name added or dropped'
+
+
+def without_citations(text):
+    """The words of a prose block with its `path:line` spans and the punctuation around them left out."""
+    kept = SPAN.sub(lambda match: '' if CITATION.search((match[1] or match[2]).strip()) else match[0], text)
+    return ' '.join(re.sub(r'[(),;]+', ' ', kept).split())
 
 
 def place(section, label):

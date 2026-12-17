@@ -552,14 +552,14 @@ def test_user_cannot_take_a_book(self):
 ## Changed from 15.0
 
 - When to use: adds `"Invalid domain"`
-- When to use: only its `path:line` sources change
+- When to use: reworded; its `path:line` sources change
 - Example, `library/__manifest__.py`: adds `'version': '19.0.1.0.0'`; drops `'version': '15.0.1.0.0'`, `'web.assets_qweb'`
 - Example, `library/security/library_groups.xml`: adds `id="res_groups_privilege_library"`, `model="res.groups.privilege"`, `<field name="sequence">10</field>`, `name="privilege_id"`, `ref="res_groups_privilege_library"`, `<field name="sequence">20</field>`, `name="user_ids"`; drops `id="module_category_library"`, `model="ir.module.category"`, `name="parent_id"`, `ref="module_category_library"`, `name="users"`
 - Example, `library/tests/test_library_rules.py`: reworded; no name added or dropped
 - Example: adds `records.check_access('write')`, `records.has_access('write')`, `check_access_rights`, `check_access_rule`; drops `records.check_access_rights('write')`, `raise_exception=False`, `records.check_access_rule('write')`, `records`, `check_access`, `has_access`
 - Example: adds `records._filtered_access('write')`, `_filter_access_rules`; drops `records._filter_access_rules('write')`
 - Example: adds `assert isinstance(flag, bool)`; drops `with_user`, `"deprecated use of sudo(user), use with_user(user) instead"`
-- Example: only its `path:line` sources change
+- Example: reworded; its `path:line` sources change
 - Example: adds `type='jsonrpc'`; drops `'http'`, `'json'`
 - Rule "Prove a changed `noupdate` rule on a fresh install": only its `path:line` sources change
 - Rule "Check access with the methods of the checkout's series": good form adds `self.check_access`; drops `self.check_access_rights`, `self.check_access_rule`

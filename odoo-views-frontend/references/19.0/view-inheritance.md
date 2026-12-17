@@ -239,5 +239,5 @@ Exceptions: views of `base`, which every module gets.
 - Example: adds `add`, `separator="or"`; drops `<attribute name="attrs">`
 - Example: adds `invisible`, `readonly`, `required`, `column_invisible`, `t-if`, `t-elif`, `decoration-*`, `and`, `or`, `name`, `data-oe-*`, `states`; drops `vat`, `attrs="{'readonly': [('parent_id','!=',False)]}"`, `<attribute name="attrs">`, `parent_id`, `is_company`, `,`
 - Example: only its `path:line` sources change
-- Rule "Target a repeated field with a full XPath": only its `path:line` sources change
+- Rule "Target a repeated field with a full XPath": reworded; its `path:line` sources change
 - Rule "Keep the parent's condition when adding one": good form adds `expr="//field[@name='email']"`, `name="required"`, `add="library_card"`, `separator="or"`, `<attribute>`; drops `expr="//field[@name='vat']"`, `<attribute name="attrs">{'readonly': [('parent_id', '!=', False)], 'required': [('library_card', '!=', False)]}</attribute>`

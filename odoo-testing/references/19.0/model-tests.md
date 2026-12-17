@@ -348,12 +348,12 @@ from odoo.tests import Form
 - Example, `library/tests/test_library_book.py`: adds `self.env.flush_all`; drops `other.flush`
 - Example: adds `self.env.flush_all()`, `flush()`; drops `records.flush()`, `self.env['base'].flush()`, `flush_all`
 - Example: adds `group_ids`; drops `groups_id`
-- Example: only its `path:line` sources change
+- Example: reworded; its `path:line` sources change
 - Example: drops `test_*`, `unittest.TestLoader().loadTestsFromModule`
-- Example: only its `path:line` sources change
+- Example: reworded; its `path:line` sources change
 - Example: adds `"Since 18.0: odoo.tests.common.Form is deprecated"`; drops `from odoo.tests import Form`
 - Example: adds `rollback()`, `"Cannot commit or rollback a cursor from inside a test"`
-- Example: only its `path:line` sources change
+- Example: reworded; its `path:line` sources change
 - Example: adds `--with-demo`; drops `--without-demo=all`
 - Example: adds `--gevent-port`; drops `--longpolling-port`
 - Rule "Flush before expecting an SQL error": good form adds `self.env.flush_all`; drops `other.flush`

@@ -507,7 +507,7 @@ self.start_tour(self.url, 'library_book_tour', login=user.login)
 - Example: adds `.o_form_saved`; drops `.o_form_readonly`
 - Example: adds `trigger`
 - Example: adds `edit`, `run: "click"`; drops `run`
-- Example: only its `path:line` sources change
+- Example: reworded; its `path:line` sources change
 - Example: adds `web.assets_unit_tests`; drops `web.qunit_suite_tests`
 - Example: new; adds `import tour from 'web_tour.tour'; tour.register(...)`, `registry.category("web_tour.tours").add(...)`
 - Rule "Tag an `HttpCase` `post_install`": only its `path:line` sources change
