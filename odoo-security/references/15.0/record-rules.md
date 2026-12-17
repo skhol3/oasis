@@ -274,9 +274,19 @@ A rule of a module that extends `library` names the `library` ids with their pre
 one is looked up in that module. It is OR-ed with the `library` rules of the same groups like any other (the rule
 on widening below).
 
+## Conventions
+
+- Put the rules in `<data noupdate="1">`, after the groups they name, as core modules do.
+- Name a rule after its model, who it applies to and what it lets them do (`Books: managers change all books`):
+  the access error a user in debug mode gets lists the failing rules by that name (15.0
+  `odoo/addons/base/models/ir_rule.py:245-266`; 19.0 `odoo/addons/base/models/ir_rule.py:253-259`).
+- Write `[(1, '=', 1)]` for a rule that matches everything, as the manager rule of the example does.
+
 ## Mistakes
 
 ### Remove an operation from the access row, not with `perm_read="False"`
+
+Rule: an operation a group must not do is 0 in its access row, never a rule whose `perm_` flag for it is false.
 
 Why: `perm_read` false on a rule means the rule does not filter reads, so every record stays readable; it
 never forbids the operation.
@@ -300,7 +310,11 @@ id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
 access_library_book_user,library.book.user,model_library_book,group_library_user,1,1,1,0
 ```
 
+Source: `odoo/addons/base/models/ir_rule.py:25-28`, `:131-136`.
+
 ### Isolate companies in one global rule and put ownership in group rules
+
+Rule: a rule without `groups` filters on the company only; a rule on ownership (`user_id`) names its groups.
 
 Why: global rules are AND-ed for every user, admins included, so an ownership rule without group hides other
 librarians' books from the managers too; several global rules on one model can leave no record at all, which
@@ -329,7 +343,12 @@ Exceptions: none; one global company rule per model, the rest in group rules.
 </odoo>
 ```
 
+Source: `odoo/addons/base/models/ir_rule.py:162-170`.
+
 ### Give the manager a rule that matches everything
+
+Rule: when the user group has a restricting rule and the manager group implies it, the manager group has its own
+rule for the same operations with `[(1, '=', 1)]`.
 
 Why: the manager implies the user group, so the user rule applies to managers too; without a manager rule to
 OR it with, managers are restricted to their own books.
@@ -364,7 +383,12 @@ Exceptions: a manager that should be restricted like the user.
 </odoo>
 ```
 
+Source: `odoo/addons/base/models/ir_rule.py:155`, `:164-170`.
+
 ### Narrow a group's access in its existing rule, not with another group rule
+
+Rule: a condition that restricts a group goes into the domain of that group's existing rule, or into a global
+rule when it holds for everyone, never into a second rule of the same group.
 
 Why: the rules of a user's groups are OR-ed for each operation, so a second rule of `group_library_user` that
 grants write on the books of the user's companies matches the books the ownership rule left out, and users then
@@ -397,11 +421,15 @@ rule, which is AND-ed.
 </odoo>
 ```
 
+Source: `odoo/addons/base/models/ir_rule.py:164-170`.
+
 ### Prove a changed `noupdate` rule on a fresh install
 
-Why: an update does not overwrite a record of a `noupdate="1"` block that already exists
-(`odoo/tools/convert.py:510`), so the changed domain never reaches an existing database and the update
-"passes".
+Rule: a changed rule of a `noupdate="1"` block is proven with `verify-module`, which installs the module fresh,
+not with `update-module` alone.
+
+Why: an update does not overwrite a record of a `noupdate="1"` block that already exists, so the changed domain
+never reaches an existing database and the update "passes".
 
 Exceptions: a rule outside a `noupdate` block, which an update rewrites.
 
@@ -413,7 +441,11 @@ oasis --project <root> update-module --compact library <database>
 oasis --project <root> verify-module --compact library
 ```
 
+Source: `odoo/tools/convert.py:507-510`.
+
 ### Filter companies on `company_ids`
+
+Rule: a multi-company rule compares `company_id` with `company_ids` (`'in'`), never with `company_id` (`'='`).
 
 Why: `company_id` is only the current company, so a rule on it hides the records of the other companies the
 user enabled in the switcher.
@@ -441,7 +473,12 @@ it keeps them visible.
 </odoo>
 ```
 
+Source: `odoo/addons/base/models/ir_rule.py:54-59`, `odoo/api.py:676-693`.
+
 ### Check access with the methods of the checkout's series
+
+Rule: code that switches to `sudo()` first calls `check_access_rights` and `check_access_rule` as the user,
+never `check_access` or `has_access`.
 
 Why: `check_access` and `has_access` do not exist on this series, so the call raises `AttributeError`.
 
@@ -463,7 +500,11 @@ def action_mark_lost(self):
     return True
 ```
 
+Source: `odoo/models.py:3559`, `:3565`.
+
 ### Switch the user with `with_user`, not `sudo(user)`
+
+Rule: code that runs as another user calls `with_user(user)`; `sudo()` takes no argument or a boolean.
 
 Why: `sudo(user)` only works through a deprecation path that logs a warning with a stack trace on every call,
 and the name says superuser while the records run as the user with its rules.
@@ -478,7 +519,12 @@ book.sudo(self.user).write({'name': 'Taken'})
 book.with_user(self.user).write({'name': 'Taken'})
 ```
 
+Source: `odoo/models.py:5286-5288`.
+
 ### Fix the rule, not the caller, after an access error
+
+Rule: an `AccessError` a user should not get is fixed in the access row or the rule that refuses it, never by
+wrapping the failing call in `sudo()`.
 
 Why: `sudo()` around the failing call hides the bug, skips every rule and can mix companies; the next user of
 the method inherits the hole.
@@ -496,7 +542,12 @@ def action_borrow(self):
     self.write({'state': 'borrowed', 'borrower_id': self.env.user.partner_id.id})
 ```
 
+Source: `odoo/models.py:5264-5271`.
+
 ### Test rules as a user of each group
+
+Rule: a rule test runs each allowed and denied operation `with_user` a non-admin user of the group it covers,
+never as `self.env` or `base.user_admin`.
 
 Why: `self.env` of a test is the superuser, which skips the rules, and `base.user_admin` is a manager, whose
 rule matches everything; neither shows what the user group sees.
@@ -513,6 +564,8 @@ def test_user_cannot_take_a_book(self):
     with self.assertRaises(AccessError):
         self.theirs.with_user(self.user).write({'name': 'Taken'})
 ```
+
+Source: `odoo/tests/common.py:832`, `odoo/addons/base/models/ir_rule.py:128-129`.
 
 ## Verify
 

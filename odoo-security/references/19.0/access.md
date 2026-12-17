@@ -167,12 +167,23 @@ checkout.
 The official security page of neither series describes `res.groups.privilege` or the order of the groups;
 those points rely on the source.
 
+## Conventions
+
+- Name a row `access_<model with dots as underscores>_<group>` and its `name` `<model>.<group>`, the id the
+  loader's warning suggests (`access_<model>`) followed by the group.
+- Name the access file `security/ir.model.access.csv`: a CSV data file loads into the model its file name spells
+  (15.0 `odoo/tools/convert.py:763-764`; 19.0 `odoo/tools/convert.py:721-722`).
+- Link groups with `Command.link(ref('<group>'))`, not the numeric `(4, ref('<group>'))`.
+
 ## Mistakes
 
 ### List the groups before the CSV that names them
 
-Why: the loader reads `data` in order, so a CSV row whose `group_id` is not loaded yet stops the install with
-an external ID that does not exist.
+Rule: in the manifest `data`, the file that defines a group comes before every access CSV whose `group_id:id`
+names it.
+
+Why: the loader reads `data` in order, so a CSV row whose group is not loaded yet stops the install with "No
+matching record found for external id".
 
 Exceptions: rows that name only groups of other modules (`base.group_user`) may come before the groups file.
 
@@ -194,7 +205,12 @@ Exceptions: rows that name only groups of other modules (`base.group_user`) may 
 }
 ```
 
+Source: `odoo/modules/loading.py:55`, `odoo/addons/base/models/ir_fields.py:541-550`, `:591`, `addons/fleet/__manifest__.py:32-33`.
+
 ### Write the model XML id in `model_id:id`
+
+Rule: `model_id:id` holds `model_<model with dots as underscores>`, with the module prefix for a model of another
+module (`sale.model_sale_order`), never the model name.
 
 Why: the column takes an XML id; the model name (`library.book`) is not one, so the import fails, and a model
 of another module without its prefix is looked up in this module.
@@ -213,7 +229,12 @@ access_library_book_employee,library.book.employee,model_library_book,base.group
 access_sale_order_library,sale.order.library,sale.model_sale_order,group_library_user,1,0,0,0
 ```
 
+Source: `odoo/addons/base/models/ir_model.py:63-65`, `odoo/addons/base/models/ir_fields.py:545-548`.
+
 ### Write the group fields of the checkout's series
+
+Rule: a `res.groups` record names its application with `privilege_id` and its users with `user_ids`, never
+`category_id` or `users`.
 
 Why: `category_id` and `users` do not exist on `res.groups` here, so a group written for 15.0 fails the
 install with "Invalid field".
@@ -240,10 +261,14 @@ Exceptions: `name`, `implied_ids` and `comment` are the same in every series.
 </odoo>
 ```
 
+Source: `odoo/addons/base/models/res_groups.py:14-17`, `:35-36`, `odoo/orm/models.py:4659-4660`.
+
 ### Write the user groups field of the checkout's series
 
-Why: `groups_id` does not exist on `res.users` here; a create or write with it raises "Invalid field
-'groups_id' on model 'res.users'".
+Rule: the values of a `res.users` create or write name the groups `group_ids`, never `groups_id`.
+
+Why: `groups_id` does not exist on `res.users` here; a create raises "Invalid field 'groups_id' in
+'res.users'" and a write "Invalid field 'groups_id' on model 'res.users'".
 
 Exceptions: `new_test_user(env, login, groups='...')` takes XML ids and fills the field of its series.
 
@@ -263,7 +288,11 @@ user = env['res.users'].create({
 })
 ```
 
+Source: `odoo/addons/base/models/res_users.py:257-258`, `odoo/orm/models.py:4659-4660`, `:4410-4411`, `odoo/tests/common.py:221-222`.
+
 ### Give every row a group
+
+Rule: every row of `ir.model.access.csv` fills `group_id:id`; a read for every employee names `base.group_user`.
 
 Why: a row without group applies to every user, portal and public users included, so it opens the model far
 wider than intended.
@@ -281,10 +310,15 @@ access_library_book_employee,library.book.employee,model_library_book,base.group
 access_library_book_user,library.book.user,model_library_book,group_library_user,1,1,1,0
 ```
 
+Source: `odoo/addons/base/models/ir_model.py:2168-2171`, `:2229`.
+
 ### Make the manager group imply the user group
 
-Why: a manager that does not imply the user lacks the user's rows and record rules, and the user form shows two
-unrelated groups instead of one choice per application.
+Rule: the manager group's `implied_ids` links the user group of the same application, not only
+`base.group_user`.
+
+Why: a manager that does not imply the user lacks the user's rows and record rules, and the user form no longer
+orders the two groups as levels of one privilege.
 
 Exceptions: groups that are meant to be independent (a separate feature), not levels of one application.
 
@@ -306,7 +340,12 @@ Exceptions: groups that are meant to be independent (a separate feature), not le
 </odoo>
 ```
 
+Source: `odoo/addons/base/models/res_groups.py:69-73`, `:354`, `odoo/addons/base/models/res_users.py:258`, `odoo/addons/base/models/ir_rule.py:158`.
+
 ### Grant each group only the operations of its matrix
+
+Rule: each row grants its group only the operations the written access matrix gives it; a user row is not a
+copy of the manager row.
 
 Why: a row copied from the manager's gives the user group delete (or write) rights nobody decided, and no test
 fails because the allowed path still works.
@@ -325,7 +364,12 @@ access_library_book_user,library.book.user,model_library_book,group_library_user
 access_library_book_manager,library.book.manager,model_library_book,group_library_manager,1,1,1,1
 ```
 
+Source: `odoo/addons/base/models/ir_model.py:2160-2175`.
+
 ### Test access as a user of each group, not as admin
+
+Rule: an access test runs each allowed and denied operation `with_user` a user of the group it covers, made
+with `new_test_user`, never as `self.env` or `base.user_admin`.
 
 Why: the test environment is the superuser, and `base.user_admin` is usually a manager, so neither proves what
 the user group may or may not do.
@@ -346,11 +390,14 @@ def test_user_cannot_delete(self):
         book.with_user(user).unlink()
 ```
 
+Source: `odoo/tests/common.py:1080`, `odoo/addons/base/models/ir_model.py:2179-2181`.
+
 ### Check a group by its full XML id
 
-Why: `has_group` looks the XML id up as written and an unknown one has no group
-(`odoo/addons/base/models/res_users.py:1094-1096`), so without the module prefix the check is silently false
-for every user.
+Rule: `has_group` gets the XML id with its module, `library.group_library_manager`, never the id alone.
+
+Why: `has_group` looks the XML id up as written and an unknown one has no group, so without the module prefix
+the check is silently false for every user.
 
 Exceptions: none.
 
@@ -363,6 +410,8 @@ if self.env.user.has_group('group_library_manager'):
 if self.env.user.has_group('library.group_library_manager'):
     self.state = 'lost'
 ```
+
+Source: `odoo/addons/base/models/res_users.py:1094-1096`, `odoo/tools/set_expression.py:146-151`.
 
 ## Verify
 
@@ -390,6 +439,12 @@ if self.env.user.has_group('library.group_library_manager'):
 - Example: adds `UNIQUE (privilege_id, name)`; drops `unique (category_id, name)`
 - Example: adds `all_implied_ids`, `implied_by_ids`; drops `trans_implied_ids`
 - Example: adds `"Rule ... has no group, this is a deprecated feature"`
+- Rule "List the groups before the CSV that names them": only its `path:line` sources change
+- Rule "Write the model XML id in `model_id:id`": only its `path:line` sources change
 - Rule "Write the group fields of the checkout's series": good form adds `name="privilege_id"`, `ref="res_groups_privilege_library"`, `name="user_ids"`; drops `name="category_id"`, `ref="module_category_library"`, `name="users"`
 - Rule "Write the user groups field of the checkout's series": good form adds `'group_ids'`; drops `'groups_id'`
+- Rule "Give every row a group": only its `path:line` sources change
+- Rule "Make the manager group imply the user group": reworded; its `path:line` sources change
+- Rule "Grant each group only the operations of its matrix": only its `path:line` sources change
+- Rule "Test access as a user of each group, not as admin": only its `path:line` sources change
 - Rule "Check a group by its full XML id": explanation drops `"External ID ... must be fully qualified"`
