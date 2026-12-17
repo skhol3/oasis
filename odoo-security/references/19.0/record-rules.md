@@ -535,7 +535,7 @@ Source: `odoo/addons/base/models/ir_rule.py:47-51`, `:64-74`.
 
 ### Switch the user with `with_user`, not `sudo(user)`
 
-Rule: code that runs as another user calls `with_user(user)`; `sudo()` takes no argument or a boolean.
+Rule: code that runs as another user calls `with_user(user)`, and passes `sudo()` no argument or a boolean.
 
 Why: `sudo()` accepts only a boolean here, so `sudo(user)` fails with an `AssertionError`.
 

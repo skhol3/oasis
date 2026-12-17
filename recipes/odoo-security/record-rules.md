@@ -765,7 +765,7 @@ Source: `odoo/addons/base/models/ir_rule.py:47-51`, `:64-74`.
 
 ### Switch the user with `with_user`, not `sudo(user)`
 
-Rule: code that runs as another user calls `with_user(user)`; `sudo()` takes no argument or a boolean.
+Rule: code that runs as another user calls `with_user(user)`, and passes `sudo()` no argument or a boolean.
 
 <!-- since=15.0 id=sudo-user-why -->
 Why: `sudo(user)` only works through a deprecation path that logs a warning with a stack trace on every call,

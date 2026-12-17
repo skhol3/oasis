@@ -504,7 +504,7 @@ Source: `odoo/models.py:3559`, `:3565`.
 
 ### Switch the user with `with_user`, not `sudo(user)`
 
-Rule: code that runs as another user calls `with_user(user)`; `sudo()` takes no argument or a boolean.
+Rule: code that runs as another user calls `with_user(user)`, and passes `sudo()` no argument or a boolean.
 
 Why: `sudo(user)` only works through a deprecation path that logs a warning with a stack trace on every call,
 and the name says superuser while the records run as the user with its rules.
