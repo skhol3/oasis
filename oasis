@@ -31,6 +31,9 @@ PROGRAM = 'oasis'
 # command is refused there (missing configuration), and so is `doctor --environment`: the environment checks need
 # the configuration.
 UNCONFIGURED_COMMANDS = ('doctor', 'policy', 'setup')
+# Commands whose `--help` (the one argument) prints without a workspace file (v0.26.0 S5): their help reads no
+# configuration.
+HELP_WITHOUT_WORKSPACE = ('test-module',)
 
 
 def tool_module(tools: Path, file_name: str, module_name: str):
@@ -132,8 +135,9 @@ def main() -> int:
         return 2
     # argparse consumes a separator after the command; tool arguments must stay byte-for-byte.
     arguments = sys.argv[sys.argv.index(args.command, 1) + 1:]
-    unconfigured = (args.command in UNCONFIGURED_COMMANDS
-                    and not (args.command == 'doctor' and arguments[:1] == ['--environment']))
+    unconfigured = ((args.command in UNCONFIGURED_COMMANDS
+                     and not (args.command == 'doctor' and arguments[:1] == ['--environment']))
+                    or (args.command in HELP_WITHOUT_WORKSPACE and arguments == ['--help']))
     if args.project is not None and (not args.project or not Path(args.project).is_absolute()
                                      or not Path(args.project).is_dir()):
         print('ERROR: --project requires an absolute existing project directory.', file=sys.stderr)

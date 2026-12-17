@@ -9,6 +9,11 @@ names) may still change in a minor release; every such change is listed here und
 
 ## [Unreleased]
 
+### Fixed
+
+- `oasis test-module --help` prints its help outside a workspace, and `test-module --compact` names each failing
+  test (`failed=<n> failed_tests=<Class.method>...`) before the `skipped=` line.
+
 ## [0.25.0] - 2026-12-17
 
 ### Added

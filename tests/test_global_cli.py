@@ -308,6 +308,34 @@ class GlobalCliTests(unittest.TestCase):
                                      (17, 'delegated\n', 'delegated error\n'))
                     self.assertEqual(json.loads(self.log.read_text())['tool'], 'policy')
 
+    def test_test_module_help_prints_without_a_workspace_file_v0_26_0(self):
+        # v0.26.0 S5: `test-module --help` prints its help and exits 0 outside a workspace; only `--help` alone.
+        for name in ('test-module', 'oasis_env.sh'):
+            shutil.copyfile(ROOT / 'tools' / name, self.bundle / 'tools' / name)
+        (self.project / 'oasis-workspace.toml').unlink()
+        plain = self.temp / 'plain'
+        plain.mkdir()
+        expected = subprocess.run(['bash', str(ROOT / 'tools' / 'test-module'), '--help'], text=True,
+                                  capture_output=True, env={**os.environ,
+                                                            'OASIS_ENTRYPOINT': str((self.bundle / 'oasis').resolve())})
+        self.assertEqual((expected.returncode, expected.stderr), (0, ''))
+        for args, cwd in ((('--project', str(self.project), 'test-module', '--help'), self.temp),
+                          (('test-module', '--help'), plain)):
+            with self.subTest(args=args):
+                result = self.invoke(*args, cwd=cwd)
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (0, expected.stdout, ''))
+                self.assertTrue(result.stdout.startswith('Usage: '), result.stdout)
+
+    def test_other_runs_outside_a_workspace_are_still_refused_v0_26_0(self):
+        # PRESERVE (v0.26.0 S5): test-module without --help alone, and another command's --help, still need one.
+        (self.project / 'oasis-workspace.toml').unlink()
+        refusal = (f'ERROR: Missing tooling configuration: no oasis-workspace.toml at or above '
+                   f'{self.project}.\n')
+        for args in (('test-module',), ('test-module', 'coffee'), ('test-module', '--help', 'coffee'),
+                     ('test-module', '--compact', '--help'), ('update-module', '--help'), ('status', '--help')):
+            with self.subTest(args=args):
+                self.assert_no_calls(self.invoke('--project', str(self.project), *args), refusal)
+
     def test_checkout_below_a_workspace_file_dispatches(self):
         (self.project / 'oasis-workspace.toml').unlink()
         checkout = self.project / 'codigo' / 'shop'
