@@ -10,7 +10,7 @@ Usage:
       createdb fails, the name is dropped only if it exists now and no other live run of this
       user holds a lock of it (createdb created it, then failed); otherwise (the name was
       taken in the meantime) nothing is dropped. A database that
-      cannot be dropped keeps its lock and is reported; `oasis gc --apply` removes it later.
+      cannot be dropped keeps its lock and is reported; `oasis prune-test-databases --apply` removes it later.
       With OASIS_RUN_RESULT set (test-module --compact), the run writes `yes` (it left no
       database behind: dropped, or never created) or `no` to that new file at the end.
   test_temp.py --discard <database> <odoo.conf> <project_root>
@@ -214,7 +214,7 @@ def main():
     locked = created = False
     try:
         if disposable is not None:
-            # The lock comes first, so gc never takes the database for an orphan, and it is
+            # The lock comes first, so prune-test-databases never takes the database for an orphan, and it is
             # exclusive, so no other run uses the name.
             try:
                 runtime_state.write_run_lock(root, disposable, os.getpid())
@@ -271,7 +271,7 @@ def main():
         dropped = True
         if created and not discard(disposable):
             print(f'Cannot drop disposable test database {disposable}; '
-                  f'run {config.program_name()} gc --apply later.',
+                  f'run {config.program_name()} prune-test-databases --apply later.',
                   file=sys.stderr)
             status = status or 1
             dropped = False

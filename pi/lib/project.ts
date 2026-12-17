@@ -163,8 +163,8 @@ const TOOL_LINES: Record<string, string> = {
   oasis_test_module: "run a module's tests; only result and failures, full logs stay on disk.",
   oasis_test_summary: "the same for a background run; pass what test-module --compact printed.",
   oasis_update_module: "update a module in a database; errors/warnings only.",
-  oasis_module_status: "a module's state in a database.",
-  oasis_check_environment: "environment checks, quick by default.",
+  oasis_module_state: "a module's state in a database.",
+  oasis_doctor_environment: "environment checks, quick by default.",
   oasis_lint_module: "Pylint a module without starting Odoo.",
   oasis_find_module: "module names from a functional name; no ls/grep.",
   oasis_model_info: "a model's definition, extensions, fields, methods; before reading Odoo files.",
@@ -202,7 +202,7 @@ export function projectContext(
       ]
     : [
         "This session has no oasis tools. Instead of raw odoo-bin, psql or dropdb, run the guarded CLI:",
-        `\`oasis --project ${root} <command>\` (test-module --compact, module-status, doctor --environment --quick,`,
+        `\`oasis --project ${root} <command>\` (test-module --compact, module-state, doctor --environment --quick,`,
         "lint-module, model-info). Do not browse Odoo source for",
       ];
   return [
@@ -211,7 +211,8 @@ export function projectContext(
     version
       ? `framework APIs; load the ${skills} first (recipes: ~/.agents/skills/oasis/odoo-*/references/${version}/).`
       : `framework APIs; load the ${skills} first.`,
-    "Tier B commands (oasis policy --json) wait for the user's confirmation; never bypass a refusal.",
+    // v0.25.0: only [tooling].agent_destructive = ask (the default) waits for the user; deny refuses, allow runs.
+    "Tier B (oasis policy --json) waits for the user if agent_destructive=ask; never bypass a refusal.",
   ].join("\n");
 }
 

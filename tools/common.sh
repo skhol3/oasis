@@ -76,6 +76,35 @@ confirm_command() {
   python3 -I -c 'import shlex, sys; print(shlex.join(sys.argv[1:]))' "$(program_name)" --project "$PROJECT_ROOT" "$@"
 }
 
+# confirmed_compose_project <command>: prints the compose project a Tier B command confirmed with
+# --confirm <compose project> acts on (recreate-postgres-volume, stop --postgres; v0.25.0 S10): the top-level name: of
+# the compose file. Fails (status 2, nothing changed) when the file has none, or when a COMPOSE_PROJECT_NAME (in the
+# environment, else in the env file) makes docker compose use another project; <command> is what the refusal tells
+# the user to run again. Call it in an assignment (`project=$(confirmed_compose_project ...)`), so errexit stops there.
+confirmed_compose_project() {
+  local again=$1 helper project selected where='in the environment'
+  helper="$(dirname "${BASH_SOURCE[0]}")/db_account.py"
+  project=$(python3 -I -B "$helper" compose-project "$COMPOSE_FILE") || return $?
+  if [[ -z "$project" ]]; then
+    printf 'ERROR: %s has no top-level name: add one (%s doctor checks it), then run %s again.\n' \
+      "$COMPOSE_FILE" "$(program_name)" "$again" >&2
+    return 2
+  fi
+  # docker compose ranks COMPOSE_PROJECT_NAME (the environment's, else the env file's) above the top-level
+  # name: the other oasis commands then run another project, which the confirmed command must not leave behind.
+  selected=${COMPOSE_PROJECT_NAME:-}
+  if [[ -z "$selected" && -e "$ENV_FILE" ]]; then
+    selected=$(python3 -I -B "$helper" compose-project-name "$ENV_FILE") || return $?
+    where="in $ENV_FILE"
+  fi
+  if [[ -n "$selected" && "$selected" != "$project" ]]; then
+    printf 'ERROR: COMPOSE_PROJECT_NAME %s makes docker compose use the compose project %s, not %s (the top-level name: of %s); nothing changed: unset it or set it to %s, then run %s again.\n' \
+      "$where" "$selected" "$project" "$COMPOSE_FILE" "$project" "$again" >&2
+    return 2
+  fi
+  printf '%s\n' "$project"
+}
+
 require_runtime() {
   local odoo_version series
   require_runtime_paths
@@ -202,7 +231,7 @@ require_namespace_database_name() {
 }
 
 # Trash names (drop-database, tools/trash.py) end in _trash_<YYYYMMDD>_<HHMMSS>: reserved for the
-# trash, so no normal command creates, uses or drops one; `trash restore` and `gc --trash` take them.
+# trash, so no normal command creates, uses or drops one; `trash restore` and `trash empty` take them.
 is_trash_database_name() {
   [[ "${1:-}" =~ _trash_[0-9]{8}_[0-9]{6}$ ]]
 }
@@ -230,7 +259,7 @@ require_trash_database_name() {
 # database for normal work (create-database, install-module, update-module, odoo-shell,
 # start -d, and test-module/verify-module with an explicit or configured
 # database) call this guard instead of require_managed_database_name and refuse them;
-# drop-database, module-status and gc accept them. The phases of a disposable verify-module
+# drop-database, module-state and prune-test-databases accept them. The phases of a disposable verify-module
 # run (its children) use the run's names: accepted while the parent process holds their live
 # run lock in this checkout.
 require_working_database_name() {
@@ -368,8 +397,8 @@ query_managed_databases() {
 }
 
 # This checkout's databases (list-databases, and so the menu's database choices), in query order:
-# the prefix query above (every namespace, as gc --all-checkouts needs it), then the namespace
-# rule gc and the trash apply (tools/trash.py owned): a checkout with a slug keeps
+# the prefix query above (every namespace, as prune-test-databases --all-checkouts needs it), then the namespace
+# rule prune-test-databases and the trash apply (tools/trash.py owned): a checkout with a slug keeps
 # <prefix><slug>_<name>; the main checkout (or a project outside git) keeps <prefix><name>
 # except the namespaces of its existing linked worktrees (`git worktree list`). The names are
 # filtered in Python, so no slug reaches SQL. Trash names are listed like any other name.
@@ -614,7 +643,7 @@ drop_copied_database() {
   ' sh "$database"
 }
 
-# Closes a trash database's sessions and drops it (gc --apply --trash); prints nothing.
+# Closes a trash database's sessions and drops it (trash empty --confirm); prints nothing.
 drop_trash_database() {
   local database=$1
   require_trash_database_name "$database"
@@ -628,7 +657,7 @@ drop_trash_database() {
 
 # Disposable test databases (test-module and verify-module without an explicit or configured
 # database): <test_prefix>[<slug>_]<module>_r<6 hex>, at most 56 bytes, new for every run and
-# dropped at its end (tools/test_temp.py); `gc` drops the ones an interrupted run left behind.
+# dropped at its end (tools/test_temp.py); `prune-test-databases` drops the ones an interrupted run left behind.
 new_disposable_database_name() {
   runtime_state run-name "$(checkout_database_name "$TEST_PREFIX" '')" "$1"
 }
@@ -650,7 +679,7 @@ require_free_disposable_database() {
   wait_for_database >/dev/null
   if database_exists "$database"; then
     printf 'Disposable test database already exists: %s; it was left as it is.\n' "$database" >&2
-    printf 'Run the command again for a new name; %s gc --apply drops what interrupted runs left.\n' \
+    printf 'Run the command again for a new name; %s prune-test-databases --apply drops what interrupted runs left.\n' \
       "$(program_name)" >&2
     return 2
   fi

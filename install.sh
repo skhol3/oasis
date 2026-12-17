@@ -36,8 +36,8 @@ explicit_target=
 # installs use scratch targets and leave the user's ~/.local/bin alone).
 link_dir="$HOME/.local/bin"
 state=${OASIS_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/oasis}
-# The plans (odd/) and the test suites stay in the repository: nothing installed reads them.
-repo_only=(AGENTS.md .gitignore install.sh odd tests pi/tests)
+# The plans (odd/), the test suites and the CI workflow (.github) stay in the repository: nothing installed reads them.
+repo_only=(AGENTS.md .gitignore install.sh odd tests pi/tests .github)
 
 while (($#)); do
   case $1 in

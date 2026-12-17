@@ -13,9 +13,11 @@ const BLOCKED = new Set([...PROGRAMS].filter((program) => tierOf(program) !== "A
 const WORKTREE_INIT = "worktree-init";
 const WORKTREE_INIT_SCRIPTS = new Set([WORKTREE_INIT, "worktree_init.py"]);
 // create-database's Python scripts create the database themselves (v0.20.0 L19): in any directory, with any
-// arguments, they ask like create-database (its Tier B row, never its plan's or dry run's).
+// arguments, they ask as create-database's Tier B row did before v0.25.0. S17 made the create-database row Tier A
+// (the command runs); a direct call of its scripts still asks, under the create-database name, as before.
 const CREATE_DATABASE = "create-database";
 const CREATE_DATABASE_SCRIPTS = new Set(["dev_users.py", "dev_users_runtime.py"]);
+const CREATE_DATABASE_SCRIPT_ENTRY: PolicyEntry = { ...policyEntry(CREATE_DATABASE), tier: "B" };
 // The interactive action menu (its catalog included) is for the user, in a terminal or the Gentle
 // Shell panel; agents run the commands it lists directly.
 const MENU = "menu";
@@ -26,7 +28,7 @@ const MENU = "menu";
 // it is an oasis menu script (see menuScript). Without one, only the installed bundle's spelling
 // counts (MENU_SCRIPT).
 const MENU_NAMES = new Set([MENU, "actions.py"]);
-// The other oasis tool scripts, recognized like the menu's (see oasisScript): `stop`, `gc`, `setup`
+// The other oasis tool scripts, recognized like the menu's (see oasisScript): `stop`, `start`, `setup`
 // and `setup.py` are common names too.
 const SCRIPT_NAMES = new Set([...COMMANDS, "setup.py"]);
 // A managed database name as the tools accept it; anything else is not known from the text.
@@ -38,11 +40,13 @@ const CHANGE_DIRECTORY = new Set(["cd", "pushd"]);
 // The options that take the next word as their value (or their value after `=`), of the commands with a Tier A form
 // of a command that has a Tier B row (v0.24.0 S8 F4, see quietSelectors): each tool's own parser consumes the next
 // word whatever it is. create-database: its own options and its plan's (tools/create-database,
-// tools/database_plan.py); gc (tools/gc); worktree-init (tools/worktree_init.py). stop takes none. A selector word
-// such an option may take (`--answer --dry-run`) is its value, not a selector (review R3-001).
+// tools/database_plan.py); trash (tools/trash): empty's options, and `restore`, whose next word is the trash name
+// whatever it is (v0.25.0 S8: `trash restore "$name"` never selects `empty`); worktree-init
+// (tools/worktree_init.py). stop takes none. A selector word such an option may take (`--answer --dry-run`) is its
+// value, not a selector (review R3-001).
 const VALUE_OPTIONS: Record<string, Set<string>> = {
   "create-database": new Set(["--lang", "--country", "--confirm", "--answer", "--answers"]),
-  gc: new Set(["--older-than", "--confirm"]),
+  trash: new Set(["restore", "--older-than", "--confirm"]),
   "worktree-init": new Set(["--path", "--confirm"]),
 };
 // Selector words a tool reads only as its first argument: create-database runs its plan only with `--plan` first
@@ -50,6 +54,9 @@ const VALUE_OPTIONS: Record<string, Set<string>> = {
 const FIRST_ONLY: Record<string, Set<string>> = {
   "create-database": new Set(["--plan"]),
 };
+// Commands whose first argument selects the operation (tools/trash: `empty`, `restore`): a first argument that is not
+// a literal word may expand to any of them, so the line keeps the command's strictest row (v0.25.0 S13).
+const SELECTED_BY_FIRST = new Set(["trash"]);
 // A variable bash expands inside double quotes to exactly one word: `$name` or `${name}`.
 const QUOTED_VARIABLE = /^\$(?:[A-Za-z_][A-Za-z0-9_]*|\{[A-Za-z_][A-Za-z0-9_]*\})/;
 // What substitutions() leaves of `$(...)` and backticks, alone or inside a quoted word.
@@ -422,7 +429,7 @@ const CLOSERS = new Set(["done", "fi", "esac"]);
  * operator belongs to it (`2>&1`, `>&2`, `&>out`, `>|out`) instead of ending the command. `{` and `}` are group
  * syntax only as words of their own: `{` followed by a blank (or a metacharacter), `}` where a command starts
  * (after `;`, a line break, `)` or `done`). Anywhere else they belong to the word (v0.24.0 S8 F4 verify), so a
- * brace expansion (`--apply{,}`, `{--trash,--confirm,/p}`, `{1..3}`) and `${name}` stay one word that is not literal.
+ * brace expansion (`--apply{,}`, `{--confirm,/p}`, `{1..3}`) and `${name}` stay one word that is not literal.
  */
 function parseSegments(command: string): Segment[] {
   const result: Segment[] = [];
@@ -656,7 +663,8 @@ function quotedWord(raw: string, word: string): { prefix: string; expanded: bool
  * change which row of the policy table it runs (v0.24.0 S8 F4); null otherwise. Each such argument is one word bash
  * passes as written (quotedWord), and the command cannot read it as an option: the value of the option before it
  * (VALUE_OPTIONS, each tool's parser takes the next word whatever it is), an option of VALUE_OPTIONS written with its
- * value (`--answers="$f"`), or a word that starts with a literal character other than `-` (`"cc_dev_$x"`). The rows
+ * value (`--answers="$f"`), or a word that starts with a literal character other than `-` (`"cc_dev_$x"`) and is not
+ * the first argument of a command it selects the operation of (SELECTED_BY_FIRST: `trash e"$x"` may be `empty`). The rows
  * differ only by options, so such a word cannot select another one. The selectors are the other words, read as the
  * tool's parser reads them (review R3-001): without the values of VALUE_OPTIONS, whatever they look like (`--answer
  * --dry-run`: `--dry-run` is a value), and without a FIRST_ONLY word that is not first (`create-database library x
@@ -683,6 +691,7 @@ function quietSelectors(tool: string, args: string[], raws: string[]): string[] 
       else if (k === 0 || !first.has(word)) selectors.push(word);
       continue;
     }
+    if (k === 0 && SELECTED_BY_FIRST.has(tool)) return null;
     if (shape.prefix === "") return null;
     if (shape.prefix.startsWith("-")) {
       const equals = shape.prefix.indexOf("=");
@@ -707,7 +716,7 @@ function scriptCommand(word: string, where: Where | undefined): string | null {
 }
 
 /**
- * An ask-tier command, a Tier B operation of the policy table (drop-database, gc --apply --trash,
+ * An ask-tier command, a Tier B operation of the policy table (drop-database, trash empty --confirm,
  * worktree-init, ...; `command` is the operation): the user confirms it before it
  * runs (the extension's dialog), unless the project's `[tooling].agent_destructive` says otherwise.
  * `database` is drop-database's first argument when it is a literal database name, else null (the
@@ -792,12 +801,12 @@ function toolFinding(words: string[], index: number, where?: Where, raws?: strin
   }
   const rest = args.filter((arg) => !REDIRECTION.test(arg));
   const restWritten = written?.filter((_raw, k) => !REDIRECTION.test(args[k]));
-  // create-database's Python scripts have no plan, dry run or help of their own: always its Tier B row.
+  // create-database's Python scripts have no plan, dry run or help of their own: they always ask (Tier B).
   const creating = !ENTRY_POINTS.has(basename(words[index])) && CREATE_DATABASE_SCRIPTS.has(basename(words[index]));
   if (!tool || (!undetermined && !creating && onlyHelp(rest))) return [];
   const literal = literalArguments(rest);
   let entry = creating
-    ? policyEntry(CREATE_DATABASE)
+    ? CREATE_DATABASE_SCRIPT_ENTRY
     : undetermined
     ? strictestPresent(words.slice(index + 1).filter((word) => !REDIRECTION.test(word)))
     : operationOf(tool, rest, literal);
@@ -1173,7 +1182,7 @@ export function blockReason(program: string, root: string): string {
   }
   return (
     `Direct ${program} is blocked in this Odoo project: it bypasses the database prefix guards. ` +
-    `Use the oasis tools (oasis_test_module, oasis_module_status) or ` +
+    `Use the oasis tools (oasis_test_module, oasis_module_state) or ` +
     `\`oasis --project ${root} <command>\` (test-module, update-module, install-module, odoo-shell, ` +
     `create-database, drop-database). If the user explicitly needs raw access, ask them to run it.`
   );

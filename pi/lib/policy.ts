@@ -67,7 +67,7 @@ function matchingRow(rows: PolicyEntry[], args: string[], loose: boolean): Polic
  * not list: the row whose words after the command all appear in args, the most specific one (the
  * stricter on a tie). The oasis tools refuse an abbreviated or `=` form of
  * their flags, and the guard does not rely on it: such a form also counts as the word it may stand
- * for, and the stricter of both readings applies, so `gc --apply --tr` asks like `gc --apply --trash` while
+ * for, and the stricter of both readings applies, so `trash empty --conf /p` asks like `trash empty --confirm /p` while
  * `worktree-init f b --dry` does not run like `--dry-run`. With an argument that is not literal
  * (`literal` false: it may expand to anything), or no matching row, the command's strictest row.
  */

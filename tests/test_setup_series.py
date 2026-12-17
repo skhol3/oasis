@@ -173,9 +173,14 @@ class SeriesSetupTests(unittest.TestCase):
                               env=self.env)
 
     def tree(self):
+        """Every path below the scratch directory but the fake uv's log and git's lock files in .git/objects, with its
+        mode and content. A background `git maintenance run --auto` creates and removes .git/objects/maintenance.lock
+        at any time. Only that directory is skipped: a lock left anywhere else under .git, next to .git/info/exclude
+        (setup's one write there) included, is still compared."""
         found = {}
         for path in sorted(self.scratch.rglob('*')):
-            if path == self.log:
+            if path == self.log or (path.name.endswith('.lock') and path.parent.name == 'objects'
+                                    and path.parent.parent.name == '.git'):
                 continue
             info = path.lstat()
             found[str(path.relative_to(self.scratch))] = (
@@ -255,13 +260,13 @@ class SeriesSetupTests(unittest.TestCase):
             'community': {'value': str(self.source15), 'origin': 'from --community'},
             'enterprise': {'value': None, 'origin': 'from --no-enterprise'},
             'db_port': {'value': port, 'origin': 'a free port'},
-            'environment': {'value': str(environment), 'origin': 'open'}})
-        # v0.22.0 S5: the environment is an open question with a recommended answer until answered; no Python.
-        self.assertEqual((plan['complete'], plan['ready_to_apply'], plan['open']), (True, False, ['environment']))
+            'environment': {'value': str(environment), 'origin': 'recommended (no terminal)'}})
+        # v0.22.0 S5: no Python is asked; v0.25.0 S15: without a terminal the environment takes its recommended answer.
+        self.assertEqual((plan['complete'], plan['ready_to_apply'], plan['open']), (True, True, []))
         self.assertEqual(plan['lines'], self.new_plan(port).splitlines())
         self.assertEqual([(question['id'], question['recommended'], question['answer'], question['origin'])
                           for question in plan['questions'] if question['id'] == 'environment'],
-                         [('environment', 'venv/15.0', None, None)])
+                         [('environment', 'venv/15.0', 'venv/15.0', 'recommended (no terminal)')])
         answered = json.loads(self.setup_cmd(*arguments, '--answer', 'environment=venv/15.0').stdout)
         self.assertEqual((answered['ready_to_apply'], answered['open']), (True, []))
         self.assertEqual(answered['inferred']['environment'],
@@ -284,7 +289,7 @@ class SeriesSetupTests(unittest.TestCase):
             f'verified: {self.checkout} loads its configuration from {self.workspace}',
             'next steps:',
             f'  1. {environment_step(environment)}',
-            f'  2. oasis --project {self.checkout} setup-postgres',
+            f'  2. oasis --project {self.checkout} start-postgres',
             f'  3. oasis --project {self.checkout} doctor',
             f'  4. {ADD_DEVELOPMENT.format(workspace=self.workspace)}',
             f'  5. oasis --project {self.checkout} create-database --plan']) + '\n')

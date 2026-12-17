@@ -1,27 +1,58 @@
 #!/usr/bin/env bash
+# Stops this checkout's Odoo server (runtime_state.py stop; --force kills what is left of it), or, with --postgres,
+# the database service every checkout shares. stop --postgres is Tier B in the agent policy (tools/policy.py): it runs
+# only with --confirm <compose project> (the top-level name: of the compose file, as recreate-postgres-volume takes it,
+# v0.25.0 S10); without it, or with another value, it refuses naming the exact command and changes nothing. It refuses
+# first while another checkout's Odoo server runs.
 set -Eeuo pipefail
 source "$(dirname "$0")/oasis_env.sh"
 usage() {
-  printf 'Usage: %s [--database | --force]\n' "$(usage_name)"
+  printf 'Usage: %s [--postgres --confirm <compose project> | --force]\n' "$(usage_name)"
 }
-case $# in
-  0) mode=server ;;
-  1) case $1 in
-       --database) mode=database ;;
-       --force) mode=force ;;
-       --help)
-         usage
-         printf 'Stops the Odoo server that start runs for this checkout (SIGTERM, waits up to 20 s;\n'
-         printf 'when it does not stop in time, exits 1 and suggests --force).\n'
-         printf -- '--force then sends SIGKILL to the server and every process of its session that is\n'
-         printf 'still running, and removes its record.\n'
-         printf -- '--database stops the Compose database service, only when no other checkout has\n'
-         printf 'a running Odoo server. It never stops another checkout'\''s Odoo.\n'
-         exit 0 ;;
-       *) usage >&2; exit 2 ;;
-     esac ;;
-  *) usage >&2; exit 2 ;;
-esac
+if [[ $# == 1 && $1 == --help ]]; then
+  usage
+  printf 'Stops the Odoo server that start runs for this checkout (SIGTERM, waits up to 20 s;\n'
+  printf 'when it does not stop in time, exits 1 and suggests --force).\n'
+  printf -- '--force then sends SIGKILL to the server and every process of its session that is\n'
+  printf 'still running, and removes its record.\n'
+  printf -- '--postgres --confirm <compose project> stops the Compose database service, only when no other\n'
+  printf 'checkout has a running Odoo server. It never stops another checkout'\''s Odoo. Tier B: the compose\n'
+  printf 'project is the top-level name: of the compose file; without --confirm naming it, it changes nothing\n'
+  printf 'and names the exact command.\n'
+  exit 0
+fi
+mode=server
+postgres=false
+force=false
+confirm=
+confirmed=false
+usage_error=false
+arguments=("$@")
+for (( index = 0; index < ${#arguments[@]}; index++ )); do
+  argument=${arguments[index]}
+  case $argument in
+    --postgres) "$postgres" && usage_error=true; postgres=true ;;
+    --force) "$force" && usage_error=true; force=true ;;
+    --confirm|--confirm=*)
+      "$confirmed" && usage_error=true
+      confirmed=true
+      if [[ "$argument" == --confirm ]]; then
+        index=$(( index + 1 ))
+        confirm=${arguments[index]:-}
+      else
+        confirm=${argument#--confirm=}
+      fi
+      [[ -n "$confirm" && "$confirm" != -* ]] || usage_error=true ;;
+    *) usage_error=true ;;
+  esac
+done
+if "$force" && { "$postgres" || "$confirmed"; }; then usage_error=true; fi
+if "$confirmed" && ! "$postgres"; then usage_error=true; fi
+if "$usage_error"; then
+  usage >&2
+  exit 2
+fi
+if "$postgres"; then mode=database; elif "$force"; then mode=force; fi
 source "$(dirname "$0")/common.sh"
 require_runtime
 if [[ "$mode" == server ]]; then
@@ -35,6 +66,18 @@ others=$(runtime_state others "$PROJECT_ROOT")
 if [[ -n "$others" ]]; then
   printf 'Refusing to stop the database: Odoo is running for other checkouts:\n' >&2
   while IFS= read -r line; do printf '  %s\n' "$line" >&2; done <<< "$others"
+  exit 2
+fi
+project=$(confirmed_compose_project 'stop --postgres')
+if [[ "$confirm" != "$project" ]]; then
+  command=$(confirm_command stop --postgres --confirm "$project")
+  if "$confirmed"; then
+    printf 'ERROR: --confirm %s does not name the compose project %s; nothing changed. Run: %s\n' \
+      "$confirm" "$project" "$command" >&2
+  else
+    printf 'ERROR: stop --postgres stops the database service %s of compose project %s, which every checkout shares (Tier B: it needs explicit confirmation); nothing changed. Run: %s\n' \
+      "$DB_SERVICE" "$project" "$command" >&2
+  fi
   exit 2
 fi
 compose stop "$DB_SERVICE"

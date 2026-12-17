@@ -1,7 +1,7 @@
 """The PostgreSQL ports setup gave other workspaces of this machine (v0.24.0 S8 F1).
 
 A port is free on 127.0.0.1 and no container publishes it until a workspace's database service exists: two
-workspaces planned before either `setup-postgres` both got the same port. setup --apply records the port of each
+workspaces planned before either `start-postgres` both got the same port. setup --apply records the port of each
 compose file it creates in ports.json of the machine's oasis state directory (the one of install.sh:
 $OASIS_STATE_DIR, else $XDG_STATE_HOME/oasis, else ~/.local/state/oasis; a relative value is ignored), and a later
 setup skips a recorded port. A record is never trusted blindly: it counts only while its compose file exists and

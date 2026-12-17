@@ -34,22 +34,23 @@ syncs or changes an environment, never chooses a Python and compiles no lock. An
 (v0.22.0 T8, L18) and no file for it: runtime.in, dev.in and overrides.txt are no longer created (T6), and the ones
 that exist are left alone.
 
-Without a terminal the environment is an open question with a recommended answer until answered (v0.20.0 S1: the
-field run saw an agent's plan choose it silently). Every question comes before any change: end of input refuses
-(exit 2), Ctrl-C exits 130, and nothing is changed.
+Without a terminal and without an answer the environment takes its recommended path (v0.25.0 S15, as workspace and
+development do; from v0.20.0 S1 it stayed an open question until answered); setup still never creates it. Every
+question comes before any change: end of input refuses (exit 2), Ctrl-C exits 130, and nothing is changed.
 
 v0.22.0 T8: workspace_version 3 is the only format setup writes. A workspace_version 1 or 2 file gets its
 conversion to version 3 (S4, convert_plan), the only plan setup offers for one: every path the series use today
 written in its own section; nothing on disk moves. Without a workspace file, or in a checkout of a series a
-version 3 file has no section for, setup writes a version 3 section (S2, version3_section): every path an open
-question recommended at its place in the layout; the machine file is neither read nor written.
+version 3 file has no section for, setup writes a version 3 section (S2, version3_section): every path a
+question recommended at its place in the layout (taken without a terminal, v0.25.0 S15); the machine file is
+neither read nor written.
 --answer workspace_version=3, which asked for version 3 before T8, is taken and changes nothing.
 
 v0.16.0 S3 (docs/setup.md#questions-and-answers): --plan --json prints the plan as one JSON object
 (plan_document); --answer <id>=<value> and --answers <file.json> answer the questions by id (answered).
 v0.16.0 S6: a new workspace file asks
 the question development (development_choice) and gets [development] with administrator_login = 'admin' unless
-the answer is none; the next steps name setup-postgres, never the docker compose command with the env file.
+the answer is none; the next steps name start-postgres, never the docker compose command with the env file.
 """
 import configparser
 import copy
@@ -93,6 +94,9 @@ DIRECTORY_MODE = 0o700
 DRY_RUN = 'dry run: nothing changed; run with --apply to set up'
 OPEN_PLAN = ('nothing changed: answer the open questions above (docs/setup.md#questions-and-answers), then run with '
              '--apply to set up')
+# Where the recommended answer of a question came from when setup takes it without a terminal (v0.16.0 S4.11, S6: the
+# questions workspace and development; v0.25.0 S15: the paths of a new section and its environment).
+NO_TERMINAL = 'recommended (no terminal)'
 # The questions setup asks (v0.16.0 S3), and the ones a flag answers.
 QUESTION_FLAGS = {'series': '--series', 'community': '--community', 'environment': '--environment',
                   'workspace': '--workspace'}
@@ -197,9 +201,11 @@ neither reads nor writes the machine file:
     workspace is the clone), and addons_paths (separated by commas, relative to each checkout; the
     checkout's addon roots). The Odoo source is the questions community (--community <dir>;
     recommended: a source found near the checkout) and enterprise (--enterprise <dir> or
-    --no-enterprise; no recommended answer). Without a terminal each stays open until answered; on
-    one Enter takes the recommended answer. No requirements key is asked or written (a section may
-    set one: doctor reads its runtime.in and dev.in).
+    --no-enterprise; no recommended answer). Without a terminal each path takes its recommended
+    answer and the sources stay open until answered; on one Enter takes the recommended answer. An
+    existing path must be a file for config, env_file and compose, a directory for logs, data_dir and
+    each addons path (a link: what it points to); another one is refused, whatever gave the answer. No
+    requirements key is asked or written (a section may set one: doctor reads its runtime.in and dev.in).
   - By default the workspace is the checkout's root, oasis-workspace.toml and .oasis/ excluded from
     git in .git/info/exclude; --workspace <dir> puts it in <dir>, which must be at or above the
     checkout; for a clone at <project>/code/<repo> or <project>/codigo/<repo> (<project> holding no
@@ -225,7 +231,7 @@ $XDG_STATE_HOME/oasis, else ~/.local/state/oasis). setup never starts docker: wh
 socket would start it on demand, or it does not answer, the plan says the port is unchecked and asks
 it (the question db_port, --answer db_port=<port>, recommended at that free port).
 The series comes from the module manifests (<series>.x.y.z), else --series. It ends with the next steps;
-the database service step is setup-postgres, which names no env file (an agent harness may refuse a
+the database service step is start-postgres, which names no env file (an agent harness may refuse a
 command that names one).
 
 On a workspace_version 1 or 2 file the plan is its conversion to version 3, the only plan setup offers
@@ -251,8 +257,8 @@ environment (a directory with pyvenv.cfg; never run, whatever its Python); anoth
 is an answer that starts with ~ or holds {series} (the path is written as given and nothing expands
 either). A path where nothing exists yet is written as given: the plan and the next steps say to create
 the environment with your own tool (uv or pip), then run doctor. Without a terminal and without an answer
-it is an open question; on one Enter takes the recommended path. End of input or Ctrl-C at a question
-changes nothing (exit 2 or 130).
+the recommended path is written; on one Enter takes the recommended path. End of input or Ctrl-C at a
+question changes nothing (exit 2 or 130).
 
 Questions and answers (docs/setup.md#questions-and-answers): every question has a flag, and
 --answer <id>=<value> (repeatable) or --answers <file.json> (a JSON object {"<id>": "<value>"}) answers
@@ -260,9 +266,10 @@ it by its id: series, community, enterprise (a path or none), environment (a pat
 project folder or the clone), series_exceptions (add or no), development (add or none), workspace_version
 (3), the paths of a section (config, env_file, compose, addons_paths, logs, data_dir) and db_port. Without a
 terminal and without an answer, a question whose answer setup cannot go without (series, community) ends
-the plan; the others (enterprise, the environment, the paths) are open questions: the plan lists each
-with its flag and --apply refuses, changing nothing; development and workspace take their recommended
-answers. A new workspace file gets the [development] table create-database needs (the question
+the plan; enterprise, series_exceptions and db_port are open questions: the plan lists each with its
+flag and --apply refuses, changing nothing; workspace, development, the environment and the paths take
+their recommended answers (the plan shows each; --plan --json gives the origin recommended (no
+terminal)). A new workspace file gets the [development] table create-database needs (the question
 development: add, recommended, writes administrator_login = 'admin', whose password is Odoo's default or
 the env file's ODOO_ADMIN_PASSWORD; none leaves it out); a workspace file without one gets a next step
 that names its exact lines. --plan --json prints the plan as one JSON object (inferred values and their
@@ -526,11 +533,15 @@ class Questions:
             self.say(f'Answer {listed}, or Enter for {recommended}.\n' if recommended is not None
                      else f'Answer {listed}.\n')
 
-    def path(self, question: dict, check) -> tuple:
+    def path(self, question: dict, check, applies: bool = False) -> tuple:
         """(the value, where it came from) of a question any answer check accepts may answer (v0.22.0 S2: a path
-        of a workspace_version 3 section, its sources): --answer or --answers (refused when check refuses it), else
-        asked on a terminal (Enter: the recommended answer; one check refuses is asked again), else open: the plan
-        goes on with the recommended answer (None without one) and --apply refuses."""
+        of a workspace_version 3 section, its sources): --answer or --answers, refused when check refuses it. Else,
+        on a terminal, it is asked (Enter: the recommended answer; one check refuses is asked again). Else, without
+        a terminal: with applies (v0.25.0 S15: the paths of a new section and its environment) and a recommended
+        answer, that answer is taken, as the questions workspace and development take theirs, and refused naming
+        the question, the value and its flag when check refuses it; without applies or without a recommended
+        answer the question is open: the plan goes on with the recommended answer (None without one) and --apply
+        refuses."""
         key, recommended = question['id'], question['recommended']
         if key in self.answers:
             answer, source = self.answers[key]
@@ -538,6 +549,16 @@ class Questions:
             value = check(answer)
             self.met(question, answer, f'from {source.split()[0]}')
             return value, f'from {source.split()[0]} {key}'
+        if not self.interactive and applies and recommended is not None:
+            try:
+                value = check(recommended)
+            except Refused as exc:
+                # A refusal that already names the flag (path_kind_refusal) does not name it twice.
+                named = f'Answer with {question["flag"]}.'
+                raise Refused(f'The recommended answer {recommended} of the question {key} cannot be taken without a '
+                              f'terminal: {exc}' + ('' if str(exc).endswith(named) else f' {named}')) from None
+            self.met(question, recommended, NO_TERMINAL)
+            return value, NO_TERMINAL
         if not self.interactive:
             self.met(question, None, None, f'{question["text"]}. Answer with {question["flag"]} '
                      + (f'(recommended: {recommended}).' if recommended is not None else '(no recommended answer).'))
@@ -658,7 +679,7 @@ def environment_question(options: dict, questions: 'Questions', series: str, dir
         origin = questions.flag_origin('--environment')
         questions.met(question, options['--environment'], origin)
         return value, origin
-    return questions.path(question, lambda answer: environment_answer(answer, directory, series))
+    return questions.path(question, lambda answer: environment_answer(answer, directory, series), applies=True)
 
 
 def development_choice(questions: Questions, workspace: Path) -> bool:
@@ -676,7 +697,7 @@ def development_choice(questions: Questions, workspace: Path) -> bool:
     if question['id'] in questions.answers:
         return questions.choose(question) == 'add'
     if not questions.interactive:
-        questions.met(question, 'add', 'recommended (no terminal)')
+        questions.met(question, 'add', NO_TERMINAL)
         return True
     answer = questions.choose(question)
     questions.met(question, answer, 'answered')
@@ -712,19 +733,53 @@ def version3_answer(questions: Questions, text: str, label: str) -> bool:
     return True
 
 
+# The kind each path question expects at an existing path (v0.25.0 S18): a file for these, a directory for logs,
+# data_dir and each addons path.
+FILE_KEYS = ('config', 'env_file', 'compose')
+
+
+def path_kind_refusal(key: str, path: Path, flag: str) -> str | None:
+    """The refusal of an existing path of the wrong kind for the question key (v0.25.0 S18), None when nothing is
+    at path or it is of the expected kind. A symbolic link is judged by what it points to; a dangling one is refused."""
+    if not os.path.lexists(path):
+        return None
+    expected = 'a file' if key in FILE_KEYS else 'a directory'
+    if not os.path.exists(path):
+        found = 'a dangling symbolic link'
+    elif os.path.isdir(path):
+        found = 'a directory'
+    elif os.path.isfile(path):
+        found = 'a file'
+    else:
+        found = 'neither a file nor a directory'
+    if found == expected:
+        return None
+    return (f'The {key} {path} is {found} where {expected} is expected: answer {expected}, or a path where nothing '
+            f'exists yet. Answer with {flag}.')
+
+
 def path_answer(answer: str, key: str, directory: Path) -> str:
-    """A path answer as written: one path, relative to the workspace directory or absolute."""
+    """A path answer as written: one path, relative to the workspace directory or absolute; an existing path of the
+    wrong kind is refused (path_kind_refusal)."""
     if not answer or '\x00' in answer or '\n' in answer:
         raise Refused(f'Invalid answer {answer} for {key}: answer one path (relative to {directory}, or absolute).')
+    refusal = path_kind_refusal(key, directory / answer, f'--answer {key}=<path>')
+    if refusal:
+        raise Refused(refusal)
     return answer
 
 
-def addons_answer(answer: str) -> list[str]:
-    """The addons paths of an answer: paths relative to each checkout, separated by commas."""
+def addons_answer(answer: str, root: Path) -> list[str]:
+    """The addons paths of an answer: paths relative to each checkout, separated by commas. An entry need not exist;
+    one that exists in the checkout root must be a directory (path_kind_refusal)."""
     paths = [path.strip() for path in answer.split(',')]
     if not all(path and '\x00' not in path and '\n' not in path for path in paths):
         raise Refused(f'Invalid answer {answer} for addons_paths: answer paths relative to each checkout, separated '
                       'by commas.')
+    for path in paths:
+        refusal = path_kind_refusal('addons_paths', root / path, '--answer addons_paths=<path>[,<path>...]')
+        if refusal:
+            raise Refused(refusal)
     return paths
 
 
@@ -762,7 +817,8 @@ def version3_section(root: Path, series: str, options: dict, questions: Question
     paths = {}
     for key in VERSION3_KEYS:
         if key == 'addons_paths':
-            recommended, check, flag = ','.join(addon_roots(root)), addons_answer, f'--answer {key}=<path>[,<path>...]'
+            recommended, flag = ','.join(addon_roots(root)), f'--answer {key}=<path>[,<path>...]'
+            check = lambda answer: addons_answer(answer, root)  # noqa: E731
             text = f'The addons paths of Odoo {series}: paths relative to each checkout, separated by commas'
         else:
             label, place = VERSION3_PATHS[key]
@@ -771,7 +827,7 @@ def version3_section(root: Path, series: str, options: dict, questions: Question
             check = lambda answer, key=key: path_answer(answer, key, directory)  # noqa: E731
         paths[key] = questions.path({'id': key, 'text': text, 'options': [{'value': recommended,
                                                                           'label': 'the recommended layout'}],
-                                     'recommended': recommended, 'flag': flag}, check)[0]
+                                     'recommended': recommended, 'flag': flag}, check, applies=True)[0]
     if community is None:
         raise Open(questions.refusals['community'])
     return community, enterprise, (community_origin, enterprise_origin), paths
@@ -838,7 +894,7 @@ def workspace_choice(root: Path, questions: Questions) -> Path:
                             {'value': str(root), 'label': 'the clone'}],
                 'recommended': str(project), 'flag': '--workspace <dir>'}
     if not questions.interactive:
-        questions.met(question, str(project), 'recommended (no terminal)')
+        questions.met(question, str(project), NO_TERMINAL)
         return project
     while True:
         answer = questions.ask(f'Workspace directory: Enter puts it in {project} (the project folder above '
@@ -2105,8 +2161,8 @@ def apply_plan(plan: dict) -> int:
     # is the user's to create (v0.22.0 S5), with their own tool.
     environment = Path(values['PROJECT_ENVIRONMENT'])
     steps = [] if (environment / 'pyvenv.cfg').is_file() else [ENVIRONMENT_STEP.format(environment=environment)]
-    # setup-postgres names no env file: an agent harness may refuse a command that does (v0.16.0 S6).
-    steps += [f'{program} --project {root} setup-postgres', f'{program} --project {root} doctor']
+    # start-postgres names no env file: an agent harness may refuse a command that does (v0.16.0 S6).
+    steps += [f'{program} --project {root} start-postgres', f'{program} --project {root} doctor']
     # create-database needs the role accounts of [development] (tools/dev_users.py). A workspace
     # file that cannot be read now gets no edit advice: doctor reports the configuration.
     workspace_file = Path(values['WORKSPACE_ROOT']) / config.WORKSPACE_NAME

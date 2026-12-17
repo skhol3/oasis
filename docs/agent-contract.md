@@ -11,29 +11,51 @@ It runs anywhere, also before a workspace file exists. The output holds `version
 each tier means), `harness` (what a harness does with each tier for its agent: `allow`, `ask`,
 `deny`) and `operations`, one object per row with `operation`, `tier`, `kind` (`oasis` command,
 `program` outside oasis, or `action`), `reason`, `example` (a command line of that operation, `null`
-for an action) and `confirm` (what `--confirm` takes, `null` when the command takes none).
+for an action) and `confirm` (what `--confirm` takes, `null` when the command takes none), and
+`commands`, an object from each command of the entry point to what it does in one line (the summary
+`oasis --help` prints after its command list).
+
+## What enforces a tier
+
+A tier classifies an operation; a harness applies it to its agent (v0.25.0). The CLI enforces none:
+
+| Tier | What the CLI does | What a harness does (`harness`) |
+| --- | --- | --- |
+| A | runs it | lets the agent run it (`allow`) |
+| B | runs it only with `--confirm <exact name>`; without it, prints the plan or the refusal and changes nothing | asks a person before the agent runs it, with or without its `--confirm` (`ask`) |
+| C | `menu` needs a terminal; `odoo-bin`, `dropdb` and `psql` are not oasis commands | denies it to the agent (`deny`) |
+
+- `--confirm` marks a deliberate step and names exactly what changes. It is no guarantee: an agent that passes it
+  runs the command.
+- The Gentle Shell guard applies the tiers ([Bash guard](bash-guard.md)), and `[tooling].agent_destructive` is its one
+  switch: `ask` (the default) shows the person a dialog before every Tier B oasis command, whether or not the line
+  has its `--confirm`, `deny` refuses it to the agent, `allow`
+  runs it with no person confirming it, in headless and subagent sessions too (a change to a setting file still asks).
+- In another harness, or in a mode that skips permission prompts, nothing asks: an agent that passes `--confirm` runs
+  a Tier B command. A project that needs a person in the loop sets that up in its harness.
+- The guard is a guard rail, not a sandbox: a command piped into a shell (`... | sh`), an alias, and a tool's Python
+  file called directly (`python3 tools/trash.py ...`) are not classified ([What it does not
+  catch](bash-guard.md#what-it-does-not-catch)).
 
 ## Tiers
 
-- **A**: the agent does it alone; reversible or rebuildable.
-- **B**: the agent proposes it and a person confirms it explicitly; data loss or hard to undo.
-- **C**: only a person does it.
+- **A**: reversible or rebuildable: a harness lets the agent run it.
+- **B**: data loss or hard to undo: a harness asks a person before the agent runs it.
+- **C**: only a person does it: a harness denies it to the agent.
 
 Changing a tier is a contract change: a decision, a note in the README and in the changelog.
 
 ## Tier B in the CLI: `--confirm <exact name>`
 
-`drop-database`, `gc --apply --trash`, `worktree-init`,
-`recreate-postgres-volume` and, since v0.20.0, `create-database` (the one command that creates a database)
-run only with `--confirm` naming exactly what they change:
+Every Tier B oasis command runs only with `--confirm` naming exactly what it changes (`confirm` in the JSON):
 
 | Command | `--confirm` |
 | --- | --- |
 | `drop-database <name> [--terminate]` | the database name |
-| `gc --apply --trash [--older-than <days>]` | the project root (`--project`) |
+| `trash empty [--older-than <days>]` (since v0.25.0; before, `gc --apply --trash`) | the project root (`--project`); without `--confirm` it only lists the expired entries |
 | `worktree-init <feature> <branch> [--path <dir>]` | the worktree path the plan names (`worktree: <path>`) |
 | `recreate-postgres-volume` | the compose project (the top-level `name:` of the compose file, `compose_project=<name>` in the plan); see [The database account](setup.md#the-database-account) |
-| `create-database [--with-demo] [--lang <code>] [--country <code>] <module> <name>` | the database name |
+| `stop --postgres` (since v0.25.0) | the compose project, as `recreate-postgres-volume` takes it |
 | `adopt-database <old> [<new name or suffix>] [--terminate]` (since v0.23.0) | the old database name |
 | `copy-database <source> <target> [--terminate]` (since v0.24.0) | the target database name (the new copy) |
 
@@ -44,18 +66,16 @@ command to run, for example:
 ERROR: drop-database moves shop_dev_old and its filestore to the trash (Tier B: it needs explicit confirmation); nothing changed. Run: oasis --project /work/shop drop-database shop_dev_old --confirm shop_dev_old
 ```
 
-`--confirm` records explicit intent: the agent proposes the command, a person agrees, then it runs
-with `--confirm`. It is not a guarantee against an agent that adds it by itself; where a harness
-exists, its dialog is the confirmation (see [Bash guard](bash-guard.md)). `worktree-init --dry-run`
-and resuming an existing worktree need none.
+`--confirm` records explicit intent: the agent relays the plan, the person agrees, then the command runs with
+`--confirm`. It is no guarantee against an agent that adds it by itself (see [What enforces a
+tier](#what-enforces-a-tier)). `worktree-init --dry-run` and resuming an existing worktree need none.
 
-Decision (v0.20.0): a database is created only when the user asks for it, with what Odoo's database
-manager form asks, as the user chose it. `create-database` is the one command that creates a database,
-through Odoo's own database creation, and it is Tier B; its `--dry-run` prints the database it would create
-and changes nothing; `create-database --plan --json` lists the questions the agent relays to the user (the
-suffix after the workspace's prefix, dev, test or both, the module, demo data or not, the language and the
-country) and, once answered, the dry run and the exact `--confirm` command of each database
-([The plan of a new database](dev-database.md#the-plan-of-a-new-database)). `install-module` installs into an
+Decision (v0.25.0): `create-database` is Tier A, reversing the Tier B of v0.20.0: the agent creates a database by
+itself, with the name and kind of the user's intent, because a new database in the checkout's own namespace
+overwrites nothing and `drop-database` moves it to the trash. `--confirm <database>` is no longer required (given,
+it must still name the database); `drop-database`, `copy-database` and `adopt-database` stay Tier B.
+`create-database` is the one command that creates a database, through Odoo's own database creation ([The plan of a
+new database](dev-database.md#the-plan-of-a-new-database)). `install-module` installs into an
 existing database only (Tier A): a missing one exits 2 naming `create-database --plan` before Odoo starts,
 which would create it, and so do `start` and `restart` for the database they would open (`-d`, else
 `odoo.conf`'s `db_name`). `create-database` was named `init-dev-database` before v0.20.0 (that name is gone, no
@@ -64,9 +84,17 @@ alias); the `create-database <name>` of earlier versions, which created an empty
 disposable databases of `test-module` and `verify-module`, and their kept test database (`--reuse`,
 the section's `test_database`), stay Tier A: they are part of testing.
 
-Decision (v0.16.0): `stop --database` stays Tier B. It stops the database service every checkout
+Decision (v0.16.0): `stop --postgres` stays Tier B. It stops the database service every checkout
 shares, which ends the sessions of a running server on that database (the command already refuses
-while another checkout's server runs). It takes no `--confirm`: the Gentle Shell dialog confirms it.
+while another checkout's server runs). (It was `stop --database` until v0.25.0, which refuses that option like any
+unknown one.)
+
+Decision (v0.25.0): `stop --postgres` takes `--confirm <compose project>`, like `recreate-postgres-volume`: before,
+it took none and only the Gentle Shell dialog confirmed it. Without it, or with another value, it exits 2, names the
+exact command and the service keeps running; a compose file without a top-level `name:`, or a
+`COMPOSE_PROJECT_NAME` that selects another compose project, is refused the same way. The refusal while another
+checkout's server runs comes first. The rows `create a branch` and `type a password` left the table: no command or
+guard enforced them.
 
 ## The table
 
@@ -75,26 +103,27 @@ while another checkout's server runs). It takes no `--confirm`: the Gentle Shell
 | --- | --- | --- | --- |
 | `setup` | A | prints the plan of the configuration; changes nothing |  |
 | `setup --apply` | A | creates only the missing configuration; rebuildable |  |
-| `create-database --plan` | A | prints the questions of a new database (its name, dev, test or both, module, demo data, language and country) and, once answered, the dry run and --confirm command of each database; changes nothing |  |
+| `create-database --plan` | A | prints the questions of a new database (its name, dev, test or both, module, demo data, language and country) and, once answered, the dry run and the command of each database; changes nothing |  |
 | `create-database --dry-run` | A | prints the database it would create, its kind, module, demo data, language and country; changes nothing |  |
-| `create-database` | B | creates a dev or test database with role accounts through Odoo, the one oasis command that creates a database: the user decides it, its name, module, demo data, language and country (drop-database moves it to the trash) | database name |
+| `create-database` | A | creates a dev or test database of this checkout's namespace with role accounts through Odoo, the one oasis command that creates a database; drop-database moves it to the trash |  |
 | `start` | A | starts this checkout's Odoo server |  |
 | `restart` | A | restarts this checkout's Odoo server |  |
 | `stop` | A | stops this checkout's Odoo server; start runs it again |  |
 | `status` | A | reads and reports; changes nothing |  |
-| `setup-postgres` | A | starts the database service (PostgreSQL) every checkout shares, as every database command does; names no env file |  |
-| `stop --database` | B | stops the database service every checkout shares, ending the sessions of a server on it |  |
+| `start-postgres` | A | starts the database service (PostgreSQL) every checkout shares, as every database command does; names no env file |  |
+| `stop --postgres` | B | stops the database service every checkout shares, ending the sessions of a server on it | compose project |
 | `install-module` | A | installs a module in an existing managed database; it never creates one (create-database does) |  |
 | `update-module` | A | updates a module in a managed database |  |
 | `export-translations` | A | writes a module's .pot or .po files from a managed database where it is installed; git restores them |  |
 | `load-translations` | A | loads a module's .po file into a managed database, overwriting its terms, as update-module changes it |  |
-| `test-module` | A | runs tests on a disposable database dropped afterwards |  |
-| `verify-module` | A | lints, updates and tests a module on disposable databases |  |
+| `test-module` | A | runs tests on a disposable database dropped afterwards, or on an explicit or configured test database it resets and keeps |  |
+| `verify-module` | A | tests a module, then installs and updates it on a second database: disposable databases dropped afterwards, or explicit or configured test databases it resets and keeps |  |
 | `lint-module` | A | reads and reports; changes nothing |  |
 | `scaffold` | A | creates a new module with Odoo's own template in an addons path of this checkout; refused when its directory exists |  |
 | `odoo-shell` | A | an Odoo shell on a managed database |  |
 | `list-databases` | A | reads and reports; changes nothing |  |
-| `module-status` | A | reads and reports; changes nothing |  |
+| `module-state` | A | reads and reports; changes nothing |  |
+| `find-module` | A | reads source; changes nothing |  |
 | `model-info` | A | reads source; changes nothing |  |
 | `module-info` | A | reads source; changes nothing |  |
 | `view-info` | A | reads source; changes nothing |  |
@@ -102,24 +131,22 @@ while another checkout's server runs). It takes no `--confirm`: the Gentle Shell
 | `doctor` | A | reads and reports; changes nothing |  |
 | `doctor --environment` | A | checks the environment, the Odoo runtime and the database service; reads and reports, changes nothing |  |
 | `policy` | A | prints this policy table; changes nothing |  |
-| `gc` | A | lists leftover disposable test databases; changes nothing |  |
-| `gc --apply` | A | drops disposable test databases no live run holds; rebuildable |  |
-| `gc --trash` | A | lists the expired trash entries; changes nothing |  |
-| `gc --apply --trash` | B | drops the expired trash entries for good | project root |
+| `prune-test-databases` | A | lists leftover disposable test databases; changes nothing |  |
+| `prune-test-databases --apply` | A | drops disposable test databases no live run holds; rebuildable |  |
 | `drop-database` | B | takes a database (and its filestore) out of use; only trash restore brings it back | database name |
 | `adopt-database` | B | renames a database made before oasis, outside every known checkout's namespace, and its filestore into this checkout's namespace (without --confirm it prints the plan); whatever used the old name no longer finds it | old database name |
 | `copy-database` | B | copies a database of this checkout and its filestore into a new database of this checkout's namespace (without --confirm it prints the plan); writes a database and a filestore (drop-database moves the copy to the trash) | target database name |
 | `recreate-postgres-volume` | B | runs docker compose down -v for the compose project (-p), which removes its containers and networks, every named volume of its compose file and every anonymous volume of its containers (every database of its PostgreSQL), then starts the service again | compose project |
 | `trash` | A | lists the trash; trash restore brings an entry back |  |
+| `trash empty` | A | lists the expired trash entries; changes nothing |  |
+| `trash empty --confirm` | B | drops the expired trash entries for good | project root |
 | `worktree-init --dry-run` | A | prints the worktree plan; changes nothing |  |
 | `worktree-init` | B | adds a git worktree and, when it does not exist, a new branch | worktree path |
 | `menu` | C | the interactive menu for a person at a terminal; agents run the commands it lists |  |
 | `odoo-bin` | C | in an Odoo project it bypasses the database prefix guards: use the oasis commands |  |
 | `dropdb` | C | in an Odoo project it bypasses the database prefix guards: use drop-database |  |
 | `psql` | C | in an Odoo project it bypasses the database prefix guards: use the oasis commands |  |
-| create a branch | B | adds a branch to the person's repository |  |
 | edit a setting file | B | the files that hold [tooling].agent_destructive, a checkout's oasis-checkout.toml and the machine file (setup copies its Odoo source paths into a converted workspace file) change the agent's own permission, a database namespace or the Odoo source |  |
-| type a password | C | only when the person wants their own; no oasis workflow needs one |  |
 
 ## Harnesses
 
@@ -127,4 +154,5 @@ A harness guard takes its tiers from this table. The Gentle Shell layer reads it
 `pi/lib/policy.generated.ts`, generated by `python3 -B tools/policy.py --typescript`; a test fails when
 that module drifts from the table, and another runs every `example` through the guard. Tier A runs,
 Tier B waits for the user's confirmation in a dialog (`[tooling].agent_destructive` can make it
-`deny` or `allow`), Tier C is blocked; see [Bash guard](bash-guard.md).
+`deny` or `allow`), Tier C is blocked; see [Bash guard](bash-guard.md). It asks for a Tier B command whether or not
+the line has its `--confirm`: one without it that the user approves only prints its plan or its refusal.

@@ -1,7 +1,7 @@
 """`oasis setup` writes workspace_version 3 (v0.22.0 S2, S3; T3, T8: the only format it writes).
 
-A new workspace, or a new series of a version 3 file, gets one [series."x.y"] section with every path asked as an
-open question whose recommended answer is the layout: config/<x.y>/{odoo.conf,.env,compose.yml}, logs/<x.y> and
+A new workspace, or a new series of a version 3 file, gets one [series."x.y"] section with every path asked, its
+recommended answer the layout (taken without a terminal, v0.25.0 S15): config/<x.y>/{odoo.conf,.env,compose.yml}, logs/<x.y> and
 data/<x.y> (under .oasis/ when the workspace is the clone), the addons paths of the checkout, the Odoo source found
 near the checkout. The machine file is neither read nor written, the environment is a path recommended at
 venv/<x.y> (v0.22.0 S5: never created), no requirements key is written (T8, L18), and an existing env file keeps its
@@ -21,6 +21,7 @@ import sys
 import unittest
 
 import test_setup
+from test_setup import MANIFEST
 from test_setup_prompt import environment_prompt, on_terminal
 
 V3 = ('--answer', 'workspace_version=3')
@@ -60,6 +61,18 @@ def question_text(key, series, directory):
 
 def flag(key):
     return '--answer addons_paths=<path>[,<path>...]' if key == 'addons_paths' else f'--answer {key}=<path>'
+
+
+def wrong_kind(key, path, found):
+    """The refusal of an existing path of the wrong kind (v0.25.0 S18)."""
+    expected = 'a file' if key in ('config', 'env_file', 'compose') else 'a directory'
+    return (f'The {key} {path} is {found} where {expected} is expected: answer {expected}, or a path where nothing '
+            f'exists yet. Answer with {flag(key)}.')
+
+
+def recommended_refused(key, value, reason):
+    """The refusal of a recommended answer taken without a terminal (v0.25.0 S15, S18)."""
+    return f'The recommended answer {value} of the question {key} cannot be taken without a terminal: {reason}'
 
 
 def section(source, paths, environment, series='19.0', prefix='shop'):
@@ -116,38 +129,30 @@ class Version3SetupTests(unittest.TestCase):
 
     # -- open questions ---------------------------------------------------------------------------
 
-    def test_without_answers_every_path_is_an_open_question_with_the_layout_recommended(self):
+    def test_without_answers_every_path_takes_the_layout_recommended(self):
+        # v0.25.0 S15: without a terminal each path takes its recommended answer, as workspace and development do.
         before = self.tree()
         arguments = (*V3, '--community', str(self.source), *SOURCES, *environment('.oasis/'))
         plan = json.loads(self.setup_cmd(*arguments, '--plan', '--json').stdout)
         recommended = layout('.oasis/')
-        self.assertEqual((plan['complete'], plan['ready_to_apply'], plan['open']), (True, False, list(PATHS)))
+        self.assertEqual((plan['complete'], plan['ready_to_apply'], plan['open']), (True, True, []))
         listed = {question['id']: question for question in plan['questions']}
         for key in PATHS:
             with self.subTest(key=key):
                 self.assertEqual(listed[key], {
                     'id': key, 'text': question_text(key, '19.0', self.checkout),
                     'options': [{'value': recommended[key], 'label': 'the recommended layout'}],
-                    'recommended': recommended[key], 'flag': flag(key), 'answer': None, 'origin': None})
+                    'recommended': recommended[key], 'flag': flag(key), 'answer': recommended[key],
+                    'origin': 'recommended (no terminal)'})
         # No Python is ever asked (v0.22.0 S5); the environment is a path.
         self.assertNotIn('python', listed)
         self.assertEqual((listed['workspace_version']['answer'], listed['environment']['answer']),
                          ('3', '.oasis/venv/19.0'))
-        # The text plan shows what the recommended answers would create and lists each open question.
+        # The text plan shows what the recommended answers create, with no open question.
         result = self.setup_cmd(*arguments)
         self.assertEqual((result.returncode, result.stderr), (0, ''))
-        tail = result.stdout.splitlines()[-len(PATHS) - 1:]
-        self.assertEqual(tail, [f'open question {key}: {question_text(key, "19.0", self.checkout)}. Answer with '
-                                f'{flag(key)} (recommended: {recommended[key]}).' for key in PATHS]
-                         + [test_setup.OPEN_PLAN.rstrip('\n')])
-        self.assertIn(f'create {self.checkout / ".oasis/config/19.0/odoo.conf"} (mode 0600)', result.stdout)
-        # --apply refuses every open question and changes nothing; the machine file is never written.
-        refused = self.setup_cmd(*arguments, '--apply')
-        self.assertEqual((refused.returncode, refused.stdout), (2, ''))
-        self.assertEqual(refused.stderr.splitlines(), [
-            *(f'ERROR: open question {key}: {question_text(key, "19.0", self.checkout)}. Answer with {flag(key)} '
-              f'(recommended: {recommended[key]}).' for key in PATHS),
-            'ERROR: nothing changed: answer the open questions, then run oasis setup --apply again.'])
+        self.assertEqual(result.stdout, self.plan_lines(self.port_of(result.stdout), self.checkout, recommended,
+                                                        '.oasis/venv/19.0') + DRY_RUN)
         self.assertEqual(self.tree(), before)
         self.assertFalse(self.log.exists())
 
@@ -164,7 +169,86 @@ class Version3SetupTests(unittest.TestCase):
         # Without a source near the checkout community has no answer: the plan stops, every question listed.
         shutil.rmtree(near)
         plan = json.loads(self.setup_cmd(*V3, '--plan', '--json').stdout)
-        self.assertEqual((plan['complete'], plan['open']), (False, ['community', 'enterprise', *PATHS]))
+        self.assertEqual((plan['complete'], plan['open']), (False, ['community', 'enterprise']))
+
+    # -- the seven recommended paths without a terminal (v0.25.0 S15) ----------------------------------
+
+    def test_without_a_terminal_a_new_clone_takes_the_seven_recommended_paths(self):
+        near = self.odoo_source(self.scratch / 'work' / 'odoo')
+        before = self.tree()
+        recommended = {**layout('.oasis/'), 'environment': '.oasis/venv/19.0'}
+        result = self.setup_cmd('--plan', '--json')
+        self.assertEqual((result.returncode, result.stderr), (0, ''))
+        plan = json.loads(result.stdout)
+        # Only the sources stay open (the series comes from the module manifests).
+        self.assertEqual((plan['complete'], plan['ready_to_apply'], plan['open']),
+                         (True, False, ['community', 'enterprise']))
+        listed = {question['id']: question for question in plan['questions']}
+        for key, value in recommended.items():
+            with self.subTest(key=key):
+                self.assertEqual({item: listed[key][item] for item in ('recommended', 'answer', 'origin')},
+                                 {'recommended': value, 'answer': value, 'origin': 'recommended (no terminal)'})
+        self.assertEqual(plan['inferred']['environment'], {'value': str(self.checkout / '.oasis/venv/19.0'),
+                                                           'origin': 'recommended (no terminal)'})
+        # The text plan shows each path in the file it would write; only the sources are open questions.
+        text = self.setup_cmd()
+        self.assertEqual((text.returncode, text.stderr), (0, ''))
+        self.assertEqual([line for line in text.stdout.splitlines() if line.startswith('open question')], [
+            f'open question community: Odoo Community source for 19.0 (absolute path). Answer with --community <dir> '
+            f'(recommended: {near}).',
+            'open question enterprise: Odoo Enterprise source for 19.0 (absolute path, or none). Answer with '
+            '--enterprise <dir> | --no-enterprise (no recommended answer).'])
+        for key in ('environment', *PATHS):
+            with self.subTest(text=key):
+                value = "['.']" if key == 'addons_paths' else f"'{recommended[key]}'"
+                self.assertIn(f'\n  {key} = {value}\n', text.stdout)
+        self.assertIn(test_setup.missing_environment(self.checkout / '.oasis/venv/19.0', self.checkout), text.stdout)
+        self.assertEqual(self.tree(), before)
+        # Once the sources are answered, --apply writes the seven recommended paths; the environment is not created.
+        applied = self.setup_cmd('--answer', f'community={near}', '--answer', 'enterprise=none', '--apply')
+        self.assertEqual((applied.returncode, applied.stderr), (0, ''), applied.stdout)
+        self.assertEqual((self.checkout / 'oasis-workspace.toml').read_text(),
+                         workspace_text(near, layout('.oasis/'), '.oasis/venv/19.0'))
+        self.assertIn(f'  1. {test_setup.environment_step(self.checkout / ".oasis/venv/19.0")}\n', applied.stdout)
+        after = self.tree()
+        oasis = 'work/shop/.oasis'
+        self.assertEqual(sorted(set(after) - set(before)), sorted([
+            'work/shop/oasis-workspace.toml', oasis, f'{oasis}/config', f'{oasis}/config/19.0',
+            f'{oasis}/config/19.0/odoo.conf', f'{oasis}/config/19.0/.env', f'{oasis}/config/19.0/compose.yml',
+            f'{oasis}/logs', f'{oasis}/logs/19.0', f'{oasis}/data', f'{oasis}/data/19.0']))
+        self.assertEqual([path for path in before if after.get(path) != before[path]], ['work/shop/.git/info/exclude'])
+        self.assertFalse(self.machine.exists())
+        self.assertFalse(self.log.exists())
+
+    def test_an_explicit_answer_wins_over_a_recommended_path(self):
+        near = self.odoo_source(self.scratch / 'work' / 'odoo')
+        result = self.setup_cmd('--plan', '--json', '--answer', 'logs=var/logs', '--environment', 'envs/odoo19')
+        self.assertEqual((result.returncode, result.stderr), (0, ''))
+        plan = json.loads(result.stdout)
+        self.assertEqual(plan['open'], ['community', 'enterprise'])
+        listed = {question['id']: question for question in plan['questions']}
+        self.assertEqual([(listed[key]['answer'], listed[key]['origin']) for key in ('logs', 'environment', 'config')],
+                         [('var/logs', 'from --answer'), ('envs/odoo19', 'from --environment'),
+                          ('.oasis/config/19.0/odoo.conf', 'recommended (no terminal)')])
+        applied = self.setup_cmd('--answer', f'community={near}', '--answer', 'enterprise=none', '--answer',
+                                 'logs=var/logs', '--environment', 'envs/odoo19', '--apply')
+        self.assertEqual((applied.returncode, applied.stderr), (0, ''), applied.stdout)
+        self.assertEqual((self.checkout / 'oasis-workspace.toml').read_text(),
+                         workspace_text(near, {**layout('.oasis/'), 'logs': 'var/logs'}, 'envs/odoo19'))
+        self.assertTrue((self.checkout / 'var/logs').is_dir())
+        self.assertFalse((self.checkout / '.oasis/logs').exists())
+
+    def test_without_a_terminal_workspace_and_development_still_take_their_recommended_answers(self):
+        project = self.scratch / 'work' / 'shop-project'
+        self.checkout = project / 'code' / 'shop'
+        self.module('shop_sale', MANIFEST)
+        self.git(self.checkout, 'init', '-q')
+        self.odoo_source(project / 'odoo')
+        plan = json.loads(self.setup_cmd('--plan', '--json').stdout)
+        listed = {question['id']: question for question in plan['questions']}
+        self.assertEqual([(listed[key]['answer'], listed[key]['origin']) for key in ('workspace', 'development')],
+                         [(str(project), 'recommended (no terminal)'), ('add', 'recommended (no terminal)')])
+        self.assertEqual(plan['inferred']['workspace'], {'value': str(project), 'origin': 'new'})
 
     # -- apply ------------------------------------------------------------------------------------
 
@@ -302,6 +386,105 @@ class Version3SetupTests(unittest.TestCase):
                             'environment, workspace, series_exceptions, development, workspace_version, config, '
                             'env_file, compose, addons_paths, logs, data_dir and db_port).', before)
 
+    # -- an existing path of the wrong kind (v0.25.0 S18) -----------------------------------------
+
+    def assert_kind_refused(self, recommended, explicit):
+        """recommended: the refusal of the recommended answers without a terminal; explicit: (the answer arguments, the
+        refusal). Each is refused by --plan, --plan --json and --apply (exit 2), nothing printed or changed."""
+        before = self.tree()
+        sources = ('--community', str(self.source), *SOURCES)
+        for extra, message in ((), recommended), explicit:
+            for mode in (('--plan',), ('--plan', '--json'), ('--apply',)):
+                with self.subTest(answers=extra, mode=mode):
+                    self.assert_refused(self.setup_cmd(*sources, *extra, *mode), message, before)
+
+    def test_a_directory_where_config_goes_is_refused(self):
+        conf = self.checkout / '.oasis/config/19.0/odoo.conf'
+        conf.mkdir(parents=True)
+        (self.checkout / 'etc/shop.conf').mkdir(parents=True)
+        self.assert_kind_refused(
+            recommended_refused('config', '.oasis/config/19.0/odoo.conf', wrong_kind('config', conf, 'a directory')),
+            (('--answer', 'config=etc/shop.conf'),
+             wrong_kind('config', self.checkout / 'etc/shop.conf', 'a directory')))
+
+    def test_a_file_where_logs_goes_is_refused(self):
+        logs = self.checkout / '.oasis/logs/19.0'
+        logs.parent.mkdir(parents=True)
+        logs.write_text('')
+        (self.scratch / 'var').mkdir()
+        (self.scratch / 'var/logs').write_text('')
+        self.assert_kind_refused(
+            recommended_refused('logs', '.oasis/logs/19.0', wrong_kind('logs', logs, 'a file')),
+            (('--answer', f'logs={self.scratch / "var/logs"}'),
+             wrong_kind('logs', self.scratch / 'var/logs', 'a file')))
+
+    def test_a_file_where_an_addons_path_goes_is_refused(self):
+        # The recommended addons paths are the checkout's addon roots, directories by construction: only an answer
+        # can name a file. Each entry resolves from the checkout; one that does not exist is written as today.
+        (self.checkout / 'notes.txt').write_text('')
+        refusal = wrong_kind('addons_paths', self.checkout / 'notes.txt', 'a file')
+        before = self.tree()
+        sources = ('--community', str(self.source), *SOURCES)
+        for extra in (('--answer', 'addons_paths=.,notes.txt'), ('--answer', 'addons_paths=.,missing,notes.txt')):
+            for mode in (('--plan',), ('--plan', '--json'), ('--apply',)):
+                with self.subTest(answers=extra, mode=mode):
+                    self.assert_refused(self.setup_cmd(*sources, *extra, *mode), refusal, before)
+        # --answers answers as --answer does.
+        answers_file = self.scratch / 'answers.json'
+        answers_file.write_text(json.dumps({'addons_paths': 'notes.txt'}))
+        before = self.tree()
+        self.assert_refused(self.setup_cmd(*sources, '--answers', str(answers_file), '--apply'), refusal, before)
+
+    def test_a_dangling_link_where_a_file_or_a_directory_goes_is_refused(self):
+        compose = self.checkout / '.oasis/config/19.0/compose.yml'
+        compose.parent.mkdir(parents=True)
+        compose.symlink_to('missing.yml')
+        (self.checkout / 'var').mkdir()
+        (self.checkout / 'var/data').symlink_to(self.scratch / 'nowhere')
+        self.assert_kind_refused(
+            recommended_refused('compose', '.oasis/config/19.0/compose.yml',
+                                wrong_kind('compose', compose, 'a dangling symbolic link')),
+            # compose answered where nothing exists, so the refusal is data_dir's.
+            (('--answer', 'compose=etc/compose.yml', '--answer', 'data_dir=var/data'),
+             wrong_kind('data_dir', self.checkout / 'var/data', 'a dangling symbolic link')))
+
+    def test_an_existing_path_of_the_right_kind_is_kept(self):
+        # A link is judged by what it points to: a link to a file where odoo.conf goes, a directory where the logs go
+        # and an addons path that is a link to a directory are kept as before (a kept env file:
+        # test_an_existing_env_file_keeps_its_values).
+        conf = self.scratch / 'mine.conf'
+        conf.write_text('[options]\n')
+        (self.checkout / 'etc').mkdir()
+        (self.checkout / 'etc/shop.conf').symlink_to(conf)
+        logs = self.checkout / '.oasis/logs/19.0'
+        logs.mkdir(parents=True)
+        (self.scratch / 'extra').mkdir()
+        (self.checkout / 'extra').symlink_to(self.scratch / 'extra')
+        result = self.setup_cmd('--community', str(self.source), *SOURCES, '--answer', 'config=etc/shop.conf',
+                                '--answer', 'addons_paths=.,extra', '--apply')
+        self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
+        self.assertIn(f'\nkept {conf}\n', result.stdout)
+        self.assertIn(f'\nkept {logs}/\n', result.stdout)
+        self.assertIn("\n  addons_paths = ['.', 'extra']\n", result.stdout)
+        self.assertEqual(conf.read_text(), '[options]\n')
+
+    def test_on_a_terminal_a_path_of_the_wrong_kind_is_asked_again(self):
+        (self.checkout / 'etc/shop.conf').mkdir(parents=True)
+        before = self.tree()
+        recommended = layout('.oasis/')
+        steps = [(f'{question_text(key, "19.0", self.checkout)} [Enter: {recommended[key]}]: ', b'\n')
+                 for key in PATHS]
+        steps[0:1] = [(steps[0][0], b'etc/shop.conf\n'),
+                      (wrong_kind('config', self.checkout / 'etc/shop.conf', 'a directory') + f'\n{steps[0][0]}',
+                       b'\n')]
+        steps += [(environment_prompt('19.0', self.checkout, '.oasis/venv/19.0'), b'\n'), ('[Enter: add]: ', b'\n')]
+        status, stdout, written = on_terminal(['--project', str(self.checkout), 'setup', '--community',
+                                               str(self.source), '--no-enterprise'], self.env, self.scratch, steps)
+        self.assertEqual(status, 0, written)
+        port = self.port_of(stdout)
+        self.assertEqual(stdout, self.plan_lines(port, self.checkout, recommended, '.oasis/venv/19.0') + DRY_RUN)
+        self.assertEqual(self.tree(), before)
+
     # -- the default (v0.22.0 T8) ---------------------------------------------------------------
 
     def test_a_new_workspace_is_version3_without_the_answer(self):
@@ -397,7 +580,7 @@ class Version3SeriesTests(unittest.TestCase):
         before19 = self.reader(self.checkout)
         arguments = (*V3, '--community', str(self.source15), *SOURCES, *environment('', '15.0'))
         plan = json.loads(self.setup15(*arguments, '--plan', '--json').stdout)
-        self.assertEqual(plan['open'], list(PATHS))
+        self.assertEqual(plan['open'], [])
         self.assertEqual({question['id']: question['recommended'] for question in plan['questions']
                           if question['id'] in PATHS}, layout('', '15.0'))
         result = self.setup15(*arguments, *answers(layout('', '15.0')), '--apply')

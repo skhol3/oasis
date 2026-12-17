@@ -1,5 +1,7 @@
 """Public global CLI checks with isolated fake tools and project roots."""
 import oasis_test_env  # noqa: F401  first: XDG_CONFIG_HOME is scratch (tests/oasis_test_env.py)
+import importlib.machinery
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -19,17 +21,21 @@ PROGRAMS = ('oasis',)
 # recreate-postgres-volume. v0.21.0 S7: the deprecated aliases are gone.
 # v0.22.0 S5: bootstrap and audit-dependencies are gone (oasis never manages the Python environment).
 # v0.24.0 S1-S4: export-translations, load-translations, copy-database and scaffold.
+# v0.25.0 S9: module-state, prune-test-databases and start-postgres (were module-status, gc and setup-postgres).
+# v0.25.0 S11: find-module.
 PUBLIC = ('adopt-database', 'copy-database', 'create-database', 'doctor',
-          'drop-database', 'export-translations', 'gc', 'install-module', 'lint-module', 'list-databases',
-          'load-translations', 'menu', 'model-info', 'module-info', 'module-status', 'odoo-shell', 'policy',
-          'recreate-postgres-volume', 'restart', 'scaffold', 'setup', 'setup-postgres', 'start',
+          'drop-database', 'export-translations', 'find-module', 'install-module', 'lint-module', 'list-databases',
+          'load-translations', 'menu', 'model-info', 'module-info', 'module-state', 'odoo-shell', 'policy',
+          'prune-test-databases', 'recreate-postgres-volume', 'restart', 'scaffold', 'setup', 'start', 'start-postgres',
           'status', 'stop', 'test-module', 'trash', 'update-module', 'verify-module', 'view-info',
           'worktree-init', 'xmlid-info')
 # v0.21.0 S7: the deprecated aliases (v0.16.0 S5, v0.20.0 S13) and the command each named.
-REMOVED_ALIASES = {'check-environment': 'doctor --environment', 'start-database': 'setup-postgres',
+REMOVED_ALIASES = {'check-environment': 'doctor --environment', 'start-database': 'start-postgres',
                    'recreate-database-volume': 'recreate-postgres-volume'}
 # v0.22.0 S5: the commands that managed the environment, removed without a replacement.
 REMOVED_COMMANDS = ('bootstrap', 'audit-dependencies')
+# v0.25.0 S9: the commands renamed with no transition, and their new names.
+RENAMED = {'module-status': 'module-state', 'setup-postgres': 'start-postgres', 'gc': 'prune-test-databases'}
 
 
 class GlobalCliTests(unittest.TestCase):
@@ -47,8 +53,9 @@ class GlobalCliTests(unittest.TestCase):
             shutil.copyfile(ROOT / program, self.bundle / program)
         self.project = self.temp / 'a project'
         self.project.mkdir()
-        # The entry point finds the workspace file with the packaged tools/config.py (and the loader it uses).
-        for name in ('config.py', 'siblings.py'):
+        # The entry point finds the workspace file with the packaged tools/config.py (and the loader it uses), and
+        # reads the command summaries of its help from tools/policy.py (v0.25.0 S7).
+        for name in ('config.py', 'siblings.py', 'policy.py'):
             shutil.copyfile(ROOT / 'tools' / name, tools / name)
         (self.project / 'oasis-workspace.toml').write_text('workspace_version = 3\n')
         self.log = self.temp / 'calls.json'
@@ -91,12 +98,64 @@ class GlobalCliTests(unittest.TestCase):
         self.assertIn('doctor --environment --quick', result.stdout)
         # v0.21.0 S7: the deprecated aliases are gone from the command list and the help.
         self.assertNotIn('Deprecated aliases', result.stdout)
-        for name in ('init-dev-database', *REMOVED_ALIASES, *REMOVED_COMMANDS):
+        for name in ('init-dev-database', *REMOVED_ALIASES, *REMOVED_COMMANDS, *RENAMED):
             self.assertNotIn(name, result.stdout)
         for name in PUBLIC:
             self.assertIn(name, result.stdout)
         [listed] = [line for line in result.stdout.splitlines() if line.startswith('Commands: ')]
         self.assertEqual(listed.removeprefix('Commands: ').split(', '), list(PUBLIC))
+        self.assertFalse(self.log.exists())
+
+    def test_help_prints_one_summary_line_per_command_v0_25_0(self):
+        # v0.25.0 S7: after the unchanged `Commands:` line, one aligned line per command with its summary from
+        # tools/policy.py; without tools/policy.py the help is the same minus those lines.
+        spec = importlib.util.spec_from_file_location('oasis_policy', ROOT / 'tools/policy.py')
+        policy = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(policy)
+        result = self.invoke('--help')
+        self.assertEqual((result.returncode, result.stderr), (0, ''))
+        lines = result.stdout.splitlines()
+        self.assertIn('Commands: ' + ', '.join(PUBLIC), lines)
+        start = lines.index('Commands: ' + ', '.join(PUBLIC)) + 1
+        width = max(map(len, PUBLIC))
+        expected = [f'  {name.ljust(width)}  {policy.SUMMARIES[name]}' for name in PUBLIC]
+        self.assertEqual(lines[start:start + len(PUBLIC)], expected)
+        (self.bundle / 'tools/policy.py').unlink()
+        bare = self.invoke('--help')
+        self.assertEqual((bare.returncode, bare.stderr), (0, ''))
+        self.assertEqual(bare.stdout.splitlines(), lines[:start] + lines[start + len(PUBLIC):])
+        for summary in policy.SUMMARIES.values():
+            self.assertNotIn(summary, bare.stdout)
+        self.assertFalse(self.log.exists())
+
+    def entry_point(self):
+        """The bundle's entry point as a module (its own definitions; main() does not run)."""
+        loader = importlib.machinery.SourceFileLoader('oasis_entry_point', str(self.bundle / 'oasis'))
+        module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+        loader.exec_module(module)
+        return module
+
+    def test_the_help_text_is_the_same_on_every_call_v0_25_0(self):
+        # v0.25.0 S12: the epilog is built once, not rewritten in place on each call (which repeated the summaries).
+        parser = self.entry_point().build_parser(self.bundle / 'tools')
+        first = parser.format_help()
+        self.assertEqual(parser.format_help(), first)
+        self.assertEqual(first, self.invoke('--help').stdout)
+        self.assertEqual(first.count("  adopt-database "), 1)
+        self.assertFalse(self.log.exists())
+
+    def test_a_command_without_a_summary_prints_its_name_alone_v0_25_0(self):
+        # v0.25.0 S12: a command missing from tools/policy.py SUMMARIES is its name alone (no KeyError); the others
+        # keep their summary.
+        policy = self.bundle / 'tools/policy.py'
+        complete = self.invoke('--help').stdout.splitlines()
+        policy.write_text(policy.read_text() + "\ndel SUMMARIES['trash']\n")
+        result = self.invoke('--help')
+        self.assertEqual((result.returncode, result.stderr), (0, ''))
+        width = max(map(len, PUBLIC))
+        self.assertEqual(result.stdout.splitlines(),
+                         ['  trash' if line.startswith(f'  {"trash".ljust(width)}  ') else line for line in complete])
+        self.assertIn('  trash', result.stdout.splitlines())
         self.assertFalse(self.log.exists())
 
     def test_the_entry_point_under_any_file_name_dispatches_identically_and_names_oasis(self):
@@ -334,6 +393,29 @@ class GlobalCliTests(unittest.TestCase):
                                              f'ERROR: Unsupported oasis command: {name}\n')
             self.assertFalse((ROOT / 'tools' / name).exists(), name)
 
+    def test_the_renamed_commands_are_gone_without_an_alias_v0_25_0(self):
+        # v0.25.0 S9: each old name runs nothing, even with its tool on disk: refused like any unknown command, with
+        # or without arguments and a workspace file; the bundle ships none of their tool scripts; the new names run.
+        for name in RENAMED:
+            (self.bundle / 'tools' / name).write_text(self.fake)
+        plain = self.temp / 'plain'
+        plain.mkdir()
+        for name in RENAMED:
+            for args in ((), ('--apply',), ('coffee', 'cc_dev_x'), ('--help',)):
+                for project in (self.project, plain):
+                    with self.subTest(name=name, args=args, project=project.name):
+                        self.assert_no_calls(self.invoke('--project', str(project), name, *args),
+                                             f'ERROR: Unsupported oasis command: {name}\n')
+            self.assertFalse((ROOT / 'tools' / name).exists(), name)
+        for name in RENAMED.values():
+            with self.subTest(command=name):
+                self.log.unlink(missing_ok=True)
+                result = self.invoke('--project', str(self.project), name, '--help')
+                self.assertEqual((result.returncode, result.stdout, result.stderr),
+                                 (17, 'delegated\n', 'delegated error\n'))
+                self.assertEqual(json.loads(self.log.read_text()),
+                                 {'argv': ['--help'], 'root': str(self.project), 'stdin': '', 'tool': name})
+
     def test_the_deprecated_aliases_are_gone(self):
         # v0.21.0 S7: each old name runs nothing, even with its tool on disk: refused like any unknown command
         # (as migrate is), with or without arguments and a workspace file.
@@ -351,7 +433,7 @@ class GlobalCliTests(unittest.TestCase):
         for name in REMOVED_ALIASES:
             self.assertFalse((ROOT / 'tools' / name).exists(), name)
         # The commands they named still run.
-        for name, args in (('doctor', ('--environment', '--full')), ('setup-postgres', ()),
+        for name, args in (('doctor', ('--environment', '--full')), ('start-postgres', ()),
                            ('recreate-postgres-volume', ('--confirm', 'cc-shop'))):
             with self.subTest(command=name):
                 self.log.unlink(missing_ok=True)

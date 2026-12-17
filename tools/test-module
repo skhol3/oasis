@@ -13,7 +13,7 @@ if [[ ${1:-} == --help ]]; then
   printf 'database test_prefix + module + _r<6 hex> (test_prefix + slug_ + module + ... in a checkout\n'
   printf 'with a slug; shortened with a hash to fit 56 bytes), created for the run and always dropped\n'
   printf 'with its filestore at the end, also on failure or Ctrl+C. A run that was killed leaves it\n'
-  printf 'behind: %s gc lists such databases and %s gc --apply drops them.\n' "$(program_name)" "$(program_name)"
+  printf 'behind: %s prune-test-databases lists such databases and %s prune-test-databases --apply drops them.\n' "$(program_name)" "$(program_name)"
   printf 'An explicit test_database or the test_database key is reset and reused; run shared targets\n'
   printf 'sequentially. Explicit names must use the checkout namespace and are limited to 63 bytes;\n'
   printf 'names ending in _r<6 hex> (optionally _update) are reserved for disposable runs.\n'

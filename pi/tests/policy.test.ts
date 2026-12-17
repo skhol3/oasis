@@ -48,3 +48,25 @@ test("Tier B worktree-init asks instead of being denied", () => {
     assert.deepEqual(classifyBash(command), { program: null, programs: [], asks }, command);
   }
 });
+
+// v0.25.0 S17 (reverses v0.20.0 S5): create-database is Tier A with no --confirm entry, so the guard asks nothing for
+// it, with or without --confirm; drop-database, copy-database and adopt-database stay Tier B and still ask (L9).
+test("create-database asks nothing, with or without --confirm; drop, copy and adopt still ask (v0.25.0 S17)", () => {
+  const row = POLICY.find((entry) => entry.operation === "create-database");
+  assert.deepEqual([row?.tier, row?.confirm], ["A", null]);
+  for (const command of [
+    "oasis --project /p create-database coffee cc_dev_x",
+    "oasis --project /p create-database coffee cc_dev_x --confirm cc_dev_x",
+  ]) {
+    assert.deepEqual(classifyBash(command), { program: null, programs: [], asks: [] }, command);
+  }
+  const asks: [string, object][] = [
+    ["oasis --project /p drop-database cc_dev_x --confirm cc_dev_x",
+      { command: "drop-database", database: "cc_dev_x", project: "/p" }],
+    ["oasis --project /p copy-database cc_dev_x cc_dev_y --confirm cc_dev_y", { command: "copy-database", project: "/p" }],
+    ["oasis --project /p adopt-database cc15_dev_x --confirm cc15_dev_x", { command: "adopt-database", project: "/p" }],
+  ];
+  for (const [command, ask] of asks) {
+    assert.deepEqual(classifyBash(command), { program: null, programs: [], asks: [ask] }, command);
+  }
+});

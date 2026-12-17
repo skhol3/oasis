@@ -53,13 +53,53 @@ installed one. Without the link (an install before v0.22.1, or a file of yours a
 
 ### From an earlier version
 
-Since v0.21.0 nothing of an install before 0.17.0 (`~/.agents/skills/odoo19`) is moved, read or reported: the
-[README](../README.md) contract note of v0.21.0 says what a project from an earlier version runs (its
-`.odoo19-agent.toml`, project wrappers that call `~/.agents/skills/odoo19/tools`, an old `lock.sha256`). Only the
+Since v0.21.0 nothing of an install before 0.17.0 (`~/.agents/skills/odoo19`) is moved, read or reported. Only the
 `OASIS_*` variables are read; the entry point sets no `ODOO19_*` one (v0.21.0 removed the project wrapper templates).
+What a project from an earlier version runs:
+
+- A checkout that still has `.odoo19-agent.toml`: install v0.20.0 (`git checkout v0.20.0 && ./install.sh` in this
+  repository), run `oasis --project <checkout> migrate --plan`, then the `migrate --apply --confirm <workspace
+  file>` it names, then install this version again. Or create the workspace file with `oasis setup` and delete the
+  old file.
+- Project wrappers in `dev/scripts/` that call `~/.agents/skills/odoo19/tools`: replace `.agents/skills/odoo19/`
+  with `.agents/skills/oasis/` in each (`grep -l .agents/skills/odoo19/ dev/scripts/*` lists them), or call
+  `oasis --project <checkout> <command>` instead and delete them (the templates are gone too since v0.21.0).
+- An install before 0.17.0 still in `~/.agents/skills/odoo19`: move it out of `~/.agents/skills` yourself.
+- A `lock.sha256` relative to the checkout: in the requirements directory run `sha256sum runtime.in runtime.txt
+  dev.in dev.txt > lock.sha256` (`overrides.txt` last when it exists), which writes the same digests relative to
+  its own directory; `bootstrap --apply` would compile the locks again instead (since v0.22.0 nothing reads
+  `lock.sha256`).
+- A `<database>.logins` next to the env file holds the passwords versions before 0.20.0 generated: delete it once
+  you no longer need them.
+
+A project coming from v0.24.0 or earlier runs four commands under their v0.25.0 names, with the same arguments, in
+its scripts and project wrappers: `module-status` is `module-state`, `setup-postgres` is `start-postgres`, `gc` is
+`prune-test-databases` and `stop --database` is `stop --postgres`; the old names have no alias and exit 2. The two
+trash options of `gc` are gone too: `gc --trash` is `trash empty`, and `gc --apply --trash --confirm <project root>`
+is `trash empty --confirm <project root>`. A subagent overlay or a tool allowlist that names the Gentle Shell tools
+`oasis_module_status` or `oasis_check_environment` needs `oasis_module_state` and `oasis_doctor_environment` instead;
+`/oasis setup` updates an outdated oasis overlay.
+
 A project configured before v0.22.0 converts its workspace file with `oasis setup`, run in one of its checkouts (not
 in the folder that holds the workspace file): `cd /path/to/a/checkout && oasis setup --plan`, then `oasis setup
---apply` there. The README contract note of v0.22.0 says what else it runs.
+--apply` there. What a project configured before v0.22.0 runs, once, from any of its checkouts (a clone, not the
+folder that holds the workspace file; since v0.22.1 setup run in that folder says so and names the checkouts it finds
+below it). The commands below can be copied as written once `/path/to/a/checkout` is replaced; `oasis` is on the
+PATH through the `~/.local/bin/oasis` link of `./install.sh` since v0.22.1 (without it, run
+`~/.agents/skills/oasis/oasis` in its place), and `--project`, the alternative to `cd`, takes an absolute path only
+(`oasis --project /absolute/path/to/a/checkout setup --plan`):
+
+- `cd /path/to/a/checkout && oasis setup --plan`, then `oasis setup --apply` in the same checkout: the plan is the
+  conversion of the workspace file, shown whole, and `--apply` rewrites that file only (its comments are not kept).
+  Nothing on disk moves: the environments, PostgreSQL volumes and compose projects, logs and filestores stay, and
+  every path the checkouts use today is written in its section, the machine file's `community` and `enterprise`
+  copied into each section that set none, the old `logs` default and the `data_dir` Odoo uses today written out.
+  The `python` keys are dropped and listed. Once no old workspace file is left to convert, the machine file can be
+  removed (the Gentle Shell guard keeps asking before an agent edits it until then).
+- A checkout of a series the file has no section for: after the conversion, `cd /path/to/that/checkout && oasis
+  setup --plan` (then `oasis setup --apply`) adds that section. A version 2 checkout that relied on the default
+  series sets `odoo_version` in its `oasis-checkout.toml` first (the plan says so).
+- Then, in each checkout, `oasis doctor` and `oasis doctor --environment`.
 
 ## Running the CLI
 

@@ -40,7 +40,7 @@ default is the value an empty answer takes (null: nothing); a text input's defau
 (an empty answer leaves the option out, so the command applies its own rule).
 confirm is `database` (type the chosen database name), `yes` (type yes) or null; destructive is
 true exactly when confirm is set. user_run actions are never offered for Repeat (Tier B in the
-agent policy, tools/policy.py: an agent proposes them, the user confirms them);
+agent policy, tools/policy.py: the person confirms them here, then the command runs with its --confirm);
 terminal_only actions need a terminal (create-database asks for passwords).
 
 argv is a template; fill it in order (build below):
@@ -68,7 +68,7 @@ CLASS_ERROR = '--only takes a test class or Class.method.'
 DATABASE_PATTERN = r'^[A-Za-z0-9_]+$'
 DATABASE_ERROR = 'Database name must use only letters, numbers, and underscores.'
 MODULE_NAME = re.compile(r'[A-Za-z0-9_]+')
-# gc --older-than takes whole days.
+# trash empty --older-than takes whole days.
 DAYS_PATTERN = r'^[0-9]+$'
 DAYS_ERROR = 'Days must be a whole number.'
 # A port number, 1-65535 (start validates it the same way).
@@ -161,8 +161,9 @@ def flag(id, name):
 
 
 def confirmed(template: list) -> list:
-    """The template of create-database, the command that creates a database (Tier B since v0.20.0 S5), with
-    --confirm <database> after it: the database the person chose and typed again."""
+    """The template of create-database, the command that creates a database (Tier B from v0.20.0 S5, Tier A since
+    v0.25.0 S17, which still accepts and checks --confirm), with --confirm <database> after it: the database the
+    person chose and typed again."""
     return [*template, option('database', '--confirm')]
 
 
@@ -198,9 +199,20 @@ def run_action(running: bool, default_database, dev: list[dict], port, dev_optio
     return action(RUN_ACTION, 'Start / restart the server', 'start', ['--detach', *template], inputs)
 
 
+def compose_project(values: dict):
+    """The compose project stop --postgres is confirmed with (db_account.py compose_project: the top-level name: of
+    the compose file), or None when it has none or cannot be read: then the action passes no --confirm and the
+    command refuses, naming why."""
+    try:
+        return sibling('db_account').compose_project(values.get('COMPOSE_FILE', ''))
+    except (OSError, UnicodeError):
+        return None
+
+
 def actions(values: dict, class_filter: bool, run: dict | None = None) -> list[dict]:
     """The catalog's actions in menu order, argv still without the entry point prefix; run is the
     start / restart flow (run_action), first."""
+    project = compose_project(values)
     slug = values.get('CHECKOUT_SLUG', '')
     default_dev = f"{values['DEV_PREFIX']}{slug + '_' if slug else ''}<module>"
     roots = list(dict.fromkeys(filter(None, values.get('ADDON_ROOTS', '').split('\n'))))
@@ -226,17 +238,19 @@ def actions(values: dict, class_filter: bool, run: dict | None = None) -> list[d
         action('server.logs', 'Show the end of the server log', None, kind='log'),
         action('server.follow', 'Follow the server log', None, kind='log', follow=True),
         action('server.status', 'Show the server and database service status', 'status'),
-        action('server.stop_database', 'Stop the database service', 'stop', ['--database'], confirm='yes'),
+        # v0.25.0 S10, Tier B (tools/policy.py): --confirm <compose project> after the typed yes.
+        action('server.stop_database', 'Stop the database service', 'stop',
+               ['--postgres', *(['--confirm', project] if project else [])], confirm='yes'),
         # v0.20.0 S12: install-module installs into an existing database only; create_database creates databases.
         action('modules.install', 'Install a module', 'install-module',
                [flag('demo', '--with-demo'), value('module'), value('database')],
                [MODULE, database(required=False, hint=f'Enter for {default_dev}'), DEMO]),
         action('modules.update', 'Update a module', 'update-module', [COMPACT, value('module'), value('database')],
                [MODULE, database()]),
-        action('modules.status', "Show a module's state", 'module-status', [value('module'), value('database')],
+        action('modules.status', "Show a module's state", 'module-state', [value('module'), value('database')],
                [MODULE, database()]),
-        # The one command that creates a database (v0.20.0 S12), Tier B (tools/policy.py, v0.20.0 S5): --confirm
-        # <exact name> after the typed confirmation.
+        # The one command that creates a database (v0.20.0 S12): --confirm <exact name> after the typed confirmation,
+        # kept for the person at the menu although create-database is Tier A since v0.25.0 S17 (tools/policy.py).
         action('modules.create_database', 'Create a database with role accounts', 'create-database', confirmed(
                [flag('demo', '--with-demo'), value('module'), value('database')],
                ), [MODULE, new_database(), DEMO], confirm='database', terminal_only=True),
@@ -260,12 +274,13 @@ def actions(values: dict, class_filter: bool, run: dict | None = None) -> list[d
         action('maintenance.trash_restore', 'Restore from trash', 'trash', ['restore', value('trash')],
                [field('trash', 'Trash name (as listed by List trash)', 'text', pattern=DATABASE_PATTERN,
                       error=DATABASE_ERROR)]),
-        action('maintenance.trash_empty', 'Empty trash', 'gc',
-               ['--apply', '--trash', option('older_than', '--older-than'), '--confirm', values['PROJECT_ROOT']],
+        action('maintenance.trash_empty', 'Empty trash', 'trash',
+               ['empty', option('older_than', '--older-than'), '--confirm', values['PROJECT_ROOT']],
                [field('older_than', 'Dropped at least this many days ago', 'text', required=False,
                       pattern=DAYS_PATTERN, error=DAYS_ERROR, hint='Enter for 7')], confirm='yes'),
-        action('maintenance.gc', 'List leftover test databases', 'gc'),
-        action('maintenance.gc_apply', 'Drop leftover test databases', 'gc', ['--apply'], confirm='yes'),
+        action('maintenance.gc', 'List leftover test databases', 'prune-test-databases'),
+        action('maintenance.gc_apply', 'Drop leftover test databases', 'prune-test-databases', ['--apply'],
+               confirm='yes'),
         action('maintenance.doctor', 'Check the environment (doctor)', 'doctor'),
         action('maintenance.worktree', 'Create a linked worktree', 'worktree-init',
                [value('feature'), value('branch'), option('path', '--path'), option('path', '--confirm')],

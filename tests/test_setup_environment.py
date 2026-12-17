@@ -23,7 +23,7 @@ import sys
 import unittest
 
 import test_setup
-from test_setup import DRY_RUN, OPEN_PLAN, WORKSPACE
+from test_setup import DRY_RUN, WORKSPACE
 from test_setup_prompt import development_prompt, on_terminal
 
 FLAGS = ('--no-enterprise',)
@@ -93,34 +93,63 @@ class EnvironmentQuestionTests(unittest.TestCase):
         self.assertEqual((result.returncode, result.stderr), (0, ''))
         return dict(token.split('=', 1) for token in shlex.split(result.stdout))
 
-    def test_without_an_answer_the_environment_is_the_one_open_question_with_the_layout_recommended(self):
+    def test_without_an_answer_the_environment_takes_the_layout_recommended_and_is_not_created(self):
+        # v0.25.0 S15: without a terminal the recommended path is taken, as workspace and development take theirs.
         before = self.tree()
         plan = json.loads(self.setup_cmd('--plan', '--json', *self.flags()).stdout)
         text = environment_text('19.0', self.checkout)
-        self.assertEqual((plan['complete'], plan['ready_to_apply'], plan['open']), (True, False, ['environment']))
+        self.assertEqual((plan['complete'], plan['ready_to_apply'], plan['open']), (True, True, []))
         asked = {question['id']: question for question in plan['questions']}
         self.assertNotIn('python', asked)
         self.assertEqual(asked['environment'], {
             'id': 'environment', 'text': text,
             'options': [{'value': '.oasis/venv/19.0', 'label': 'the recommended layout'}],
-            'recommended': '.oasis/venv/19.0', 'flag': '--environment <path>', 'answer': None, 'origin': None})
+            'recommended': '.oasis/venv/19.0', 'flag': '--environment <path>', 'answer': '.oasis/venv/19.0',
+            'origin': 'recommended (no terminal)'})
         self.assertNotIn('python', plan['inferred'])
         self.assertEqual(plan['inferred']['environment'], {'value': str(self.checkout / '.oasis/venv/19.0'),
-                                                           'origin': 'open'})
+                                                           'origin': 'recommended (no terminal)'})
         self.assertEqual([change['kind'] for change in plan['changes'] if change['kind'] in ('compile', 'environment')],
                          [])
-        refusal = f'{text}. Answer with --environment <path> (recommended: .oasis/venv/19.0).'
         result = self.setup_cmd(*self.flags())
         self.assertEqual((result.returncode, result.stderr), (0, ''))
         self.assertTrue(result.stdout.endswith(missing_line(self.checkout / '.oasis/venv/19.0', self.checkout) + '\n'
-                                               + f'open question environment: {refusal}\n' + OPEN_PLAN),
-                        result.stdout)
-        refused = self.setup_cmd('--apply', *self.flags())
-        self.assertEqual((refused.returncode, refused.stdout, refused.stderr), (2, '', (
-            f'ERROR: open question environment: {refusal}\nERROR: nothing changed: answer the open questions, then '
-            'run oasis setup --apply again.\n')))
+                                               + DRY_RUN), result.stdout)
+        self.assertNotIn('open question', result.stdout)
         self.assertEqual(self.tree(), before)
+        # --apply writes the recommended path and never creates the environment: the first next step says who does.
+        applied = self.setup_cmd('--apply', *self.flags())
+        self.assertEqual((applied.returncode, applied.stderr), (0, ''), applied.stdout)
+        self.assertIn(missing_line(self.checkout / '.oasis/venv/19.0', self.checkout) + '\n', applied.stdout)
+        self.assertIn(f'next steps:\n  1. {test_setup.environment_step(self.checkout / ".oasis/venv/19.0")}\n',
+                      applied.stdout)
+        self.assertEqual((self.checkout / 'oasis-workspace.toml').read_text(),
+                         WORKSPACE.format(base='.oasis/', source=self.source))
+        self.assertFalse((self.checkout / '.oasis/venv').exists())
         self.assertFalse(self.log.exists())
+
+    def test_a_recommended_environment_that_is_refused_names_the_question_its_value_and_its_flag(self):
+        # v0.25.0 S15: without a terminal the recommended path is taken through the same check as an answer; when
+        # something that is not an environment is already there, --plan, --plan --json and --apply refuse (exit 2),
+        # naming the question, the refused value and the flag, and change nothing.
+        recommended = self.checkout / '.oasis/venv/19.0'
+        reason = (f'The environment {recommended} is not a Python environment (no pyvenv.cfg): answer an existing '
+                  'environment, or a path where none exists yet.')
+        message = (f'The recommended answer .oasis/venv/19.0 of the question environment cannot be taken without a '
+                   f'terminal: {reason} Answer with --environment <path>.')
+        recommended.mkdir(parents=True)
+        for kind in ('a directory', 'a file'):
+            if kind == 'a file':
+                recommended.rmdir()
+                recommended.write_text('')
+            before = self.tree()
+            for args in (('--plan',), ('--plan', '--json'), ('--apply',)):
+                with self.subTest(kind=kind, args=args):
+                    self.assert_refused(self.setup_cmd(*args, *self.flags()), message, before)
+        # The flag the refusal names answers it.
+        result = self.setup_cmd('--plan', *self.flags(), '--environment', 'envs/shop')
+        self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
+        self.assertIn("\n  environment = 'envs/shop'\n", result.stdout)
 
     def test_a_path_where_no_environment_exists_is_written_and_setup_says_to_create_it(self):
         workspace = self.checkout / 'oasis-workspace.toml'
@@ -135,7 +164,7 @@ class EnvironmentQuestionTests(unittest.TestCase):
         self.assertTrue(result.stdout.endswith(
             'next steps:\n'
             f'  1. {test_setup.environment_step(environment)}\n'
-            f'  2. oasis --project {self.checkout} setup-postgres\n'
+            f'  2. oasis --project {self.checkout} start-postgres\n'
             f'  3. oasis --project {self.checkout} doctor\n'
             f'  4. oasis --project {self.checkout} create-database --plan\n'), result.stdout)
         # Nothing ran uv, nothing created the environment, no lock was compiled.
@@ -155,7 +184,7 @@ class EnvironmentQuestionTests(unittest.TestCase):
             "environment = '.oasis/venv/19.0'", f"environment = '{environment}'"))
         self.assertTrue(result.stdout.endswith(
             'next steps:\n'
-            f'  1. oasis --project {self.checkout} setup-postgres\n'
+            f'  1. oasis --project {self.checkout} start-postgres\n'
             f'  2. oasis --project {self.checkout} doctor\n'
             f'  3. oasis --project {self.checkout} create-database --plan\n'), result.stdout)
         self.assertFalse((self.scratch / 'python-ran').exists())

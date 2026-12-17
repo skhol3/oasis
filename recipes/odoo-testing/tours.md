@@ -850,9 +850,9 @@ self.start_tour(self.url, 'library_book_tour', login=user.login)
   `skipped TestLibraryUi` means it did not run (no `websocket-client`) even though the run exits 0.
 - `oasis --project <root> test-module --compact --only TestLibraryUi.test_create_book_tour library`: the tour
   alone while iterating. `--reuse` keeps the test database (`test_prefix`, the checkout slug, then `library`)
-  between runs; run once without it at the end. The kept database stays afterwards (`gc` drops only disposable
-  `_r<hex>` ones): `oasis --project <root> drop-database <name>` moves it to the trash, and it runs only with
-  `--confirm <name>`.
+  between runs; run once without it at the end. The kept database stays afterwards (`prune-test-databases` drops
+  only disposable `_r<hex>` ones): `oasis --project <root> drop-database <name>` moves it to the trash, and it
+  runs only with `--confirm <name>`.
 - `oasis --project <root> view-info library.book` and
   `oasis --project <root> xmlid-info library.library_book_action`: the fields and the action the tour depends
   on.

@@ -1,4 +1,5 @@
-"""`oasis setup-postgres` (v0.16.0 S1, S6; named start-database before v0.20.0 S13, whose alias v0.21.0 S7 removed):
+"""`oasis start-postgres` (v0.16.0 S1, S6; named start-database before v0.20.0 S13, whose alias v0.21.0 S7 removed;
+named setup-postgres before v0.25.0 S9, refused since with no alias):
 starts this checkout's database service, Tier A, naming no env file.
 
 An agent harness may refuse any command that names an env file, so setup's next steps, `status --json` and
@@ -33,7 +34,7 @@ class StartDatabaseTests(unittest.TestCase):
                           '      echo "Container db Running" >&2 ;;\n'
                           'esac\nexit 0\n' + tail)
 
-    def cli(self, *args, program='oasis', command='setup-postgres'):
+    def cli(self, *args, program='oasis', command='start-postgres'):
         result = subprocess.run([sys.executable, '-B', str(ROOT / program), '--project', str(self.root),
                                  command, *args], text=True, capture_output=True, cwd=self.root,
                                 env=self.env)
@@ -81,6 +82,18 @@ class StartDatabaseTests(unittest.TestCase):
             f'ERROR: the compose file {self.compose_file} is missing: {setup} creates it.\n')))
         self.assertEqual(self.calls(), [])
 
+    def test_start_postgres_starts_the_service_and_setup_postgres_is_refused_v0_25_0(self):
+        # v0.25.0 S9: setup-postgres is start-postgres, with no transition: the old name exits 2 like any unknown
+        # command and starts nothing.
+        result = self.cli(command='setup-postgres')
+        self.assertEqual((result.returncode, result.stdout, result.stderr),
+                         (2, '', 'ERROR: Unsupported oasis command: setup-postgres\n'))
+        self.assertEqual(self.calls(), [])
+        result = self.cli(command='start-postgres')
+        self.assertEqual((result.returncode, result.stdout, result.stderr),
+                         (0, f'database service db is running ({self.compose_file})\n', ''))
+        self.assertEqual(self.calls(), [self.up()])
+
     def test_usage_and_help(self):
         usage = f'Usage: {(ROOT / "oasis").resolve()}\n'
         for args in (('extra',), ('--help', 'extra'), ('--wait',)):
@@ -90,7 +103,7 @@ class StartDatabaseTests(unittest.TestCase):
         result = self.cli('--help')
         self.assertEqual((result.returncode, result.stderr), (0, ''))
         self.assertTrue(result.stdout.startswith(usage), result.stdout)
-        self.assertIn('stop --database stops it', result.stdout)
+        self.assertIn('stop --postgres stops it', result.stdout)
         self.assertEqual(self.calls(), [])
 
 

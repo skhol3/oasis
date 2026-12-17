@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# The database trash of this checkout (tools/trash.py): list it, or restore one entry.
+# The database trash of this checkout (tools/trash.py): list it, restore one entry, or empty what expired.
 set -Eeuo pipefail
 source "$(dirname "$0")/oasis_env.sh"
 usage() {
-  printf 'Usage: %s trash [restore <trash name>]\n' "$(usage_name)"
+  printf 'Usage: %s trash [restore <trash name> | empty [--older-than <days>] [--confirm <project root>]]\n' \
+    "$(usage_name)"
 }
-if [[ "${1:-}" == --help && $# -eq 1 ]]; then
+help() {
   usage
   printf 'drop-database moves a database to the trash: it renames it to <name>_trash_<YYYYMMDD>_<HHMMSS>\n'
   printf '(the drop time in UTC; a longer name keeps its first 34 bytes plus _<6 hex of its SHA-256>, so it\n'
@@ -14,19 +15,74 @@ if [[ "${1:-}" == --help && $# -eq 1 ]]; then
   printf 'drop time, age and size, then trashed=<n>. Nothing changes.\n'
   printf 'restore <trash name> renames the database and its filestore back to the original name; refused\n'
   printf 'when that name exists, when its filestore path exists, with open sessions, or when the name is not\n'
-  printf 'a trash database of this checkout. gc --apply --trash [--older-than <days>] drops trash entries\n'
-  printf 'that are at least <days> (default 7) days old, with their filestores.\n'
+  printf 'a trash database of this checkout.\n'
+  printf 'empty lists the trash entries of this checkout dropped at least <days> days ago (--older-than, 0 to\n'
+  printf '36500, default 7), one expired <name> line each, then expired=<n>. Nothing changes.\n'
+  printf 'empty --confirm <project root> closes their sessions, drops them and removes their filestores (dropped\n'
+  printf '<name>, failed <name> on stderr, then dropped=<n> failed=<m>, exit 1 when m > 0). A database dropped\n'
+  printf 'whose filestore cannot be removed counts as failed: stderr names the filestore path to remove by hand.\n'
+  printf 'empty --confirm is Tier B in the agent policy (oasis policy --json): with a --confirm that has no value\n'
+  printf 'or does not name the project root, it refuses before any query naming the exact command.\n'
+}
+if [[ "${1:-}" == --help && $# -eq 1 ]]; then
+  help
   exit 0
 fi
 mode=list
+older_than=
+confirm=
+confirmed=false
 if (( $# == 2 )) && [[ "$1" == restore ]]; then
   mode=restore
   name=$2
+elif (( $# >= 1 )) && [[ "$1" == empty ]]; then
+  mode=empty
+  arguments=("${@:2}")
+  for (( index = 0; index < ${#arguments[@]}; index++ )); do
+    argument=${arguments[index]}
+    case $argument in
+      --confirm|--confirm=*)
+        if "$confirmed"; then usage >&2; exit 2; fi
+        confirmed=true
+        if [[ "$argument" == --confirm ]]; then
+          # Without a value (the end, or an option next) it is refused below, naming the exact command.
+          next=${arguments[index + 1]:-}
+          if [[ -n "$next" && "$next" != -* ]]; then
+            index=$(( index + 1 ))
+            confirm=$next
+          fi
+        else
+          confirm=${argument#--confirm=}
+          if [[ "$confirm" == -* ]]; then usage >&2; exit 2; fi
+        fi ;;
+      --older-than)
+        index=$(( index + 1 ))
+        older_than=${arguments[index]:-}
+        # 0 to 36500 days (tools/trash.py MAX_DAYS), checked before any query.
+        if [[ ! "$older_than" =~ ^[0-9]{1,9}$ ]] || (( 10#$older_than > 36500 )); then usage >&2; exit 2; fi ;;
+      --help) help; exit 0 ;;
+      *) usage >&2; exit 2 ;;
+    esac
+  done
 elif (( $# != 0 )); then
   usage >&2
   exit 2
 fi
 source "$(dirname "$0")/common.sh"
+# Tier B (tools/policy.py): dropping the trash for good needs --confirm <project root>, before any query.
+if "$confirmed" && [[ -z "$confirm" || "${confirm%/}" != "$PROJECT_ROOT" ]]; then
+  days=()
+  if [[ -n "$older_than" ]]; then days=(--older-than "$older_than"); fi
+  command=$(confirm_command trash empty "${days[@]}" --confirm "$PROJECT_ROOT")
+  if [[ -n "$confirm" ]]; then
+    printf 'ERROR: --confirm %s does not name the project root %s; nothing changed. Run: %s\n' \
+      "$confirm" "$PROJECT_ROOT" "$command" >&2
+  else
+    printf 'ERROR: trash empty --confirm drops the expired trash entries for good (Tier B: it needs explicit confirmation); nothing changed. List them with %s, then run: %s\n' \
+      "$(confirm_command trash empty "${days[@]}")" "$command" >&2
+  fi
+  exit 2
+fi
 require_runtime
 trash_helper() {
   python3 -B "$(dirname "$0")/trash.py" "$@"
@@ -34,6 +90,38 @@ trash_helper() {
 if [[ "$mode" == list ]]; then
   rows=$(list_trash_databases)
   trash_helper list "$PROJECT_ROOT" "$DEV_PREFIX" "$TEST_PREFIX" "${CHECKOUT_SLUG:-}" <<< "$rows"
+  exit 0
+fi
+if [[ "$mode" == empty ]]; then
+  rows=$(list_trash_databases)
+  expired=$(trash_helper expired "$PROJECT_ROOT" "$DEV_PREFIX" "$TEST_PREFIX" "${CHECKOUT_SLUG:-}" "${older_than:-7}" \
+    <<< "$rows")
+  count=0
+  failed=0
+  mapfile -t expired_list <<< "$expired"
+  for database in "${expired_list[@]}"; do
+    [[ -n "$database" ]] || continue
+    if "$confirmed"; then
+      # drop_trash_database repeats the namespace and trash-name guards. A filestore left after
+      # the drop (purge exit 3) is a failure too; purge named its path on stderr.
+      if trash_helper purge "$ODOO_CONFIG" "$database" </dev/null; then
+        printf 'dropped %s\n' "$database"
+        count=$(( count + 1 ))
+      else
+        printf 'failed %s\n' "$database" >&2
+        failed=$(( failed + 1 ))
+      fi
+    else
+      printf 'expired %s\n' "$database"
+      count=$(( count + 1 ))
+    fi
+  done
+  if "$confirmed"; then
+    printf 'dropped=%s\nfailed=%s\n' "$count" "$failed"
+    if (( failed > 0 )); then exit 1; fi
+  else
+    printf 'expired=%s\n' "$count"
+  fi
   exit 0
 fi
 require_trash_database_name "$name"

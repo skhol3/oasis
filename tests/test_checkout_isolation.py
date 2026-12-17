@@ -135,7 +135,7 @@ class SluggedCheckoutTests(IsolationBase):
             ('odoo-shell', ('cc_dev_coffee',), 'cc_dev_coffee'),
             ('start', ('-d', 'cc_dev_coffee'), 'cc_dev_coffee'),
             ('drop-database', ('cc_test_coffee',), 'cc_test_coffee'),
-            ('module-status', ('coffee', 'cc_dev_coffee'), 'cc_dev_coffee'),
+            ('module-state', ('coffee', 'cc_dev_coffee'), 'cc_dev_coffee'),
             # Another checkout's namespace and the bare namespace are refused as well.
             ('update-module', ('coffee', 'cc_dev_wt_2_coffee'), 'cc_dev_wt_2_coffee'),
             ('odoo-shell', ('cc_dev_wt_1_',), 'cc_dev_wt_1_'),

@@ -230,8 +230,8 @@ test("projectContext names the root and routes the agent to the oasis tools", ()
     "oasis_test_module",
     "oasis_test_summary",
     "oasis_update_module",
-    "oasis_module_status",
-    "oasis_check_environment",
+    "oasis_module_state",
+    "oasis_doctor_environment",
     "oasis_lint_module",
     "oasis_find_module",
     "oasis_model_info",
@@ -267,7 +267,7 @@ test("projectContext names the workspace file of the checkout", () => {
 test("projectContext names only the oasis tools the session has", () => {
   const some = projectContext("/work/coffee", "/work/coffee/oasis-workspace.toml", ["read", "bash", "oasis_model_info", "oasis_lint_module"]);
   assert.ok(some.includes("- oasis_model_info:") && some.includes("- oasis_lint_module:"), some);
-  for (const absent of ["oasis_test_module", "oasis_test_summary", "oasis_module_status", "oasis_find_module"]) {
+  for (const absent of ["oasis_test_module", "oasis_test_summary", "oasis_module_state", "oasis_find_module"]) {
     assert.ok(!some.includes(absent), absent);
   }
   assert.ok(!some.includes("oasis --project"), some);
@@ -302,7 +302,8 @@ test("projectContext names the configured Odoo series and its recipe directories
 });
 
 test("projectContext tells the agent which oasis commands are Tier B, and stays compact", () => {
-  const line = "Tier B commands (oasis policy --json) wait for the user's confirmation; never bypass a refusal.";
+  // v0.25.0: only [tooling].agent_destructive = ask (the default) waits for the user; deny refuses and allow runs them.
+  const line = "Tier B (oasis policy --json) waits for the user if agent_destructive=ask; never bypass a refusal.";
   for (const tools of [undefined, ["read", "bash"]]) {
     const text = projectContext("/work/acme/codigo/acme", "/work/acme/oasis-workspace.toml", tools, "19.0");
     assert.ok(text.split("\n").includes(line), text);

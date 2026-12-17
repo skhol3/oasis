@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Exports a module's terms from an existing managed database into the module in this checkout (v0.24.0 S1): the
-# template <module>/i18n/<module>.pot, or <module>/i18n/<lang>.po for each -l <lang>. The series' form of the command
-# is translations_command (tools/odoo_versions.py, tools/translations.sh).
+# template <module>/i18n/<module>.pot, or <module>/i18n/<lang>.po for each -l <lang> (or --lang <lang>, v0.25.0 S11).
+# The series' form of the command is translations_command (tools/odoo_versions.py, tools/translations.sh).
 set -Eeuo pipefail
 source "$(dirname "$0")/oasis_env.sh"
 usage() {
@@ -16,6 +16,7 @@ if [[ ${1:-} == --help && $# == 1 ]]; then
   printf 'active in the database (es, es_AR): the name Odoo gives its .po file.\n'
   printf 'Prints exported=<path> for each file. A missing database, a module that is not installed and a\n'
   printf 'language that is not active are refused before Odoo starts (docs/translations.md).\n'
+  printf -- '--lang <lang> is the same option as -l <lang>.\n'
   exit 0
 fi
 module=${1:-}
@@ -27,7 +28,8 @@ fi
 shift 2
 languages=()
 while (( $# )); do
-  if [[ $1 != -l || $# -lt 2 ]]; then
+  # v0.25.0 S11: --lang is the same option as -l.
+  if [[ ( $1 != -l && $1 != --lang ) || $# -lt 2 ]]; then
     usage >&2
     exit 2
   fi

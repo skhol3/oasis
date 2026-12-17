@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
 """The oasis agent policy: every operation, its tier and why (one table, for any agent or harness).
 
-Tiers:
-  A  the agent does it alone: reversible or rebuildable;
-  B  the agent proposes it and a person confirms it explicitly: data loss or hard to undo;
+Tiers classify the operations; a harness applies them to its agent (HARNESS: allow, ask, deny):
+  A  reversible or rebuildable: the agent runs it;
+  B  data loss or hard to undo: a person confirms it before the agent runs it;
   C  only a person does it.
+
+The CLI enforces no tier. The `--confirm <exact name>` of a Tier B command (CONFIRM) marks a deliberate step and
+names exactly what changes; it is no guarantee, since an agent can pass it itself. The Gentle Shell guard applies the
+tiers (pi/lib/destructive.ts) and [tooling].agent_destructive (ask, deny, allow) is its one switch; another harness, or
+a mode that skips its permission prompts, applies them only as far as it is set up to (v0.25.0 S10).
 
 The table is the contract. Docs (docs/agent-contract.md, docs/bash-guard.md), skills, messages and
 any harness guard follow it; changing a tier is a contract change (README, CHANGELOG). The Gentle
@@ -12,7 +17,8 @@ Shell guard reads it from pi/lib/policy.generated.ts, which `--typescript` print
 either drifts from this table.
 
 Usage (`oasis policy --json` through the entry point):
-  policy.py --json         the table as JSON (version, tiers, harness, operations)
+  policy.py --json         the table as JSON (version, tiers, harness, operations) and commands, the
+                           one-line summary of each entry point command (SUMMARIES; also in `oasis --help`)
   policy.py --typescript   pi/lib/policy.generated.ts
   policy.py --markdown     the table of docs/agent-contract.md
   policy.py --guard        the tier table of docs/bash-guard.md
@@ -23,15 +29,17 @@ import sys
 
 VERSION = 1
 TIERS = {
-    'A': 'The agent does it alone: reversible or rebuildable.',
-    'B': 'The agent proposes it and a person confirms it explicitly: data loss or hard to undo.',
-    'C': 'Only a person does it.',
+    'A': 'Reversible or rebuildable: a harness lets the agent run it.',
+    'B': 'Data loss or hard to undo: a harness asks a person before the agent runs it.',
+    'C': 'Only a person does it: a harness denies it to the agent.',
 }
 # What a harness does with each tier for its agent: run it, confirm it with the person, refuse it.
 HARNESS = {'A': 'allow', 'B': 'ask', 'C': 'deny'}
 # kind: `oasis` an oasis command (through the entry points or their tool scripts); `program` a
-# program outside oasis; `action` something that is not one command. example: a command line the
-# Gentle Shell guard classifies as this operation (pi/tests/policy.test.ts runs every one).
+# program outside oasis; `action` something that is not one command, which a harness guard enforces (the Gentle
+# Shell guard asks for the setting files; v0.25.0 S10 removed the rows nothing enforced). example: a command line the
+# Gentle Shell guard classifies as this operation (pi/tests/policy.test.ts runs every one); a Tier B oasis example
+# carries its --confirm, the form that changes something.
 OPERATIONS = (
     ('setup', 'A', 'oasis', 'prints the plan of the configuration; changes nothing',
      'oasis --project /p setup'),
@@ -39,25 +47,26 @@ OPERATIONS = (
      'oasis --project /p setup --apply'),
     ('create-database --plan', 'A', 'oasis',
      'prints the questions of a new database (its name, dev, test or both, module, demo data, language and country) '
-     'and, once answered, the dry run and --confirm command of each database; changes nothing',
+     'and, once answered, the dry run and the command of each database; changes nothing',
      'oasis --project /p create-database --plan --json'),
     ('create-database --dry-run', 'A', 'oasis',
      'prints the database it would create, its kind, module, demo data, language and country; changes nothing',
      'oasis --project /p create-database coffee cc_dev_x --dry-run'),
-    ('create-database', 'B', 'oasis',
-     'creates a dev or test database with role accounts through Odoo, the one oasis command that creates a '
-     'database: the user decides it, its name, module, demo data, language and country (drop-database moves it '
-     'to the trash)', 'oasis --project /p create-database coffee cc_dev_x --confirm cc_dev_x'),
+    # v0.25.0 S17: Tier A (Tier B from v0.20.0 S5): a new database of the checkout's own namespace overwrites nothing.
+    ('create-database', 'A', 'oasis',
+     "creates a dev or test database of this checkout's namespace with role accounts through Odoo, the one oasis "
+     'command that creates a database; drop-database moves it to the trash',
+     'oasis --project /p create-database coffee cc_dev_x'),
     ('start', 'A', 'oasis', "starts this checkout's Odoo server", 'oasis --project /p start'),
     ('restart', 'A', 'oasis', "restarts this checkout's Odoo server", 'oasis --project /p restart'),
     ('stop', 'A', 'oasis', "stops this checkout's Odoo server; start runs it again", 'oasis --project /p stop'),
     ('status', 'A', 'oasis', 'reads and reports; changes nothing', 'oasis --project /p status'),
-    ('setup-postgres', 'A', 'oasis',
+    ('start-postgres', 'A', 'oasis',
      'starts the database service (PostgreSQL) every checkout shares, as every database command does; names no env '
-     'file', 'oasis --project /p setup-postgres'),
-    ('stop --database', 'B', 'oasis',
+     'file', 'oasis --project /p start-postgres'),
+    ('stop --postgres', 'B', 'oasis',
      'stops the database service every checkout shares, ending the sessions of a server on it',
-     'oasis --project /p stop --database'),
+     'oasis --project /p stop --postgres --confirm odoo'),
     ('install-module', 'A', 'oasis',
      'installs a module in an existing managed database; it never creates one (create-database does)',
      'oasis --project /p install-module coffee cc_dev_x'),
@@ -69,18 +78,21 @@ OPERATIONS = (
     ('load-translations', 'A', 'oasis',
      "loads a module's .po file into a managed database, overwriting its terms, as update-module changes it",
      'oasis --project /p load-translations coffee cc_dev_x -l es'),
-    ('test-module', 'A', 'oasis', 'runs tests on a disposable database dropped afterwards',
-     'oasis --project /p test-module coffee'),
-    ('verify-module', 'A', 'oasis', 'lints, updates and tests a module on disposable databases',
-     'oasis --project /p verify-module coffee'),
+    ('test-module', 'A', 'oasis',
+     'runs tests on a disposable database dropped afterwards, or on an explicit or configured test database it '
+     'resets and keeps', 'oasis --project /p test-module coffee'),
+    ('verify-module', 'A', 'oasis',
+     'tests a module, then installs and updates it on a second database: disposable databases dropped afterwards, '
+     'or explicit or configured test databases it resets and keeps', 'oasis --project /p verify-module coffee'),
     ('lint-module', 'A', 'oasis', 'reads and reports; changes nothing', 'oasis --project /p lint-module coffee'),
     ('scaffold', 'A', 'oasis',
      "creates a new module with Odoo's own template in an addons path of this checkout; refused when its "
      'directory exists', 'oasis --project /p scaffold coffee_shop'),
     ('odoo-shell', 'A', 'oasis', 'an Odoo shell on a managed database', 'oasis --project /p odoo-shell cc_dev_x'),
     ('list-databases', 'A', 'oasis', 'reads and reports; changes nothing', 'oasis --project /p list-databases'),
-    ('module-status', 'A', 'oasis', 'reads and reports; changes nothing',
-     'oasis --project /p module-status coffee cc_dev_x'),
+    ('module-state', 'A', 'oasis', 'reads and reports; changes nothing',
+     'oasis --project /p module-state coffee cc_dev_x'),
+    ('find-module', 'A', 'oasis', 'reads source; changes nothing', 'oasis --project /p find-module coffee shop'),
     ('model-info', 'A', 'oasis', 'reads source; changes nothing', 'oasis --project /p model-info sale.order'),
     ('module-info', 'A', 'oasis', 'reads source; changes nothing', 'oasis --project /p module-info coffee'),
     ('view-info', 'A', 'oasis', 'reads source; changes nothing', 'oasis --project /p view-info sale.order'),
@@ -90,15 +102,12 @@ OPERATIONS = (
      'checks the environment, the Odoo runtime and the database service; reads and reports, changes nothing',
      'oasis --project /p doctor --environment --quick'),
     ('policy', 'A', 'oasis', 'prints this policy table; changes nothing', 'oasis --project /p policy --json'),
-    ('gc', 'A', 'oasis', 'lists leftover disposable test databases; changes nothing', 'oasis --project /p gc'),
-    ('gc --apply', 'A', 'oasis', 'drops disposable test databases no live run holds; rebuildable',
-     'oasis --project /p gc --apply'),
-    ('gc --trash', 'A', 'oasis', 'lists the expired trash entries; changes nothing',
-     'oasis --project /p gc --trash'),
-    ('gc --apply --trash', 'B', 'oasis', 'drops the expired trash entries for good',
-     'oasis --project /p gc --apply --trash'),
+    ('prune-test-databases', 'A', 'oasis', 'lists leftover disposable test databases; changes nothing',
+     'oasis --project /p prune-test-databases'),
+    ('prune-test-databases --apply', 'A', 'oasis', 'drops disposable test databases no live run holds; rebuildable',
+     'oasis --project /p prune-test-databases --apply'),
     ('drop-database', 'B', 'oasis', 'takes a database (and its filestore) out of use; only trash restore brings it back',
-     'oasis --project /p drop-database cc_dev_x'),
+     'oasis --project /p drop-database cc_dev_x --confirm cc_dev_x'),
     ('adopt-database', 'B', 'oasis',
      "renames a database made before oasis, outside every known checkout's namespace, and its filestore into this "
      "checkout's namespace (without --confirm it prints the plan); whatever used the old name no longer finds it",
@@ -110,12 +119,16 @@ OPERATIONS = (
     ('recreate-postgres-volume', 'B', 'oasis',
      'runs docker compose down -v for the compose project (-p), which removes its containers and networks, '
      'every named volume of its compose file and every anonymous volume of its containers (every database of its '
-     'PostgreSQL), then starts the service again', 'oasis --project /p recreate-postgres-volume'),
+     'PostgreSQL), then starts the service again', 'oasis --project /p recreate-postgres-volume --confirm odoo'),
     ('trash', 'A', 'oasis', 'lists the trash; trash restore brings an entry back', 'oasis --project /p trash'),
+    ('trash empty', 'A', 'oasis', 'lists the expired trash entries; changes nothing',
+     'oasis --project /p trash empty'),
+    ('trash empty --confirm', 'B', 'oasis', 'drops the expired trash entries for good',
+     'oasis --project /p trash empty --confirm /p'),
     ('worktree-init --dry-run', 'A', 'oasis', 'prints the worktree plan; changes nothing',
      'oasis --project /p worktree-init feat feature/x --dry-run'),
     ('worktree-init', 'B', 'oasis', 'adds a git worktree and, when it does not exist, a new branch',
-     'oasis --project /p worktree-init feat feature/x'),
+     'oasis --project /p worktree-init feat feature/x --confirm /p-feat'),
     ('menu', 'C', 'oasis', 'the interactive menu for a person at a terminal; agents run the commands it lists',
      'oasis --project /p menu'),
     ('odoo-bin', 'C', 'program', 'in an Odoo project it bypasses the database prefix guards: use the oasis commands',
@@ -124,21 +137,56 @@ OPERATIONS = (
      'dropdb x'),
     ('psql', 'C', 'program', 'in an Odoo project it bypasses the database prefix guards: use the oasis commands',
      'psql -l'),
-    ('create a branch', 'B', 'action', "adds a branch to the person's repository", None),
     ('edit a setting file', 'B', 'action',
      'the files that hold [tooling].agent_destructive, a checkout\'s oasis-checkout.toml and the machine file '
      '(setup copies its Odoo source paths into a converted workspace file) '
      "change the agent's own permission, a database namespace or the Odoo source",
      None),
-    ('type a password', 'C', 'action', 'only when the person wants their own; no oasis workflow needs one', None),
 )
 KEYS = ('operation', 'tier', 'kind', 'reason', 'example')
-# What `--confirm` takes for a Tier B oasis command (its refusal names the exact command); a Tier B
-# operation without one is confirmed only by a person or a harness dialog (stop --database).
-CONFIRM = {'drop-database': 'database name', 'gc --apply --trash': 'project root',
+# What each command of the entry point does, in one line (`oasis --help` prints them after its command list): the
+# words of the native action where there is one. tests/test_policy.py checks that every command has one.
+SUMMARIES = {
+    'adopt-database': "rename a database made before oasis into this checkout's namespace",
+    'copy-database': 'copy a database of this checkout and its filestore into a new one',
+    'create-database': "create a dev or test database with a module (Odoo's database manager)",
+    'doctor': 'check the configuration (--environment: the runtime too); read-only',
+    'drop-database': 'move a database and its filestore to the trash',
+    'export-translations': "write a module's .pot or .po files from a database (Odoo i18n export)",
+    'find-module': "find modules by words of their name, read from the addons paths' manifests",
+    'install-module': 'install a module in an existing database (odoo-bin -i)',
+    'lint-module': "lint a module with Pylint and pylint-odoo (the series' lint_rcfile)",
+    'list-databases': "list this checkout's databases",
+    'load-translations': "load a module's .po file into a database (Odoo i18n import)",
+    'menu': 'an interactive menu of these commands, for a person at a terminal',
+    'model-info': "a model's definition, extensions, fields and methods, read from source",
+    'module-info': "a module's models, views and data, read from source",
+    'module-state': "a module's state in a database",
+    'odoo-shell': 'an Odoo shell on an existing database (odoo-bin shell)',
+    'policy': 'the agent policy as JSON: each operation, its tier and why',
+    'prune-test-databases': 'list or drop leftover disposable test databases',
+    'recreate-postgres-volume': 'erase every database: docker compose down -v, then start the service',
+    'restart': "restart this checkout's Odoo server",
+    'scaffold': "create a new module from Odoo's template (odoo-bin scaffold)",
+    'setup': "print the plan of a checkout's configuration; --apply creates it",
+    'start': "start this checkout's Odoo server (odoo-bin)",
+    'start-postgres': 'start the shared database service (docker compose up -d --wait)',
+    'status': "the state of this checkout's Odoo server and the database service",
+    'stop': "stop this checkout's Odoo server; --postgres stops the database service",
+    'test-module': "run a module's tests on a test database (odoo-bin --test-tags)",
+    'trash': 'list the dropped databases; restore brings one back, empty drops the expired',
+    'update-module': 'update a module in an existing database (odoo-bin -u)',
+    'verify-module': "run a module's tests, then install and update it on a second database",
+    'view-info': "a model's views and the views that extend them, read from source",
+    'worktree-init': 'add a linked git worktree with its branch for a feature',
+    'xmlid-info': 'where an XML id is defined, extended and referenced, read from source',
+}
+# What `--confirm` takes for a Tier B oasis command (its refusal names the exact command): every one has an entry
+# (v0.25.0 S10 added stop --postgres). Without it the command changes nothing; with it, it runs whoever passed it.
+CONFIRM = {'drop-database': 'database name', 'trash empty --confirm': 'project root',
            'worktree-init': 'worktree path',
            'recreate-postgres-volume': 'compose project',
-           'create-database': 'database name',
+           'stop --postgres': 'compose project',
            'adopt-database': 'old database name',
            'copy-database': 'target database name'}
 
@@ -153,8 +201,8 @@ def tier(operation: str) -> str:
 
 
 def as_json() -> str:
-    return json.dumps({'version': VERSION, 'tiers': TIERS, 'harness': HARNESS, 'operations': operations()},
-                      indent=2) + '\n'
+    return json.dumps({'version': VERSION, 'tiers': TIERS, 'harness': HARNESS, 'operations': operations(),
+                       'commands': SUMMARIES}, indent=2) + '\n'
 
 
 def as_typescript() -> str:
@@ -184,9 +232,9 @@ def as_markdown() -> str:
 def as_guard() -> str:
     lines = ['| Tier | Agent bash command | What happens |', '| --- | --- | --- |']
     happens = {'A': 'Runs',
-               'B': 'Runs after the user confirms it in a dialog (see [The dialog](#the-dialog)), unless '
-                    '`[tooling].agent_destructive` says `deny` or `allow`; so do changes to the setting files '
-                    '(see [The setting files](#the-setting-files)), which `allow` never skips',
+               'B': 'Runs after the user confirms it in a dialog, with or without its `--confirm` (see [The '
+                    'dialog](#the-dialog)), unless `[tooling].agent_destructive` says `deny` or `allow`; so do changes '
+                    'to the setting files (see [The setting files](#the-setting-files)), which `allow` never skips',
                'C': 'Blocked; only the user runs it (`odoo-bin`, `dropdb` and `psql` only in Odoo projects)'}
     for key in TIERS:
         names = ', '.join(f'`{row["operation"]}`' for row in operations()
@@ -204,8 +252,10 @@ def main(argv: list[str]) -> int:
         'Usage: policy.py --json | --typescript | --markdown | --guard'
     if argv in (['--help'], ['-h']):
         print(usage)
-        print('Prints the oasis agent policy as JSON: every operation, its tier (A: the agent alone; '
-              'B: the agent proposes, a person confirms; C: a person only), its kind, reason and an example.')
+        print('Prints the oasis agent policy as JSON: every operation, its tier (a classification a harness '
+              'applies; A: the agent runs it; B: a person confirms it first; C: a person only), its kind, reason and '
+              'an example; '
+              'and commands, what each command does in one line.')
         return 0
     if len(argv) != 1 or argv[0] not in outputs:
         print(usage, file=sys.stderr)

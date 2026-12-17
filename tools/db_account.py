@@ -544,10 +544,10 @@ def authentication_fix(conf, env_file, compose, program, root) -> str:
                 f'with the account of {env_file} (Tier B: it deletes every database of the service); if it is not, '
                 f'stop it or {move}; then run {program} doctor again')
     if owner is not None:
-        setup_postgres = ' '.join(shlex.quote(word) for word in (program, '--project', str(root), 'setup-postgres'))
+        start_postgres = ' '.join(shlex.quote(word) for word in (program, '--project', str(root), 'start-postgres'))
         return (f'the PostgreSQL that {conf} names ({where}) refuses the account Odoo uses, and it is not the service '
                 f'of {compose}: {owner}: stop it, or {move}; then run '
-                f'{setup_postgres} and {program} doctor again')
+                f'{start_postgres} and {program} doctor again')
     return (f'the PostgreSQL that {conf} names refuses the account Odoo uses: its volume was initialized with other '
             f'credentials than {env_file}; {recreate_command(compose, program, root)} recreates it with them '
             '(Tier B: it deletes every database of the service)')

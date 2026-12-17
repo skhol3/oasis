@@ -20,12 +20,12 @@ One topic per file. Start from the group that matches what you are doing; the
 | Documentation | Purpose |
 | --- | --- |
 | [Action menu](action-menu.md) | `oasis menu` and the Gentle Shell panel (`alt+o`) |
-| [Servers and ports per checkout](servers-and-ports.md) | `start`, `restart`, `stop`, `status`, ports, the database service (`setup-postgres`) and `odoo-shell` (`--script`) |
+| [Servers and ports per checkout](servers-and-ports.md) | `start`, `restart`, `stop`, `status`, ports, the database service (`start-postgres`) and `odoo-shell` (`--script`) |
 | [Debugging Odoo with an editor](debugging.md) | `start --debug[=port]` runs Odoo under debugpy; `restart` keeps it; attaching from VS Code and Zed |
 | [Tests and test databases](testing.md) | `test-module`, `verify-module`, `--only`, `--reuse` and compact evidence |
-| [Disposable test databases](disposable-test-databases.md) | Per-run databases and `gc` after interrupted runs |
+| [Disposable test databases](disposable-test-databases.md) | Per-run databases and `prune-test-databases` after interrupted runs |
 | [Module translations](translations.md) | `export-translations` writes a module's `.pot` or `.po` files from a database; `load-translations` loads a `.po` file into one |
-| [Database trash](trash.md) | `drop-database` moves to the trash; `trash`, `trash restore` and `gc --trash` |
+| [Database trash](trash.md) | `drop-database` moves to the trash; `trash`, `trash restore` and `trash empty` |
 | [Fresh development database with role accounts](dev-database.md) | `create-database`, demo data and credentials; development users per series; `adopt-database` for a database made before oasis; `copy-database` copies a database with its filestore |
 | [Checkouts and worktrees](checkouts-and-worktrees.md) | Checkout identity, databases per checkout and `worktree-init` |
 | [Path-free odoo.conf](path-free-odoo-conf.md) | `--addons-path` and `--data-dir` on the command line |
@@ -41,7 +41,7 @@ One topic per file. Start from the group that matches what you are doing; the
 | [Gentle Shell layer](gentle-shell-layer.md) | Agent tools, their output and the prompt context |
 | [Bash guard](bash-guard.md) | Which agent bash commands run, wait for the user's confirmation or are blocked; `agent_destructive` |
 | [Subagents](subagents.md) | The overlay that gives Gentle Shell subagents the `oasis_*` tools |
-| [Static inspection without starting Odoo](static-inspection.md) | `model-info`, `view-info`, `xmlid-info` and `module-info` |
+| [Static inspection without starting Odoo](static-inspection.md) | `find-module`, `model-info`, `view-info`, `xmlid-info` and `module-info` |
 | [Lint one module without starting Odoo](lint-module.md) | `lint-module` with the project's Pylint rcfile |
 | [Creating a module with Odoo's scaffold](scaffold.md) | `scaffold <name> [--path <addons path>]`: Odoo's template, version `<series>.1.0.0` |
 | [Project capability contract](../odoo-environment/references/project-contract.md) | What the tools read from `[tooling]` |

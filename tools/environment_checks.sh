@@ -120,7 +120,7 @@ if [[ "$mode" == "--full" ]]; then
   else
     fail "postgres_service=not_running"
     # The oasis command that starts it, which names no env file (v0.16.0 S6).
-    fix "$(confirm_command setup-postgres)"
+    fix "$(confirm_command start-postgres)"
   fi
   if "$running" && "$environment" && [[ -z "$unsupported" ]]; then
     # Odoo's own account over the connection odoo.conf names, with the environment's Python and

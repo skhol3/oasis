@@ -19,12 +19,12 @@ flowchart TD
     L --> CR["createdb test_prefix + module + _r + 6 hex"]
     CR --> T["Install the module, run the tests"]
     T --> DROP["Drop the database, its filestore and the lock<br/>(success, failure, SIGINT, SIGTERM)"]
-    T -.->|"killed (SIGKILL, lost machine)"| GC["Left for oasis gc --apply"]
+    T -.->|"killed (SIGKILL, lost machine)"| GC["Left for oasis prune-test-databases --apply"]
 ```
 
 - [Reusable test destinations and compact evidence](#reusable-test-destinations-and-compact-evidence): a configured or explicit test database.
 - [Reusing the test database while iterating](#reusing-the-test-database-while-iterating): `test-module --reuse`.
-- [Disposable test databases](disposable-test-databases.md): the default, and `gc` for what interrupted runs leave.
+- [Disposable test databases](disposable-test-databases.md): the default, and `prune-test-databases` for what interrupted runs leave.
 
 ## Reusable test destinations and compact evidence
 
@@ -71,7 +71,7 @@ This does not change Odoo's skip classification: a successful exit can still inc
 
 Both commands support `--help`. Ensure the logs directory (the section's `logs`) is ignored by project version control when it is inside a checkout. Logs can contain application data; do not publish them or collect credentials. Run shared destinations (an explicit or configured database) **sequentially**: there is no execution scheduler or lock for them. Existing active sessions block reset, but that check is not a concurrency lock. Disposable databases are private to their run, so default runs may run in parallel. Use explicitly approved separate targets for retained baseline scenarios; do not invent explicit database names for every edit. Preserve failed-run evidence until investigation is complete: a disposable database is dropped at the end of its run, and a later reset overwrites a shared destination, even though prior logs remain.
 
-The setting is **not reset consent** and does not create a database when read. Never reset the manual development database, infer approval from the namespace, or terminate sessions of a shared destination automatically; only a run's own disposable databases and `gc --apply` close sessions and drop databases. Existing databases are left untouched by installing this change. Template or workspace file changes require the normal authorization.
+The setting is **not reset consent** and does not create a database when read. Never reset the manual development database, infer approval from the namespace, or terminate sessions of a shared destination automatically; only a run's own disposable databases and `prune-test-databases --apply` close sessions and drop databases. Existing databases are left untouched by installing this change. Template or workspace file changes require the normal authorization.
 
 ## Reusing the test database while iterating
 
@@ -83,6 +83,6 @@ Installing a module in a new database usually takes far longer than its tests. `
 
 - Name: the explicit `test_database` argument, else the section's `test_database`, else `<test_prefix><module>` (`<test_prefix><slug>_<module>` in a checkout with a slug). The same name rules apply as for any explicit test database.
 - When the database exists and the module is installed in it, the run updates the module (`-u <module>`) and runs the tests. Otherwise the database is reset and the module installed, exactly as without `--reuse`.
-- Nothing is dropped at the end, and `gc` does not touch it: move it to the [trash](trash.md) with `drop-database` when you are done. Run reuse targets sequentially.
+- Nothing is dropped at the end, and `prune-test-databases` does not touch it: move it to the [trash](trash.md) with `drop-database` when you are done. Run reuse targets sequentially.
 - With `--compact`, the line after `phase=tests ...` is `database_lifecycle=reused mode=<install|update>`.
 - A reused database carries whatever earlier runs left in it and only the tested module is updated. Use it while fixing a test, and run once without `--reuse` (a fresh database) before reporting a result.

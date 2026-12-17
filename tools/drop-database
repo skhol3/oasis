@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Moves a managed database to the trash (tools/trash.py): prints the plan, then renames the
 # database to its trash name and its filestore directory with it. `trash restore` brings it back;
-# `gc --apply --trash` drops what has been in the trash long enough. Tier B in the agent policy
+# `trash empty --confirm` drops what has been in the trash long enough. Tier B in the agent policy
 # (tools/policy.py): it runs only with --confirm <database>; without it, after the plan, it refuses
 # naming the exact command and changes nothing.
 set -Eeuo pipefail

@@ -408,7 +408,7 @@ class AuthenticationFixTests(unittest.TestCase):
         head = (f'the PostgreSQL that {self.conf} names (db_host 127.0.0.1, db_port 6001) refuses the account Odoo '
                 f'uses, and it is not the service of {self.compose}: ')
         tail = (f': stop it, or publish another free port to 5432 in {self.compose} and set the same db_port in '
-                f'{self.conf}; then run oasis --project {self.scratch} setup-postgres and oasis doctor again\n')
+                f'{self.conf}; then run oasis --project {self.scratch} start-postgres and oasis doctor again\n')
         for containers, owner in (
                 (container('zuma_db_dev', 6001, running=True, project='zuma'),
                  'port 6001 is published by the container zuma_db_dev (compose project zuma)'),
@@ -665,7 +665,7 @@ class EnvironmentConnectionTests(unittest.TestCase):
             f'  fix: the PostgreSQL that {conf} names (db_host 127.0.0.1, db_port 6001) refuses the account Odoo uses, '
             f'and it is not the service of {compose}: port 6001 is published by the container zuma_db_dev (compose '
             f'project zuma): stop it, or publish another free port to 5432 in {compose} and set the same db_port in '
-            f'{conf}; then run {shlex.join(["oasis", "--project", str(self.root), "setup-postgres"])} and oasis doctor '
+            f'{conf}; then run {shlex.join(["oasis", "--project", str(self.root), "start-postgres"])} and oasis doctor '
             'again\n'), result.stderr)
         # docker down with its socket waiting (L25): doctor does not list the containers, which would start it.
         self.commands.unlink(missing_ok=True)
@@ -757,9 +757,9 @@ class RecreateVolumeTests(unittest.TestCase):
                          '-p', 'cc-shop', *args])
 
     def start_command(self):
-        # v0.16.0 S6: setup-postgres, which names no env file (a harness may refuse a command that does); it runs
+        # v0.16.0 S6: start-postgres, which names no env file (a harness may refuse a command that does); it runs
         # the same compose project, since a COMPOSE_PROJECT_NAME that selects another one was refused first.
-        return shlex.join(['oasis', '--project', str(self.root), 'setup-postgres'])
+        return shlex.join(['oasis', '--project', str(self.root), 'start-postgres'])
 
     def cli(self, *args, command='recreate-postgres-volume'):
         result = subprocess.run([sys.executable, '-B', str(ROOT / 'oasis'), '--project', str(self.root),

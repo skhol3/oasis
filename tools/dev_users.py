@@ -16,9 +16,9 @@ anything runs; the runner passes them to exp_create_database, which takes them t
 series.
 
 A direct call is guarded like create-database (v0.20.0 L19): the database's name passes the name guards of
-tools/common.sh (database_refusal) and, to create it, the first two arguments are `--confirm <database>`, the
-confirmation create-database checked (Tier B); without it, or with another name, it refuses (exit 2) naming the
-exact create-database command, and nothing changes. dev_users_runtime.py gets that confirmation in its stdin
+tools/common.sh (database_refusal) and, to create it, the first two arguments are `--confirm <database>`, which
+create-database passes (create-database is Tier A since v0.25.0 S17; this guard of a direct call stays); without
+it, or with another name, it refuses (exit 2) naming the exact create-database command, and nothing changes. dev_users_runtime.py gets that confirmation in its stdin
 payload and refuses to run without it.
 
 Usage (through create-database): dev_users.py --validate | --confirm <database>  <root> <module> <database>
@@ -232,9 +232,9 @@ def main():
         print(refusal, file=sys.stderr)
         return 2
     if not validate_only and confirmed != database:
-        # Tier B (v0.20.0 S5): only the confirmation create-database asks for creates a database.
+        # v0.20.0 L19: only the confirmation create-database passes creates a database.
         print(f'ERROR: dev_users.py creates the database {database} only with --confirm {database}, the confirmation '
-              'create-database asks (Tier B); nothing changed. Run: '
+              'create-database passes; nothing changed. Run: '
               + create_command(root, module, database, args[3] == 'true', language, country), file=sys.stderr)
         return 2
     env_directory = Path(values['ENV_FILE']).parent

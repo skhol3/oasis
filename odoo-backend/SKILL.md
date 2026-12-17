@@ -35,7 +35,7 @@ Common to every series: run `oasis doctor` and open `references/<series>/` for i
 | Behavior change with a deterministic test | Observe the failure first, then verify the fix |
 | Stored field added or changed | Plan a fresh installation and a separate module update |
 | Cron or external call | Address idempotency, timeout, failure visibility and retries |
-| Only a functional module name is known | Gentle Shell: `oasis_find_module`; otherwise search manifests in scope |
+| Only a functional module name is known | `oasis --project <root> find-module <words>` (Gentle Shell: `oasis_find_module`) |
 
 ## Execution Steps
 

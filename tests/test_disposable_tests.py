@@ -1,9 +1,10 @@
-"""Disposable test databases per run and `oasis gc` (S5), through the public interfaces.
+"""Disposable test databases per run and `oasis prune-test-databases` (S5; `oasis gc` before v0.25.0 S9), through the
+public interfaces.
 
 The lifecycle fixture (fake docker/python recording every argv) with a private
 XDG_RUNTIME_DIR per test. The fake docker below also records `createdb` and
 `dropdb --if-exists` of single databases and answers the managed-database listing from
-`<FAKE_LOG>.databases`, so creation, drops and gc can be checked from the outside.
+`<FAKE_LOG>.databases`, so creation, drops and prune-test-databases can be checked from the outside.
 """
 import oasis_test_env  # noqa: F401  first: XDG_CONFIG_HOME is scratch (tests/oasis_test_env.py)
 from pathlib import Path
@@ -117,7 +118,7 @@ def shortened(namespace, module):
 
 
 # What a refused disposable name tells the user to do (common.sh require_free_disposable_database).
-REMEDY = 'Run the command again for a new name; oasis gc --apply drops what interrupted runs left.'
+REMEDY = 'Run the command again for a new name; oasis prune-test-databases --apply drops what interrupted runs left.'
 
 
 class DisposableFixture(unittest.TestCase):
@@ -297,7 +298,7 @@ class DisposableTestModuleTests(DisposableFixture):
         database = self.run_database()
         self.assertEqual((result.returncode, result.stdout, result.stderr), (1, '', (
             'drop failed\n'
-            f'Cannot drop disposable test database {database}; run oasis gc --apply later.\n')))
+            f'Cannot drop disposable test database {database}; run oasis prune-test-databases --apply later.\n')))
         self.assertEqual(self.run_locks(), [f'{database}.json'])
         self.commands.unlink()
         result = self.invoke('test-module', '--compact', 'coffee')
@@ -405,7 +406,7 @@ class DisposableTestModuleTests(DisposableFixture):
                          (2, '', f'Disposable test database is locked: {database}\n'))
         self.assertEqual(self.lock_path(database).read_bytes(), before)
         self.assertEqual(self.events(), [])
-        # A stale lock (its run is gone) is not taken over either: gc removes it.
+        # A stale lock (its run is gone) is not taken over either: prune-test-databases removes it.
         sleeper.kill()
         sleeper.wait()
         result = self.invoke('test-module', '--disposable-run', database, 'coffee')
@@ -477,7 +478,7 @@ class DisposableTestModuleTests(DisposableFixture):
         result = self.invoke('test-module', '--help')
         self.assertEqual((result.returncode, result.stderr), (0, ''))
         self.assertIn('disposable', result.stdout)
-        self.assertIn('oasis gc', result.stdout)
+        self.assertIn('oasis prune-test-databases', result.stdout)
         self.unchanged()
 
 
@@ -529,7 +530,7 @@ class DisposableVerifyModuleTests(DisposableFixture):
                     database = self.run_database()
                     self.assertTrue(result.stderr.endswith(
                         f'Cannot drop the disposable databases {database} and {database}_update; '
-                        'run oasis gc --apply later.\n'), result.stderr)
+                        'run oasis prune-test-databases --apply later.\n'), result.stderr)
 
     def test_existing_names_are_refused_and_nothing_is_dropped(self):
         self.env['FAKE_EXISTS'] = '1'
@@ -668,7 +669,8 @@ class GcFixture(DisposableFixture):
         return self.xdg / f'oasis-{os.getuid()}' / digest / 'runs' / f'{database}.json'
 
     def gc(self, *args, root=None):
-        return subprocess.run([sys.executable, '-B', str(CLI), '--project', str(root or self.root), 'gc', *args],
+        return subprocess.run([sys.executable, '-B', str(CLI), '--project', str(root or self.root),
+                               'prune-test-databases', *args],
                               cwd=root or self.root, env=self.env, capture_output=True, text=True)
 
     def remaining(self):
@@ -715,7 +717,7 @@ class GcTests(GcFixture):
             ('terminate', self.ORPHAN), ('drop', self.ORPHAN),
             ('terminate', self.ORPHAN + '_update'), ('drop', self.ORPHAN + '_update')])
         self.assertEqual(self.remaining(), [name for name in self.DATABASES if name != self.ORPHAN + '_update'])
-        # The failed orphan keeps its filestore and its stale lock for the next gc.
+        # The failed orphan keeps its filestore and its stale lock for the next prune-test-databases run.
         self.assertIn(self.ORPHAN, self.filestores())
         self.assertNotIn(self.ORPHAN + '_update', self.filestores())
         self.assertEqual(self.lock_path(self.ORPHAN).read_bytes(), self.before[self.ORPHAN])
@@ -730,7 +732,7 @@ class GcTests(GcFixture):
         result = self.gc('--apply', '--all-checkouts')
         self.assertEqual((result.returncode, result.stdout, result.stderr), (2, '', (
             'Checkout wt_1 may drop only its own databases (cc_test_wt_1_*); '
-            'run gc --apply --all-checkouts from the main checkout.\n')))
+            'run prune-test-databases --apply --all-checkouts from the main checkout.\n')))
         self.assert_nothing_changed()
         # The main checkout drops every namespace's orphans.
         self.write_profile('')
@@ -755,14 +757,31 @@ class GcTests(GcFixture):
                 result = self.gc(*args)
                 self.assertEqual((result.returncode, result.stdout, result.stderr), (0, stdout, ''))
 
+    def test_prune_test_databases_drops_the_orphans_and_gc_is_refused_v0_25_0(self):
+        # v0.25.0 S9: gc is prune-test-databases, with no transition: the old name exits 2 like any unknown command
+        # and drops nothing; the new one drops what gc --apply dropped.
+        for args in ((), ('--apply',), ('--apply', '--all-checkouts')):
+            with self.subTest(args=args):
+                result = subprocess.run([sys.executable, '-B', str(CLI), '--project', str(self.root), 'gc', *args],
+                                        cwd=self.root, env=self.env, capture_output=True, text=True)
+                self.assertEqual((result.returncode, result.stdout, result.stderr),
+                                 (2, '', 'ERROR: Unsupported oasis command: gc\n'))
+                self.assert_nothing_changed()
+        result = self.gc('--apply')
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, (
+            f'dropped {self.ORPHAN}\ndropped {self.ORPHAN}_update\ndropped=2\nfailed=0\n'), ''))
+        kept = [name for name in self.DATABASES if not name.startswith(self.ORPHAN)]
+        self.assertEqual(self.remaining(), kept)
+        self.assertEqual(self.filestores(), sorted(kept))
+
     def test_usage_and_help(self):
         result = self.gc('--force')
         self.assertEqual((result.returncode, result.stdout, result.stderr),
-                         (2, '', f'Usage: {CLI} gc [--apply] [--all-checkouts] | gc [--apply] --trash [--older-than <days>] [--confirm <project root>]\n'))
+                         (2, '', f'Usage: {CLI} prune-test-databases [--apply] [--all-checkouts]\n'))
         self.unchanged()
         result = self.gc('--help')
         self.assertEqual((result.returncode, result.stderr), (0, ''))
-        self.assertTrue(result.stdout.startswith(f'Usage: {CLI} gc [--apply] [--all-checkouts] | gc [--apply] --trash [--older-than <days>] [--confirm <project root>]\n'))
+        self.assertTrue(result.stdout.startswith(f'Usage: {CLI} prune-test-databases [--apply] [--all-checkouts]\n'))
         self.assertIn('--apply', result.stdout)
         self.unchanged()
 
@@ -838,7 +857,7 @@ data_dir = 'data'
 
     def test_an_untrusted_checkout_file_stops_gc_instead_of_guessing_the_slug(self):
         # Falling back to the folder slug `wt` would list `shop` databases as the main
-        # checkout's orphans; gc must stop and drop nothing.
+        # checkout's orphans; prune-test-databases must stop and drop nothing.
         checkout_file = self.linked / 'oasis-checkout.toml'
         checkout_file.chmod(0o664)
         for args in ((), ('--apply',)):
@@ -908,7 +927,7 @@ class ReservedRunNameTests(DisposableFixture):
 
     def test_cleanup_and_inspection_still_accept_reserved_names(self):
         database = 'cc_test_coffee_r123456'
-        result = self.cli('module-status', 'coffee', database)
+        result = self.cli('module-state', 'coffee', database)
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, (
             f'database={database}\nmodule=coffee\ndatabase_state=missing\nmodule_state=unknown\n'), ''))
         result = self.cli('drop-database', database, '--confirm', database)

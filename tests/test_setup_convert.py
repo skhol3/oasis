@@ -392,11 +392,13 @@ class ConvertTests(unittest.TestCase):
             f'yet\nnext steps:\n  1. oasis --project {old} setup --plan\n'), result.stdout)
         self.assertEqual(self.values(main), {**before, 'WORKSPACE_VERSION': '3', 'SERIES_EXCEPTIONS': '',
                                              'DATA_DIR': str(self.scratch / 'share/Odoo')})
-        # The next plan is the new section's, every path asked.
+        # The next plan is the new section's, every path asked: without a terminal the paths take their recommended
+        # answers (v0.25.0 S15) and only the source is open.
         section = self.setup_cmd(old, '--no-enterprise')
         self.assertEqual((section.returncode, section.stderr), (0, ''), section.stdout)
         self.assertIn(f'\nworkspace: {self.workspace} (existing, workspace_version 3)\n', section.stdout)
-        self.assertIn('\nopen question config: The odoo.conf of Odoo 15.0: ', section.stdout)
+        self.assertIn('\nopen question community: Odoo Community source for 15.0 (absolute path). ', section.stdout)
+        self.assertNotIn('open question config', section.stdout)
         self.write(self.workspace, VERSION1)
         result = self.setup_cmd(bare, *ANSWER)
         self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
@@ -467,13 +469,13 @@ class ConvertTests(unittest.TestCase):
                       result.stderr)
         self.assertEqual(self.workspace.read_bytes(), original)
         # Without a workspace file the answer plans a new version 3 file (v0.22.0 T3, tests/test_setup_version3.py),
-        # its paths open questions: nothing is written.
+        # its sources open questions (its paths take their recommended answers, v0.25.0 S15): nothing is written.
         self.workspace.unlink()
         result = self.setup_cmd(bare, *ANSWER, '--series', '19.0')
         self.assertEqual((result.returncode, result.stderr), (0, ''))
         self.assertIn('\nopen question community: Odoo Community source for 19.0 (absolute path). Answer with '
                       '--community <dir> (no recommended answer).\nopen question enterprise: ', result.stdout)
-        self.assertIn('\nopen question config: The odoo.conf of Odoo 19.0: ', result.stdout)
+        self.assertNotIn('open question config', result.stdout)
         self.assertFalse(self.workspace.exists())
 
     def test_the_workspace_folder_is_not_a_checkout_and_setup_names_the_checkouts_below_it(self):

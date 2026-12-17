@@ -11,7 +11,7 @@ import {
 } from "../lib/commands.ts";
 import { withHeartbeat } from "../lib/heartbeat.ts";
 import { DECISION_ENTRY, type GateEffects, settingReader, toolCallRouter } from "../lib/destructive.ts";
-import { findModules, formatModules, loadModules, DEFAULT_LIMIT } from "../lib/modules.ts";
+import { DEFAULT_LIMIT } from "../lib/modules.ts";
 import {
   findWorkspaceFile, notProject, type PlanFlow, projectContext, projectRootResolver, worktreeFlow,
 } from "../lib/project.ts";
@@ -23,9 +23,8 @@ import { actionPanel, type ExecPurpose } from "../lib/panel.ts";
 import { readTail } from "../lib/log-tail.ts";
 import { LogPanel, MENU_ENTRY, MenuPanel, renderMenuEntry, RunFormPanel } from "../ui/menu-panel.ts";
 import {
-  exportTranslationsArgs, formatBackgroundRun, formatPlain, formatTestRun, formatUpdateRun, moduleInfoArgs, testModuleArgs,
-  updateModuleArgs,
-  viewInfoArgs,
+  exportTranslationsArgs, findModuleArgs, findModuleResult, formatBackgroundRun, formatPlain, formatTestRun, formatUpdateRun,
+  moduleInfoArgs, testModuleArgs, updateModuleArgs, viewInfoArgs,
 } from "../lib/tools.ts";
 
 const OASIS = fileURLToPath(new URL("../../oasis", import.meta.url));
@@ -377,8 +376,9 @@ export default function oasisLayer(pi: ExtensionAPI) {
   // ones (codemode) included; lib/destructive.ts decides (toolCallRouter) with the tiers of the core
   // policy table (lib/policy.ts). Deny tier (C): direct odoo-bin/dropdb/psql bypass the core's database
   // guards (Odoo projects), and the user's interactive menu is denied in every session. Ask tier (B):
-  // drop-database, stop --database, gc --apply --trash, worktree-init and create-database (the
-  // one command that creates a database) run after the user types the database name or `yes` in a dialog, unless
+  // every Tier B row of the policy table (drop-database, adopt-database, copy-database,
+  // recreate-postgres-volume, stop --postgres, trash empty --confirm, worktree-init) runs after the user types the
+  // name the row confirms or `yes` in a dialog, unless
   // [tooling].agent_destructive (read through config.py, never from a tool argument) says deny or
   // allow: the stricter of the session project's and the target project's (`--project`, or a tool
   // script's OASIS_PROJECT_ROOT). The files that hold that setting (an oasis-workspace.toml in the
@@ -531,12 +531,12 @@ export default function oasisLayer(pi: ExtensionAPI) {
       query: Type.String({ description: "Words of the functional or technical module name" }),
       limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 30, default: DEFAULT_LIMIT })),
     }),
-    async execute(_id, params, _signal, _onUpdate, ctx) {
+    async execute(_id, params, signal, _onUpdate, ctx) {
+      // v0.25.0 S11: `oasis find-module` answers, with the text this tool printed when it read the manifests itself.
       const root = await requireRoot(ctx.cwd);
-      const { config, error } = await projectConfig(root);
-      if (!config) throw new Error(`Cannot read the project configuration: ${error}`);
-      const { matches, total } = findModules(loadModules(addonRoots(config)), params.query, params.limit ?? DEFAULT_LIMIT);
-      return text(formatModules(matches, total), { total });
+      const result = await run(root, findModuleArgs(params, DEFAULT_LIMIT), signal, TOOL_TIMEOUT_MS);
+      const { text: found, total } = findModuleResult(result);
+      return text(found, { total });
     },
   });
 
@@ -631,7 +631,7 @@ export default function oasisLayer(pi: ExtensionAPI) {
   });
 
   pi.registerTool({
-    name: "oasis_module_status",
+    name: "oasis_module_state",
     defaultActive: false,
     label: "Odoo module status",
     description: "Database and module state (missing, uninitialized, installed, version) for a managed database.",
@@ -640,12 +640,12 @@ export default function oasisLayer(pi: ExtensionAPI) {
       database: Type.String({ description: "Managed database (dev or test prefix)" }),
     }),
     async execute(_id, params, signal, _onUpdate, ctx) {
-      return plain(ctx.cwd, ["module-status", params.module, params.database], signal);
+      return plain(ctx.cwd, ["module-state", params.module, params.database], signal);
     },
   });
 
   pi.registerTool({
-    name: "oasis_check_environment",
+    name: "oasis_doctor_environment",
     defaultActive: false,
     label: "Odoo check environment",
     description: "Check the project's Odoo environment. Quick mode by default; full mode needs the user's consent.",

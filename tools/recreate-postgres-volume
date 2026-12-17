@@ -11,7 +11,7 @@
 # initialized with other credentials. Tier B in the agent policy (tools/policy.py): it runs only with
 # --confirm <compose project>; without it, after the plan, it refuses naming the exact command and
 # changes nothing. A failure after the volume was deleted says so and names the command that starts the
-# service again, setup-postgres (exit 1): it runs the same compose project, since a COMPOSE_PROJECT_NAME that
+# service again, start-postgres (exit 1): it runs the same compose project, since a COMPOSE_PROJECT_NAME that
 # selects another one was refused first, and names no env file.
 set -Eeuo pipefail
 source "$(dirname "$0")/oasis_env.sh"
@@ -59,26 +59,7 @@ for path in "$COMPOSE_FILE" "$ENV_FILE"; do
     exit 1
   fi
 done
-account_helper="$(dirname "$0")/db_account.py"
-project=$(python3 -I -B "$account_helper" compose-project "$COMPOSE_FILE")
-if [[ -z "$project" ]]; then
-  printf 'ERROR: %s has no top-level name: add one (%s doctor checks it), then run recreate-postgres-volume again.\n' \
-    "$COMPOSE_FILE" "$(program_name)" >&2
-  exit 2
-fi
-# docker compose ranks COMPOSE_PROJECT_NAME (the environment's, else the env file's) above the top-level
-# name: the other oasis commands then run another project, which this command must not leave behind.
-selected=${COMPOSE_PROJECT_NAME:-}
-where='in the environment'
-if [[ -z "$selected" ]]; then
-  selected=$(python3 -I -B "$account_helper" compose-project-name "$ENV_FILE")
-  where="in $ENV_FILE"
-fi
-if [[ -n "$selected" && "$selected" != "$project" ]]; then
-  printf 'ERROR: COMPOSE_PROJECT_NAME %s makes docker compose use the compose project %s, not %s (the top-level name: of %s); nothing changed: unset it or set it to %s, then run recreate-postgres-volume again.\n' \
-    "$where" "$selected" "$project" "$COMPOSE_FILE" "$project" >&2
-  exit 2
-fi
+project=$(confirmed_compose_project recreate-postgres-volume)
 printf 'compose_project=%s\ncompose_file=%s\nservice=%s\naccount=%s\n' "$project" "$COMPOSE_FILE" "$DB_SERVICE" "$ENV_FILE"
 printf 'deletes=the containers, networks and volumes of compose project %s (docker compose down -v: every named volume of its compose file and every anonymous volume of its containers), so every database of its PostgreSQL, the trash included\n' "$project"
 if [[ "$confirm" != "$project" ]]; then
@@ -96,7 +77,7 @@ fi
 compose() {
   docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" -p "$project" "$@"
 }
-start=$(confirm_command setup-postgres)
+start=$(confirm_command start-postgres)
 status=0
 compose down -v || status=$?
 if (( status != 0 )); then

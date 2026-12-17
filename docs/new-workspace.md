@@ -61,9 +61,11 @@ an agent runs `setup --apply` alone (it creates only what is missing). Inside th
    `--enterprise <dir>` or `--no-enterprise`), every path of the section (`config`, `env_file`,
    `compose`, `addons_paths`, `logs`, `data_dir`: `--answer <key>=<path>`), and which Python environment
    the series uses: a path, an existing environment or where you will create one (`--environment <path>`).
-   Each question recommends its place in the layout (`.oasis/config/19.0/odoo.conf` in the clone); on a
-   terminal Enter takes it, and without one it stays an [open question](setup.md#questions-and-answers)
-   until answered, so an agent relays it to you. Each piece is one `create <path>` or `kept <path>` line.
+   Each path and the environment recommend their place in the layout (`.oasis/config/19.0/odoo.conf` in the
+   clone); on a terminal Enter takes it, and without one the recommended answer is written (since v0.25.0; the
+   plan shows it and `--answer <key>=<path>` or `--environment <path>` changes it). The sources have no answer
+   setup takes alone: without a terminal they stay [open questions](setup.md#questions-and-answers), so an agent
+   relays them to you. Each piece is one `create <path>` or `kept <path>` line.
    Abridged, with the recommended answers:
 
    ```text
@@ -86,8 +88,8 @@ an agent runs `setup --apply` alone (it creates only what is missing). Inside th
    ~/.agents/skills/oasis/oasis setup --apply
    ```
 
-   On a terminal it asks the same questions again; without one, pass the answers the plan
-   listed (for example `--environment .oasis/venv/19.0 --answer config=.oasis/config/19.0/odoo.conf`), or
+   On a terminal it asks the same questions again; without one, pass the answers to the open questions
+   the plan listed (for example `--community /home/you/odoo/19.0/source/odoo --no-enterprise`), or
    `--apply` refuses with each open question and changes nothing.
 
    It creates only the `create` pieces (an existing file is never replaced), checks that the
@@ -98,13 +100,13 @@ an agent runs `setup --apply` alone (it creates only what is missing). Inside th
    generates it (see [The database account](setup.md#the-database-account)). No step needs a password read,
    copied or typed, and none is printed. Never commit that file.
 
-4. Start the database service. `setup-postgres` runs `docker compose up -d --wait` of the
+4. Start the database service. `start-postgres` runs `docker compose up -d --wait` of the
    service with the compose file and the environment file of the configuration, as every database
    command does, prints one line and names no environment file (an agent harness may refuse a
    command that names one).
 
    ```bash
-   ~/.agents/skills/oasis/oasis setup-postgres
+   ~/.agents/skills/oasis/oasis start-postgres
    ```
 
 5. Run `doctor` until it prints `doctor_failures=0`. Each `FAIL` line is followed by a `fix:`
@@ -127,14 +129,14 @@ an agent runs `setup --apply` alone (it creates only what is missing). Inside th
    `ODOO_ADMIN_PASSWORD` of `.oasis/config/19.0/.env` when you set one there; it is never asked. No
    password file is written and no password is printed: the output says what each account uses.
 
-   Creating it is your decision (Tier B since v0.20.0): `create-database --plan`, the one command
-   that creates a database, asks the name after `acme_dev_` (or `acme_test_`), dev, test or both, the
-   module, whether with demo data, the language and the country, then prints the command with
-   `--confirm <database>` ([The plan of a new database](dev-database.md#the-plan-of-a-new-database)).
+   `create-database --plan`, the one command that creates a database, asks only the name after
+   `acme_dev_` (or `acme_test_`) and dev, test or both (and the module when the checkout has several),
+   applies the recommended module, demo data (no), language (`en_US`) and country (none) unless answered,
+   then prints the command of each database ([The plan of a new database](dev-database.md#the-plan-of-a-new-database)).
 
    ```bash
    ~/.agents/skills/oasis/oasis create-database --plan
-   ~/.agents/skills/oasis/oasis create-database acme_sale acme_dev_manual --confirm acme_dev_manual
+   ~/.agents/skills/oasis/oasis create-database acme_sale acme_dev_manual
    ~/.agents/skills/oasis/oasis doctor --environment --full
    ```
 

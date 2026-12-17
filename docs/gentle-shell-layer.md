@@ -23,8 +23,8 @@ Installing a local checkout (`gentle-shell install /absolute/path/to/oasis`) loa
 
 The package does not bring the skills: they come from `./install.sh` into `~/.agents/skills`, which Gentle Shell already scans (see [Install or update](install.md)). The layer adds:
 
-- [Test runs](#test-runs): `oasis_test_module`, `oasis_test_summary`, `oasis_module_status`,
-  `oasis_check_environment` and `oasis_lint_module`.
+- [Test runs](#test-runs): `oasis_test_module`, `oasis_test_summary`, `oasis_module_state`,
+  `oasis_doctor_environment` and `oasis_lint_module`.
 - [Module updates](#module-updates): `oasis_update_module`.
 - [Translations export](#translations-export): `oasis_export_translations`.
 - [Source inspection tools](#source-inspection-tools): `oasis_find_module`, `oasis_model_info`,
@@ -35,7 +35,7 @@ The package does not bring the skills: they come from `./install.sh` into `~/.ag
 
 ### Test runs
 
-Tools `oasis_test_module`, `oasis_module_status`, `oasis_check_environment` (it runs `doctor --environment --quick`, or `--full`) and `oasis_lint_module` with validated parameters. Test runs return the result line and failures with the end of each traceback; full logs stay under `<logs>/<main|slug>/`, the series section's `logs`. Other output is capped at 60 lines (head and tail kept).
+Tools `oasis_test_module`, `oasis_module_state`, `oasis_doctor_environment` (it runs `doctor --environment --quick`, or `--full`) and `oasis_lint_module` with validated parameters. Test runs return the result line and failures with the end of each traceback; full logs stay under `<logs>/<main|slug>/`, the series section's `logs`. Other output is capped at 60 lines (head and tail kept).
 
 Test summaries also carry up to five `stats:` lines (tests, time, queries per module) and one `warnings:` line grouping repeated warnings by logger and message. They always end with a control line, `log: <lines> lines, <errors> errors, <warnings> warnings`, counted over the full stdout and stderr logs and never capped: lines match `cat stdout.log stderr.log | wc -l`, errors are ERROR/CRITICAL lines except the result line's logger (`odoo.tests.result`, or `odoo.tests.runner` on Odoo 15), and warnings are WARNING lines except `odoo.tests.*`, so the summary can be checked against the logs.
 
@@ -55,7 +55,7 @@ Tool `oasis_export_translations` (module, database, optional languages): `oasis 
 
 ### Source inspection tools
 
-- Tool `oasis_find_module`: maps a functional name to technical module names by matching the query words against the technical name and the manifest `name`, `summary` and `category` in the workspace's addon roots, so the agent needs no `ls` or `grep`.
+- Tool `oasis_find_module` (query, optional limit): maps a functional name to technical module names by matching the query words against the technical name and the manifest `name`, `summary` and `category` in the workspace's addon roots, so the agent needs no `ls` or `grep`. Since v0.25.0 it runs `oasis find-module --limit <limit> -- <query>` (see [Find a module by name without starting Odoo](static-inspection.md#find-a-module-by-name-without-starting-odoo)) and returns its output, the same text it built before.
 - Tool `oasis_model_info`: wraps `oasis model-info` (model, optional field, module, methods, allFields) so the agent learns a model's fields, methods and inheritance without opening large Odoo source files; output is capped at 200 lines.
 - Tools `oasis_view_info` (model, optional type, module) and `oasis_xmlid_info` (id): wrap `oasis view-info` and `oasis xmlid-info` (see [Views and XML ids without starting Odoo](static-inspection.md#views-and-xml-ids-without-starting-odoo)), so the agent finds a model's views, what extends them and where an XML id is defined or referenced without opening or searching XML files; output is capped at 200 lines.
 - Tool `oasis_module_info` (module, optional section): wraps `oasis module-info` (see [Module overview without starting Odoo](static-inspection.md#module-overview-without-starting-odoo)), so the agent sees a module's models, views, menus, actions, security, data files and tests without opening its files; output is capped at 200 lines.
@@ -70,7 +70,7 @@ With the series of the project known, the context also names its recipe director
 
 ### Bash guard
 
-A bash guard blocks the agent from running some commands directly and asks the user, in a dialog, before the agent's Tier B commands (`drop-database`, `copy-database`, `stop --database`, `gc --apply --trash`, `worktree-init`; see [Agent contract](agent-contract.md)) run, and before the agent changes the workspace file that holds `[tooling].agent_destructive` (which can make them deny or allow); see [Bash guard](bash-guard.md). It is a Pi `tool_call` handler: it checks the command of every shell tool (`bash`, and Gentle Shell's `bash_background` and `monitor`) the same way, calls nested in `codemode` scripts included, and the `edit` and `write` calls on the setting files (see [Guarded tools](bash-guard.md#guarded-tools)). `OASIS_SCRATCH_ALLOW=1`, read when Gentle Shell starts and on `/reload`, lets Tier B commands on projects under the temporary directory run without the dialog (see [Scratch projects](bash-guard.md#scratch-projects)).
+A bash guard blocks the agent from running some commands directly and asks the user, in a dialog, before the agent's Tier B commands (`drop-database`, `adopt-database`, `copy-database`, `recreate-postgres-volume`, `stop --postgres`, `trash empty --confirm`, `worktree-init`; see [Agent contract](agent-contract.md)) run, with or without their `--confirm`, and before the agent changes the workspace file that holds `[tooling].agent_destructive` (which can make them deny or allow); see [Bash guard](bash-guard.md). It is a Pi `tool_call` handler: it checks the command of every shell tool (`bash`, and Gentle Shell's `bash_background` and `monitor`) the same way, calls nested in `codemode` scripts included, and the `edit` and `write` calls on the setting files (see [Guarded tools](bash-guard.md#guarded-tools)). `OASIS_SCRATCH_ALLOW=1`, read when Gentle Shell starts and on `/reload`, lets Tier B commands on projects under the temporary directory run without the dialog (see [Scratch projects](bash-guard.md#scratch-projects)). The guard is what makes a person confirm a Tier B command; `[tooling].agent_destructive` is its one switch (`allow`: no person confirms, in headless and subagent sessions too), and outside it, or in a mode that skips permission prompts, an agent that passes `--confirm` runs the command (see [What enforces a tier](agent-contract.md#what-enforces-a-tier)).
 
 ### The /oasis command
 

@@ -7,13 +7,13 @@ const OURS = ["ours_a", "ours_b"];
 
 test("OASIS_TOOLS lists the layer tools once each", () => {
   assert.deepEqual([...OASIS_TOOLS].sort(), [
-    "oasis_check_environment",
+    "oasis_doctor_environment",
     "oasis_export_translations",
     "oasis_find_module",
     "oasis_lint_module",
     "oasis_model_info",
     "oasis_module_info",
-    "oasis_module_status",
+    "oasis_module_state",
     "oasis_test_module",
     "oasis_test_summary",
     "oasis_update_module",
@@ -60,4 +60,21 @@ test("the input array is not mutated", () => {
   nextActiveTools(active, true, OURS);
   nextActiveTools(active, false, OURS);
   assert.deepEqual(active, ["read", "ours_a"]);
+});
+
+// v0.25.0 S14: the tools follow the commands, with no alias: oasis_module_status is oasis_module_state and
+// oasis_check_environment is oasis_doctor_environment; the old names are no longer registered.
+test("the extension registers oasis_module_state and oasis_doctor_environment, not their old names (S14)", async () => {
+  const { readFileSync } = await import("node:fs");
+  const source = readFileSync(new URL("../extensions/oasis.ts", import.meta.url), "utf8");
+  const registered = [...source.matchAll(/pi\.registerTool\(\{\s*name: "([^"]+)"/g)].map((match) => match[1]);
+  for (const name of ["oasis_module_state", "oasis_doctor_environment"]) {
+    assert.ok(registered.includes(name), name);
+    assert.ok(OASIS_TOOLS.includes(name), name);
+  }
+  for (const name of ["oasis_module_status", "oasis_check_environment"]) {
+    assert.ok(!registered.includes(name), name);
+    assert.ok(!OASIS_TOOLS.includes(name), name);
+    assert.ok(!source.includes(name), name);
+  }
 });

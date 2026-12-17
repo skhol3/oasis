@@ -25,21 +25,66 @@ class PolicyTableTests(unittest.TestCase):
     def test_tiers_follow_s1(self):
         table = tiers()
         for operation in ('setup', 'setup --apply', 'start', 'stop', 'restart',
-                          'setup-postgres',
-                          'install-module', 'update-module', 'doctor', 'doctor --environment', 'gc', 'gc --apply',
+                          'start-postgres',
+                          'install-module', 'update-module', 'doctor', 'doctor --environment', 'prune-test-databases',
+                          'prune-test-databases --apply',
                           'test-module', 'verify-module', 'worktree-init --dry-run'):
             self.assertEqual(table[operation], 'A', operation)
-        for operation in ('worktree-init', 'drop-database', 'gc --apply --trash',
-                          'recreate-postgres-volume', 'create a branch'):
+        for operation in ('worktree-init', 'drop-database', 'trash empty --confirm',
+                          'recreate-postgres-volume'):
             self.assertEqual(table[operation], 'B', operation)
-        self.assertEqual(table['type a password'], 'C')
 
-    def test_creating_a_database_is_tier_b_v0_20_0(self):
-        # v0.20.0 S5, S12: create-database, the one command that creates a database, is Tier B; its plan and dry
-        # run change nothing. install-module installs into an existing database only: one Tier A row, no --confirm
-        # and no --dry-run. The disposable and the kept test databases of test-module/verify-module stay A.
+    def test_the_tiers_are_a_classification_a_harness_applies_v0_25_0(self):
+        # v0.25.0 S10: a tier classifies an operation and a harness applies it (HARNESS); the CLI's --confirm marks a
+        # deliberate step and is no guarantee. The rows nothing enforced (create a branch, type a password) are gone;
+        # the setting files stay (the Gentle Shell guard asks for them). stop --postgres takes --confirm <compose
+        # project> like recreate-postgres-volume, so every Tier B oasis row has a CONFIRM entry.
+        rows = {row['operation']: row for row in policy.operations()}
+        for name in ('create a branch', 'type a password'):
+            self.assertNotIn(name, rows)
+            self.assertNotIn(name, policy.as_json())
+            self.assertNotIn(name, policy.as_markdown())
+        self.assertEqual([operation for operation, row in rows.items() if row['kind'] == 'action'],
+                         ['edit a setting file'])
+        self.assertEqual(rows['edit a setting file']['tier'], 'B')
+        self.assertEqual({key: rows['stop --postgres'][key] for key in ('tier', 'confirm', 'example')},
+                         {'tier': 'B', 'confirm': 'compose project',
+                          'example': 'oasis --project /p stop --postgres --confirm odoo'})
+        self.assertEqual(policy.CONFIRM['stop --postgres'], 'compose project')
+        self.assertEqual(policy.TIERS, {
+            'A': 'Reversible or rebuildable: a harness lets the agent run it.',
+            'B': 'Data loss or hard to undo: a harness asks a person before the agent runs it.',
+            'C': 'Only a person does it: a harness denies it to the agent.',
+        })
+        self.assertEqual(policy.HARNESS, {'A': 'allow', 'B': 'ask', 'C': 'deny'})
+        for phrase in ('a harness applies them', 'no guarantee', '[tooling].agent_destructive'):
+            self.assertIn(phrase, policy.__doc__)
+        data = json.loads(policy.as_json())
+        self.assertEqual((data['version'], sorted(data)), (1, ['commands', 'harness', 'operations', 'tiers', 'version']))
+        # Every Tier B oasis example carries its --confirm, the form that changes something (pi/tests/policy.test.ts
+        # runs each example through the guard).
+        for row in rows.values():
+            if row['tier'] == 'B' and row['kind'] == 'oasis':
+                self.assertIn('--confirm', row['example'], row['operation'])
+
+    def test_creating_a_database_is_tier_a_v0_25_0(self):
+        # v0.25.0 S17 (reverses the Tier B of v0.20.0 S5): create-database, the one command that creates a database,
+        # is Tier A with no --confirm entry: a new database of the checkout's namespace overwrites nothing and
+        # drop-database moves it to the trash. Its plan and dry run keep their rows. drop-database, copy-database and
+        # adopt-database stay Tier B (L9). install-module installs into an existing database only: one Tier A row, no
+        # --confirm and no --dry-run. The disposable and the kept test databases of test-module/verify-module stay A.
         table, rows = tiers(), {row['operation']: row for row in policy.operations()}
-        self.assertEqual((table['create-database'], rows['create-database']['confirm']), ('B', 'database name'))
+        self.assertEqual({key: rows['create-database'][key] for key in ('tier', 'kind', 'confirm', 'example')},
+                         {'tier': 'A', 'kind': 'oasis', 'confirm': None,
+                          'example': 'oasis --project /p create-database coffee cc_dev_x'})
+        self.assertNotIn('create-database', policy.CONFIRM)
+        self.assertIn('drop-database moves it to the trash', rows['create-database']['reason'])
+        self.assertEqual([operation for operation in table if operation.split()[0] == 'create-database'],
+                         ['create-database --plan', 'create-database --dry-run', 'create-database'])
+        for operation in ('drop-database', 'copy-database', 'adopt-database'):
+            self.assertEqual(table[operation], 'B', operation)
+        self.assertIn('Decision (v0.25.0): `create-database` is Tier A',
+                      (ROOT / 'docs/agent-contract.md').read_text(encoding='utf-8'))
         for operation in ('create-database --plan', 'create-database --dry-run', 'install-module',
                           'test-module', 'verify-module'):
             self.assertEqual((table[operation], rows[operation]['confirm']), ('A', None), operation)
@@ -54,6 +99,28 @@ class PolicyTableTests(unittest.TestCase):
         self.assertIn('the one oasis command that creates a database', rows['create-database']['reason'])
         # v0.20.0 S12: init-dev-database is gone, no alias.
         self.assertEqual([operation for operation in table if operation.split()[0] == 'init-dev-database'], [])
+
+    def test_the_trash_is_emptied_under_trash_v0_25_0(self):
+        # v0.25.0 S8: `trash empty` lists the expired entries (Tier A) and `trash empty --confirm` drops them (Tier B,
+        # confirmed with the project root); prune-test-databases (gc before v0.25.0 S9) keeps only its disposable test
+        # database rows, no alias.
+        rows = {row['operation']: row for row in policy.operations()}
+        self.assertEqual([operation for operation in rows if operation.split()[0] == 'trash'],
+                         ['trash', 'trash empty', 'trash empty --confirm'])
+        self.assertEqual([operation for operation in rows if operation.split()[0] == 'prune-test-databases'],
+                         ['prune-test-databases', 'prune-test-databases --apply'])
+        self.assertEqual([operation for operation in rows if operation.split()[0] == 'gc'], [])
+        self.assertEqual({key: rows['trash empty'][key] for key in ('tier', 'kind', 'reason', 'example', 'confirm')},
+                         {'tier': 'A', 'kind': 'oasis', 'reason': 'lists the expired trash entries; changes nothing',
+                          'example': 'oasis --project /p trash empty', 'confirm': None})
+        self.assertEqual({key: rows['trash empty --confirm'][key]
+                          for key in ('tier', 'kind', 'reason', 'example', 'confirm')},
+                         {'tier': 'B', 'kind': 'oasis', 'reason': 'drops the expired trash entries for good',
+                          'example': 'oasis --project /p trash empty --confirm /p', 'confirm': 'project root'})
+        self.assertNotIn('--trash', policy.as_json())
+        self.assertEqual(policy.SUMMARIES['prune-test-databases'], 'list or drop leftover disposable test databases')
+        self.assertEqual(policy.SUMMARIES['trash'],
+                         'list the dropped databases; restore brings one back, empty drops the expired')
 
     def test_adopting_a_database_is_tier_b_v0_23_0(self):
         # v0.23.0 S4: adopt-database renames a database the user owns (made before oasis) into this checkout's
@@ -103,7 +170,7 @@ class PolicyTableTests(unittest.TestCase):
         self.assertEqual(rows['doctor --environment']['example'], 'oasis --project /p doctor --environment --quick')
         self.assertEqual((rows['recreate-postgres-volume']['tier'], rows['recreate-postgres-volume']['confirm']),
                          ('B', 'compose project'))
-        self.assertEqual((rows['setup-postgres']['tier'], rows['setup-postgres']['confirm']), ('A', None))
+        self.assertEqual((rows['start-postgres']['tier'], rows['start-postgres']['confirm']), ('A', None))
 
     def test_the_environment_commands_have_no_row_v0_22_0(self):
         # v0.22.0 S5: oasis never manages the Python environment: bootstrap and audit-dependencies are gone, setup
@@ -126,10 +193,9 @@ class PolicyTableTests(unittest.TestCase):
             self.assertTrue(row['reason'] and not row['reason'].endswith('.'), row)
             self.assertEqual(row['example'] is None, row['kind'] == 'action', row)
         self.assertEqual(policy.HARNESS, {'A': 'allow', 'B': 'ask', 'C': 'deny'})
-        # Every Tier B oasis command takes --confirm <exact name>, except stop --database (a decision).
+        # Every Tier B oasis command takes --confirm <exact name> (v0.25.0 S10: stop --postgres too).
         self.assertEqual({row['operation'] for row in rows if row['confirm']},
-                         {row['operation'] for row in rows if row['tier'] == 'B' and row['kind'] == 'oasis'}
-                         - {'stop --database'})
+                         {row['operation'] for row in rows if row['tier'] == 'B' and row['kind'] == 'oasis'})
 
     def test_every_entry_point_command_has_a_row(self):
         # The guard and the docs read the table: a command the entry point runs without a row would
@@ -142,13 +208,50 @@ class PolicyTableTests(unittest.TestCase):
         self.assertEqual(sorted(rows - set(commands)), [], 'policy rows for no oasis command')
         self.assertEqual(tiers()['policy'], 'A')
 
+    def test_every_entry_point_command_has_one_summary_v0_25_0(self):
+        # v0.25.0 S7: `oasis --help` and `oasis policy --json` give one summary per command of the entry point, and
+        # none for a name it does not run; each is one line of at most 80 characters.
+        tree = ast.parse((ROOT / 'oasis').read_text(encoding='utf-8'))
+        [commands] = [ast.literal_eval(node.value) for node in tree.body if isinstance(node, ast.Assign)
+                      and [target.id for target in node.targets if isinstance(target, ast.Name)] == ['COMMANDS']]
+        self.assertEqual(sorted(set(commands) - set(policy.SUMMARIES)), [], 'oasis COMMANDS without a summary')
+        self.assertEqual(sorted(set(policy.SUMMARIES) - set(commands)), [], 'summaries for no oasis command')
+        for name, summary in policy.SUMMARIES.items():
+            self.assertTrue(summary and summary == summary.strip(), name)
+            self.assertNotIn('\n', summary, name)
+            self.assertLessEqual(len(summary), 80, name)
+
+    def test_the_test_commands_name_the_reset_of_an_explicit_or_configured_database_v0_25_0(self):
+        # v0.25.0 S6: the disposable database is only the default; an explicit or configured one is reset and kept.
+        rows = {row['operation']: row for row in policy.operations()}
+        self.assertEqual(rows['test-module']['reason'],
+                         'runs tests on a disposable database dropped afterwards, or on an explicit or configured '
+                         'test database it resets and keeps')
+        self.assertEqual(rows['verify-module']['reason'],
+                         'tests a module, then installs and updates it on a second database: disposable databases '
+                         'dropped afterwards, or explicit or configured test databases it resets and keeps')
+        for operation in ('test-module', 'verify-module'):
+            self.assertEqual((rows[operation]['tier'], rows[operation]['confirm']), ('A', None), operation)
+
+    def test_oasis_policy_json_holds_the_command_summaries_v0_25_0(self):
+        # v0.25.0 S7: an added top-level `commands` object; version stays 1.
+        env = {**os.environ, 'PYTHONDONTWRITEBYTECODE': '1', 'GIT_CEILING_DIRECTORIES': tempfile.gettempdir()}
+        with tempfile.TemporaryDirectory() as scratch:
+            result = subprocess.run([sys.executable, '-B', str(ROOT / 'oasis'), '--project', scratch, 'policy',
+                                     '--json'], capture_output=True, text=True, env=env, timeout=30)
+        self.assertEqual((result.returncode, result.stderr), (0, ''))
+        data = json.loads(result.stdout)
+        self.assertEqual(data['version'], 1)
+        self.assertEqual(data['commands'], policy.SUMMARIES)
+
     def test_json_export_is_the_table(self):
         result = subprocess.run([sys.executable, '-B', str(ROOT / 'tools/policy.py'), '--json'],
                                 capture_output=True, text=True, timeout=30)
         self.assertEqual((result.returncode, result.stderr), (0, ''))
         data = json.loads(result.stdout)
+        # v0.25.0 S7: `commands`, the summary of each entry point command, is an added field.
         self.assertEqual(data, {'version': 1, 'tiers': policy.TIERS, 'harness': policy.HARNESS,
-                                'operations': policy.operations()})
+                                'operations': policy.operations(), 'commands': policy.SUMMARIES})
 
     def test_oasis_policy_json_through_both_entry_points(self):
         env = {**os.environ, 'PYTHONDONTWRITEBYTECODE': '1', 'GIT_CEILING_DIRECTORIES': tempfile.gettempdir()}
@@ -165,9 +268,11 @@ class PolicyTableTests(unittest.TestCase):
                     self.assertEqual(usage.stderr, f'Usage: {(ROOT / program).resolve()} policy --json\n')
 
     def test_stop_database_stays_tier_b_as_a_recorded_decision(self):
-        self.assertEqual(tiers()['stop --database'], 'B')
+        self.assertEqual(tiers()['stop --postgres'], 'B')
         contract = (ROOT / 'docs/agent-contract.md').read_text(encoding='utf-8')
-        self.assertIn('Decision (v0.16.0): `stop --database` stays Tier B', contract)
+        self.assertIn('Decision (v0.16.0): `stop --postgres` stays Tier B', contract)
+        # v0.25.0 S10: it takes --confirm <compose project>, like recreate-postgres-volume.
+        self.assertIn('Decision (v0.25.0): `stop --postgres` takes `--confirm <compose project>`', contract)
 
     def test_usage_error(self):
         result = subprocess.run([sys.executable, '-B', str(ROOT / 'tools/policy.py')],
@@ -192,7 +297,8 @@ class PolicyTableTests(unittest.TestCase):
         for path in ('odoo-environment/references/project-contract.md', 'odoo-testing/references/test-targets.md',
                      'odoo-module-lifecycle/SKILL.md'):
             text = (ROOT / path).read_text(encoding='utf-8')
-            for phrase in ('only the user runs `gc --apply`', 'user-run `gc --apply`'):
+            for phrase in ('only the user runs `gc --apply`', 'user-run `gc --apply`',
+                           'only the user runs `prune-test-databases --apply`', 'user-run `prune-test-databases --apply`'):
                 self.assertNotIn(phrase, text, path)
             self.assertIn('docs/agent-contract.md', text, path)
 

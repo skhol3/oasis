@@ -57,7 +57,7 @@ def selected_root() -> Path | None:
 
 
 def program_name() -> str:
-    """The program a help or message tells the user to run (`oasis gc`): `oasis`, also through a
+    """The program a help or message tells the user to run (`oasis prune-test-databases`): `oasis`, also through a
     project wrapper or an entry point under another file name."""
     return 'oasis'
 

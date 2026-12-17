@@ -69,7 +69,7 @@ class PlanJsonTests(unittest.TestCase):
         self.assertEqual({key: plan[key] for key in ('format', 'version', 'checkout', 'complete', 'open',
                                                      'ready_to_apply')},
                          {'format': 'oasis-setup-plan', 'version': 1, 'checkout': str(self.checkout),
-                          'complete': True, 'open': ['environment'], 'ready_to_apply': False})
+                          'complete': True, 'open': [], 'ready_to_apply': True})
         self.assertEqual(plan['inferred'], {
             'checkout': {'value': str(self.checkout), 'origin': 'main'},
             'series': {'value': '19.0', 'origin': 'from the module manifests'},
@@ -77,7 +77,7 @@ class PlanJsonTests(unittest.TestCase):
             'enterprise': {'value': None, 'origin': 'from --no-enterprise'},
             'workspace': {'value': str(self.checkout), 'origin': 'new'},
             'name': {'value': 'shop', 'origin': 'from the checkout name'},
-            'environment': {'value': str(environment), 'origin': 'open'},
+            'environment': {'value': str(environment), 'origin': 'recommended (no terminal)'},
             'db_port': {'value': port, 'origin': 'a free port'}})
         # The lines are the human plan, byte for byte.
         self.assertEqual(plan['lines'], self.plan(port).splitlines())
@@ -94,8 +94,8 @@ class PlanJsonTests(unittest.TestCase):
         # v0.22.0 S5: no lock compiled, no environment created.
         self.assertEqual([change for change in plan['changes'] if change['kind'] in ('compile', 'environment')], [])
         self.assertNotIn('ODOO_DB_PASSWORD=', json.dumps(plan))
-        # Without a terminal, the environment is an open question with its recommended answer (the plan shows what
-        # it would write); development takes its recommended answer. The path questions come first, answered.
+        # Without a terminal, the environment takes its recommended answer (v0.25.0 S15; the plan shows what it would
+        # write), as development does. The path questions come first, answered.
         self.assertEqual([(question['id'], question['origin']) for question in plan['questions'][:-2]],
                          [(key, 'from --answer') for key in PATH_IDS])
         self.assertEqual(plan['questions'][-2:], [
@@ -103,7 +103,8 @@ class PlanJsonTests(unittest.TestCase):
                                           'pyvenv.cfg) or where you will create it; a path relative to '
                                           f'{self.checkout}, or absolute',
              'options': [{'value': '.oasis/venv/19.0', 'label': 'the recommended layout'}],
-             'recommended': '.oasis/venv/19.0', 'flag': '--environment <path>', 'answer': None, 'origin': None},
+             'recommended': '.oasis/venv/19.0', 'flag': '--environment <path>', 'answer': '.oasis/venv/19.0',
+             'origin': 'recommended (no terminal)'},
             development_question(self.checkout / 'oasis-workspace.toml', 'add', 'recommended (no terminal)')])
         # Answered as an agent relays it: ready to apply, each answer with where it came from.
         plan = self.json_plan('--community', str(self.source), '--no-enterprise', *CREATE)

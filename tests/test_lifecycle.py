@@ -272,10 +272,10 @@ exit 0
             self.unchanged()
 
     def test_tier_b_flags_are_never_abbreviated_or_valued(self):
-        # v0.16.0 S1 review: stop --database and drop-database --confirm take only their exact spelling
+        # v0.16.0 S1 review: stop --postgres and drop-database --confirm take only their exact spelling
         # (no argparse abbreviations); the guard asks for the other spellings anyway (pi/lib/bash-guard.ts).
-        stop = 'Usage: ' + str(STAGE / 'oasis') + ' [--database | --force]\n'
-        for args in (('--d',), ('--datab',), ('--database=x',), ('--database', '--database')):
+        stop = 'Usage: ' + str(STAGE / 'oasis') + ' [--postgres --confirm <compose project> | --force]\n'
+        for args in (('--p',), ('--postg',), ('--postgres=x',), ('--postgres', '--postgres')):
             with self.subTest(args=args):
                 result = self.invoke('stop', *args)
                 self.assertEqual((result.returncode, result.stdout, result.stderr), (2, '', stop))
@@ -559,7 +559,7 @@ exit 0
         original = docker.read_text()
         self.assertIn(probe, original)
         docker.write_text(original.replace(probe, probe + ' echo "connection lost" >&2; exit 2 ;;\n  *"never matches"*)'))
-        for command, args in (('test-module', ('--reuse', 'coffee')), ('module-status', ('coffee', 'cc_test_coffee')),
+        for command, args in (('test-module', ('--reuse', 'coffee')), ('module-state', ('coffee', 'cc_test_coffee')),
                               ('update-module', ('coffee', 'cc_dev_coffee'))):
             with self.subTest(command=command):
                 self.commands.unlink(missing_ok=True)
@@ -776,7 +776,7 @@ exit 0
         self.assertEqual(result.stdout.splitlines()[1], 'Default: --without-demo. The database must be managed '
                                                         '(cc_dev_/cc_test_) and defaults to cc_dev_<module>.')
 
-    def test_start_status_stop_list_and_module_status(self):
+    def test_start_status_stop_list_and_module_state(self):
         port = free_port()
         (self.root / 'dev/odoo.conf').write_text(conf_text(f'http_port = {port}\n'))
         result = self.invoke('start')
@@ -786,11 +786,24 @@ exit 0
                 ('status', (), 'server: stopped\n'),
                 ('stop', (), 'No Odoo server running for this checkout.\n'),
                 ('list-databases', (), ''),
-                ('module-status', ('coffee', 'cc_dev_coffee'),
+                ('module-state', ('coffee', 'cc_dev_coffee'),
                  'database=cc_dev_coffee\nmodule=coffee\ndatabase_state=missing\nmodule_state=unknown\n')):
             result = self.invoke(command, *args)
             self.assertEqual((result.returncode, result.stdout, result.stderr), (0, output, ''), command)
         self.assertIn(f' --http-port={port}\n', self.commands.read_text())
+
+    def test_module_state_reports_a_module_and_module_status_is_refused_v0_25_0(self):
+        # v0.25.0 S9: module-status is module-state, with no transition. The new name reads what the old one read;
+        # the old name exits 2 like any unknown command and runs nothing.
+        self.env['FAKE_EXISTS'] = '1'
+        result = self.invoke('module-status', 'coffee', 'cc_dev_coffee')
+        self.assertEqual((result.returncode, result.stdout, result.stderr),
+                         (2, '', 'ERROR: Unsupported oasis command: module-status\n'))
+        self.unchanged()
+        result = self.invoke('module-state', 'coffee', 'cc_dev_coffee')
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, (
+            'database=cc_dev_coffee\nmodule=coffee\ndatabase_state=ready\nmodule_state=installed\n'
+            'installed_version=19.0\n'), ''))
 
 
 

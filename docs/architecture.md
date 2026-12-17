@@ -4,7 +4,8 @@ oasis has one door: `oasis <command>`. The skills tell the agent to run it, the 
 (`pi/`: the `oasis_*` tools, `/oasis` and the action panel) runs it, and a person types it. The entry point
 checks the command and the project, then runs `tools/<command>`. The bash guard exists only inside Gentle
 Shell: it checks the agent's bash commands before they run. An agent in another harness and a person at a
-terminal have no guard, so each Tier B script refuses to run without `--confirm <exact name>`.
+terminal have no guard, so each Tier B script refuses to run without `--confirm <exact name>`: a deliberate step, no
+guarantee, since an agent can pass it ([What enforces a tier](agent-contract.md#what-enforces-a-tier)).
 
 This page describes the tree as of v0.22.0. The [Known growth problems](#known-growth-problems) are
 follow-ups, not plans.
@@ -73,7 +74,7 @@ From `COMMANDS` in the entry point. Every file is under `tools/`.
 | Setup and environment | `setup` | `setup`, `setup.py` |
 | | `doctor` | `doctor`, `doctor.py`; `--environment`: `environment_checks.sh`, `dependencies.py` (run by the environment's Python), `db_account.py` |
 | | `worktree-init` | `worktree-init`, `worktree_init.py` |
-| Database | `setup-postgres` | `setup-postgres` (`compose up` of the service) |
+| Database | `start-postgres` | `start-postgres` (`compose up` of the service) |
 | | `recreate-postgres-volume` | `recreate-postgres-volume`, `db_account.py` |
 | | `create-database` | `create-database`; `--plan`: `database_plan.py`; creation: `dev_users.py`, `dev_users_runtime.py` (inside Odoo's Python) |
 | | `drop-database` | `drop-database`, `trash.py` |
@@ -87,17 +88,18 @@ From `COMMANDS` in the entry point. Every file is under `tools/`.
 | | `odoo-shell` | `odoo-shell` (odoo-bin shell) |
 | Modules and tests | `install-module` | `install-module`, `odoo_versions.py` |
 | | `update-module` | `update-module`, `compact.sh` |
-| | `module-status` | `module-status` |
+| | `module-state` | `module-state` |
 | | `export-translations`, `load-translations` (v0.24.0) | `export-translations`, `load-translations`, `translations.sh` (the series' form: `odoo_versions.py`) |
 | | `test-module` | `test-module`, `test_temp.py`, `compact.sh`, `odoo_versions.py` |
-| | `verify-module` | `verify-module`, `test_temp.py`; runs `test-module`, `install-module`, `update-module`, `module-status` |
+| | `verify-module` | `verify-module`, `test_temp.py`; runs `test-module`, `install-module`, `update-module`, `module-state` |
 | | `lint-module` | `lint-module`, `lint_module.py` |
 | | `scaffold` (v0.24.0) | `scaffold` (odoo-bin scaffold), `scaffold.py` (the checks and the manifest version) |
-| Inspection (no Odoo started) | `model-info` | `model-info`, `model_info.py` |
+| Inspection (no Odoo started) | `find-module` (v0.25.0) | `find-module`, `find_module.py` (loads `xml_info.py` for the configuration) |
+| | `model-info` | `model-info`, `model_info.py` |
 | | `module-info` | `module-info`, `module_info.py` (loads `model_info.py`, `xml_info.py`) |
 | | `view-info`, `xmlid-info` | `view-info`, `xmlid-info`, `xml_info.py` |
-| Maintenance and interface | `gc` | `gc`, `gc.py`, `trash.py`, `test_temp.py` |
-| | `trash` | `trash`, `trash.py` |
+| Maintenance and interface | `prune-test-databases` | `prune-test-databases`, `gc.py`, `test_temp.py` |
+| | `trash` (`trash empty` since v0.25.0) | `trash`, `trash.py` |
 | | `policy` | `policy`, `policy.py` |
 | | `menu` | `menu`, `actions.py` |
 
@@ -116,10 +118,10 @@ grep on the v0.21.0 tree, then corrected for the files v0.22.0 removed and added
 | `runtime_state.py` | Server records, port probes, run locks, the compose lock, the menu's last action | 10: `common.sh`, `start`, `restart`, `stop`, `actions.py`, `doctor.py`, `gc.py`, `status_json.py`, `test_temp.py`, `pi/extensions/oasis.ts` |
 | `odoo_addons_path.py` | The Odoo command-line options (`-c`, `--addons-path`, `--data-dir`) and odoo.conf reading | 6: `common.sh`, `server_args.sh`, `actions.py`, `dev_users.py`, `doctor.py`, `setup.py` |
 | `db_account.py` | The database account in `.env` and odoo.conf, the probe, the compose project | 6: `common.sh`, `environment_checks.sh`, `recreate-postgres-volume`, `dev_users.py`, `doctor.py`, `setup.py` |
-| `trash.py` | Moving databases and filestores to the trash and back (and an adopted database's filestore) | 8: `drop-database`, `adopt-database`, `adopt_database.py`, `copy-database`, `gc`, `trash`, `common.sh`, `status_json.py` |
+| `trash.py` | Moving databases and filestores to the trash and back (and an adopted database's filestore) | 7: `drop-database`, `adopt-database`, `adopt_database.py`, `copy-database`, `trash`, `common.sh`, `status_json.py` |
 | `test_temp.py` | Disposable test databases and their cleanup | 4: `test-module`, `verify-module`, `gc.py`, `trash.py` |
 | `odoo_versions.py` | What each Odoo series supports (options, Python, capabilities) | 8 direct: `config.py`, `install-module`, `test-module`, `server_args.sh`, `translations.sh`, `environment_checks.sh`, `recipe_evals.py`, `render_recipes.py` (the rest through `config.versions()`) |
-| `siblings.py` | Loading a helper next to it by path (for `python3 -I`) | 13 Python tools |
+| `siblings.py` | Loading a helper next to it by path (for `python3 -I`) | 14 Python tools (`find_module.py` since v0.25.0) |
 | `server_args.sh` | Server arguments, ports, the databases a server may open | 2: `start`, `restart` |
 | `compact.sh` | Run log directories and `server.log` (through `log_dirs.py`) | 5: `start`, `test-module`, `update-module`, `verify-module`, `test_temp.py` |
 | `oasis_env.sh` | `OASIS_*` variables, `usage_name`, `program_name` | 14: `common.sh` and 13 command scripts (every bash tool through `common.sh`; `start` sources it first for its `--help`) |
@@ -129,7 +131,7 @@ grep on the v0.21.0 tree, then corrected for the files v0.22.0 removed and added
 
 | Piece | Role |
 | --- | --- |
-| `tools/policy.py` | `OPERATIONS`: each operation, its tier (A: the agent alone; B: a person confirms; C: a person only) and why; `CONFIRM`: what `--confirm` takes |
+| `tools/policy.py` | `OPERATIONS`: each operation, its tier (a classification a harness applies: A allow, B ask, C deny) and why; `CONFIRM`: what `--confirm` takes |
 | `oasis policy --json` | The table for any agent or harness ([Agent contract](agent-contract.md)) |
 | `pi/lib/policy.generated.ts` | Generated by `python3 -B tools/policy.py --typescript`; `tests/test_policy.py` fails when it drifts, when a `COMMANDS` entry has no row, and when the tables in [agent-contract.md](agent-contract.md) and [bash-guard.md](bash-guard.md) differ |
 
@@ -138,15 +140,18 @@ Who enforces it:
 1. **The guard (Gentle Shell only).** `pi/extensions/oasis.ts` routes every `tool_call` to
    `destructive.ts` (`toolCallRouter`). `bash-guard.ts` (`classifyBash`) finds the programs and oasis
    commands in command position, and `policy.ts` (`operationOf`) maps each one to its row. Tier C is
-   blocked (`odoo-bin`, `dropdb` and `psql` only in Odoo projects). Tier B, and an edit of a setting
-   file, opens a dialog: the user types the database name (`drop-database`) or `yes` within 2 minutes.
+   blocked (`odoo-bin`, `dropdb` and `psql` only in Odoo projects). Tier B, with or without its `--confirm`, and
+   an edit of a setting file, opens a dialog: the user types the database name (`drop-database`) or `yes` within 2
+   minutes.
    `[tooling].agent_destructive` = `deny` or `allow` replaces the dialog, but `allow` never covers a
    setting file. Details: [Bash guard](bash-guard.md).
 2. **The scripts (everywhere).** A Tier B script refuses without `--confirm <exact name>`, changes
    nothing and prints the exact command to run. `common.sh` `confirm_command` builds that line. The
-   check is in `drop-database`, `adopt-database`, `create-database`, `recreate-postgres-volume`, `gc`
-   (`--apply --trash`) and `worktree_init.py`. `dev_users.py` checks it again for direct calls. `stop --database` has no
-   `--confirm`: only a person or the dialog confirms it.
+   check is in `drop-database`, `adopt-database`, `copy-database`, `recreate-postgres-volume`,
+   `stop` (`--postgres`, v0.25.0; `common.sh` `confirmed_compose_project` reads the compose project for both),
+   `trash` (`empty --confirm`) and `worktree_init.py`. `create-database` (Tier A since v0.25.0) takes it optionally and
+   checks it when given; `dev_users.py` requires it for direct calls. It marks a
+   deliberate step; it does not tell who passed it.
 3. **The menu.** `tools/actions.py` asks the person to type the name or `yes` and then adds `--confirm`.
    `menu` is Tier C: agents run the commands it lists ([Action menu](action-menu.md)).
 
@@ -198,5 +203,5 @@ Follow-ups, one line each:
 - **`-I` or `-B` without a rule:** most helpers run as `python3 -I -B`, but `config.py` (`common.sh:12`), `trash.py`, `gc.py`, `test_temp.py` and `dev_users.py` run as `python3 -B`.
 - **`oasis_*` tools written by hand:** 11 names in `pi/extensions/oasis.ts`, `pi/lib/activation.ts`, `pi/agent-overlays/oasis.json` (twice) and `tests/test_pi_layer.py`. None comes from `COMMANDS` or the policy table.
 - **Command list copied:** `COMMANDS` in `oasis` and `PUBLIC` in `tests/test_global_cli.py`.
-- **Usage lines without the command:** `usage_name()` (`tools/oasis_env.sh:13`) prints the path of the entry point. So `verify-module`, `drop-database`, `stop` and 7 more bash tools print `Usage: /…/oasis <module> …`. `gc`, `restart`, `start` (v0.22.0), `trash` and the Python tools add the command;
+- **Usage lines without the command:** `usage_name()` (`tools/oasis_env.sh:13`) prints the path of the entry point. So `verify-module`, `drop-database`, `stop` and 7 more bash tools print `Usage: /…/oasis <module> …`. `prune-test-databases`, `restart`, `start` (v0.22.0), `trash` and the Python tools add the command;
   `install-module` and `create-database` print the bare command name instead.
