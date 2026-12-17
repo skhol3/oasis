@@ -17,6 +17,8 @@ import unittest
 import test_lifecycle
 
 ROOT = Path(__file__).resolve().parents[1]
+# The entry point the usage lines name (v0.26.0 S5).
+ENTRY = (ROOT / 'oasis').resolve()
 PROFILE = '''
 [development]
 administrator_login = 'local_admin'
@@ -708,8 +710,11 @@ class DevelopmentUsersTests(unittest.TestCase):
             self.assertFalse(self.commands.exists())
 
     def test_requires_explicit_module_and_database(self):
-        usage = ('Usage: create-database [--with-demo] [--lang <code>] [--country <code>] <module> <database>\n'
-                 '       ... <module> <database> [--dry-run | --confirm <database>]; or create-database --plan '
+        # v0.26.0 S5: both lines name the entry point, then the command.
+        usage = (f'Usage: {ENTRY} create-database [--with-demo] [--lang <code>] [--country <code>] <module> '
+                 '<database>\n'
+                 '       ... <module> <database> [--dry-run | --confirm <database>]; '
+                 f'or {ENTRY} create-database --plan '
                  '[--json] [--answer <id>=<value>]... [--answers <file.json>]\n')
         for args in (('coffee',), ('coffee', 'cc_dev_coffee', '--bogus'), ('coffee', 'cc_dev_coffee', '--confirm'),
                      ('coffee', 'cc_dev_coffee', 'extra'), ('--lang', 'coffee', 'cc_dev_coffee'),
@@ -883,15 +888,16 @@ class DevelopmentUsersTests(unittest.TestCase):
         result = self.invoke('--help')
         self.assertEqual(result.returncode, 0)
         self.assertEqual(result.stderr, '')
-        self.assertIn('Usage: create-database [--with-demo] [--lang <code>] [--country <code>] <module> <database>',
+        self.assertIn(f'Usage: {ENTRY} create-database [--with-demo] [--lang <code>] [--country <code>] <module> '
+                      '<database>',
                       result.stdout)
         self.assertIn('the one oasis command that creates a database', result.stdout)
         self.assertIn('native Odoo demo loader', result.stdout)
         self.assertIn("The administrator keeps Odoo's default password", result.stdout)
         self.assertIn('ODOO_ADMIN_PASSWORD', result.stdout)
         # v0.24.0 S8 F2: the help names the plan's options and that they go in any order.
-        self.assertIn('       create-database --plan [--json] [--answer <id>=<value>]... [--answers <file.json>]\n',
-                      result.stdout)
+        self.assertIn(f'       {ENTRY} create-database --plan [--json] [--answer <id>=<value>]... '
+                      '[--answers <file.json>]\n', result.stdout)
         self.assertIn('--plan and its options go in any order.\n', result.stdout)
         # v0.23.0 S3: a series may hold its own development users.
         self.assertIn("Requires [development] configuration, or the series' own [series.\"<x.y>\".development], which "

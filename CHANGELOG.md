@@ -13,6 +13,12 @@ names) may still change in a minor release; every such change is listed here und
 
 - `oasis test-module --help` prints its help outside a workspace, and `test-module --compact` names each failing
   test (`failed=<n> failed_tests=<Class.method>...`) before the `skipped=` line.
+- Every usage line names the command as the user types it, `Usage: <entry point> <command> ...`. Ten commands
+  left the command out (`test-module`, `update-module`, `verify-module`, `odoo-shell`, `drop-database`,
+  `list-databases`, `module-state`, `recreate-postgres-volume`, `start-postgres`, `stop`) and nine printed the bare
+  command without the entry point (`install-module`, `create-database`, `model-info`, `module-info`, `lint-module`,
+  `find-module`, `worktree-init`, `view-info`, `xmlid-info`); `doctor --environment` now names itself. A script that
+  matched the exact old usage text sees the command after the entry point; names, options and exit codes are unchanged.
 
 ## [0.25.0] - 2026-12-17
 

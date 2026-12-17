@@ -12,11 +12,11 @@ from pathlib import Path
 import re
 import sys
 
-USAGE = 'Usage: find-module [--limit <n>] [--] <word>...'
+USAGE = 'find-module [--limit <n>] [--] <word>...'
 DEFAULT_LIMIT = 10
 MAX_LIMIT = 30
 LIMIT_ERROR = f'--limit takes a whole number from 1 to {MAX_LIMIT}.'
-HELP = USAGE + f'''
+HELP = f'''
 
 Find modules of this checkout's addons paths (the series section's addons_paths, in their order)
 from words of a functional or technical name, without starting Odoo. A module is a directory with
@@ -56,6 +56,12 @@ def fail(message):
 _spec = importlib.util.spec_from_file_location('oasis_siblings', Path(__file__).with_name('siblings.py'))
 _spec.loader.exec_module(siblings := importlib.util.module_from_spec(_spec))
 sibling = siblings.loader('oasis_find_module_')
+
+
+def usage(line=None):
+    """The usage line (v0.26.0 S5): the entry point that ran the tool (tools/config.py usage_name), then the command
+    and its arguments."""
+    return f'Usage: {siblings.load("config", "oasis_config").usage_name()} {line or USAGE}'
 
 
 def utf16(text):
@@ -154,11 +160,11 @@ def parse_arguments(arguments):
 
 def main(arguments):
     if arguments in (['--help'], ['-h']):
-        print(HELP, end='')
+        print(usage() + HELP, end='')
         return 0
     parsed = parse_arguments(arguments)
     if parsed is None:
-        return fail(USAGE)
+        return fail(usage())
     if isinstance(parsed, str):
         return fail(parsed)
     words, limit = parsed

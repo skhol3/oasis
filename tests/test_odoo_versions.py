@@ -132,10 +132,11 @@ class VersionNeutralToolsTests(unittest.TestCase):
     OASIS_OPTIONS = {
         ('tools/actions.py', "[flag('demo', '--with-demo'), value('module'), value('database')],"),
         ('tools/create-database',
-         "usage_line='Usage: create-database [--with-demo] [--lang <code>] [--country <code>] <module> <database>'"),
+         'usage_line="Usage: $(usage_name) create-database [--with-demo] [--lang <code>] [--country <code>] <module> '
+         '<database>"'),
         ('tools/create-database', "'--with-demo opts in to the native Odoo demo loader and project development.demo_modules.'"),
         ('tools/create-database', 'if [[ ${1:-} == --with-demo ]]; then'),
-        ('tools/install-module', "usage='Usage: install-module [--with-demo] <module> [database]'"),
+        ('tools/install-module', 'usage="Usage: $(usage_name) install-module [--with-demo] <module> [database]"'),
         ('tools/install-module', 'if [[ ${1:-} == --with-demo ]]; then'),
         ('tools/database_plan.py', "DEMO_OPTION = '--with-demo'"),
         ('tools/dev_users.py', "DEMO_OPTION = '--with-demo'"),

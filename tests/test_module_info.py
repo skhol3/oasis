@@ -12,7 +12,8 @@ FIXTURE = ROOT / 'tests/fixtures/model_info'
 PROJECT = FIXTURE / 'project'
 ADDONS = (PROJECT / 'addons').resolve()
 SOURCE = (FIXTURE / 'source/odoo/addons').resolve()
-USAGE = 'ERROR: Usage: module-info <module> [--section <name>]\n'
+# v0.26.0 S5: the usage line names the entry point, then the command.
+USAGE = f'ERROR: Usage: {(ROOT / "oasis").resolve()} module-info <module> [--section <name>]\n'
 SECTION_ERROR = 'ERROR: Invalid section: use models, views, menus, actions, security, data or tests.\n'
 MODULE_ERROR = 'ERROR: Module must use only letters, numbers, and underscores.\n'
 HEADER = f'''module: coffee_planner 19.0.1.2.0 — Plan coffee subscriptions

@@ -15,8 +15,8 @@ import shlex
 import subprocess
 import sys
 
-USAGE = 'Usage: worktree-init <feature> <branch> [--path <dir>] [--dry-run] [--resume] [--confirm <worktree path>]'
-HELP = f"""{USAGE}
+USAGE = 'worktree-init <feature> <branch> [--path <dir>] [--dry-run] [--resume] [--confirm <worktree path>]'
+HELP = """
 
 Create a linked git worktree named <main folder>-<feature> next to the main checkout and
 prepare it for oasis. <feature> becomes the checkout slug (lowercase, other characters -> _).
@@ -55,6 +55,12 @@ def fail(message, code=2):
 
 _spec = importlib.util.spec_from_file_location('oasis_siblings', Path(__file__).with_name('siblings.py'))
 _spec.loader.exec_module(siblings := importlib.util.module_from_spec(_spec))
+
+
+def usage(line=None):
+    """The usage line (v0.26.0 S5): the entry point that ran the tool (tools/config.py usage_name), then the command
+    and its arguments."""
+    return f'Usage: {siblings.load("config", "oasis_config").usage_name()} {line or USAGE}'
 
 
 @functools.cache
@@ -227,11 +233,11 @@ def used_folder(new):
 def main():
     arguments = sys.argv[1:]
     if arguments in (['--help'], ['-h']):
-        print(HELP, end='')
+        print(usage() + HELP, end='')
         return 0
     parsed = parse_arguments(arguments)
     if parsed is None:
-        return fail(USAGE)
+        return fail(usage())
     feature_input, branch, dry_run, resume, path, confirm, kept = parsed
     config = load_config()
     root = config.selected_root()

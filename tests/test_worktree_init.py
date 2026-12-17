@@ -455,7 +455,7 @@ class WorktreeInitTests(unittest.TestCase):
 
     def test_usage_errors_are_refused(self):
         main = self.repository()
-        usage = ('ERROR: Usage: worktree-init <feature> <branch> [--path <dir>] [--dry-run] [--resume] '
+        usage = (f'ERROR: Usage: {CLI.resolve()} worktree-init <feature> <branch> [--path <dir>] [--dry-run] [--resume] '
                  '[--confirm <worktree path>]\n')
         for args in ((), ('feat',), ('feat', 'branch', 'extra'), ('feat', '-b'), ('feat', 'b', '--force'),
                      ('feat', 'b', '--resume', '--resume'), ('feat', 'b', '--dry-run', '--dry-run'),

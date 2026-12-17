@@ -21,8 +21,8 @@ empty: the summary never changes the run's result.
   failed=<n> failed_tests=<Class.method>...
 
 <n> counts the failing tests, each named once, space-separated, in the order of the log: Odoo logs each failure or
-error at ERROR as `FAIL: <description>` or `ERROR: <description>` (logError of odoo/tests/result.py in 19.0,
-odoo/tests/runner.py in 15.0), where the description is `Class.method`, `Subtest Class.method (<params>)` for a
+error at ERROR as `FAIL: <description>` or `ERROR: <description>` (logError of odoo/tests/result.py, or
+odoo/tests/runner.py in older series), where the description is `Class.method`, `Subtest Class.method (<params>)` for a
 subtest (named as its test), or `setUpClass (<module>.Class)` for an error before the class's tests ran (named
 `Class.setUpClass`). Nothing is printed without such lines; a run that failed before any test (a module that does
 not load) has none. Like `skipped`, it never changes the run's result.

@@ -888,7 +888,7 @@ class RecreateVolumeTests(unittest.TestCase):
                                                                                  '60', 'db')])
 
     def test_each_usage_error_and_a_compose_file_without_a_name_change_nothing(self):
-        usage = f'Usage: {ROOT / "oasis"} [--confirm <compose project>]\n'
+        usage = f'Usage: {ROOT / "oasis"} recreate-postgres-volume [--confirm <compose project>]\n'
         for args in (('--confirm=cc-shop', '--confirm', 'cc-shop'), ('--confirm', 'cc-shop', '--confirm=cc-shop'),
                      ('--confirm', '--help'), ('--confirm', '-p'), ('--confirm=',), ('--confirm',), ('cc-shop',),
                      ('-p', 'cc-shop'), ('--confirm', 'cc-shop', 'extra')):
@@ -908,8 +908,8 @@ class RecreateVolumeTests(unittest.TestCase):
                 self.assertEqual(self.calls(), [])
 
     def test_usage_errors_and_a_compose_file_without_a_name(self):
-        # Like drop-database, the usage names the entry point that ran the tool.
-        usage = f'Usage: {ROOT / "oasis"} [--confirm <compose project>]\n'
+        # Like drop-database, the usage names the entry point that ran the tool, then the command (v0.26.0 S5).
+        usage = f'Usage: {ROOT / "oasis"} recreate-postgres-volume [--confirm <compose project>]\n'
         for args in (('--confirm',), ('--confirm=',), ('--conf', 'cc-shop'), ('extra',),
                      ('--confirm', 'a', '--confirm', 'a')):
             with self.subTest(args=args):

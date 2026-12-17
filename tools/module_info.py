@@ -14,9 +14,9 @@ import posixpath
 import re
 import sys
 
-USAGE = 'Usage: module-info <module> [--section <name>]'
+USAGE = 'module-info <module> [--section <name>]'
 SECTIONS = ('models', 'views', 'menus', 'actions', 'security', 'data', 'tests')
-HELP = USAGE + '''
+HELP = '''
 
 Map one Odoo module from source without starting Odoo: its manifest (version, summary or name,
 depends, the addons root it was found in), then one section each for
@@ -69,6 +69,12 @@ def fail(message):
 _spec = importlib.util.spec_from_file_location('oasis_siblings', Path(__file__).with_name('siblings.py'))
 _spec.loader.exec_module(siblings := importlib.util.module_from_spec(_spec))
 sibling = siblings.loader('oasis_module_info_')
+
+
+def usage(line=None):
+    """The usage line (v0.26.0 S5): the entry point that ran the tool (tools/config.py usage_name), then the command
+    and its arguments."""
+    return f'Usage: {siblings.load("config", "oasis_config").usage_name()} {line or USAGE}'
 
 
 def parse_arguments(arguments):
@@ -504,11 +510,11 @@ def header(module):
 
 def main(arguments):
     if arguments in (['--help'], ['-h']):
-        print(HELP, end='')
+        print(usage() + HELP, end='')
         return 0
     parsed = parse_arguments(arguments)
     if parsed is None:
-        return fail(USAGE)
+        return fail(usage())
     name, section = parsed
     model_info, xml_info = sibling('model_info'), sibling('xml_info')
     if not model_info.MODULE.fullmatch(name):

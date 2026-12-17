@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 source "$(dirname "$0")/oasis_env.sh"
 if [[ ${1:-} == --help ]]; then
-  printf 'Usage: %s [--compact] [--only <Class[.method]>] [--reuse] <module> [test_database]\n' "$(usage_name)"
+  printf 'Usage: %s test-module [--compact] [--only <Class[.method]>] [--reuse] <module> [test_database]\n' "$(usage_name)"
   printf -- '--reuse keeps a working test database between runs: the explicit test_database, else\n'
   printf 'the test_database key, else test_prefix + [slug_] + module. When it exists with the module\n'
   printf 'installed, the run updates the module and runs the tests; otherwise it is reset and the\n'

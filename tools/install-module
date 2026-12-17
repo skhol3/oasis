@@ -5,7 +5,7 @@
 # create-database --plan, and nothing changes.
 set -Eeuo pipefail
 source "$(dirname "$0")/common.sh"
-usage='Usage: install-module [--with-demo] <module> [database]'
+usage="Usage: $(usage_name) install-module [--with-demo] <module> [database]"
 with_demo=false
 if [[ ${1:-} == --help ]]; then
   # The default demo-off options are the Odoo series' (ODOO_DEMO_OFF_ARGS from config.py).

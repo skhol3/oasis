@@ -275,8 +275,8 @@ class DropToTrashTests(TrashFixture):
 
     def test_usage_and_unmanaged_names_are_refused_as_before(self):
         for args, stderr in (
-                ((), f'Usage: {ENTRY} <cc_dev_*|cc_test_*> [--terminate] [--confirm <database>]\n'),
-                (('cc_dev_coffee', '--force'), f'Usage: {ENTRY} <cc_dev_*|cc_test_*> [--terminate] [--confirm <database>]\n'),
+                ((), f'Usage: {ENTRY} drop-database <cc_dev_*|cc_test_*> [--terminate] [--confirm <database>]\n'),
+                (('cc_dev_coffee', '--force'), f'Usage: {ENTRY} drop-database <cc_dev_*|cc_test_*> [--terminate] [--confirm <database>]\n'),
                 (('other_db',), 'Managed databases must use cc_dev_<name> or cc_test_<name>: other_db\n')):
             with self.subTest(args=args):
                 result = self.cli('drop-database', *args)

@@ -12,11 +12,12 @@
 # the name, the kind, the module, the demo data, the language and the country first; it goes anywhere among its
 # options (v0.24.0 S8 F2). Named init-dev-database before v0.20.0 (S12): that name is gone, with no alias.
 set -Eeuo pipefail
-usage_line='Usage: create-database [--with-demo] [--lang <code>] [--country <code>] <module> <database>'
+source "$(dirname "$0")/oasis_env.sh"
+usage_line="Usage: $(usage_name) create-database [--with-demo] [--lang <code>] [--country <code>] <module> <database>"
 if [[ ${1:-} == --help && $# == 1 ]]; then
   printf '%s\n' "$usage_line" \
     '       ... <module> <database> [--dry-run | --confirm <database>]' \
-    '       create-database --plan [--json] [--answer <id>=<value>]... [--answers <file.json>]' \
+    "       $(usage_name) create-database --plan [--json] [--answer <id>=<value>]... [--answers <file.json>]" \
     'Create a NEW development or test database with explicit administrator and project role accounts:' \
     "the one oasis command that creates a database, through Odoo's database creation (its database manager form's)." \
     'Tier A (oasis policy --json): drop-database moves the database to the trash. --confirm <database> is optional;' \
@@ -87,8 +88,8 @@ for (( index = 1; index <= $#; index++ )); do
 done
 if "$usage_error" || (( ${#arguments[@]} != 2 )); then
   printf '%s\n' "$usage_line" >&2
-  printf '       ... <module> <database> [--dry-run | --confirm <database>]; or create-database --plan [--json]%s\n' \
-    ' [--answer <id>=<value>]... [--answers <file.json>]' >&2
+  printf '       ... <module> <database> [--dry-run | --confirm <database>]; or %s create-database --plan [--json]%s\n' \
+    "$(usage_name)" ' [--answer <id>=<value>]... [--answers <file.json>]' >&2
   exit 2
 fi
 module=${arguments[0]}
