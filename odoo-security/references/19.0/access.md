@@ -11,7 +11,8 @@ written. Record rules, which narrow an allowed operation to some records, are in
 The example adds the groups of the `library` module the recipes build. It needs, from `odoo-backend`
 (`references/<series>/` of that skill), `module.md` (the manifest, `models/__init__.py` and the access CSV)
 and `model.md` (`library.book`). The CSV also has the rows of `library.loan` (`compute-constraint.md`) and
-`library.author` (`inheritance.md`); building only the book, keep its three rows.
+`library.author` (`inheritance.md`) and the row of the wizard `library.book.borrow.wizard` (`wizards.md`);
+building only the book, keep its three rows.
 
 ## When to use
 
@@ -54,10 +55,14 @@ entries and drop the others and `assets`):
         'security/library_groups.xml',
         'security/ir.model.access.csv',
         'security/library_rules.xml',
+        'report/library_book_templates.xml',
+        'report/library_book_reports.xml',
+        'wizard/library_book_borrow_wizard_views.xml',
         'views/library_book_views.xml',
         'views/library_author_views.xml',
         'views/res_partner_views.xml',
         'views/library_menus.xml',
+        'data/ir_cron_data.xml',
     ],
     'assets': {
         'web.assets_backend': [
@@ -117,13 +122,16 @@ access_library_loan_manager,library.loan.manager,model_library_loan,group_librar
 access_library_author_employee,library.author.employee,model_library_author,base.group_user,1,0,0,0
 access_library_author_user,library.author.user,model_library_author,group_library_user,1,1,1,0
 access_library_author_manager,library.author.manager,model_library_author,group_library_manager,1,1,1,1
+access_library_book_borrow_wizard_user,library.book.borrow.wizard.user,model_library_book_borrow_wizard,group_library_user,1,1,1,0
 ```
 
 The header is the one the loader suggests (`odoo/modules/loading.py:260` in both series); the columns are the
 `ir.model.access` fields `name`, `model_id`, `group_id`, `perm_read`, `perm_write`, `perm_create` and
 `perm_unlink` (15.0 `odoo/addons/base/models/ir_model.py:1717-1724`; 19.0
 `odoo/addons/base/models/ir_model.py:2101-2108`). The matrix: every internal user reads; the library user
-reads, writes and creates; only the manager deletes.
+reads, writes and creates; only the manager deletes. The wizard row lets the library user, who may write
+books, run the borrow dialog; it grants no delete because the vacuum deletes wizard records as the superuser (15.0
+`odoo/models.py:6769`; 19.0 `odoo/orm/models_transient.py:79-80`).
 
 The rows of a user's groups add up: an operation is allowed when an active row of one of the user's groups,
 or a row without group, grants it (`odoo/addons/base/models/ir_model.py:2157-2175`).

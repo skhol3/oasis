@@ -96,10 +96,14 @@ keep `assets` and drop the `data` files you do not build):
         'security/library_groups.xml',
         'security/ir.model.access.csv',
         'security/library_rules.xml',
+        'report/library_book_templates.xml',
+        'report/library_book_reports.xml',
+        'wizard/library_book_borrow_wizard_views.xml',
         'views/library_book_views.xml',
         'views/library_author_views.xml',
         'views/res_partner_views.xml',
         'views/library_menus.xml',
+        'data/ir_cron_data.xml',
     ],
     'assets': {
         'web.assets_backend': [

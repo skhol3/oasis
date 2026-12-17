@@ -9,8 +9,40 @@ names) may still change in a minor release; every such change is listed here und
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-17
+
 ### Added
 
+- `odoo-backend` has a `controllers.md` recipe for 15.0 and 19.0 (`references/<series>/controllers.md`): HTTP and
+  JSON-RPC routes of the `library` module, `auth` and `methods`, CSRF, JSON, file and QWeb responses, the access
+  check before `sudo()`, what a public route publishes and the extension of another module's controller, with the
+  series' differences cited from the Odoo sources (`type='json'` against `type='jsonrpc'`, `auth='bearer'`,
+  `make_json_response`, the `context` parameter, an undecorated override, `web.controllers.main` against
+  `web.controllers.home`). The backend skill's gates send controller work there instead of `module.md`.
+- `odoo-backend` has a `wizards.md` recipe for 15.0 and 19.0 (`references/<series>/wizards.md`), in the hybrid
+  format: a `TransientModel` of the `library` module that lends the selected books, its dialog form and the window
+  action bound to the book list, `default_get` with `active_model` and `active_ids`, buttons that close the dialog
+  or return an action, and the access row a wizard needs in both series, with the series' differences cited from
+  the Odoo sources (`<tree>` against `<list>` in the embedded list, `tree` refused in a returned `view_mode` on
+  19.0, `groups_id` against `group_ids`, the translation call, the Cancel hotkey). The `library` manifest, its
+  `__init__.py` and its access CSV list the wizard; the backend skill has a gate for it.
+- `odoo-backend` has a `crons.md` recipe for 15.0 and 19.0 (`references/<series>/crons.md`), in the hybrid format:
+  an `ir.cron` record of the `library` module that calls one book method through `model_id` and `code`, its
+  interval, `nextcall`, `priority` and `user_id`, batches committed as they go, what a failure or a timeout does,
+  idempotency and a test that runs the job through its record, with the series' differences cited from the Odoo
+  sources (`numbercall` and `doall` removed on 19.0, `_commit_progress` against a commit skipped under tests,
+  failure counting and deactivation on 19.0, the interval constraint, "Run Manually" in a new cursor). The
+  `library` manifest lists `data/ir_cron_data.xml`, and the backend skill's cron gate sends the agent there.
+- `odoo-views-frontend` has a `qweb-reports.md` recipe for 15.0 and 19.0 (`references/<series>/qweb-reports.md`), in
+  the hybrid format: a PDF card of a `library` book, its `ir.actions.report` record (`report_type`, `report_name`,
+  `report_file`, `print_report_name`, the Print binding, the paper format), the template with `web.html_container`,
+  `web.external_layout` and `t-foreach docs`, translation with `t-lang`, an optional report model and what it
+  changes about `docs`, rendering from code, wkhtmltopdf and a test of the report, with the series' differences
+  cited from the Odoo sources (`_render_qweb_pdf(res_ids)` on the report against `_render_qweb_pdf(report_ref,
+  res_ids)` on the model, `t-lang` without `t-call` ignored against a `SyntaxError`, the `<report>` tag deprecated
+  against refused, `groups_id` against `group_ids`, the report `domain`, wkhtmltopdf with patched Qt for several
+  records). The `library` manifest lists `report/library_book_templates.xml` and `report/library_book_reports.xml`;
+  the views and frontend skill's report gate sends the agent there.
 - `oasis --help` prints one line per command after the `Commands:` list, with what the command does; `oasis policy
   --json` holds the same summaries in a new top-level `commands` object (`version` stays 1).
 - `oasis find-module [--limit <n>] [--] <word>...` finds the modules of the checkout's addons paths from words of a
@@ -2047,7 +2079,8 @@ First tagged release: one project checkout per Odoo project.
 - The bash guard is a guard rail, not a sandbox: piping into a shell, scripts and `ssh` are
   not detected.
 
-[Unreleased]: https://github.com/skhol3/oasis/compare/v0.24.0...HEAD
+[Unreleased]: https://github.com/skhol3/oasis/compare/v0.25.0...HEAD
+[0.25.0]: https://github.com/skhol3/oasis/releases/tag/v0.25.0
 [0.24.0]: https://github.com/skhol3/oasis/releases/tag/v0.24.0
 [0.23.0]: https://github.com/skhol3/oasis/releases/tag/v0.23.0
 [0.22.2]: https://github.com/skhol3/oasis/releases/tag/v0.22.2

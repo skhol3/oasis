@@ -72,10 +72,14 @@ How rules combine (15.0 `odoo/addons/base/models/ir_rule.py:148-170`; 19.0
         'security/library_groups.xml',
         'security/ir.model.access.csv',
         'security/library_rules.xml',
+        'report/library_book_templates.xml',
+        'report/library_book_reports.xml',
+        'wizard/library_book_borrow_wizard_views.xml',
         'views/library_book_views.xml',
         'views/library_author_views.xml',
         'views/res_partner_views.xml',
         'views/library_menus.xml',
+        'data/ir_cron_data.xml',
     ],
     'assets': {
         'web.assets_backend': [
@@ -130,6 +134,7 @@ access_library_loan_manager,library.loan.manager,model_library_loan,group_librar
 access_library_author_employee,library.author.employee,model_library_author,base.group_user,1,0,0,0
 access_library_author_user,library.author.user,model_library_author,group_library_user,1,1,1,0
 access_library_author_manager,library.author.manager,model_library_author,group_library_manager,1,1,1,1
+access_library_book_borrow_wizard_user,library.book.borrow.wizard.user,model_library_book_borrow_wizard,group_library_user,1,1,1,0
 ```
 
 `library/security/library_rules.xml`: library users read every book of their companies but write, create and

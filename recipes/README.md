@@ -66,5 +66,51 @@ Exceptions: <when the rule does not apply, or none>.
 ```
 ````
 
+### Hybrid format
+
+The recipes in the `HYBRID` set of `tests/test_skill_recipes.py` (`odoo-backend/controllers.md` so far) keep
+this skeleton and write each rule the way the Odoo 20 guidelines do; the others move to it later (recipes-v2
+T7), and then the set covers every recipe. In a hybrid recipe:
+
+- A rule is, in this order: a `Rule:` line as its first prose line, a statement a reviewer answers yes or no
+  that names what to write instead; `Why:` without `path:line` citations; `Exceptions:`; the bad and the good
+  snippet, only the lines that matter and still valid Python or XML; and a one-line `Source:` that holds every
+  `path:line` citation of the rule in the rendered series only: a rule whose sources differ per series gives
+  one `Source:` prose block per series (`<!-- since=19.0 id=<rule>-source -->`), and a rendered `Source:`
+  names no series.
+
+  ````markdown
+  ### <rule>
+
+  Rule: <checkable statement, naming the alternative>.
+
+  Why: <what breaks>.
+
+  Exceptions: <when it does not apply, or none>.
+
+  ```python
+  <the bad form>
+  ```
+
+  ```python
+  <the good form>
+  ```
+
+  <!-- since=15.0 id=<rule>-source -->
+  Source: `<path>:<line>`.
+  <!-- end -->
+
+  <!-- since=19.0 id=<rule>-source -->
+  Source: `<path>:<line>`.
+  <!-- end -->
+  ````
+
+  What differs per series goes in `since=` blocks, as anywhere else.
+- A fact that fits one line and needs no explanation is a bullet of an optional `## Conventions` section,
+  right before `## Mistakes`; the section holds bullets only.
+- The Odoo 20 skills (`odoo/skills/` of the Odoo master source) are a reference only: no text is copied, and
+  a rule taken from them is checked in the source of each supported series before it is written, since many
+  do not hold as written on an older series.
+
 A `SKILL.md` names no series: each Decision Gates row names its recipe as `` `references/<series>/<recipe>.md` ``
 (not a link), and the body says to run `oasis doctor` and open `references/<series>/` for its `series=`.

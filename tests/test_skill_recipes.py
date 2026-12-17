@@ -29,13 +29,22 @@ odoo_versions = load('odoo_versions')
 
 # v0.18.0: the recipe files of each code skill.
 RECIPES = {
-    'odoo-backend': ('module.md', 'model.md', 'compute-constraint.md', 'inheritance.md'),
-    'odoo-views-frontend': ('views.md', 'actions-menus.md', 'view-inheritance.md', 'owl-component.md'),
+    'odoo-backend': ('module.md', 'model.md', 'compute-constraint.md', 'inheritance.md', 'controllers.md',
+                     'wizards.md', 'crons.md'),
+    'odoo-views-frontend': ('views.md', 'actions-menus.md', 'view-inheritance.md', 'owl-component.md',
+                            'qweb-reports.md'),
     'odoo-security': ('access.md', 'record-rules.md'),
     'odoo-testing': ('model-tests.md', 'tours.md'),
 }
+# recipes-v2 S5: the recipes written in the hybrid format (Odoo 20 rules in the oasis skeleton); T7 moves the
+# others and then the hybrid checks apply to every recipe.
+HYBRID = {('odoo-backend', 'controllers.md'), ('odoo-backend', 'wizards.md'), ('odoo-backend', 'crons.md'),
+          ('odoo-views-frontend', 'qweb-reports.md')}
 # v0.19.0 S2: the last section is the one the renderer writes, `## Changed from <previous series>`.
 SECTIONS = ('When to use', 'Files', 'Example', 'Mistakes', 'Verify')
+# recipes-v2 S5: one-line conventions, as bullets, in an optional section right before Mistakes.
+CONVENTIONS = 'Conventions'
+CITATION = re.compile(r'\.(py|xml|js|csv|rng|scss):\d+|`:\d+')
 CHANGED = re.compile(r'Changed from (earlier series|\d+\.0)')
 OLDEST = 'Oldest supported series.'
 FENCE = re.compile(r'^```([a-z]*)\n(.*?)^```$', re.M | re.S)
@@ -79,9 +88,10 @@ def snippet_problems(language, code):
     return []
 
 
-def rule_problems(mistakes):
+def rule_problems(mistakes, hybrid=False):
     """S3: the Mistakes section holds rules, each a `### <rule>` heading with `Why:` and `Exceptions:`
-    lines and at least two fenced blocks (the bad form, then the good one)."""
+    lines and at least two fenced blocks (the bad form, then the good one). recipes-v2 S5, in a hybrid
+    recipe: the body opens with a `Rule:` line and keeps its `path:line` citations in a `Source:` line."""
     rules, fence = {}, False
     for line in mistakes.splitlines(keepends=True):
         if line.startswith('```'):
@@ -102,7 +112,27 @@ def rule_problems(mistakes):
             problems.append(f'rule {title}: no Exceptions')
         if len(FENCE.findall(body)) < 2:
             problems.append(f'rule {title}: no bad and good blocks')
+        if hybrid:
+            prose = [line for line in outside.splitlines() if line.strip()]
+            if not prose or not re.match(r'Rule: \S', prose[0]):
+                problems.append(f'rule {title}: no Rule line first')
+            if not re.search(r'^Source: \S', outside, re.M):
+                problems.append(f'rule {title}: no Source')
+            if any(CITATION.search(line) for line in prose if not line.startswith('Source:')):
+                problems.append(f'rule {title}: citation outside Source')
+            source = re.search(r'^Source: (.+)$', outside, re.M)
+            if source and re.search(r'\b\d+\.0 `', source[1]):
+                problems.append(f'rule {title}: Source names a series')
     return problems
+
+
+def convention_problems(body):
+    """recipes-v2 S5: a Conventions section is bullets only (a bullet may wrap on indented lines)."""
+    lines = [line for line in body.splitlines() if line.strip()]
+    if not lines:
+        return ['no convention']
+    return [] if all(line.startswith(('- ', '  ')) for line in lines) and lines[0].startswith('- ') \
+        else ['conventions are not bullets']
 
 
 def changed_problems(title, body, listed):
@@ -119,13 +149,18 @@ def changed_problems(title, body, listed):
     return ['changed-from body']
 
 
-def recipe_problems(text, supported):
+def recipe_problems(text, supported, hybrid=False):
     """What a rendered recipe misses: its sections (S2), parsable snippets (v0.18.0 S7), its series'
-    `Checked against:` and official page (v0.18.0 S8) and the rules of its Mistakes (S3)."""
+    `Checked against:` and official page (v0.18.0 S8), the rules of its Mistakes (S3) and, in a hybrid
+    recipe, its Conventions and rule lines (recipes-v2 S5)."""
     problems = []
     found = sections(text)
     titles = tuple(found)
-    if titles[:-1] != SECTIONS or not titles or not CHANGED.fullmatch(titles[-1]):
+    expected = SECTIONS
+    if hybrid and CONVENTIONS in found:
+        expected = SECTIONS[:3] + (CONVENTIONS,) + SECTIONS[3:]
+        problems += convention_problems(found[CONVENTIONS])
+    if titles[:-1] != expected or not titles or not CHANGED.fullmatch(titles[-1]):
         problems.append(f'sections {list(found)}')
     checked = re.search(r'^Checked against: (.+)\.$', text, re.M)
     listed = [item.strip() for item in checked[1].split(',')] if checked else []
@@ -139,7 +174,7 @@ def recipe_problems(text, supported):
     for language, code in blocks:
         problems += snippet_problems(language, code)
     if 'Mistakes' in found:
-        problems += rule_problems(found['Mistakes'])
+        problems += rule_problems(found['Mistakes'], hybrid)
     if titles and CHANGED.fullmatch(titles[-1]):
         problems += changed_problems(titles[-1], found[titles[-1]], listed)
     return problems
@@ -312,6 +347,13 @@ class Thing(models.Model):
 '''
 
 
+HYBRID_RULE = 'Rule: every `_name` model sets `_description`; write a short human label.\n\n'
+CONVENTION_SECTION = '## Conventions\n\n- One model class per file.\n- Name a `Many2one` with an `_id` suffix,\n  as Odoo does.\n\n'
+HYBRID_GOOD = GOOD.replace('## Mistakes\n\n', f'{CONVENTION_SECTION}## Mistakes\n\n').replace(
+    '### Give every model a description\n\n', f'### Give every model a description\n\n{HYBRID_RULE}').replace(
+    '## Verify', 'Source: `odoo/models.py:610`.\n\n## Verify')
+
+
 class RecipeCheckTests(unittest.TestCase):
     """The checker itself, on synthetic rendered recipes: it passes a good one and names each defect."""
 
@@ -354,6 +396,34 @@ class RecipeCheckTests(unittest.TestCase):
             'rule Give every model a description: no Why',
             'rule Give every model a description: no Exceptions',
             'rule Give every model a description: no bad and good blocks'])
+
+    def test_a_hybrid_rule_opens_with_its_rule_and_keeps_its_citations_in_a_source_line(self):
+        # recipes-v2 S5.
+        self.assertEqual(recipe_problems(HYBRID_GOOD, ['19.0'], hybrid=True), [])
+        self.assertEqual(recipe_problems(GOOD, ['19.0'], hybrid=True), [
+            'rule Give every model a description: no Rule line first',
+            'rule Give every model a description: no Source'])
+        cited = HYBRID_GOOD.replace('the technical name.', 'the technical name (`odoo/models.py:610`).')
+        self.assertEqual(recipe_problems(cited, ['19.0'], hybrid=True),
+                         ['rule Give every model a description: citation outside Source'])
+        both = HYBRID_GOOD.replace('Source: `odoo/models.py:610`.', 'Source: 15.0 `odoo/models.py:600`; 19.0 `odoo/models.py:610`.')
+        self.assertEqual(recipe_problems(both, ['19.0'], hybrid=True),
+                         ['rule Give every model a description: Source names a series'])
+        late = HYBRID_GOOD.replace(HYBRID_RULE, '').replace('Exceptions: none.', f'Exceptions: none.\n\n{HYBRID_RULE}')
+        self.assertEqual(recipe_problems(late, ['19.0'], hybrid=True),
+                         ['rule Give every model a description: no Rule line first'])
+
+    def test_hybrid_conventions_are_bullets_right_before_the_mistakes(self):
+        # recipes-v2 S5.
+        self.assertEqual(recipe_problems(HYBRID_GOOD.replace(CONVENTION_SECTION, ''), ['19.0'], hybrid=True), [])
+        prose = HYBRID_GOOD.replace('- One model class per file.', 'One model class per file.')
+        self.assertEqual(recipe_problems(prose, ['19.0'], hybrid=True), ['conventions are not bullets'])
+        moved = HYBRID_GOOD.replace(CONVENTION_SECTION, '').replace('## Verify', f'{CONVENTION_SECTION}## Verify')
+        self.assertEqual(recipe_problems(moved, ['19.0'], hybrid=True), [
+            "sections ['When to use', 'Files', 'Example', 'Mistakes', 'Conventions', 'Verify', 'Changed from 15.0']"])
+        # A recipe not yet moved to the hybrid format keeps the old sections.
+        self.assertEqual(recipe_problems(HYBRID_GOOD, ['19.0']), [
+            "sections ['When to use', 'Files', 'Example', 'Conventions', 'Mistakes', 'Verify', 'Changed from 15.0']"])
 
 
 class SelfContainmentTests(unittest.TestCase):
@@ -733,7 +803,8 @@ class SkillRecipeTests(unittest.TestCase):
                     path = ROOT / skill / 'references' / series / name
                     with self.subTest(recipe=f'{skill}/references/{series}/{name}'):
                         self.assertTrue(path.is_file())
-                        self.assertEqual(recipe_problems(path.read_text(encoding='utf-8'), [series]), [])
+                        self.assertEqual(recipe_problems(path.read_text(encoding='utf-8'), [series],
+                                                         hybrid=(skill, name) in HYBRID), [])
 
     def test_every_recipe_shows_the_files_it_uses_beside_module_and_model(self):
         for series in ascending():
