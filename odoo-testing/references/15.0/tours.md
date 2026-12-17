@@ -332,8 +332,9 @@ class TestLibraryUi(HttpCase):
   `addons/web/static/src/legacy/js/views/kanban/kanban_controller.js:340`; 19.0
   `addons/web/static/src/views/kanban/kanban_controller.js:446`).
 
-- A many2one is typed in its input, then its suggestion is clicked by a step without `run` on
-  `.ui-menu-item a:contains(Dune)`, as `addons/account/static/tests/tours/tax_group_tests.js:34-41` does.
+- A many2one is typed in its input, then its suggestion is clicked by a step with `run: 'click'` on
+  `.ui-menu-item a:contains(Dune)`; `addons/account/static/tests/tours/tax_group_tests.js:34-41` leaves `run` out
+  there, which clicks too, but the rule above keeps `run` on every action step.
 
 - A list is checked on its cells: a step on `.o_data_row .o_data_cell:contains(Dune)` waits for a row that shows
   the text, `:contains` being jQuery's (`addons/sale_product_configurator/static/tests/tours/product_configurator_advanced_ui.js:102`).

@@ -546,7 +546,7 @@ Source: `odoo/tests/common.py:2541`, `odoo/addons/base/models/ir_model.py:2178`.
 - Example: adds `.o_field_widget[name=<field>]`, `<textarea>`, `widget="text"`, `base.view_partner_form`, `.o_field_widget[name=<field>] :is(input, textarea)`, `:is()`, `:contains`, `input`; drops `o_field_widget`, `input[name=<field>]`, `div`, `div.o_field_widget[name=partner_id] div input`, `vat`, `partner_autocomplete`, `.o_field_widget[name=<field>] input, input[name=<field>]`
 - Example: adds `.o_form_saved`; drops `.o_form_readonly`
 - Example: adds `trigger`
-- Example: adds `edit`, `run: "click"`; drops `run`
+- Example: adds `edit`, `run: "click"`; drops `run: 'click'`, `run`
 - Example: reworded; its `path:line` sources change
 - Example: adds `web.assets_unit_tests`; drops `web.qunit_suite_tests`
 - Example: new; adds `import tour from 'web_tour.tour'; tour.register(...)`, `registry.category("web_tour.tours").add(...)`

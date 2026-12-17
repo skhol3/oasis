@@ -603,8 +603,9 @@ class TestLibraryUi(HttpCase):
   `addons/web/static/src/views/kanban/kanban_controller.js:446`).
 
 <!-- since=15.0 id=many2one-step -->
-- A many2one is typed in its input, then its suggestion is clicked by a step without `run` on
-  `.ui-menu-item a:contains(Dune)`, as `addons/account/static/tests/tours/tax_group_tests.js:34-41` does.
+- A many2one is typed in its input, then its suggestion is clicked by a step with `run: 'click'` on
+  `.ui-menu-item a:contains(Dune)`; `addons/account/static/tests/tours/tax_group_tests.js:34-41` leaves `run` out
+  there, which clicks too, but the rule above keeps `run` on every action step.
 <!-- end -->
 
 <!-- since=19.0 id=many2one-step -->
