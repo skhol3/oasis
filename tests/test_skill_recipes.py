@@ -604,12 +604,12 @@ class Thing:
 
 ## Changed from 17.0
 
-- `intro`: Only from 19.0.
-- `model`: `class New:`
+- When to use: new
+- Example: adds `New`; drops `Old`
 '''
 
 
-# A synthetic source whose 19.0 blocks start with lines that say nothing (render_recipes.Variant.label).
+# A synthetic source whose 19.0 blocks change in ways the Changed from section describes (render_recipes.describe).
 LABELS = '''# Recipe: labels
 
 Checked against: every series.
@@ -679,7 +679,7 @@ class RenderTests(unittest.TestCase):
         self.assertIn('HELPER = 1', new)
         # Without the middle series, 19.0 changes from 15.0 and lists the helper too.
         self.assertTrue(self.render('19.0', supported=['15.0', '19.0']).endswith(
-            '## Changed from 15.0\n\n- `intro`: Only from 19.0.\n- `model`: `class New:`\n- `helper`: `HELPER = 1`\n'))
+            '## Changed from 15.0\n\n- When to use: new\n- Example: adds `New`; drops `Old`\n- Example: new; adds `HELPER`\n'))
 
     def test_shared_text_and_blocks_render_unchanged_in_every_series(self):
         for series in THREE:
@@ -695,21 +695,21 @@ class RenderTests(unittest.TestCase):
         self.assertNotIn('Only from 19.0.', self.render('17.0'))
         removed = SOURCE.replace('```xml', '<!-- since=19.0 id=helper -->\n<!-- end -->\n\n```xml')
         text = self.render('19.0', removed.format(docs=docs_map(THREE)))
-        self.assertNotIn('HELPER', text)
+        self.assertNotIn('HELPER', text[:text.index('## Changed from')])
         self.assertNotIn('<!--', text.replace('<odoo><!-- since=19.0 id=kept --></odoo>', ''))
-        self.assertTrue(text.endswith('- `model`: `class New:`\n- `helper`: removed\n'))
+        self.assertTrue(text.endswith('- Example: adds `New`; drops `Old`\n- Example: removed; drops `HELPER`\n'))
 
-    def test_a_changed_block_is_labelled_by_its_first_informative_line(self):
-        # A blank or punctuation-only line, an XML declaration, a root <odoo> or <templates> tag and an import say
-        # nothing; a line the previous series' block lacks comes first; without any other line the id stands alone.
+    def test_a_changed_fence_lists_the_names_it_adds_or_drops(self):
+        # v0.26.0 S3: an entry names its place and the names the change adds or drops, never a block id or a truncated
+        # line. An XML declaration and a root <odoo> or <templates> tag say nothing; an import is listed whole.
         source = LABELS.replace('{docs}', docs_map(['15.0', '19.0']))
         text = self.render('19.0', source, ['15.0', '19.0'])
         self.assertEqual(text[text.index('## Changed from'):], (
             '## Changed from 15.0\n\n'
-            "- `manifest`: `'version': '19.0.1.0.0',`\n"
-            '- `view`: `<list/>`\n'
-            '- `imports`\n'
-            '- `template`: `<t t-name="x.Thing"/>`\n'))
+            "- Example: adds `'version': '19.0.1.0.0'`; drops `'version': '15.0.1.0.0'`\n"
+            '- Example: new; adds `<list>`\n'
+            '- Example: new; adds `from datetime import timedelta`, `import json`\n'
+            '- Example: new; adds `t-name="x.Thing"`, `<t>`\n'))
 
     def test_checked_and_official_lines_name_the_rendered_series(self):
         text = self.render('17.0')

@@ -11,6 +11,8 @@ names) may still change in a minor release; every such change is listed here und
 
 ### Fixed
 
+- The generated `Changed from <series>` section of each rendered recipe says where each change is (section, example
+  or Mistakes rule) and which names it adds or drops, instead of a block id and a truncated first line.
 - `tools/recipe_module.py` builds the tests of the recipes' Verify sections into `library/tests/` and imports them, so
   `test-module library` runs them; a Python Verify block with no `Test` class, or a test file `library/tests/__init__.py`
   does not import, fails the build (exit 1) instead of being skipped.

@@ -353,17 +353,17 @@ class TestLibraryCron(TransactionCase):
 
 ## Changed from 15.0
 
-- `cron-data`: `<record id="ir_cron_library_book_mark_lost" model="ir.cron">`
-- `book`: `_rec_names_search = ['name', 'isbn']`
-- `interval-number`: An `interval_number` of zero or less is refused when the record is saved, by the SQL constraint "The
-- `call-count`: `numbercall` and `doall` do not exist: a job runs until it is deactivated, and after a downtime it runs once,
-- `run-failure`: A run has its own cursor, and calls the action again while it reports work left, for at least 10 calls and
-- `timeout`: With workers, a cron worker that runs longer than `limit_time_real_cron` (by default `limit_time_real`, 120 s)
-- `batch`: `_cron_mark_lost` handles one batch of `batch_size` books per call and reports it to the scheduler with
-- `run-manually`: "Run Manually" on the job (`method_direct_trigger`, `:150-184`) runs it as the scheduler would, through
-- `call-count-rule`: Rule: a job sets neither `numbercall` nor `doall`; to stop it, set `active` to false.
-- `code-source`: Source: `odoo/addons/base/models/ir_actions.py:1013-1017`, `:1139-1140`.
-- `idempotent-source`: Source: `odoo/addons/base/models/ir_cron.py:150-184`, `:430-455`, `:512-517`.
-- `batch-rule`: Rule: a method that may process more than one batch searches with `limit=batch_size` and reports each batch
-- `test-rule`: Rule: a test runs the job with `method_direct_trigger()` on the record of the data file, inside
-- `cron-test`: `with freeze_time(fields.Datetime.now() + timedelta(days=91)), self.enter_registry_test_mode():`
+- Example, `library/data/ir_cron_data.xml`: drops `<field name="numbercall">-1</field>`, `name="doall"`, `eval="False"`
+- Example, `library/models/library_book.py`: adds `from odoo import api, fields, models`, `_rec_names_search`, `index='btree_not_null'`, `aggregator='avg'`, `_name_unique`, `models.Constraint`, `book.display_name`, `self.env._`, `self.search_count`, `'ir.cron'`, `self.env`, `_commit_progress`; drops `import threading`, `from odoo import _, api, fields, models`, `from odoo.osv import expression`, `group_operator='avg'`, `_sql_constraints`, `'name_unique'`, `name_get`, `book.id`, `_name_search`, `args=None`, `operator='ilike'`, `limit=100`, `name_get_uid=None`, `'ilike'`, `'like'`, `expression.AND`, `self._search`, `_`, `'testing'`, `threading.current_thread`, `self.env.cr.commit`
+- Example: adds `"The interval number must be a strictly positive number."`; drops `"has been disabled because its interval number is null or negative"`
+- Example: adds `_reschedule_later`, `"Invalid field 'numbercall' in 'ir.cron'"`; drops `1`, `-1`
+- Example: adds `failure_count`, `_notify_admin`, `"has been deactivated after failing"`; drops `"Call from cron ... failed in Job #..."`
+- Example: drops `nextcall`
+- Example: adds `self.env['ir.cron']._commit_progress(processed, remaining=...)`, `_autopost_draft_entries`, `_commit_progress`; drops `testing`
+- Example: adds `_process_job`; drops `user_id`
+- Rule "Write the call-count fields of the checkout's series": good form drops `<field name="numbercall">-1</field>`, `name="doall"`, `eval="False"`, `<field>`
+- Rule "Call one model method from `code`": only its `path:line` sources change
+- Rule "Select only the records still to process": only its `path:line` sources change
+- Rule "Commit the work in batches": good form adds `self.search_count`, `'ir.cron'`, `self.env`, `_commit_progress`; drops `'testing'`, `threading.current_thread`, `self.env.cr.commit`
+- Rule "Test the job through its record": good form adds `self.enter_registry_test_mode`
+- Verify: adds `self.enter_registry_test_mode`, `self.env.invalidate_all`

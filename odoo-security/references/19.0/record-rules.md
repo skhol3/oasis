@@ -551,17 +551,17 @@ def test_user_cannot_take_a_book(self):
 
 ## Changed from 15.0
 
-- `rule-context`: `domain_force` is evaluated with `user` (the current user), `company_ids` (the companies enabled in the
-- `inherits-rules`: The rules of an `_inherits` parent also filter the child, through its stored link field
-- `manifest-version-bundles`: `'version': '19.0.1.0.0',`
-- `groups-xml`: `<record id="res_groups_privilege_library" model="res.groups.privilege">`
-- `rules-test`: `self.assertFalse(self.theirs.with_user(self.user).has_access('write'))`
-- `access-methods`: In code, `records.check_access('write')` raises an `AccessError` and `records.has_access('write')` returns a
-- `filtered-access`: `records._filtered_access('write')` keeps the allowed subset (`odoo/orm/models.py:4130`);
-- `sudo-flag`: `sudo()` keeps the user but skips both checks; its docstring warns it can cross record rules and mix companies
-- `check-company-domain`: A `Many2one` with `check_company=True` gets the company domain in the form added to its own `domain`
-- `json-route`: A controller that returns records to the web client runs as the logged-in user, so the rules apply unless it
-- `noupdate-why`: Why: an update does not overwrite a record of a `noupdate="1"` block that already exists
-- `check-access-rule`: Why: `check_access_rights` and `check_access_rule` are deprecated aliases here and warn on every call;
-- `time-rule`: Keep `time` out of `domain_force`
-- `sudo-user-why`: Why: `sudo()` accepts only a boolean here, so `sudo(user)` fails with an `AssertionError`.
+- When to use: adds `"Invalid domain"`
+- When to use: only its `path:line` sources change
+- Example, `library/__manifest__.py`: adds `'version': '19.0.1.0.0'`; drops `'version': '15.0.1.0.0'`, `'web.assets_qweb'`
+- Example, `library/security/library_groups.xml`: adds `id="res_groups_privilege_library"`, `model="res.groups.privilege"`, `<field name="sequence">10</field>`, `name="privilege_id"`, `ref="res_groups_privilege_library"`, `<field name="sequence">20</field>`, `name="user_ids"`; drops `id="module_category_library"`, `model="ir.module.category"`, `name="parent_id"`, `ref="module_category_library"`, `name="users"`
+- Example, `library/tests/test_library_rules.py`: reworded; no name added or dropped
+- Example: adds `records.check_access('write')`, `records.has_access('write')`, `check_access_rights`, `check_access_rule`; drops `records.check_access_rights('write')`, `raise_exception=False`, `records.check_access_rule('write')`, `records`, `check_access`, `has_access`
+- Example: adds `records._filtered_access('write')`, `_filter_access_rules`; drops `records._filter_access_rules('write')`
+- Example: adds `assert isinstance(flag, bool)`; drops `with_user`, `"deprecated use of sudo(user), use with_user(user) instead"`
+- Example: only its `path:line` sources change
+- Example: adds `type='jsonrpc'`; drops `'http'`, `'json'`
+- Rule "Prove a changed `noupdate` rule on a fresh install": only its `path:line` sources change
+- Rule "Check access with the methods of the checkout's series": good form adds `self.check_access`; drops `self.check_access_rights`, `self.check_access_rule`
+- Rule "Keep `time` out of `domain_force`": new
+- Rule "Switch the user with `with_user`, not `sudo(user)`": explanation adds `sudo()`, `AssertionError`

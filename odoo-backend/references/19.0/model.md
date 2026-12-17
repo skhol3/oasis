@@ -440,16 +440,16 @@ class LibraryBook(models.Model):
 
 ## Changed from 15.0
 
-- `book-display-name-search`: `_rec_names_search = ['name', 'isbn']`
-- `orm-source`: The ORM lives in `odoo/orm/` (`models.py`, `fields*.py`, `decorators.py`, `environments.py`,
-- `display-name`: The label of a record is `display_name`, computed by `_compute_display_name` from `_rec_name`
-- `name-search`: Name search looks in the fields of `_rec_names_search` (`odoo/orm/models.py:433`, read by
-- `aggregator`: `aggregator='avg'` sets how a grouped list or pivot aggregates the field; `group_operator` is a
-- `index-kinds`: `index` names a kind: `True` or `'btree'`, `'btree_not_null'` (the ISBN, often empty), `'trigram'`
-- `sql-constraint`: `_name_unique` (a `models.Constraint`) and `_check_pages` (a Python constraint) are explained in
-- `access-check`: Code that must check the current user's rights before acting (for example before a `sudo()`) calls
-- `label-rule`: Why: `name_get` and `_name_search` are never called on this series, so a method copied from older code
-- `label-depends-rule`: Why: an override of `_compute_display_name` without `@api.depends` keeps only the dependency of the base
-- `attributes-rule`: Why: `group_operator=` still works but warns as deprecated at every start, which hides real warnings.
-- `check-access-rule`: Why: `check_access_rights` and `check_access_rule` are deprecated aliases here and warn on each call;
-- `one2many-why`: Why: a `One2many` finds its records through the comodel field named second, so when the comodel has no field
+- Example, `library/models/library_book.py`: adds `from odoo import api, fields, models`, `_rec_names_search`, `index='btree_not_null'`, `aggregator='avg'`, `_name_unique`, `models.Constraint`, `book.display_name`, `self.env._`, `self.search_count`, `'ir.cron'`, `self.env`, `_commit_progress`; drops `import threading`, `from odoo import _, api, fields, models`, `from odoo.osv import expression`, `group_operator='avg'`, `_sql_constraints`, `'name_unique'`, `name_get`, `book.id`, `_name_search`, `args=None`, `operator='ilike'`, `limit=100`, `name_get_uid=None`, `'ilike'`, `'like'`, `expression.AND`, `self._search`, `_`, `'testing'`, `threading.current_thread`, `self.env.cr.commit`
+- Example: adds `odoo/orm/`, `models.py`, `fields*.py`, `decorators.py`, `environments.py`, `commands.py`, `odoo/fields`, `odoo/models`, `odoo/api`; drops `odoo/models.py`, `odoo/fields.py`, `odoo/api.py`
+- Example: adds `_compute_display_name`, `@api.depends`; drops `(id, label)`, `@api.depends('isbn')`
+- Example: adds `_rec_names_search`, `_search_display_name`, `_search_display_name(operator, value)`, `_name_search`; drops `name_search`, `_rec_name`, `_name_search(name, args, operator, limit, name_get_uid)`, `_search`
+- Example: adds `aggregator='avg'`, `group_operator`; drops `group_operator='avg'`
+- Example: adds `True`, `'btree'`, `'btree_not_null'`, `'trigram'`; drops `index=True`
+- Example: adds `_name_unique`, `models.Constraint`, `self.env._`; drops `_sql_constraints`, `_`, `odoo`
+- Example: adds `check_access(operation)`, `has_access(operation)`, `check_access_rights`, `check_access_rule`; drops `check_access_rights(operation)`, `check_access_rule(operation)`, `check_access`
+- Rule "Build the label with the method of the checkout's series": good form adds `from odoo import api, models`, `'name'`, `'isbn'`, `@api.depends`, `_compute_display_name`, `book.display_name`; drops `from odoo import models`, `name_get`, `book.id`
+- Rule "Depend on every field the label reads": good form adds `'name'`, `book.display_name`; drops `name_get`, `book.id`
+- Rule "Write the field attributes of the checkout's series": good form adds `aggregator='avg'`, `index='btree_not_null'`; drops `group_operator='avg'`, `index=True`
+- Rule "Check access with the methods of the checkout's series": good form adds `self.check_access`; drops `self.check_access_rights`, `self.check_access_rule`
+- Rule "Give a `One2many` the `Many2one` it is the inverse of": explanation adds `"'book_id' declared in ... does not exist on 'library.loan'"`; drops `KeyError`

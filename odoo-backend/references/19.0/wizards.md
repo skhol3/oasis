@@ -368,21 +368,20 @@ class TestBorrowWizard(TransactionCase):
 
 ## Changed from 15.0
 
-- `wizard`: `raise UserError(self.env._("Not available: %(books)s.", books=', '.join(unavailable.mapped('name'))))`
-- `wizard-views`: `<list>`
-- `transient-access`: A `TransientModel` uses the access rows and record rules of any model, as its docstring says
-- `vacuum`: The autovacuum deletes wizard records not written for `transient_age_limit` hours (1.0 by default) and,
-- `transient-m2o`: A `Many2one` from the wizard to a regular model defaults to `ondelete='set null'`, or `'cascade'` when
-- `default-get`: `default_get(fields)` returns the defaults of the fields the form asks for: a `default_<field>` key of the
-- `active-context`: The web client puts the source records in the context: the Action menu of a list sets `active_id`,
-- `action-fields`: `target` `new` opens the action in a dialog (`odoo/addons/base/models/ir_actions.py:317`).
-- `button-return`: A `type="object"` button calls the method on the wizard record; a returned dictionary is cleaned and run as
-- `returned-mode`: A returned window action without `views` gets them from `view_mode` (`addons/web/controllers/utils.py:23-26`,
-- `action-groups`: To show the Action menu entry only to library users, give the action `group_ids`
-- `cancel-hotkey`: Give `Cancel` `data-hotkey="x"`, as `addons/mass_mailing/wizard/mailing_list_merge_views.xml:23` does.
-- `access-source`: Source: `odoo/addons/base/models/ir_model.py:2157-2190`, `odoo/modules/loading.py:250-259`.
-- `active-source`: Source: `addons/web/static/src/search/action_menus/action_menus.js:101-105`, `addons/web/static/src/webclient/actions/action_service.js:1554-1558`, `addons/mass_mailing/wizard/mailing_list_merge.py:18-19`.
-- `subview-rule`: Rule: the list inside a `One2many` or `Many2many` field of the wizard form is `<list>`, never `<tree>`.
-- `subview-source`: Source: `odoo/addons/base/models/ir_ui_view.py:1977-1984`, `:1986-1991`.
-- `returned-mode-rule`: Write `list` in the view mode of a returned action
-- `m2o-source`: Source: `odoo/orm/fields_relational.py:296-299`.
+- Example, `library/wizard/library_book_borrow_wizard.py`: adds `from odoo import api, fields, models`, `self.env._`, `'view_mode': 'list,form'`; drops `from odoo import _, api, fields, models`, `_`, `'view_mode': 'tree,form'`
+- Example, `library/wizard/library_book_borrow_wizard_views.xml`: adds `<list>`, `data-hotkey="x"`; drops `<tree>`, `data-hotkey="z"`
+- Example: drops `ir.model.access`
+- Example: only its `path:line` sources change
+- Example: only its `path:line` sources change
+- Example: adds `default_get(fields)`, `fields`, `fields_list`; drops `default_get(fields_list)`
+- Example: only its `path:line` sources change
+- Example: drops `list`, `tree`
+- Example: only its `path:line` sources change
+- Example: adds `"View types not defined tree found in act_window action"`
+- Example: adds `group_ids`; drops `groups_id`
+- Conventions: adds `data-hotkey="x"`; drops `data-hotkey="z"`
+- Rule "Give every wizard an access row": only its `path:line` sources change
+- Rule "Check `active_model` before reading `active_ids`": only its `path:line` sources change
+- Rule "Write the embedded list tag of the checkout's series": good form adds `<list>`; drops `<tree>`
+- Rule "Write `list` in the view mode of a returned action": new
+- Rule "Keep the reference on the wizard, not on the model": only its `path:line` sources change

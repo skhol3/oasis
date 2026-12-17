@@ -345,18 +345,18 @@ from odoo.tests import Form
 
 ## Changed from 15.0
 
-- `book-test`: `self.env.flush_all()`
-- `flush`: The flush is `self.env.flush_all()` (`odoo/orm/environments.py:380`); records have no `flush()` method.
-- `new-test-user-groups`: `new_test_user` takes a comma-separated list of group XML ids, writes them to `group_ids` and fills name,
-- `subclass-tags`: The default tags are set only on a class that has none (`odoo/tests/common.py:316-317`), so a subclass
-- `test-collection`: From a test file the loader runs only the classes defined in that file and, of each, only the methods it
-- `savepoint-case`: `SavepointCase` no longer exists: write `TransactionCase`.
-- `form-import`: `Form` lives in `odoo/tests/form.py:27`, re-exported by `odoo.tests` (`odoo/tests/__init__.py:10`); importing
-- `commit`: `self.env.cr.commit()` and `rollback()` raise "Cannot commit or rollback a cursor from inside a test"
-- `test-tags-stop`: `--test-tags` implies `--stop-after-init` (`odoo/tools/config.py:725-726`).
-- `demo-data`: A new database loads no demo data unless `--with-demo` (`odoo/tools/config.py:238-239`); oasis still passes
-- `server-port`: The second server port of a test run is `--gevent-port` (`odoo/tools/config.py:266`).
-- `flush-rule`: Why: the write stays pending in the cache until a flush, so the block ends without `IntegrityError` and the
-- `commit-why`: Why: the test cursor refuses it with "Cannot commit or rollback a cursor from inside a test", and the test
-- `inherited-tests-why`: Why: the loader runs only the methods a class defines itself, so a subclass that adds only setup runs none of
-- `savepoint-case-why`: Why: `SavepointCase` does not exist here, so the import fails and no test of the file runs.
+- Example, `library/tests/test_library_book.py`: adds `self.env.flush_all`; drops `other.flush`
+- Example: adds `self.env.flush_all()`, `flush()`; drops `records.flush()`, `self.env['base'].flush()`, `flush_all`
+- Example: adds `group_ids`; drops `groups_id`
+- Example: only its `path:line` sources change
+- Example: drops `test_*`, `unittest.TestLoader().loadTestsFromModule`
+- Example: only its `path:line` sources change
+- Example: adds `"Since 18.0: odoo.tests.common.Form is deprecated"`; drops `from odoo.tests import Form`
+- Example: adds `rollback()`, `"Cannot commit or rollback a cursor from inside a test"`
+- Example: only its `path:line` sources change
+- Example: adds `--with-demo`; drops `--without-demo=all`
+- Example: adds `--gevent-port`; drops `--longpolling-port`
+- Rule "Flush before expecting an SQL error": good form adds `self.env.flush_all`; drops `other.flush`
+- Rule "Roll back to a savepoint, never commit": explanation adds `"Cannot commit or rollback a cursor from inside a test"`
+- Rule "Keep shared setup in a base class without tests": explanation drops `at_install`
+- Rule "Write `TransactionCase`, not `SavepointCase`": explanation drops `TransactionCase`

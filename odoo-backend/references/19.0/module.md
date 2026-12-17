@@ -365,14 +365,14 @@ Exceptions: none.
 
 ## Changed from 15.0
 
-- `manifest-version-bundles`: `'version': '19.0.1.0.0',`
-- `template-bundle`: `assets` on this series: the JavaScript and the Owl templates together in `web.assets_backend`, the test
-- `version`: `version` starts with the series, `19.0.1.0.0`, and has 2 to 5 parts (`odoo/modules/module.py:550-554`). A
-- `missing-author`: A missing `author` logs "Missing `author` key in manifest" (`odoo/modules/module.py:428-430`), and an empty
-- `python`: Python: 3.10 to 3.14 (`odoo/release.py:39-40`); the default environment is 3.12.
-- `hook-signature`: An install hook is a function of the package named in the manifest: `'post_init_hook': 'post_init_hook'` in
-- `json-route`: A controller lives in `library/controllers/`, imported by `library/__init__.py`. A route that answers JSON
-- `version-rule`: Why: a version of another series makes the module uninstallable (`installable=False`, with an "incompatible
-- `hook-rule`: Why: a hook written for 15.0 (`post_init_hook(cr, registry)`) is called with one environment and fails the
-- `route-rule`: Why: `type='json'` is a deprecated alias here: it works, but every load warns and the alias will go.
-- `python-syntax`: removed
+- Example, `library/__manifest__.py`: adds `'version': '19.0.1.0.0'`; drops `'version': '15.0.1.0.0'`, `'web.assets_qweb'`
+- Example: drops `*.xml`, `web.assets_qweb`, `owl="1"`, `<templates>`, `owl-component`
+- Example: adds `installable=False`, `"incompatible version"`; drops `15.0.`, `15.0.19.0.1.0.0`
+- Example: adds `['base']`, `` "Missing `author` key in manifest" ``; drops `'Odoo S.A.'`
+- Example: drops `match`, `X | Y`
+- Example: adds `pre_init_hook(env)`, `post_init_hook(env)`, `uninstall_hook(env)`; drops `pre_init_hook(cr)`, `post_init_hook(cr, registry)`, `uninstall_hook(cr, registry)`, `from odoo import SUPERUSER_ID, api`, `api.Environment`
+- Example: adds `type='jsonrpc'`, `"Since 19.0, @route(type='json') is a deprecated alias to @route(type='jsonrpc')"`; drops `'http'`, `'json'`
+- Rule "Write the version of the checkout's series": good form adds `'version': '19.0.1.0.0'`; drops `'version': '15.0.1.0.0'`
+- Rule "Write the hook signature of the checkout's series": good form drops `from odoo import SUPERUSER_ID, api`, `api.Environment`
+- Rule "Write the route type of the checkout's series": good form adds `type='jsonrpc'`; drops `type='json'`
+- Rule "Write Python the series' interpreter runs": removed

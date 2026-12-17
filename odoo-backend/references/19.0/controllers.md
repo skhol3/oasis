@@ -351,25 +351,19 @@ class TestLibraryController(HttpCase):
 
 ## Changed from 15.0
 
-- `controller`: `@http.route('/library/books', type='jsonrpc', auth='user')`
-- `route-type`: `type` is `'http'` (the default, `odoo/http.py:963`) or `'jsonrpc'`; `'json'` still works but warns "Since
-- `json-context`: A `context` member of `params` is an ordinary argument (`odoo/http.py:2671`): a method that declares it
-- `http-return`: An `http` route returns a response: text, bytes or `None` become an HTML response, a `werkzeug` response is
-- `auth-values`: `auth` (default `'user'`, `odoo/http.py:916`) is one of four methods (`odoo/http.py:772-787`, implemented at
-- `access-check`: The check before `sudo()` is `check_access(operation)`, which raises, or `has_access(operation)`, which
-- `model-converter`: A route argument `<model("library.book"):book>` is checked for read access before the method runs: a missing
-- `extend-routing`: The routes of a controller are built from its subclasses in installed modules only, merging the `@route`
-- `redecorate-rule`: Why: the framework decorates the override itself but logs a warning for it at every start, which buries real
-- `redecorate-source`: Source: `odoo/http.py:759-762`, `:926-928`.
-- `import-rule`: Rule: `Home` is imported from `odoo.addons.web.controllers.home`, never from `odoo.addons.web.controllers.main`.
-- `import-source`: Source: `addons/web/controllers/home.py:34`, `addons/web/controllers/main.py:1-8`.
-- `sudo-rule`: Rule: a route that writes with `sudo()` to a record whose id comes from the request first calls `check_access`
-- `sudo-good`: `book.check_access('read')`
-- `sudo-source`: Source: `odoo/orm/models.py:5976-5981`, `:4106`.
-- `public-source`: Source: `odoo/addons/base/models/ir_http.py:212-268`, `odoo/orm/models.py:5976-5981`.
-- `csrf-source`: Source: `odoo/http.py:2568-2577`.
-- `http-return-rule`: Rule: an `http` route returns text, bytes or a response, never a dict; JSON goes out as
-- `http-return-good`: `return request.make_json_response({'books': books})`
-- `http-return-source`: Source: `odoo/http.py:1618-1647`, `:2150-2167`.
-- `route-test`: `books = self.make_jsonrpc_request('/library/books', {})`
-- `route-test-helper`: `make_jsonrpc_request` (`odoo/tests/common.py:2643`) wraps the parameters, posts them and returns the `result`
+- Example, `library/controllers/main.py`: adds `from odoo import http`, `type='jsonrpc'`, `book.check_access`, `request.env._`, `request.make_json_response`; drops `import json`, `from odoo import _, http`, `type='json'`, `book.check_access_rights`, `book.check_access_rule`, `_`, `'application/json'`, `json.dumps`
+- Example: adds `'jsonrpc'`, `'json2'`, `addons/rpc/controllers/json2.py`, `"Since 19.0, @route(type='json') is a deprecated alias to @route(type='jsonrpc')"`; drops `application/json-rpc`
+- Example: adds `request.update_context(**context)`, `"called ignoring args"`
+- Example: adds `None`, `TypeError`, `Response.load`, `request.make_json_response(data)`, `"returns an invalid value"`; drops `request.make_response(json.dumps(data), headers=[('Content-Type', 'application/json')])`, `make_json_response`, `"returns an invalid response type for an http request"`
+- Example: adds `'bearer'`, `Authorization: Bearer`, `readonly=True`, `auth='none'`
+- Example: adds `check_access(operation)`, `has_access(operation)`; drops `check_access_rights(operation)`, `check_access_rule(operation)`
+- Example: only its `path:line` sources change
+- Example: adds `odoo.addons.web.controllers.home`, `"The endpoint ... changes the route type"`, `"is not decorated by @route(), decorating it myself"`; drops `"Subclass re-defines ... with different type than original"`
+- Rule "Decorate every override of a route with `@http.route()`": explanation adds `route`
+- Rule "Import `Home` from its module in the checkout's series": good form adds `from odoo.addons.web.controllers.home import Home`; drops `from odoo.addons.web.controllers.main import Home`
+- Rule "Check the user's access before `sudo()`": good form adds `book.check_access`; drops `book.check_access_rights`, `book.check_access_rule`
+- Rule "Name the records and fields a public route publishes": only its `path:line` sources change
+- Rule "Keep CSRF on routes a browser posts to": only its `path:line` sources change
+- Rule "Return a response from an `http` route": good form adds `request.make_json_response`; drops `'Content-Type'`, `'application/json'`, `request.make_response`, `json.dumps`
+- Verify: adds `self.make_jsonrpc_request`; drops `import json`, `self.url_open`, `'jsonrpc': '2.0'`, `'method': 'call'`, `'params'`, `'Content-Type': 'application/json'`, `'result'`, `response.json`
+- Verify: adds `make_jsonrpc_request`, `result`, `error`; drops `url_open`
