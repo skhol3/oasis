@@ -9,8 +9,11 @@ over the previous release.
 
 ## The run
 
-In a scratch directory (`mktemp -d`), with a scratch install (`./install.sh --target <dir>/oasis`). Since v0.22.0
-no machine file is read: setup asks the Odoo source of each series.
+In a scratch directory (`mktemp -d "${TMPDIR:-/tmp}/oasis-fr-XXXXXX"`), with a scratch install (`./install.sh --target
+<dir>/oasis`). Since v0.22.0 no machine file is read: setup asks the Odoo source of each series. The directory goes
+under `$TMPDIR` because `OASIS_SCRATCH_ALLOW=1` covers only projects under the session's temporary directory
+(`os.tmpdir()`, which a Gentle Shell session may set to a directory inside `/tmp`); a scratch directory directly under
+`/tmp` gets the guard dialogs.
 
 1. Clone a project into `<dir>/proj/code/<repo>`.
 2. `oasis setup --plan --json`, answer every open question with its recommended answer (the Odoo source
