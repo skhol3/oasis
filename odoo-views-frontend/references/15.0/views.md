@@ -211,9 +211,18 @@ How it behaves:
   `message_follower_ids`, `activity_ids` and `message_ids`; the form renderer builds it only from that `div`
   (`addons/mail/static/src/widgets/form_renderer/form_renderer.js:133`).
 
+## Conventions
+
+- Put a model's views in `views/<model>_views.xml`, one `ir.ui.view` record per view.
+- Give a view the id `<model>_view_<type>` and the name `<model>.<type>`, as `library_book_view_form` and
+  `library.book.form`.
+- List the view files in `data` after the security files and before the file of the actions and menus.
+
 ## Mistakes
 
 ### Write the list tag of the checkout's series
+
+Rule: a list view's root tag is `<tree>`, never `<list>`.
 
 Why: `list` is not a view type on this series, so a `<list>` view is refused when the module loads.
 
@@ -231,10 +240,15 @@ Exceptions: none.
 </tree>
 ```
 
+Source: `odoo/addons/base/models/ir_ui_view.py:243-251`, `:524`.
+
 ### Write a condition on record values the series' way
 
-Why: a plain `invisible` is evaluated with only `context` when the view is validated
-(`odoo/addons/base/models/ir_ui_view.py:1415-1418`), so `state` is undefined and the module update stops.
+Rule: a condition on record values is a domain in `attrs` (`attrs="{'invisible': [('state', '!=', 'borrowed')]}"`),
+never a Python expression in `invisible`, `readonly` or `required`.
+
+Why: a plain `invisible` is evaluated with only `context` when the view is validated, so `state` is undefined
+and the module update stops.
 
 Exceptions: a constant (`invisible="1"`) or a context expression (`invisible="context.get('hide')"`).
 
@@ -246,10 +260,15 @@ Exceptions: a constant (`invisible="1"`) or a context expression (`invisible="co
 <field name="borrower_id" attrs="{'invisible': [('state', '!=', 'borrowed')]}"/>
 ```
 
+Source: `odoo/addons/base/models/ir_ui_view.py:1415-1418`.
+
 ### Hide a list column the series' way
 
-Why: the schema of a field has no `column_invisible` attribute here, so the `<tree>` is refused as an invalid
-view definition (`odoo/addons/base/models/ir_ui_view.py:451-456`).
+Rule: a list column is hidden with `invisible` on its `<field>`, evaluated on the context, never with
+`column_invisible`.
+
+Why: the schema of a field has no `column_invisible` attribute on this series, so the `<tree>` is refused as an
+invalid view definition; `invisible` in a `<tree>` already hides the whole column.
 
 Exceptions: a one2many list inside a form, which may set `column_invisible` inside `attrs` with a domain on
 the parent record.
@@ -262,12 +281,17 @@ the parent record.
 <field name="borrower_id" invisible="context.get('hide_borrower')"/>
 ```
 
+Source: `odoo/addons/base/models/ir_ui_view.py:101-106`, `:451-456`, `odoo/tools/view_validation.py:172-181`.
+
 ### Name only fields the model has
 
-Why: a field name that is not on the model, or a typo in one, stops the module update with "Field ... does
-not exist in model".
+Rule: every `<field name="...">` of a view names a field of the view's model, checked with
+`model-info <model> --field <name>` first.
 
-Exceptions: none; check the name with `model-info <model> --field <name>` first.
+Why: a field name that is not on the model, or a typo in one, stops the module update with "Field ... does not
+exist in model".
+
+Exceptions: none.
 
 ```xml
 <field name="author"/>
@@ -277,10 +301,15 @@ Exceptions: none; check the name with `model-info <model> --field <name>` first.
 <field name="author_id"/>
 ```
 
+Source: `odoo/addons/base/models/ir_ui_view.py:1405-1407`.
+
 ### Give each filter its own name and match `search_default_` to it
 
-Why: a `search_default_<name>` key that names no filter turns nothing on, and two filters with one `name`
-make the key ambiguous.
+Rule: every `<filter>` of a search view has a `name` no other filter of the view has, and each
+`search_default_<name>` key names one of them.
+
+Why: a `search_default_<name>` key turns on every filter whose `name` it matches, so a key that names no filter
+turns nothing on, and two filters with one `name` both turn on.
 
 Exceptions: none.
 
@@ -297,6 +326,8 @@ Exceptions: none.
     <filter string="Borrowed" name="borrowed" domain="[('state', '=', 'borrowed')]"/>
 </search>
 ```
+
+Source: `addons/web/static/src/legacy/js/control_panel/control_panel_model_extension.js:164-168`, `:903-905`.
 
 ## Verify
 

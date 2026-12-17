@@ -26,7 +26,7 @@ Common to every series: run `oasis doctor` and open `references/<series>/` for i
 
 ## Decision Gates
 
-| Situation | Action |
+| Read it when | Action |
 | --- | --- |
 | New form, list or search view | `references/<series>/views.md` |
 | Window action or menu | `references/<series>/actions-menus.md` |

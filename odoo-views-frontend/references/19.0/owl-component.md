@@ -236,12 +236,21 @@ How it behaves:
 - The official Owl pages of both series say every Odoo version since 14 ships the same Owl; the sources do
   not (1.4.11 on 15.0, 2.8.4 on 19.0), and this recipe follows the sources.
 
+## Conventions
+
+- Check that no core widget already gives the display or the input before writing one.
+- Keep a widget's JavaScript and its template side by side in `static/src/<widget>/`, named after the widget.
+- Name the template `<module>.<Component>`, as `library.CopiesField`.
+
 ## Mistakes
 
 ### Register an entry object, not the component class
 
-Why: the registry validates each entry and needs an object with `component`, so adding the class throws when
-the bundle loads and the widget is missing.
+Rule: `registry.category("fields").add` receives an object whose `component` is the class, never the class
+itself.
+
+Why: the views read the entry's `component`, which a class lacks, so every view that names the widget fails to
+render; in debug mode the registry already refuses the class when the bundle loads.
 
 Exceptions: none.
 
@@ -256,10 +265,14 @@ registry.category("fields").add("library_copies", {
 });
 ```
 
+Source: `addons/web/static/src/views/fields/field.js:65-66`, `:122-142`, `:231`, `addons/web/static/src/views/fields/field.xml:6`, `addons/web/static/src/core/registry.js:14-22`.
+
 ### Prefix the widget key with the module name
 
-Why: `add` throws "Cannot add key ... it already exists" for a key such as a core widget's
-(`addons/web/static/src/core/registry.js:103-107`), unless `{ force: true }`, which replaces it for every view.
+Rule: a widget key starts with the module name (`library_copies`), never a core key such as `integer`.
+
+Why: `add` throws "Cannot add key ... it already exists" for a key such as a core widget's, unless
+`{ force: true }`, which replaces it for every view.
 
 Exceptions: replacing the core widget is the point, with `{ force: true }`.
 
@@ -271,10 +284,15 @@ registry.category("fields").add("integer", copiesField);
 registry.category("fields").add("library_copies", copiesField);
 ```
 
+Source: `addons/web/static/src/core/registry.js:103-107`.
+
 ### Load the template where the series' Owl reads it
 
-Why: no bundle named `web.assets_qweb` is loaded on this series, so a template listed there never reaches the
-web client and the field fails to render.
+Rule: an Owl template goes in the same bundle as its component, `web.assets_backend`, never in
+`web.assets_qweb`.
+
+Why: no bundle named `web.assets_qweb` is loaded on this series, and a bundle registers the templates of its
+own `.xml` files, so a template listed there never reaches the web client and the field fails to render.
 
 Exceptions: none.
 
@@ -286,9 +304,13 @@ Exceptions: none.
 {'assets': {'web.assets_backend': ['library/static/src/**/*']}}
 ```
 
+Source: `odoo/addons/base/models/assetsbundle.py:27`, `:319-332`.
+
 ### Write the output directive of the series' Owl
 
-Why: `t-raw` is deprecated and warns; `t-out` prints the value escaped unless it is `markup`.
+Rule: an Owl template prints a value with `t-out`, never `t-raw`.
+
+Why: `t-raw` is deprecated and warns at each compile; `t-out` prints the value escaped unless it is `markup`.
 
 Exceptions: none.
 
@@ -300,10 +322,13 @@ Exceptions: none.
 <span t-out="value"/>
 ```
 
+Source: `addons/web/static/lib/owl/owl.js:5284-5290`.
+
 ### Translate the text, then put the value in
 
-Why: a term built with the value (`` _t(`${count} copies`) ``) is never found among the translations; `_t`
-takes the values after the term (`addons/web/static/src/core/l10n/translation.js:95`).
+Rule: `_t` receives a literal term with a `%s` placeholder and the values after it, as `_t("%s copies", count)`.
+
+Why: a term built with the value (`` _t(`${count} copies`) ``) is never found among the translations.
 
 Exceptions: none.
 
@@ -317,7 +342,12 @@ import { _t } from "@web/core/l10n/translation";
 const text = _t("%s copies", count);
 ```
 
+Source: `addons/web/static/src/core/l10n/translation.js:95`.
+
 ### Read and write the value through the series' field API
+
+Rule: a field component writes its value with `this.props.record.update({ [this.props.name]: value })`, never
+with `_setValue`.
 
 Why: `_setValue`, `value` and `mode` belong to the legacy `AbstractFieldOwl`, which no longer exists; a field
 component writes through its record.
@@ -331,6 +361,8 @@ this._setValue(this.value + 1);
 ```javascript
 this.props.record.update({ [this.props.name]: this.value + 1 });
 ```
+
+Source: `addons/web/static/src/model/relational_model/record.js:311-316`.
 
 ## Verify
 

@@ -253,12 +253,21 @@ How it behaves:
 - The official Owl pages of both series say every Odoo version since 14 ships the same Owl; the sources do
   not (1.4.11 on 15.0, 2.8.4 on 19.0), and this recipe follows the sources.
 
+## Conventions
+
+- Check that no core widget already gives the display or the input before writing one.
+- Keep a widget's JavaScript and its template side by side in `static/src/<widget>/`, named after the widget.
+- Name the template `<module>.<Component>`, as `library.CopiesField`.
+
 ## Mistakes
 
 ### Register a form widget in the legacy Owl registry
 
+Rule: a field widget for the form, list and kanban views is added to `web.field_registry_owl`, never to
+`registry.category("fields")`.
+
 Why: the legacy form, list and kanban views never read `registry.category("fields")`, so a widget added there
-logs "Missing widget" and the field falls back to the integer widget.
+logs "Missing widget" and the field falls back to the widget of its type.
 
 Exceptions: none.
 
@@ -288,10 +297,14 @@ fieldRegistryOwl.add('library_copies', CopiesField);
 });
 ```
 
+Source: `addons/web/static/src/legacy/js/views/basic/basic_view.js:86-99`.
+
 ### Prefix the widget key with the module name
 
-Why: the legacy registry replaces an existing key without a word (`addons/web/static/src/legacy/js/core/registry.js:58`),
-so a key such as `integer` swaps the core widget for every view.
+Rule: a widget key starts with the module name (`library_copies`), never a core key such as `integer`.
+
+Why: the legacy registry replaces an existing key without a word, so a key such as `integer` swaps the core
+widget for every view.
 
 Exceptions: replacing the core widget is the point.
 
@@ -303,11 +316,14 @@ fieldRegistryOwl.add('integer', CopiesField);
 fieldRegistryOwl.add('library_copies', CopiesField);
 ```
 
+Source: `addons/web/static/src/legacy/js/core/registry.js:52-58`.
+
 ### Load the template where the series' Owl reads it
 
-Why: a template in `web.assets_qweb` without `owl="1"`, or nested below another element, goes to the legacy
-QWeb only, and the field fails to render with "Template library.CopiesField does not exist"
-(`addons/web/static/lib/owl/owl.js:1714`).
+Rule: an Owl template goes in `web.assets_qweb`, as a direct child of `<templates>` with `owl="1"`.
+
+Why: a template without `owl="1"`, or nested below another element, goes to the legacy QWeb only, and the field
+fails to render with "Template library.CopiesField does not exist".
 
 Exceptions: a template for a legacy widget, not an Owl component.
 
@@ -327,9 +343,14 @@ Exceptions: a template for a legacy widget, not an Owl component.
 </templates>
 ```
 
+Source: `addons/web/static/src/core/assets.js:153-159`, `addons/web/static/lib/owl/owl.js:1714`.
+
 ### Write the output directive of the series' Owl
 
-Why: Owl 1 has no `t-out`, so the value is not printed.
+Rule: an Owl template prints a value with `t-esc`, never `t-out`.
+
+Why: Owl 1 has no `t-out` directive, so the template fails to compile with "Unknown QWeb directive: 't-out'"
+and the field does not render.
 
 Exceptions: none.
 
@@ -341,13 +362,18 @@ Exceptions: none.
 <span t-esc="copies"/>
 ```
 
+Source: `addons/web/static/lib/owl/owl.js:1867-1871`, `:2312-2329`.
+
 ### Name no getter `label` or `noLabel` on a widget class
 
-Why: the list reads `label` and `noLabel` on the widget's prototype to build the column header
-(`addons/web/static/src/legacy/js/views/list/list_renderer.js:929-932`), so a getter of that name runs without a
-record, throws, and the whole list fails to render; the form never reads them, so the widget seems to work.
+Rule: a widget class defines no getter named `label` or `noLabel`; a getter for a text has another name, such as
+`copiesLabel`.
 
-Exceptions: none; give the getter another name.
+Why: the list reads `label` and `noLabel` on the widget's prototype to build the column header, so a getter of
+that name runs without a record, throws, and the whole list fails to render; the form never reads them, so the
+widget seems to work.
+
+Exceptions: none.
 
 ```javascript
 class CopiesField extends AbstractFieldOwl {
@@ -365,10 +391,15 @@ class CopiesField extends AbstractFieldOwl {
 }
 ```
 
+Source: `addons/web/static/src/legacy/js/views/list/list_renderer.js:929-932`, `addons/web/static/src/legacy/js/fields/abstract_field_owl.js:276-277`, `:331-332`.
+
 ### Translate the text, then put the value in
 
-Why: the 15.0 `_t` takes one argument (`addons/web/static/src/legacy/js/core/translation.js:41-46`), so
-`_t("%s copies", n)` shows `%s copies`, and a term built with the value is never found among the translations.
+Rule: `_t` receives a literal term with a `%s` placeholder, and `_.str.sprintf` puts the value in after the
+translation.
+
+Why: the `_t` of this series takes one argument, so `_t("%s copies", n)` shows `%s copies`, and a term built
+with the value is never found among the translations.
 
 Exceptions: none.
 
@@ -382,7 +413,12 @@ const { _t } = require('web.core');
 const text = _.str.sprintf(_t("%s copies"), count);
 ```
 
+Source: `addons/web/static/src/legacy/js/core/translation.js:41-46`.
+
 ### Read and write the value through the series' field API
+
+Rule: a legacy field component changes its value with `this._setValue(text)`, never with
+`this.props.record.update`.
 
 Why: a legacy field component has no `props.record.update`; it changes its value with `_setValue`, which
 parses text.
@@ -396,6 +432,8 @@ this.props.record.update({ [this.props.name]: this.copies + 1 });
 ```javascript
 this._setValue(String(this.copies + 1));
 ```
+
+Source: `addons/web/static/src/legacy/js/fields/abstract_field_owl.js:550-560`.
 
 ## Verify
 

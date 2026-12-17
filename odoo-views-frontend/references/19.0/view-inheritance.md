@@ -127,13 +127,23 @@ How it behaves:
   `<field name="inherit_id" ref="library.library_book_view_form"/>`, and listing `library` in `depends`; an id
   without a prefix is looked up in the module whose file is loading ([actions-menus.md](actions-menus.md)).
 
+## Conventions
+
+- Put the views that extend another model's views in `views/<model>_views.xml`, one `ir.ui.view` record per
+  parent view.
+- Give the record the id `<parent view id>_<module>` and the name `<model>.<view type>.<module>`, as
+  `view_partner_form_library` and `res.partner.form.library`.
+- Give an inheriting `arch` no root element of its own: its children are the inheritance specs.
+
 ## Mistakes
 
 ### Target a repeated field with a full XPath
 
+Rule: a field that appears more than once in the parent arch, sub-views included, is targeted with an `<xpath>`
+that names its place, never with the `<field name="..." position="...">` shorthand.
+
 Why: the shorthand takes the first match anywhere, sub-views included; in `base.view_partner_form` the first
-`comment` is in the contact form of `child_ids` (`odoo/addons/base/views/res_partner_views.xml:280`), not on
-the Notes page.
+`comment` is in the contact form of `child_ids`, not on the Notes page.
 
 Exceptions: a field that appears once in the parent arch.
 
@@ -149,11 +159,15 @@ Exceptions: a field that appears once in the parent arch.
 </xpath>
 ```
 
+Source: `odoo/tools/template_inheritance.py:94-101`, `odoo/addons/base/views/res_partner_views.xml:280`, `:304-305`.
+
 ### Read the parent arch of the series before targeting it
 
-Why: a target that is not found stops the update with "Element ... cannot be located in parent view" (15.0
-`odoo/tools/template_inheritance.py:258`; 19.0 `odoo/tools/template_inheritance.py:343`), and parent archs
-differ between series.
+Rule: every `expr` and every shorthand target names a node found in the parent arch of the checkout's series,
+read with `xmlid-info` or `view-info` first.
+
+Why: a target that is not found stops the update with "Element ... cannot be located in parent view", and parent
+archs differ between series.
 
 Exceptions: none.
 
@@ -169,7 +183,11 @@ Exceptions: none.
 </xpath>
 ```
 
+Source: `odoo/tools/template_inheritance.py:343`.
+
 ### Change attributes instead of replacing a node
+
+Rule: a change to a parent node's attributes uses `position="attributes"`, never `position="replace"`.
 
 Why: `replace` removes the node other inheriting views may target and drops every attribute it had, so another
 module's extension fails or the field loses its widget.
@@ -189,7 +207,12 @@ Exceptions: the node must change in a way attributes cannot express; write it ag
 </field>
 ```
 
+Source: `odoo/tools/template_inheritance.py:209-213`, `:235-307`.
+
 ### Keep the parent's condition when adding one
+
+Rule: a condition added to `invisible`, `readonly`, `required` or `column_invisible` uses
+`<attribute name="..." add="..." separator="or"/>` (or `and`), never a text value.
 
 Why: a text value replaces the parent's expression, so another module's condition on the same attribute is
 lost.
@@ -208,10 +231,15 @@ Exceptions: dropping the parent's condition is the point.
 </xpath>
 ```
 
+Source: `odoo/tools/template_inheritance.py:256-292`, `:303-307`.
+
 ### Depend on the module that owns the parent view
 
-Why: without it in `depends`, the `inherit_id` ref may not exist yet when your file loads, and the install
-stops with "External ID not found".
+Rule: the manifest's `depends` names the module of every `inherit_id` the module's views use, directly or
+through a module that depends on it.
+
+Why: without it, the parent view may not exist yet when your file loads, and the install stops with "External
+ID not found".
 
 Exceptions: views of `base`, which every module gets.
 
@@ -222,6 +250,8 @@ Exceptions: views of `base`, which every module gets.
 ```python
 {'name': 'Library', 'depends': ['sale'], 'data': ['views/sale_order_views.xml']}
 ```
+
+Source: `odoo/tools/convert.py:588-596`, `odoo/addons/base/models/ir_model.py:2306`.
 
 ## Verify
 
@@ -240,4 +270,7 @@ Exceptions: views of `base`, which every module gets.
 - Example: adds `invisible`, `readonly`, `required`, `column_invisible`, `t-if`, `t-elif`, `decoration-*`, `and`, `or`, `name`, `data-oe-*`, `states`; drops `vat`, `attrs="{'readonly': [('parent_id','!=',False)]}"`, `<attribute name="attrs">`, `parent_id`, `is_company`, `,`
 - Example: only its `path:line` sources change
 - Rule "Target a repeated field with a full XPath": reworded; its `path:line` sources change
+- Rule "Read the parent arch of the series before targeting it": only its `path:line` sources change
+- Rule "Change attributes instead of replacing a node": only its `path:line` sources change
 - Rule "Keep the parent's condition when adding one": good form adds `expr="//field[@name='email']"`, `name="required"`, `add="library_card"`, `separator="or"`, `<attribute>`; drops `expr="//field[@name='vat']"`, `<attribute name="attrs">{'readonly': [('parent_id', '!=', False)], 'required': [('library_card', '!=', False)]}</attribute>`
+- Rule "Depend on the module that owns the parent view": only its `path:line` sources change

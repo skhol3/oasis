@@ -200,9 +200,18 @@ How it behaves:
 - The chatter of a `mail.thread` form is `<chatter/>` after `</sheet>`; the form compiler builds it only from
   that tag (`addons/mail/static/src/chatter/web/form_compiler.js:46-49`).
 
+## Conventions
+
+- Put a model's views in `views/<model>_views.xml`, one `ir.ui.view` record per view.
+- Give a view the id `<model>_view_<type>` and the name `<model>.<type>`, as `library_book_view_form` and
+  `library.book.form`.
+- List the view files in `data` after the security files and before the file of the actions and menus.
+
 ## Mistakes
 
 ### Write the list tag of the checkout's series
+
+Rule: a list view's root tag is `<list>`, never `<tree>`.
 
 Why: `tree` is not a view type on this series, so a `<tree>` view is refused when the module loads.
 
@@ -220,7 +229,12 @@ Exceptions: none.
 </list>
 ```
 
+Source: `odoo/addons/base/models/ir_ui_view.py:149-156`, `:610-611`.
+
 ### Write a condition on record values the series' way
+
+Rule: a condition on record values is a Python expression in `invisible`, `readonly`, `required` or
+`column_invisible` (`invisible="state != 'borrowed'"`), never `attrs` or `states`.
 
 Why: a view that holds `attrs` or `states` is refused since 17.0, so the module update stops.
 
@@ -234,7 +248,11 @@ Exceptions: none.
 <field name="borrower_id" invisible="state != 'borrowed'"/>
 ```
 
+Source: `odoo/addons/base/models/ir_ui_view.py:495-499`.
+
 ### Hide a list column the series' way
+
+Rule: a list column is hidden with `column_invisible`; `invisible` in a list hides the value of some records only.
 
 Why: `invisible` in a list hides the value per record and keeps an empty column; only `column_invisible`
 removes the column.
@@ -249,12 +267,17 @@ Exceptions: hiding the value of some records while keeping the column is the poi
 <field name="borrower_id" column_invisible="context.get('hide_borrower')"/>
 ```
 
+Source: `addons/web/static/src/views/list/list_renderer.js:326-336`, `addons/web/static/src/views/list/list_renderer.xml:288`.
+
 ### Name only fields the model has
 
-Why: a field name that is not on the model, or a typo in one, stops the module update with "Field ... does
-not exist in model".
+Rule: every `<field name="...">` of a view names a field of the view's model, checked with
+`model-info <model> --field <name>` first.
 
-Exceptions: none; check the name with `model-info <model> --field <name>` first.
+Why: a field name that is not on the model, or a typo in one, stops the module update with "Field ... does not
+exist in model".
+
+Exceptions: none.
 
 ```xml
 <field name="author"/>
@@ -264,10 +287,15 @@ Exceptions: none; check the name with `model-info <model> --field <name>` first.
 <field name="author_id"/>
 ```
 
+Source: `odoo/addons/base/models/ir_ui_view.py:1986-1988`.
+
 ### Give each filter its own name and match `search_default_` to it
 
-Why: a `search_default_<name>` key that names no filter turns nothing on, and two filters with one `name`
-make the key ambiguous.
+Rule: every `<filter>` of a search view has a `name` no other filter of the view has, and each
+`search_default_<name>` key names one of them.
+
+Why: a `search_default_<name>` key turns on every filter whose `name` it matches, so a key that names no filter
+turns nothing on, and two filters with one `name` both turn on.
 
 Exceptions: none.
 
@@ -284,6 +312,8 @@ Exceptions: none.
     <filter string="Borrowed" name="borrowed" domain="[('state', '=', 'borrowed')]"/>
 </search>
 ```
+
+Source: `addons/web/static/src/search/search_model.js:1409-1412`, `addons/web/static/src/search/search_arch_parser.js:274-279`.
 
 ## Verify
 
@@ -308,3 +338,5 @@ Exceptions: none.
 - Rule "Write the list tag of the checkout's series": good form adds `<list>`; drops `<tree>`
 - Rule "Write a condition on record values the series' way": good form adds `invisible="state != 'borrowed'"`; drops `attrs="{'invisible': [('state', '!=', 'borrowed')]}"`
 - Rule "Hide a list column the series' way": good form adds `column_invisible="context.get('hide_borrower')"`; drops `invisible="context.get('hide_borrower')"`
+- Rule "Name only fields the model has": only its `path:line` sources change
+- Rule "Give each filter its own name and match `search_default_` to it": only its `path:line` sources change
