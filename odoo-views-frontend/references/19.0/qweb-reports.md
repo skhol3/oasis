@@ -442,13 +442,13 @@ class TestLibraryReport(TransactionCase):
 
 ## Changed from 15.0
 
-- Example: adds `group_ids`, `domain`, `get_valid_action_reports`; drops `groups_id`
-- Example: drops `.sudo(False)`
-- Example: adds `SyntaxError`, `"t-lang is an alias of t-options-lang but only available on the same node of t-call"`; drops `lang`
-- Example: adds `'ir.actions.report'`, `self.env`, `_render_qweb_pdf`; drops `report`, `self.env.ref`, `report._render_qweb_pdf`
-- Example: adds `_render_qweb_pdf(report_ref, res_ids=None, data=None)`, `_get_report`, `_render_qweb_html`, `(report_ref, docids, data=None)`, `res_ids`; drops `_render_qweb_pdf(res_ids=None, data=None)`, `_render_qweb_html(docids, data=None)`, `_get_report_from_name(report_name)`
-- Example: drops `test_file`
-- Example: adds `_wkhtml`, `"with patched qt"`, `"Tried to convert multiple documents in wkhtmltopdf using unpatched QT"`
+- Example, "`group_ids` restricts the report to...": adds `group_ids`, `domain`, `get_valid_action_reports`; drops `groups_id`
+- Example, "Without a report model the...": drops `.sudo(False)`
+- Example, "`t-lang` on the node of...": adds `SyntaxError`, `"t-lang is an alias of t-options-lang but only available on the same node of t-call"`; drops `lang`
+- Example, `pdf, report_type = self.env['ir.actions.report']._render_qweb_pdf('library.action_report_library_book', books.ids)`: adds `'ir.actions.report'`, `self.env`, `_render_qweb_pdf`; drops `report`, `self.env.ref`, `report._render_qweb_pdf`
+- Example, "`_render_qweb_pdf(report_ref, res_ids=None, data=None)` is called on the...": adds `_render_qweb_pdf(report_ref, res_ids=None, data=None)`, `_get_report`, `_render_qweb_html`, `(report_ref, docids, data=None)`, `res_ids`; drops `_render_qweb_pdf(res_ids=None, data=None)`, `_render_qweb_html(docids, data=None)`, `_get_report_from_name(report_name)`
+- Example, "In a test run (a...": drops `test_file`
+- Example, "The state is read at...": adds `_wkhtml`, `"with patched qt"`, `"Tried to convert multiple documents in wkhtmltopdf using unpatched QT"`
 - Rule "Declare a report with an `ir.actions.report` record": explanation drops `"The <report> tag is deprecated, use a <record> tag"`
 - Rule "Wrap the report in `web.html_container` and each record in `web.external_layout`": only its `path:line` sources change
 - Rule "Put `t-lang` on the node that has the `t-call`": explanation adds `SyntaxError`

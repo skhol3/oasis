@@ -239,10 +239,10 @@ EXPECTED = '''## Changed from 15.0
 
 - When to use: new; adds `new_api`
 - Example, `library/__manifest__.py`: adds `'version': '19.0.1.0.0'`; drops `'version': '15.0.1.0.0'`
-- Example: adds `display_name`, `_compute_display_name`; drops `name_get`
-- Example: only its `path:line` sources change
-- Example: reworded; no name added or dropped
-- Example: removed; drops `old_helper`
+- Example, "The label is `display_name`, computed...": adds `display_name`, `_compute_display_name`; drops `name_get`
+- Example, "Archived records are hidden (`odoo/orm/models.py:5375`,...": only its `path:line` sources change
+- Example, "A list shows its records...": reworded; no name added or dropped
+- Example, "`old_helper` exists.": removed; drops `old_helper`
 - Rule "Write the attribute of the series": good form adds `aggregator='avg'`; drops `group_operator='avg'`
 - Rule "Show the error of the series": explanation adds `ValueError`; drops `KeyError`
 - Rule "Avoid the form the series refuses": bad form adds `<tree>`; drops `<list>`
@@ -288,6 +288,38 @@ class ChangedFromTests(unittest.TestCase):
                   '<!-- since=19.0 id=cited -->\n- It emits a warning when called (`decorators.py:42`).\n<!-- end -->\n')
         self.assertEqual(changed_from(renderer.render(source, '19.0', TWO)),
                          '## Changed from 15.0\n\n- Example: reworded; its `path:line` sources change\n')
+
+    def test_entries_with_one_place_name_their_block_by_its_first_words(self):
+        # v0.27.0 S4: two entries with the same place name which block they are by its first words, as many as tell
+        # them apart (a removed block by its old words, a fence by its code), else by their ordinal; never a block id.
+        # An entry alone in its place keeps the place only.
+        source = ('# Recipe: places\n\nChecked against: every series.\n\nOfficial docs: ' + DOCS + '\n\n'
+                  '## When to use\n\n<!-- since=19.0 id=intro -->\nOnly from 19.0.\n<!-- end -->\n\n## Example\n\n'
+                  '<!-- since=15.0 id=worded -->\n- A list is shown as a tree.\n<!-- end -->\n\n'
+                  '<!-- since=19.0 id=worded -->\n- A list shows its records in rows.\n<!-- end -->\n\n'
+                  '<!-- since=15.0 id=label -->\n- The label of a record is `name_get`.\n<!-- end -->\n\n'
+                  '<!-- since=19.0 id=label -->\n- The label of a record is `display_name`.\n<!-- end -->\n\n'
+                  '<!-- since=15.0 id=cached -->\n- The label of a record is computed.\n<!-- end -->\n\n'
+                  '<!-- since=19.0 id=cached -->\n- The label of a record is cached once.\n<!-- end -->\n\n'
+                  '<!-- since=15.0 id=gone -->\n- The label of a record is old.\n<!-- end -->\n\n'
+                  '<!-- since=19.0 id=gone -->\n<!-- end -->\n\n'
+                  "```python id=field since=15.0\nx = fields.Char(group_operator='avg')\n```\n\n"
+                  "```python id=field since=19.0\nx = fields.Char(aggregator='avg')\n```\n\n"
+                  '```python id=first since=15.0\nclass A:\n    x = 1\n```\n\n'
+                  '```python id=first since=19.0\nclass A:\n    x = 2\n```\n\n'
+                  '```python id=second since=15.0\nclass A:\n    x = 3\n```\n\n'
+                  '```python id=second since=19.0\nclass A:\n    x = 2\n```\n')
+        self.maxDiff = None
+        self.assertEqual(changed_from(renderer.render(source, '19.0', TWO)), (
+            '## Changed from 15.0\n\n'
+            '- When to use: new\n'
+            '- Example, "A list shows its records...": reworded; no name added or dropped\n'
+            '- Example, "The label of a record is `display_name`.": adds `display_name`; drops `name_get`\n'
+            '- Example, "The label of a record is cached...": reworded; no name added or dropped\n'
+            '- Example, "The label of a record is old.": removed\n'
+            "- Example, `x = fields.Char(aggregator='avg')`: adds `aggregator='avg'`; drops `group_operator='avg'`\n"
+            '- Example, `class A: x = 2` (1 of 2): reworded; no name added or dropped\n'
+            '- Example, `class A: x = 2` (2 of 2): reworded; no name added or dropped\n'))
 
     def test_the_oldest_and_an_unchanged_series_keep_their_lines(self):
         self.assertTrue(renderer.render(SOURCE, '15.0', TWO).endswith(

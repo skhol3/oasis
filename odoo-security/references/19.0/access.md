@@ -429,16 +429,16 @@ Source: `odoo/addons/base/models/res_users.py:1094-1096`, `odoo/tools/set_expres
 ## Changed from 15.0
 
 - Example, `library/__manifest__.py`: adds `'version': '19.0.1.0.0'`; drops `'version': '15.0.1.0.0'`, `'web.assets_qweb'`
-- Example: adds `privilege_id`, `res.groups.privilege`, `res.groups`, `user_ids`; drops `Library`, `parent_id`, `users`
+- Example, "`library/security/library_groups.xml`: a group's application is...": adds `privilege_id`, `res.groups.privilege`, `res.groups`, `user_ids`; drops `Library`, `parent_id`, `users`
 - Example, `library/security/library_groups.xml`: adds `id="res_groups_privilege_library"`, `model="res.groups.privilege"`, `<field name="sequence">10</field>`, `name="privilege_id"`, `ref="res_groups_privilege_library"`, `<field name="sequence">20</field>`, `name="user_ids"`; drops `id="module_category_library"`, `model="ir.module.category"`, `name="parent_id"`, `ref="module_category_library"`, `name="users"`
-- Example: reworded; its `path:line` sources change
-- Example: adds `self.env.user.has_groups(spec)`, `user_has_groups`; drops `self.user_has_groups(spec)`, `res.users`, `has_groups`
-- Example: adds `_order = 'privilege_id, sequence, name, id'`; drops `res.groups`, `_order = 'name'`, `"Invalid field 'sequence' on model 'res.groups'"`
-- Example: adds `user_ids`; drops `users`
-- Example: reworded; its `path:line` sources change
-- Example: adds `UNIQUE (privilege_id, name)`; drops `unique (category_id, name)`
-- Example: adds `all_implied_ids`, `implied_by_ids`; drops `trans_implied_ids`
-- Example: adds `"Rule ... has no group, this is a deprecated feature"`
+- Example, "The rows of a user's...": reworded; its `path:line` sources change
+- Example, "A group specification such as...": adds `self.env.user.has_groups(spec)`, `user_has_groups`; drops `self.user_has_groups(spec)`, `res.users`, `has_groups`
+- Example, "`sequence` orders the groups of...": adds `_order = 'privilege_id, sequence, name, id'`; drops `res.groups`, `_order = 'name'`, `"Invalid field 'sequence' on model 'res.groups'"`
+- Example, "A group's users are `user_ids`,...": adds `user_ids`; drops `users`
+- Example, "A user's groups are `group_ids`,...": reworded; its `path:line` sources change
+- Example, "A group name is unique...": adds `UNIQUE (privilege_id, name)`; drops `unique (category_id, name)`
+- Example, "The groups a group implies,...": adds `all_implied_ids`, `implied_by_ids`; drops `trans_implied_ids`
+- Example, "A row without group that...": adds `"Rule ... has no group, this is a deprecated feature"`
 - Rule "List the groups before the CSV that names them": only its `path:line` sources change
 - Rule "Write the model XML id in `model_id:id`": only its `path:line` sources change
 - Rule "Write the group fields of the checkout's series": good form adds `name="privilege_id"`, `ref="res_groups_privilege_library"`, `name="user_ids"`; drops `name="category_id"`, `ref="module_category_library"`, `name="users"`

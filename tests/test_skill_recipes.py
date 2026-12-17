@@ -129,7 +129,30 @@ def rule_problems(mistakes, hybrid=False):
             source = re.search(r'^Source: (.+)$', outside, re.M)
             if source and re.search(r'\b\d+\.0 `', source[1]):
                 problems.append(f'rule {title}: Source names a series')
+            parts = rule_parts(body)
+            if source and not parts[-1].startswith('Source: '):
+                problems.append(f'rule {title}: Source not last')
     return problems
+
+
+def rule_parts(body):
+    """v0.27.0 S6: the parts of a rule body in order, each a paragraph or a whole fenced block."""
+    parts, fence, open_part = [], False, False
+    for line in body.splitlines():
+        if fence:
+            parts[-1] += '\n' + line
+            fence = line.rstrip() != '```'
+        elif line.startswith('```'):
+            parts.append(line)
+            fence, open_part = True, False
+        elif not line.strip():
+            open_part = False
+        elif open_part:
+            parts[-1] += '\n' + line
+        else:
+            parts.append(line)
+            open_part = True
+    return parts or ['']
 
 
 def convention_problems(body):
@@ -416,6 +439,21 @@ class RecipeCheckTests(unittest.TestCase):
         self.assertEqual(recipe_problems(late, ['19.0'], hybrid=True),
                          ['rule Give every model a description: no Rule line first'])
 
+    def test_a_hybrid_rule_ends_with_its_source_line(self):
+        # v0.27.0 S6: `Source:` is the last part of the rule, after the good form; nothing follows it.
+        source = 'Source: `odoo/models.py:610`.\n\n'
+        early = HYBRID_GOOD.replace(source, '').replace('Exceptions: none.\n\n', f'Exceptions: none.\n\n{source}')
+        self.assertEqual(recipe_problems(early, ['19.0'], hybrid=True),
+                         ['rule Give every model a description: Source not last'])
+        trailing = HYBRID_GOOD.replace(source, f'{source}A note after the source.\n\n')
+        self.assertEqual(recipe_problems(trailing, ['19.0'], hybrid=True),
+                         ['rule Give every model a description: Source not last'])
+        fenced = HYBRID_GOOD.replace(source, f'{source}```python\nx = 1\n```\n\n')
+        self.assertEqual(recipe_problems(fenced, ['19.0'], hybrid=True),
+                         ['rule Give every model a description: Source not last'])
+        # A recipe not yet in the hybrid format is not checked for it.
+        self.assertEqual(recipe_problems(early.replace(HYBRID_RULE, '').replace(CONVENTION_SECTION, ''), ['19.0']), [])
+
     def test_hybrid_conventions_are_bullets_right_before_the_mistakes(self):
         # recipes-v2 S5.
         self.assertEqual(recipe_problems(HYBRID_GOOD.replace(CONVENTION_SECTION, ''), ['19.0'], hybrid=True), [])
@@ -685,7 +723,8 @@ class RenderTests(unittest.TestCase):
         self.assertIn('HELPER = 1', new)
         # Without the middle series, 19.0 changes from 15.0 and lists the helper too.
         self.assertTrue(self.render('19.0', supported=['15.0', '19.0']).endswith(
-            '## Changed from 15.0\n\n- When to use: new\n- Example: adds `New`; drops `Old`\n- Example: new; adds `HELPER`\n'))
+            '## Changed from 15.0\n\n- When to use: new\n- Example, `class New: pass`: adds `New`; drops `Old`\n'
+            '- Example, `HELPER = 1`: new; adds `HELPER`\n'))
 
     def test_shared_text_and_blocks_render_unchanged_in_every_series(self):
         for series in THREE:
@@ -703,7 +742,8 @@ class RenderTests(unittest.TestCase):
         text = self.render('19.0', removed.format(docs=docs_map(THREE)))
         self.assertNotIn('HELPER', text[:text.index('## Changed from')])
         self.assertNotIn('<!--', text.replace('<odoo><!-- since=19.0 id=kept --></odoo>', ''))
-        self.assertTrue(text.endswith('- Example: adds `New`; drops `Old`\n- Example: removed; drops `HELPER`\n'))
+        self.assertTrue(text.endswith('- Example, `class New: pass`: adds `New`; drops `Old`\n'
+                                      '- Example, `HELPER = 1`: removed; drops `HELPER`\n'))
 
     def test_a_changed_fence_lists_the_names_it_adds_or_drops(self):
         # v0.26.0 S3: an entry names its place and the names the change adds or drops, never a block id or a truncated
@@ -712,10 +752,12 @@ class RenderTests(unittest.TestCase):
         text = self.render('19.0', source, ['15.0', '19.0'])
         self.assertEqual(text[text.index('## Changed from'):], (
             '## Changed from 15.0\n\n'
-            "- Example: adds `'version': '19.0.1.0.0'`; drops `'version': '15.0.1.0.0'`\n"
-            '- Example: new; adds `<list>`\n'
-            '- Example: new; adds `from datetime import timedelta`, `import json`\n'
-            '- Example: new; adds `t-name="x.Thing"`, `<t>`\n'))
+            "- Example, `'name': 'Thing', 'version': '19.0.1.0.0', }`: adds `'version': '19.0.1.0.0'`; "
+            "drops `'version': '15.0.1.0.0'`\n"
+            '- Example, `<list/> </odoo>`: new; adds `<list>`\n'
+            '- Example, `from datetime import timedelta import...`: new; adds `from datetime import timedelta`, '
+            '`import json`\n'
+            '- Example, `<t t-name="x.Thing"/> </templates>`: new; adds `t-name="x.Thing"`, `<t>`\n'))
 
     def test_checked_and_official_lines_name_the_rendered_series(self):
         text = self.render('17.0')

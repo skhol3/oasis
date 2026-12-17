@@ -370,15 +370,15 @@ class TestBorrowWizard(TransactionCase):
 
 - Example, `library/wizard/library_book_borrow_wizard.py`: adds `from odoo import api, fields, models`, `self.env._`, `'view_mode': 'list,form'`; drops `from odoo import _, api, fields, models`, `_`, `'view_mode': 'tree,form'`
 - Example, `library/wizard/library_book_borrow_wizard_views.xml`: adds `<list>`, `data-hotkey="x"`; drops `<tree>`, `data-hotkey="z"`
-- Example: drops `ir.model.access`
-- Example: only its `path:line` sources change
-- Example: only its `path:line` sources change
-- Example: adds `default_get(fields)`, `fields`, `fields_list`; drops `default_get(fields_list)`
-- Example: only its `path:line` sources change
-- Example: drops `list`, `tree`
-- Example: only its `path:line` sources change
-- Example: adds `"View types not defined tree found in act_window action"`
-- Example: adds `group_ids`; drops `groups_id`
+- Example, "A `TransientModel` uses the access...": drops `ir.model.access`
+- Example, "The autovacuum deletes wizard records...": only its `path:line` sources change
+- Example, "A `Many2one` from the wizard...": only its `path:line` sources change
+- Example, "`default_get(fields)` returns the defaults of...": adds `default_get(fields)`, `fields`, `fields_list`; drops `default_get(fields_list)`
+- Example, "The web client puts the...": only its `path:line` sources change
+- Example, "`target` `new` opens the action...": drops `list`, `tree`
+- Example, "A `type="object"` button calls the...": only its `path:line` sources change
+- Example, "A returned window action without...": adds `"View types not defined tree found in act_window action"`
+- Example, "To show the Action menu...": adds `group_ids`; drops `groups_id`
 - Conventions: adds `data-hotkey="x"`; drops `data-hotkey="z"`
 - Rule "Give every wizard an access row": only its `path:line` sources change
 - Rule "Check `active_model` before reading `active_ids`": only its `path:line` sources change

@@ -604,17 +604,17 @@ Source: `odoo/orm/models.py:6372`, `odoo/tools/sql.py:46-60`, `addons/lunch/mode
 
 - Example, `library/models/library_loan.py`: adds `from odoo import api, fields, models`, `from odoo.exceptions import ValidationError`, `from odoo.fields import Domain`, `_duration_positive`, `models.Constraint`, `_book_date_idx`, `models.Index`, `'in'`, `self.env._`; drops `from odoo import _, api, fields, models, tools`, `from odoo.exceptions import UserError, ValidationError`, `_sql_constraints`, `'duration_positive'`, `init`, `'library_loan_book_date_idx'`, `tools.create_index`, `self.env.cr`, `self._table`, `_`
 - Example, `library/models/library_book.py`: adds `from odoo import api, fields, models`, `_rec_names_search`, `index='btree_not_null'`, `aggregator='avg'`, `_name_unique`, `models.Constraint`, `book.display_name`, `self.env._`, `self.search_count`, `'ir.cron'`, `self.env`, `_commit_progress`; drops `import threading`, `from odoo import _, api, fields, models`, `from odoo.osv import expression`, `group_operator='avg'`, `_sql_constraints`, `'name_unique'`, `name_get`, `book.id`, `_name_search`, `args=None`, `operator='ilike'`, `limit=100`, `name_get_uid=None`, `'ilike'`, `'like'`, `expression.AND`, `self._search`, `_`, `'testing'`, `threading.current_thread`, `self.env.cr.commit`
-- Example: adds `models.Constraint(definition, message)`, `_`, `"Model attribute '_sql_constraints' is no longer supported"`; drops `(name, definition, message)`
-- Example: adds `models.Index('(col_a, col_b)')`, `models.UniqueIndex(definition, message)`; drops `init()`, `tools.create_index`, `CREATE INDEX IF NOT EXISTS`
-- Example: adds `models.UniqueIndex`, `from odoo import models`, `_isbn_lower_unique`; drops `UNIQUE`, `init()`, `tools.create_unique_index`, `from odoo import models, tools`, `init`, `'library_book_isbn_lower_uniq'`, `self.env.cr`, `self._table`
-- Example: adds `in`, `not in`, `[True]`, `NotImplemented`, `Domain`; drops `!=`, `UserError`
-- Example: adds `Domain`, `from odoo.fields import Domain`, `&`, `|`, `~`, `odoo.osv.expression.AND`, `OR`, `"Since 19.0, use odoo.fields.Domain"`; drops `expression.AND([...])`, `expression.OR([...])`, `from odoo.osv import expression`
-- Example: adds `model_create_multi`; drops `model_create_single`, `@api.model_create_multi`
-- Example: adds `_read_group(domain, groupby, aggregates)`, `_read_group([...], ['category_id'], ['__count'])`, `read_group`, `"Since 19.0"`; drops `read_group(domain, fields, groupby)`, `category_id_count`
-- Example: adds `flush_model(fnames)`, `flush_recordset(fnames)`, `invalidate_model(fnames)`, `invalidate_recordset(fnames)`, `odoo.tools.SQL("... %s", value)`, `self.env.cr.execute(sql)`; drops `flush(fnames, records)`, `invalidate_cache(fnames, ids)`, `%s`, `cr.execute(query, params)`
-- Example: adds `"Deprecated since 19.0"`
-- Example: adds `self.env._("...")`, `from odoo import _`; drops `_`, `odoo`
-- Example: adds `"Deprecated since 19.0"`
+- Example, "A SQL constraint is a...": adds `models.Constraint(definition, message)`, `_`, `"Model attribute '_sql_constraints' is no longer supported"`; drops `(name, definition, message)`
+- Example, "An index on several columns...": adds `models.Index('(col_a, col_b)')`, `models.UniqueIndex(definition, message)`; drops `init()`, `tools.create_index`, `CREATE INDEX IF NOT EXISTS`
+- Example, "A value unique whatever its...": adds `models.UniqueIndex`, `from odoo import models`, `_isbn_lower_unique`; drops `UNIQUE`, `init()`, `tools.create_unique_index`, `from odoo import models, tools`, `init`, `'library_book_isbn_lower_uniq'`, `self.env.cr`, `self._table`
+- Example, "A search method gets normalized...": adds `in`, `not in`, `[True]`, `NotImplemented`, `Domain`; drops `!=`, `UserError`
+- Example, "Domains are combined with `Domain`...": adds `Domain`, `from odoo.fields import Domain`, `&`, `|`, `~`, `odoo.osv.expression.AND`, `OR`, `"Since 19.0, use odoo.fields.Domain"`; drops `expression.AND([...])`, `expression.OR([...])`, `from odoo.osv import expression`
+- Example, "`@api.model` on `create` turns it...": adds `model_create_multi`; drops `model_create_single`, `@api.model_create_multi`
+- Example, "Grouped values in code: `_read_group(domain, groupby, aggregates)`...": adds `_read_group(domain, groupby, aggregates)`, `_read_group([...], ['category_id'], ['__count'])`, `read_group`, `"Since 19.0"`; drops `read_group(domain, fields, groupby)`, `category_id_count`
+- Example, "Before raw SQL, write the...": adds `flush_model(fnames)`, `flush_recordset(fnames)`, `invalidate_model(fnames)`, `invalidate_recordset(fnames)`, `odoo.tools.SQL("... %s", value)`, `self.env.cr.execute(sql)`; drops `flush(fnames, records)`, `invalidate_cache(fnames, ids)`, `%s`, `cr.execute(query, params)`
+- Example, "`self.env.cr`, `self.env.uid` and `self.env.context` are...": adds `"Deprecated since 19.0"`
+- Example, "Messages are translated with `self.env._("...")`...": adds `self.env._("...")`, `from odoo import _`; drops `_`, `odoo`
+- Example, "Side effects of archiving go...": adds `"Deprecated since 19.0"`
 - Rule "Create in batch": explanation adds `vals.get`; drops `create(self, vals)`
 - Rule "Return what `super().write` returns, from a copy of the values": only its `path:line` sources change
 - Rule "Depend on every field the compute reads": only its `path:line` sources change

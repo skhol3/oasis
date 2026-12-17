@@ -492,13 +492,13 @@ Source: `odoo/orm/model_classes.py:172-189`.
 ## Changed from 15.0
 
 - Example, `library/models/library_book.py`: adds `from odoo import api, fields, models`, `_rec_names_search`, `index='btree_not_null'`, `aggregator='avg'`, `_name_unique`, `models.Constraint`, `book.display_name`, `self.env._`, `self.search_count`, `'ir.cron'`, `self.env`, `_commit_progress`; drops `import threading`, `from odoo import _, api, fields, models`, `from odoo.osv import expression`, `group_operator='avg'`, `_sql_constraints`, `'name_unique'`, `name_get`, `book.id`, `_name_search`, `args=None`, `operator='ilike'`, `limit=100`, `name_get_uid=None`, `'ilike'`, `'like'`, `expression.AND`, `self._search`, `_`, `'testing'`, `threading.current_thread`, `self.env.cr.commit`
-- Example: adds `odoo/orm/`, `models.py`, `fields*.py`, `decorators.py`, `environments.py`, `commands.py`, `odoo/fields`, `odoo/models`, `odoo/api`; drops `odoo/models.py`, `odoo/fields.py`, `odoo/api.py`
-- Example: adds `_compute_display_name`, `@api.depends`; drops `(id, label)`, `@api.depends('isbn')`
-- Example: adds `_rec_names_search`, `_search_display_name`, `_search_display_name(operator, value)`, `_name_search`; drops `name_search`, `_rec_name`, `_name_search(name, args, operator, limit, name_get_uid)`, `_search`
-- Example: adds `aggregator='avg'`, `group_operator`; drops `group_operator='avg'`
-- Example: adds `True`, `'btree'`, `'btree_not_null'`, `'trigram'`; drops `index=True`
-- Example: adds `_name_unique`, `models.Constraint`, `self.env._`; drops `_sql_constraints`, `_`, `odoo`
-- Example: adds `check_access(operation)`, `has_access(operation)`, `check_access_rights`, `check_access_rule`; drops `check_access_rights(operation)`, `check_access_rule(operation)`, `check_access`
+- Example, "The ORM lives in `odoo/orm/`...": adds `odoo/orm/`, `models.py`, `fields*.py`, `decorators.py`, `environments.py`, `commands.py`, `odoo/fields`, `odoo/models`, `odoo/api`; drops `odoo/models.py`, `odoo/fields.py`, `odoo/api.py`
+- Example, "The label of a record...": adds `_compute_display_name`, `@api.depends`; drops `(id, label)`, `@api.depends('isbn')`
+- Example, "Name search looks in the...": adds `_rec_names_search`, `_search_display_name`, `_search_display_name(operator, value)`, `_name_search`; drops `name_search`, `_rec_name`, `_name_search(name, args, operator, limit, name_get_uid)`, `_search`
+- Example, "`aggregator='avg'` sets how a grouped...": adds `aggregator='avg'`, `group_operator`; drops `group_operator='avg'`
+- Example, "`index` names a kind: `True`...": adds `True`, `'btree'`, `'btree_not_null'`, `'trigram'`; drops `index=True`
+- Example, "`_name_unique` (a `models.Constraint`) and `_check_pages`...": adds `_name_unique`, `models.Constraint`, `self.env._`; drops `_sql_constraints`, `_`, `odoo`
+- Example, "Code that must check the...": adds `check_access(operation)`, `has_access(operation)`, `check_access_rights`, `check_access_rule`; drops `check_access_rights(operation)`, `check_access_rule(operation)`, `check_access`
 - Rule "Give every model a description and an access row": only its `path:line` sources change
 - Rule "Set `_rec_name` on a model without `name`": explanation adds `"Cannot search on display_name, no _rec_name or _rec_names_search defined"`; drops `"Cannot execute name_search, no _rec_name defined"`
 - Rule "Build the label with the method of the checkout's series": good form adds `from odoo import api, models`, `'name'`, `'isbn'`, `@api.depends`, `_compute_display_name`, `book.display_name`; drops `from odoo import models`, `name_get`, `book.id`

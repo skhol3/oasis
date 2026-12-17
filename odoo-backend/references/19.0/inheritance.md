@@ -480,10 +480,10 @@ Source: `addons/mail/static/src/chatter/web/form_compiler.js:46-49`, `addons/lun
 
 - Example, `library/__manifest__.py`: adds `'version': '19.0.1.0.0'`; drops `'version': '15.0.1.0.0'`, `'web.assets_qweb'`
 - Example, `library/views/library_author_views.xml`: adds `<chatter>`; drops `class="oe_chatter"`, `<div>`, `name="message_follower_ids"`, `name="activity_ids"`, `name="message_ids"`
-- Example: adds `<chatter/>`; drops `<div class="oe_chatter">`, `message_follower_ids`, `activity_ids`, `message_ids`
-- Example: adds `"Class ... has no _name, please make it explicit"`; drops `_inherit[0]`
-- Example: adds `TypeError`
-- Example: adds `bypass_search_access=True`, `Many2one`, `auto_join`; drops `auto_join=True`
+- Example, "The chatter of a `mail.thread`...": adds `<chatter/>`; drops `<div class="oe_chatter">`, `message_follower_ids`, `activity_ids`, `message_ids`
+- Example, "Only a string `_inherit` sets...": adds `"Class ... has no _name, please make it explicit"`; drops `_inherit[0]`
+- Example, "`_inherits` without its `Many2one` field,...": adds `TypeError`
+- Example, "A delegation field gets `bypass_search_access=True`...": adds `bypass_search_access=True`, `Many2one`, `auto_join`; drops `auto_join=True`
 - Rule "Write an extension with a string `_inherit`": explanation adds `"has no _name, please make it explicit"`
 - Rule "Extend a model instead of copying it when its users must see the change": only its `path:line` sources change
 - Rule "Depend on the module of every inherited model": only its `path:line` sources change

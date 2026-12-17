@@ -9,6 +9,12 @@ names) may still change in a minor release; every such change is listed here und
 
 ## [Unreleased]
 
+### Fixed
+
+- Recipes: entries with the same place in a rendered `Changed from` section name their block by its first
+  words (an ordinal when the words match); `recipe_module.py` ignores `## ` lines inside fences; the hybrid recipe check
+  requires `Source:` to be the last part of each rule.
+
 ## [0.26.0] - 2026-12-17
 
 ### Changed

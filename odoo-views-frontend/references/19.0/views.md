@@ -329,12 +329,12 @@ Source: `addons/web/static/src/search/search_model.js:1409-1412`, `addons/web/st
 
 - Example, `library/views/library_book_views.xml`: adds `bg_color="text-bg-danger"`, `invisible="active"`, `invisible="state != 'borrowed'"`, `required="state == 'borrowed'"`, `<list>`, `column_invisible="context.get('hide_borrower')"`; drops `bg_color="bg-danger"`, `attrs="{'invisible': [('active', '=', True)]}"`, `attrs="{'invisible': [('state', '!=', 'borrowed')], 'required': [('state', '=', 'borrowed')]}"`, `<tree>`, `invisible="context.get('hide_borrower')"`
 - Example, `library/views/library_author_views.xml`: adds `<chatter>`; drops `class="oe_chatter"`, `<div>`, `name="message_follower_ids"`, `name="activity_ids"`, `name="message_ids"`
-- Example: adds `<list>`; drops `<tree>`, `string`
-- Example: adds `column_invisible`, `invisible="state != 'borrowed'"`, `states`; drops `states="borrowed,lost"`, `context`, `invisible="1"`
-- Example: adds `<list>`; drops `<tree>`
-- Example: drops `attrs`, `state`, `active`, `"Field ... used in ... must be present in view but is missing."`
-- Example: adds `invisible="active"`, `text-bg-danger`; drops `attrs`, `active`
-- Example: adds `<chatter/>`; drops `<div class="oe_chatter">`, `message_follower_ids`, `activity_ids`, `message_ids`, `div`
+- Example, "The list view is `<list>`...": adds `<list>`; drops `<tree>`, `string`
+- Example, "`invisible`, `readonly`, `required` and `column_invisible`...": adds `column_invisible`, `invisible="state != 'borrowed'"`, `states`; drops `states="borrowed,lost"`, `context`, `invisible="1"`
+- Example, "In a `<list>`, `column_invisible` drops...": adds `<list>`; drops `<tree>`
+- Example, "A field an expression names...": drops `attrs`, `state`, `active`, `"Field ... used in ... must be present in view but is missing."`
+- Example, "The ribbon of an archived...": adds `invisible="active"`, `text-bg-danger`; drops `attrs`, `active`
+- Example, "The chatter of a `mail.thread`...": adds `<chatter/>`; drops `<div class="oe_chatter">`, `message_follower_ids`, `activity_ids`, `message_ids`, `div`
 - Rule "Write the list tag of the checkout's series": good form adds `<list>`; drops `<tree>`
 - Rule "Write a condition on record values the series' way": good form adds `invisible="state != 'borrowed'"`; drops `attrs="{'invisible': [('state', '!=', 'borrowed')]}"`
 - Rule "Hide a list column the series' way": good form adds `column_invisible="context.get('hide_borrower')"`; drops `invisible="context.get('hide_borrower')"`
