@@ -64,6 +64,15 @@ class TestLibraryBook(TransactionCase):
         self.assertTrue(self.env['library.book'].create({'name': 'A'}).name)
 '''
 TOUR = 'import { registry } from "@web/core/registry";\n'
+CHECK = '''from odoo.tests import TransactionCase, tagged
+
+
+@tagged('post_install', '-at_install')
+class TestLibraryCheck(TransactionCase):
+
+    def test_check(self):
+        self.assertTrue(self.env['library.book'].create({'name': 'B'}))
+'''
 
 
 def block(label, language, content):
@@ -96,6 +105,13 @@ def recipes(manifest=MANIFEST, models_init=MODELS_INIT, book=BOOK, second_manife
             block('`library/static/tests/tours/library_book_tour.js`:', 'javascript', TOUR),
         )),
     }
+
+
+def verify(content, language='python'):
+    """A rendered `## Verify` section whose test block has no label (S1: recipe_module builds it)."""
+    return ('\n## Verify\n\n- `oasis --project <root> test-module --compact library` with a test, in a file\n'
+            '  imported by `library/tests/__init__.py`, for example:\n\n'
+            f'{FENCE}{language}\n{content}{FENCE}\n\n- `oasis --project <root> verify-module --compact library`.\n')
 
 
 def tree(root):
@@ -216,6 +232,72 @@ class RecipeModuleTests(unittest.TestCase):
             1, f'files=9\ninvalid=library/models/library_book.py: {reason}\n', ''))
         self.assertEqual(tree(self.destination / 'library/models'), ['__init__.py', 'library_book.py'])
 
+    def test_builds_the_verify_tests_into_the_module_and_imports_them(self):
+        texts = recipes()
+        texts['odoo-backend/model.md'] += verify(CHECK)
+        texts['odoo-backend/module.md'] += verify('$ not a test\n', language='bash')  # only Python blocks are tests
+        self.write_recipes(texts)
+        result = self.run_tool(SERIES, str(self.destination))
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, 'files=10\nok\n' + NEXT, ''))
+        tests = self.destination / 'library/tests'
+        self.assertEqual(tree(tests), ['__init__.py', 'test_library_book.py', 'test_library_check.py'])
+        self.assertEqual((tests / 'test_library_check.py').read_text(encoding='utf-8'), CHECK)
+        self.assertEqual((tests / '__init__.py').read_text(encoding='utf-8'),
+                         TESTS_INIT + 'from . import test_library_check\n')
+
+    def test_a_verify_test_the_tests_package_already_imports_is_imported_once(self):
+        texts = recipes()
+        texts['odoo-backend/model.md'] += verify(CHECK)
+        texts['odoo-testing/model-tests.md'] = texts['odoo-testing/model-tests.md'].replace(
+            TESTS_INIT, TESTS_INIT + 'from . import test_library_check\n')
+        self.write_recipes(texts)
+        result = self.run_tool(SERIES, str(self.destination))
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, 'files=10\nok\n' + NEXT, ''))
+        self.assertEqual((self.destination / 'library/tests/__init__.py').read_text(encoding='utf-8'),
+                         TESTS_INIT + 'from . import test_library_check\n')
+
+    def test_reports_a_python_verify_block_without_a_test_class(self):
+        texts = recipes()
+        texts['odoo-backend/model.md'] += verify('books = env["library.book"].search([])\n')
+        self.write_recipes(texts)
+        result = self.run_tool(SERIES, str(self.destination))
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (
+            1, f'files=9\ninvalid=odoo-backend/references/{SERIES}/model.md: a Python block of ## Verify '
+               'defines no Test class, so the module does not run it\n', ''))
+        self.assertEqual(tree(self.destination / 'library/tests'), ['__init__.py', 'test_library_book.py'])
+
+    def test_reports_a_verify_test_without_a_tests_package(self):
+        texts = recipes()
+        texts['odoo-backend/model.md'] += verify(CHECK)
+        texts['odoo-testing/model-tests.md'] = '# Recipe: tests\n\n## Example\n\n' + block(
+            '`library/static/tests/tours/library_book_tour.js`:', 'javascript', TOUR)
+        self.write_recipes(texts)
+        result = self.run_tool(SERIES, str(self.destination))
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (
+            1, 'files=8\nmissing=library/tests/__init__.py\n', ''))
+        self.assertEqual(tree(self.destination / 'library/tests'), ['test_library_check.py'])
+
+    def test_reports_a_test_file_the_tests_package_does_not_import(self):
+        texts = recipes()
+        texts['odoo-testing/model-tests.md'] += '\n' + block('`library/tests/test_library_other.py`:', 'python',
+                                                             CHECK)
+        self.write_recipes(texts)
+        result = self.run_tool(SERIES, str(self.destination))
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (
+            1, 'files=10\ninvalid=library/tests/test_library_other.py: library/tests/__init__.py does not import '
+               'it, so no test in it runs\n', ''))
+
+    def test_refuses_two_verify_tests_of_one_class_with_different_code(self):
+        texts = recipes()
+        texts['odoo-backend/model.md'] += verify(CHECK)
+        texts['odoo-security/access.md'] += verify(CHECK.replace("'B'", "'C'"))
+        self.write_recipes(texts)
+        result = self.run_tool(SERIES, str(self.destination))
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (
+            2, '', f'ERROR: library/tests/test_library_check.py differs between odoo-backend/references/{SERIES}/'
+                   f'model.md and odoo-security/references/{SERIES}/access.md.\n'))
+        self.assertFalse(self.destination.exists())
+
     def test_the_shipped_recipes_build_a_complete_module_for_every_supported_series(self):
         for series in odoo_versions.supported():
             with self.subTest(series=series):
@@ -226,6 +308,13 @@ class RecipeModuleTests(unittest.TestCase):
                 self.assertRegex(lines[0], r'^files=[1-9]\d*$')
                 self.assertEqual(lines[1:], ['ok', NEXT.rstrip('\n')])
                 self.assertTrue((destination / 'library/__manifest__.py').is_file())
+                # S1: the Verify tests of the recipes reach the module and its tests package imports them.
+                tests = destination / 'library/tests'
+                imported = (tests / '__init__.py').read_text(encoding='utf-8').splitlines()
+                for name in ('test_library_controller', 'test_library_cron', 'test_borrow_wizard',
+                             'test_library_report'):
+                    self.assertTrue((tests / f'{name}.py').is_file(), name)
+                    self.assertIn(f'from . import {name}', imported)
 
 
 if __name__ == '__main__':

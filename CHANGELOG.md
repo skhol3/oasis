@@ -11,6 +11,9 @@ names) may still change in a minor release; every such change is listed here und
 
 ### Fixed
 
+- `tools/recipe_module.py` builds the tests of the recipes' Verify sections into `library/tests/` and imports them, so
+  `test-module library` runs them; a Python Verify block with no `Test` class, or a test file `library/tests/__init__.py`
+  does not import, fails the build (exit 1) instead of being skipped.
 - The recipe tests' shared-copy check reads a `library/<path>` label that opens a wrapped paragraph, with the same
   label rule as `tools/recipe_module.py`, so a stale shared copy no longer gets past it.
 - `oasis test-module --help` prints its help outside a workspace, and `test-module --compact` names each failing

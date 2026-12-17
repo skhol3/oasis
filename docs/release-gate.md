@@ -29,7 +29,7 @@ under `$TMPDIR` because `OASIS_SCRATCH_ALLOW=1` covers only projects under the s
    `oasis test-module --compact <module>`.
 7. Recipes (since 0.18.0; per series since 0.19.0), on every supported series' checkout:
    - `python3 <install>/tools/recipe_module.py <series> <checkout>` builds the `library` module from the
-     recipes of that series (expect `ok`), then `oasis test-module --compact library` (expect `exit=0`,
+     recipes of that series, with the tests of their Verify sections since 0.26.0 (expect `ok`), then `oasis test-module --compact library` (expect `exit=0`,
      the tour run, no `skipped` test).
    - The evals of [recipe-evals.md](recipe-evals.md): a fresh agent does each task with only what oasis
      shows, then `python3 <install>/tools/recipe_evals.py <series> <module>` (expect `hits=0`) and
