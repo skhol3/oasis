@@ -180,19 +180,16 @@ def recipe_problems(text, supported, hybrid=False):
     return problems
 
 
-LABEL = re.compile(r'^`(library/[\w./-]+)`')
-
-
 def shared_copy_problems(texts):
-    """S1: a file several recipes show (labelled `library/<path>` on the line before its block) is the
+    """S1: a file several recipes show (labelled `library/<path>` before its block, by the label rule of
+    tools/recipe_module.py label_of, which reads a label on a wrapped paragraph too: v0.26.0 S2) is the
     same copy everywhere, so following one recipe never leaves another's manifest or CSV stale."""
     copies = {}
     for name, text in texts.items():
         for match in FENCE.finditer(text):
-            before = [line for line in text[:match.start()].splitlines() if line.strip()]
-            label = LABEL.match(before[-1]) if before else None
+            label = recipe_module.label_of(text, match.start())
             if label:
-                copies.setdefault(label[1], {}).setdefault(match[2], []).append(name)
+                copies.setdefault(label, {}).setdefault(match[2], []).append(name)
     return sorted(path for path, versions in copies.items() if len(versions) > 1)
 
 
@@ -471,6 +468,17 @@ class SharedCopyTests(unittest.TestCase):
         stale = '`library/__init__.py`:\n\n```python\nfrom . import models, wizard\n```\n'
         self.assertEqual(shared_copy_problems({'a.md': same, 'b.md': same}), [])
         self.assertEqual(shared_copy_problems({'a.md': same, 'b.md': stale}), ['library/__init__.py'])
+
+    def test_a_stale_copy_labelled_by_a_wrapped_paragraph_is_named(self):
+        # v0.26.0 S2: the label opens a paragraph that wraps over several lines before the block.
+        same = '`library/__init__.py`:\n\n```python\nfrom . import models\n```\n'
+        wrapped = ('`library/__init__.py`, with the wizard package imported\nafter the models it extends:\n\n'
+                   '```python\nfrom . import models, wizard\n```\n')
+        self.assertEqual(shared_copy_problems({'a.md': same, 'b.md': wrapped}), ['library/__init__.py'])
+        self.assertEqual(shared_copy_problems({'a.md': same, 'b.md': wrapped.replace(', wizard', '')}), [])
+        # A paragraph whose first line is not a label labels nothing, as in tools/recipe_module.py.
+        prose = 'Import the wizard package\nin `library/__init__.py`:\n\n```python\nfrom . import models, wizard\n```\n'
+        self.assertEqual(shared_copy_problems({'a.md': same, 'b.md': prose}), [])
 
 
 # A synthetic source (recipes/README.md): {docs} is the Official docs map of the series a test renders.

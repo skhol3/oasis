@@ -11,6 +11,8 @@ names) may still change in a minor release; every such change is listed here und
 
 ### Fixed
 
+- The recipe tests' shared-copy check reads a `library/<path>` label that opens a wrapped paragraph, with the same
+  label rule as `tools/recipe_module.py`, so a stale shared copy no longer gets past it.
 - `oasis test-module --help` prints its help outside a workspace, and `test-module --compact` names each failing
   test (`failed=<n> failed_tests=<Class.method>...`) before the `skipped=` line.
 - Every usage line names the command as the user types it, `Usage: <entry point> <command> ...`. Ten commands
