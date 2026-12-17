@@ -9,8 +9,11 @@ over the previous release.
 
 ## The run
 
-In a scratch directory (`mktemp -d`), with a scratch install (`./install.sh --target <dir>/oasis`). Since v0.22.0
-no machine file is read: setup asks the Odoo source of each series.
+In a scratch directory (`mktemp -d "${TMPDIR:-/tmp}/oasis-fr-XXXXXX"`), with a scratch install (`./install.sh --target
+<dir>/oasis`). Since v0.22.0 no machine file is read: setup asks the Odoo source of each series. The directory goes
+under `$TMPDIR` because `OASIS_SCRATCH_ALLOW=1` covers only projects under the session's temporary directory
+(`os.tmpdir()`, which a Gentle Shell session may set to a directory inside `/tmp`); a scratch directory directly under
+`/tmp` gets the guard dialogs.
 
 1. Clone a project into `<dir>/proj/code/<repo>`.
 2. `oasis setup --plan --json`, answer every open question with its recommended answer (the Odoo source
@@ -26,7 +29,7 @@ no machine file is read: setup asks the Odoo source of each series.
    `oasis test-module --compact <module>`.
 7. Recipes (since 0.18.0; per series since 0.19.0), on every supported series' checkout:
    - `python3 <install>/tools/recipe_module.py <series> <checkout>` builds the `library` module from the
-     recipes of that series (expect `ok`), then `oasis test-module --compact library` (expect `exit=0`,
+     recipes of that series, with the tests of their Verify sections since 0.26.0 (expect `ok`), then `oasis test-module --compact library` (expect `exit=0`,
      the tour run, no `skipped` test).
    - The evals of [recipe-evals.md](recipe-evals.md): a fresh agent does each task with only what oasis
      shows, then `python3 <install>/tools/recipe_evals.py <series> <module>` (expect `hits=0`) and

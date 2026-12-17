@@ -442,25 +442,18 @@ class TestLibraryReport(TransactionCase):
 
 ## Changed from 15.0
 
-- `report-groups`: `group_ids` restricts the report to groups (`:183`), as in `addons/sale/report/ir_actions_report.xml:24`.
-- `docs`: Without a report model the server gives the template `doc_ids`, `doc_model` and `docs`, the records browsed
-- `t-lang`: `t-lang` on the node of a `t-call` renders the called template in that language; on a node without `t-call`
-- `render-call`: `pdf, report_type = self.env['ir.actions.report']._render_qweb_pdf('library.action_report_library_book', books.ids)`
-- `render-signature`: `_render_qweb_pdf(report_ref, res_ids=None, data=None)` is called on the model, with the report first: an
-- `test-fallback`: In a test run (a current test or `test_enable`) `_render_qweb_pdf` returns the HTML and `'html'` instead of
-- `wkhtmltopdf`: The state is read at the first use and cached for the life of the server process (`_wkhtml`,
-- `record-rule`: Rule: a report is a `<record model="ir.actions.report">` with its fields, never a `<report>` tag.
-- `record-source`: Source: `odoo/tools/convert.py:598-602`, `:774-788`.
-- `layout-source`: Source: `odoo/addons/base/models/ir_actions_report.py:406`, `:420-440`, `addons/web/views/report_templates.xml:31`, `:93-98`, `:820-839`.
-- `lang-rule`: Why: a `t-lang` on a node without `t-call` is a `SyntaxError` when the template compiles, so the report does
-- `lang-source`: Source: `odoo/addons/base/models/ir_qweb.py:2647-2651`.
-- `values-source`: Source: `odoo/addons/base/models/ir_actions_report.py:1127-1144`.
-- `render-rule`: Rule: code renders a report by calling `self.env['ir.actions.report']._render_qweb_pdf(report_ref, res_ids)`,
-- `render-bad`: `pdf, _type = self.env.ref('library.action_report_library_book')._render_qweb_pdf(books.ids)`
-- `render-good`: `pdf, _type = self.env['ir.actions.report']._render_qweb_pdf('library.action_report_library_book', books.ids)`
-- `render-source`: Source: `odoo/addons/base/models/ir_actions_report.py:660-685`, `:1035-1042`.
-- `groups-rule`: Rule: a report restricted to groups sets `group_ids`, never `groups_id`.
-- `test-bad`: `pdf, _type = self.env['ir.actions.report']._render_qweb_pdf('library.action_report_library_book', book.ids)`
-- `test-good`: `html, _type = self.env['ir.actions.report']._render_qweb_html('library.action_report_library_book', book.ids)`
-- `test-source`: Source: `odoo/addons/base/models/ir_actions_report.py:1029-1030`, `addons/account/tests/test_ir_actions_report.py:44`.
-- `report-test`: `html, report_type = self.env['ir.actions.report']._render_qweb_html(report.report_name, book.ids)`
+- Example: adds `group_ids`, `domain`, `get_valid_action_reports`; drops `groups_id`
+- Example: drops `.sudo(False)`
+- Example: adds `SyntaxError`, `"t-lang is an alias of t-options-lang but only available on the same node of t-call"`; drops `lang`
+- Example: adds `'ir.actions.report'`, `self.env`, `_render_qweb_pdf`; drops `report`, `self.env.ref`, `report._render_qweb_pdf`
+- Example: adds `_render_qweb_pdf(report_ref, res_ids=None, data=None)`, `_get_report`, `_render_qweb_html`, `(report_ref, docids, data=None)`, `res_ids`; drops `_render_qweb_pdf(res_ids=None, data=None)`, `_render_qweb_html(docids, data=None)`, `_get_report_from_name(report_name)`
+- Example: drops `test_file`
+- Example: adds `_wkhtml`, `"with patched qt"`, `"Tried to convert multiple documents in wkhtmltopdf using unpatched QT"`
+- Rule "Declare a report with an `ir.actions.report` record": explanation drops `"The <report> tag is deprecated, use a <record> tag"`
+- Rule "Wrap the report in `web.html_container` and each record in `web.external_layout`": only its `path:line` sources change
+- Rule "Put `t-lang` on the node that has the `t-call`": explanation adds `SyntaxError`
+- Rule "Return `docs` from `_get_report_values`": only its `path:line` sources change
+- Rule "Render a report from code with the series' signature": good form adds `'ir.actions.report'`, `self.env`; drops `self.env.ref`
+- Rule "Write the groups field of the series": good form adds `name="group_ids"`; drops `name="groups_id"`
+- Rule "Test the report's HTML, not a PDF": good form adds `'ir.actions.report'`, `self.env`; drops `self.env.ref`
+- Verify: adds `'ir.actions.report'`, `_render_qweb_html`, `report.report_name`; drops `report._render_qweb_html`

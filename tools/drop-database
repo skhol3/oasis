@@ -32,7 +32,7 @@ for (( index = 0; index < ${#arguments[@]}; index++ )); do
 done
 require_runtime
 if "$usage_error"; then
-  printf 'Usage: %s <%s*|%s*> [--terminate] [--confirm <database>]\n' "$(usage_name)" "$DEV_PREFIX" "$TEST_PREFIX" >&2
+  printf 'Usage: %s drop-database <%s*|%s*> [--terminate] [--confirm <database>]\n' "$(usage_name)" "$DEV_PREFIX" "$TEST_PREFIX" >&2
   exit 2
 fi
 require_managed_database_name "$database"

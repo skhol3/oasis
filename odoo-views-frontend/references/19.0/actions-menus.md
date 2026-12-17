@@ -304,13 +304,13 @@ Exceptions: none.
 
 ## Changed from 15.0
 
-- `manifest`: `'version': '19.0.1.0.0',`
-- `groups-xml`: `<record id="res_groups_privilege_library" model="res.groups.privilege">`
-- `menus`: `<field name="path">library-books</field>`
-- `view-mode`: `view_mode` lists the modes the action opens, comma-separated without spaces; the list mode is `list`, also
-- `path`: `path` is the readable URL of the action, `/odoo/library-books`: lowercase letters, digits, `_` and `-`,
-- `groups-field`: Written as a field of the record, the groups of an action or a menu are `group_ids`
-- `target`: `target` is `current` (the default), `new` (a dialog), `fullscreen` or `main`; `inline` is gone
-- `view-mode-rule`: Why: `tree` is not a view type here, so the action fails when the web client opens it.
-- `path-rule`: Write a `path` the action accepts
-- `groups-rule`: Why: the field is `group_ids` here, so `groups_id` on an action or a menu record stops the install with
+- Example, `library/__manifest__.py`: adds `'version': '19.0.1.0.0'`; drops `'version': '15.0.1.0.0'`, `'web.assets_qweb'`
+- Example, `library/security/library_groups.xml`: adds `id="res_groups_privilege_library"`, `model="res.groups.privilege"`, `<field name="sequence">10</field>`, `name="privilege_id"`, `ref="res_groups_privilege_library"`, `<field name="sequence">20</field>`, `name="user_ids"`; drops `id="module_category_library"`, `model="ir.module.category"`, `name="parent_id"`, `ref="module_category_library"`, `name="users"`
+- Example, `library/views/library_menus.xml`: adds `<field name="path">library-books</field>`, `<field name="view_mode">list,form</field>`; drops `<field name="view_mode">tree,form</field>`
+- Example: adds `list`, `list,form`; drops `tree`, `tree,form`
+- Example: adds `/odoo/library-books`, `_`, `-`, `new`, `m-`, `action-`
+- Example: adds `group_ids`; drops `groups_id`
+- Example: reworded; its `path:line` sources change
+- Rule "Write the list mode of the checkout's series": good form adds `<field name="view_mode">list,form</field>`; drops `<field name="view_mode">tree,form</field>`
+- Rule "Write a `path` the action accepts" (was "Leave `path` out of an action"): good form adds `<field name="path">library-books</field>`; drops `id="library_book_action"`, `model="ir.actions.act_window"`, `<record>`, `<field name="name">Books</field>`, `<field name="res_model">library.book</field>`
+- Rule "Write the groups field of the checkout's series": good form adds `name="group_ids"`; drops `name="groups_id"`

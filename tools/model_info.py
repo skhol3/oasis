@@ -14,8 +14,14 @@ import sys
 _spec = importlib.util.spec_from_file_location('oasis_siblings', Path(__file__).with_name('siblings.py'))
 _spec.loader.exec_module(siblings := importlib.util.module_from_spec(_spec))
 
-USAGE = 'Usage: model-info <model> [--field <name>] [--module <technical>] [--methods] [--all-fields]'
-HELP = USAGE + '''
+
+def usage(line=None):
+    """The usage line (v0.26.0 S5): the entry point that ran the tool (tools/config.py usage_name), then the command
+    and its arguments."""
+    return f'Usage: {siblings.load("config", "oasis_config").usage_name()} {line or USAGE}'
+
+USAGE = 'model-info <model> [--field <name>] [--module <technical>] [--methods] [--all-fields]'
+HELP = '''
 
 Summarize one Odoo model from source without starting Odoo: where it is defined,
 the modules that extend it, its fields, field overrides and methods.
@@ -389,11 +395,11 @@ def render(model, options, found):
 def main():
     arguments = sys.argv[1:]
     if arguments in (['--help'], ['-h']):
-        print(HELP, end='')
+        print(usage() + HELP, end='')
         return 0
     options = parse_arguments(arguments)
     if options is None:
-        return fail(USAGE)
+        return fail(usage())
     if not MODEL.fullmatch(options['model']):
         return fail('Invalid model name: use lowercase dotted words such as sale.order.')
     if options['field'] is not None and not FIELD.fullmatch(options['field']):

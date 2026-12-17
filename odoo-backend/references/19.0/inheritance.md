@@ -431,11 +431,11 @@ Exceptions: none.
 
 ## Changed from 15.0
 
-- `manifest-version-bundles`: `'version': '19.0.1.0.0',`
-- `chatter`: `<chatter/>`
-- `chatter-form`: The chatter of a `mail.thread` form is `<chatter/>` after `</sheet>`
-- `inherit-list`: Only a string `_inherit` sets `_name` to the extended model; a list without `_name` takes `_name` from the
-- `inherits-field`: `_inherits` without its `Many2one` field, or with one that is not required with `ondelete='cascade'` or
-- `search-access-join`: A delegation field gets `bypass_search_access=True` by itself (`odoo/orm/fields_relational.py:256-259`); on
-- `inherit-rule`: Why: a list without `_name` takes `_name` from the class name, so unless the class name spells the model it
-- `chatter-rule`: Why: the form compiler builds the chatter only from `<chatter/>`
+- Example, `library/__manifest__.py`: adds `'version': '19.0.1.0.0'`; drops `'version': '15.0.1.0.0'`, `'web.assets_qweb'`
+- Example, `library/views/library_author_views.xml`: adds `<chatter>`; drops `class="oe_chatter"`, `<div>`, `name="message_follower_ids"`, `name="activity_ids"`, `name="message_ids"`
+- Example: adds `<chatter/>`; drops `<div class="oe_chatter">`, `message_follower_ids`, `activity_ids`, `message_ids`
+- Example: adds `"Class ... has no _name, please make it explicit"`; drops `_inherit[0]`
+- Example: adds `TypeError`
+- Example: adds `bypass_search_access=True`, `Many2one`, `auto_join`; drops `auto_join=True`
+- Rule "Write an extension with a string `_inherit`": reworded; no name added or dropped
+- Rule "Write the chatter of the checkout's series": good form adds `<chatter>`; drops `class="oe_chatter"`, `<div>`, `name="message_follower_ids"`, `<field>`, `name="activity_ids"`, `name="message_ids"`

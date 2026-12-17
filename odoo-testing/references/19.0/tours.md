@@ -491,26 +491,26 @@ self.start_tour(self.url, 'library_book_tour', login=user.login)
 
 ## Changed from 15.0
 
-- `tour-js`: `registry.category("web_tour.tours").add("library_book_tour", {`
-- `manifest-version-bundles`: `'version': '19.0.1.0.0',`
-- `groups-xml`: `<record id="res_groups_privilege_library" model="res.groups.privilege">`
-- `book-views`: `<widget name="web_ribbon" title="Archived" bg_color="text-bg-danger" invisible="active"/>`
-- `menus`: `<field name="path">library-books</field>`
-- `test-ui`: `self.start_tour('/odoo/action-library.library_book_action', 'library_book_tour', login='admin')`
-- `tour-registration`: The tour is added to the `web_tour.tours` registry, the category the tour service reads
-- `module-header`: Every file under `static/src` and `static/tests` is a module, so the file needs no `/** @odoo-module **/`
-- `tour-url`: `start_tour` opens the action; the tour has no `url`, because a `url` that differs from the start URL makes
-- `web-url`: The web client URL of an action is `/odoo/action-<xml id>` (`addons/web/static/src/core/browser/router.js:206-209`).
-- `step-without-run`: A step without `run` only waits for its trigger (`addons/web_tour/static/src/js/tour_automatic/tour_step_automatic.js:191-193`):
-- `typing`: Typing is `run: "edit Dune"` (`addons/web_tour/static/src/js/tour_automatic/tour_helpers_hoot.js:130-133`).
-- `field-selector`: A field renders as `.o_field_widget[name=<field>]` (`addons/web/static/src/views/fields/field.js:375`) around
-- `saved-form`: A saved record without changes gets `.o_form_saved` (`addons/web/static/src/views/form/form_compiler.js:227`).
-- `extra-trigger`: The step schema has no `extra_trigger` (`addons/web_tour/static/src/js/tour_service.js:26-49`): put both
-- `many2one-step`: A many2one is typed in its input with `edit`, then its suggestion is clicked with `run: "click"` on
-- `list-cell`: A list is checked on its cells: a step on `.o_data_row .o_data_cell:contains(Dune)` waits for a row that shows
-- `js-unit-tests`: JavaScript unit tests are Hoot, bundled in `web.assets_unit_tests` (`addons/web/__manifest__.py:471`); a tour
-- `docs-form`: The official 19.0 testing page still shows the older form, `import tour from 'web_tour.tour'; tour.register(...)`;
-- `post-install-why`: Why: at install time the registry is not fully loaded, and the browser run warns "HttpCase test should be in
-- `register-rule`: Why: `web_tour.tour` and `tour.register` no longer exist, and the service calls `steps()`, so a tour written
-- `field-step-rule`: Why: the 19.0 input sits inside `.o_field_widget`, which carries the `name`, the inner element depends on the
-- `end-check-rule`: Why: a tour that ends on the save click can finish before the server saved, so the Python assertion races the
+- Example, `library/static/tests/tours/library_book_tour.js`: adds `import { registry } from "@web/core/registry";`, `"web_tour.tours"`, `"library_book_tour"`, `registry.category`, `".o_form_saved"`; drops `import tour from 'web_tour.tour';`, `'library_book_tour'`, `tour.register`, `".o_form_readonly"`
+- Example, `library/__manifest__.py`: adds `'version': '19.0.1.0.0'`; drops `'version': '15.0.1.0.0'`, `'web.assets_qweb'`
+- Example, `library/security/library_groups.xml`: adds `id="res_groups_privilege_library"`, `model="res.groups.privilege"`, `<field name="sequence">10</field>`, `name="privilege_id"`, `ref="res_groups_privilege_library"`, `<field name="sequence">20</field>`, `name="user_ids"`; drops `id="module_category_library"`, `model="ir.module.category"`, `name="parent_id"`, `ref="module_category_library"`, `name="users"`
+- Example, `library/views/library_book_views.xml`: adds `bg_color="text-bg-danger"`, `invisible="active"`, `invisible="state != 'borrowed'"`, `required="state == 'borrowed'"`, `<list>`, `column_invisible="context.get('hide_borrower')"`; drops `bg_color="bg-danger"`, `attrs="{'invisible': [('active', '=', True)]}"`, `attrs="{'invisible': [('state', '!=', 'borrowed')], 'required': [('state', '=', 'borrowed')]}"`, `<tree>`, `invisible="context.get('hide_borrower')"`
+- Example, `library/views/library_menus.xml`: adds `<field name="path">library-books</field>`, `<field name="view_mode">list,form</field>`; drops `<field name="view_mode">tree,form</field>`
+- Example, `library/tests/test_ui.py`: adds `'/odoo/action-library.library_book_action'`
+- Example: adds `web_tour.tours`, `test`; drops `tour.register(name, options, steps)`, `web_tour.tour`, `test: true`
+- Example: adds `static/src`, `static/tests`; drops `import`
+- Example: drops `url: '/web'`, `.o_list_button_add`
+- Example: adds `/odoo/action-<xml id>`; drops `/web#action=<xml id>`
+- Example: adds `run: "click"`
+- Example: adds `run: "edit Dune"`; drops `run: "text Dune"`
+- Example: adds `.o_field_widget[name=<field>]`, `<textarea>`, `widget="text"`, `base.view_partner_form`, `.o_field_widget[name=<field>] :is(input, textarea)`, `:is()`, `:contains`, `input`; drops `o_field_widget`, `input[name=<field>]`, `div`, `div.o_field_widget[name=partner_id] div input`, `vat`, `partner_autocomplete`, `.o_field_widget[name=<field>] input, input[name=<field>]`
+- Example: adds `.o_form_saved`; drops `.o_form_readonly`
+- Example: adds `trigger`
+- Example: adds `edit`, `run: "click"`; drops `run`
+- Example: reworded; its `path:line` sources change
+- Example: adds `web.assets_unit_tests`; drops `web.qunit_suite_tests`
+- Example: new; adds `import tour from 'web_tour.tour'; tour.register(...)`, `registry.category("web_tour.tours").add(...)`
+- Rule "Tag an `HttpCase` `post_install`": only its `path:line` sources change
+- Rule "Register the tour in the form of the checkout's series": good form adds `import { registry } from "@web/core/registry";`, `"web_tour.tours"`, `"library_book_tour"`, `registry.category`; drops `import tour from 'web_tour.tour';`, `'library_book_tour'`, `tour.register`
+- Rule "Write the field steps the way the series renders and types them": explanation adds `.o_field_widget`, `name`, `<textarea>`, `widget="text"`, `text`, `run`; drops `.o_field_widget[name=...]`, `edit`
+- Rule "End on a check of the saved form, then assert in Python": good form adds `".o_form_saved"`; drops `".o_form_readonly"`

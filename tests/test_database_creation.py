@@ -20,6 +20,9 @@ import unittest
 from pathlib import Path
 import test_lifecycle as lifecycle
 
+# The entry point the usage lines name (v0.26.0 S5).
+ENTRY = (lifecycle.STAGE / 'oasis').resolve()
+
 
 class CreationBase(unittest.TestCase):
     setUp_fixture = lifecycle.LifecycleTests.setUp
@@ -92,11 +95,12 @@ class InstallModuleTests(CreationBase):
         self.unchanged()
         result = self.invoke('install-module', 'coffee', 'cc_dev_a', 'extra')
         self.assertEqual((result.returncode, result.stdout, result.stderr),
-                         (2, '', 'Usage: install-module [--with-demo] <module> [database]\n'))
+                         (2, '', f'Usage: {ENTRY} install-module [--with-demo] <module> [database]\n'))
         self.unchanged()
         result = self.invoke('install-module', '--help')
         self.assertEqual((result.returncode, result.stderr), (0, ''))
-        self.assertEqual(result.stdout.splitlines()[0], 'Usage: install-module [--with-demo] <module> [database]')
+        self.assertEqual(result.stdout.splitlines()[0],
+                         f'Usage: {ENTRY} install-module [--with-demo] <module> [database]')
         self.assertIn('The database must exist: install-module never creates one (create-database --plan does).',
                       result.stdout)
         self.assertNotIn('--confirm', result.stdout)

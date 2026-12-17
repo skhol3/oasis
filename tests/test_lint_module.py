@@ -9,6 +9,8 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+# v0.26.0 S5: the usage line names the entry point, then the command.
+USAGE = f'Usage: {(ROOT / "oasis").resolve()} lint-module <module>'
 PROFILE = (ROOT / 'tests/fixture-workspace.toml').read_text()
 
 
@@ -107,7 +109,7 @@ raise SystemExit(int(os.environ.get('LINT_EXIT', '0')))
         self.profile.write_text('[tooling]\n')
         result = self.invoke('--help')
         self.assertEqual((result.returncode, result.stderr), (0, ''))
-        self.assertIn('Usage: lint-module <module>', result.stdout)
+        self.assertIn(USAGE, result.stdout)
         self.assertIn('lint_rcfile', result.stdout)
         self.assertFalse(self.probe.exists())
         self.assertFalse(self.analyzer.exists())
@@ -133,8 +135,8 @@ raise SystemExit(int(os.environ.get('LINT_EXIT', '0')))
         self.assertTrue(self.analyzer.is_file())
 
     def test_module_and_argument_guards_precede_interpreter(self):
-        for args, message in (((), 'Usage: lint-module <module>'),
-                              (('coffee', '--fix'), 'Usage: lint-module <module>'),
+        for args, message in (((), USAGE),
+                              (('coffee', '--fix'), USAGE),
                               (('../coffee',), 'Module must use only letters, numbers, and underscores.'),
                               (('coffee;touch injected',), 'Module must use only letters, numbers, and underscores.'),
                               (('missing',), 'Module not found in this repository: missing')):

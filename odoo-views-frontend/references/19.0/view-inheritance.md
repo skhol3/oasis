@@ -235,9 +235,9 @@ Exceptions: views of `base`, which every module gets.
 
 ## Changed from 15.0
 
-- `partner-views`: `<!-- add to the parent's expression instead of overwriting it -->`
-- `positions`: Positions (`odoo/tools/template_inheritance.py:109-343`): `inside` (the default) appends to the target,
-- `modifier-attribute`: `add` and `remove` on `invisible`, `readonly`, `required`, `column_invisible`, `t-if`, `t-elif` and
-- `order`: The specs of one view apply in order, each on the result of the previous ones. When several views inherit
-- `shorthand-rule`: Why: the shorthand takes the first match anywhere, sub-views included; in `base.view_partner_form` the first
-- `keep-condition-rule`: Why: a text value replaces the parent's expression, so another module's condition on the same attribute is
+- Example, `library/views/res_partner_views.xml`: adds `name="required"`, `add="is_company and library_card"`, `separator="or"`, `<attribute>`; drops `<attribute name="attrs">{'readonly': [('parent_id', '!=', False)], 'required': [('is_company', '=', True), ('library_card', '!=', False)]}</attribute>`
+- Example: adds `add`, `separator="or"`; drops `<attribute name="attrs">`
+- Example: adds `invisible`, `readonly`, `required`, `column_invisible`, `t-if`, `t-elif`, `decoration-*`, `and`, `or`, `name`, `data-oe-*`, `states`; drops `vat`, `attrs="{'readonly': [('parent_id','!=',False)]}"`, `<attribute name="attrs">`, `parent_id`, `is_company`, `,`
+- Example: only its `path:line` sources change
+- Rule "Target a repeated field with a full XPath": reworded; its `path:line` sources change
+- Rule "Keep the parent's condition when adding one": good form adds `expr="//field[@name='email']"`, `name="required"`, `add="library_card"`, `separator="or"`, `<attribute>`; drops `expr="//field[@name='vat']"`, `<attribute name="attrs">{'readonly': [('parent_id', '!=', False)], 'required': [('library_card', '!=', False)]}</attribute>`

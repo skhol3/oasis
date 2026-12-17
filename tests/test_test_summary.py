@@ -48,6 +48,30 @@ UNLOGGED = (
     "Traceback text that says skipped TestOrder.test_other is not a log line\n")
 PASSED = (f"{STAMP} INFO cc_test_shared odoo.tests.result: 0 failed, 0 error(s) of 3 tests when loading database "
           "'cc_test_shared'\n")
+# v0.26.0 S5: the failing tests of a run. Both series log each one at ERROR, with the test module's logger, as
+# `<FAIL|ERROR>: <description>` and the traceback on the next lines (logError of odoo/tests/result.py in 19.0,
+# odoo/tests/runner.py in 15.0): the description is `Class.method`, `Subtest Class.method (<params>)` for a
+# subtest, and `setUpClass (<module>.Class)` for an error before the class's tests ran.
+FAILED = (
+    f"{STAMP} INFO cc_test_shared odoo.addons.coffee.tests.test_order: Starting TestOrder.test_total ...\n"
+    f"{STAMP} INFO cc_test_shared odoo.addons.coffee.tests.test_order: " + '=' * 70 + "\n"
+    f"{STAMP} ERROR cc_test_shared odoo.addons.coffee.tests.test_order: FAIL: TestOrder.test_total\n"
+    "Traceback (most recent call last):\n"
+    "AssertionError: 3 != 4\n"
+    f"{STAMP} ERROR cc_test_shared odoo.addons.coffee.tests.test_order: ERROR: TestOrder.test_tax\n"
+    "Traceback (most recent call last):\n"
+    "FAIL: TestNotALogLine.test_text\n"
+    f"{STAMP} ERROR cc_test_shared odoo.addons.coffee.tests.test_order: "
+    "FAIL: Subtest TestOrder.test_lines (line=1)\n"
+    f"{STAMP} ERROR cc_test_shared odoo.addons.coffee.tests.test_order: "
+    "FAIL: Subtest TestOrder.test_lines (line=2)\n"
+    f"{STAMP} ERROR cc_test_shared odoo.addons.coffee.tests.test_ui: "
+    "ERROR: setUpClass (odoo.addons.coffee.tests.test_ui.TestCoffeeUi)\n"
+    f"{STAMP} ERROR cc_test_shared odoo.modules.loading: Module coffee: 4 failures\n"
+    f"{STAMP} ERROR cc_test_shared odoo.tests.result: 3 failed, 2 error(s) of 5 tests when loading database "
+    "'cc_test_shared'\n")
+FAILED_LINE = ('failed=4 failed_tests=TestOrder.test_total TestOrder.test_tax TestOrder.test_lines '
+               'TestCoffeeUi.setUpClass\n')
 
 
 class CompactSkippedTests(unittest.TestCase):
@@ -100,6 +124,36 @@ class CompactSkippedTests(unittest.TestCase):
             0, f'phase=tests database=cc_test_shared exit=0\nstdout_log={out}\nstderr_log={err}\n', '', ''))
 
 
+class CompactFailedTests(unittest.TestCase):
+    """v0.26.0 S5: a --compact run that fails names each failing test (Class.method) in its summary."""
+    setUp_fixture = CompactSkippedTests.setUp_fixture
+    invoke = CompactSkippedTests.invoke
+    configure_test_database = CompactSkippedTests.configure_test_database
+    setUp = CompactSkippedTests.setUp
+    run_tests = CompactSkippedTests.run_tests
+
+    def test_the_failing_tests_are_named_once_each(self):
+        for stdout, stderr in (('', FAILED), (FAILED, '')):
+            with self.subTest(stdout=bool(stdout)):
+                result, out, err, _rest = self.run_tests(stderr, stdout, 1)
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (1, (
+                    f'phase=tests database=cc_test_shared exit=1\nstdout_log={out}\nstderr_log={err}\n'
+                    + FAILED_LINE), ''))
+
+    def test_the_skipped_line_stays_last_after_the_failing_tests(self):
+        result, out, err, _rest = self.run_tests(FAILED + ODOO19, code=1)
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (1, (
+            f'phase=tests database=cc_test_shared exit=1\nstdout_log={out}\nstderr_log={err}\n'
+            + FAILED_LINE + 'skipped=2 skip_reason=websocket-client module is not installed\n'), ''))
+
+    def test_a_failure_without_a_failing_test_adds_no_line(self):
+        # PRESERVE: a run that fails before any test (a module that does not load) keeps its lines.
+        log = f"{STAMP} ERROR cc_test_shared odoo.modules.loading: Failed to load module coffee\n"
+        result, out, err, rest = self.run_tests(log, code=1)
+        self.assertEqual((result.returncode, result.stdout, result.stderr, rest), (
+            1, f'phase=tests database=cc_test_shared exit=1\nstdout_log={out}\nstderr_log={err}\n', '', ''))
+
+
 class SummaryHelperTests(unittest.TestCase):
     def summary(self, *paths):
         return subprocess.run([sys.executable, '-I', '-B', str(TOOLS / 'test_summary.py'), 'skipped', *paths],
@@ -116,6 +170,25 @@ class SummaryHelperTests(unittest.TestCase):
                              (0, 'skipped=1 skip_reason=' + 'x' * 199 + '…\n', ''))
             result = self.summary(str(Path(scratch) / 'missing.log'))
             self.assertEqual((result.returncode, result.stdout, result.stderr), (0, '', ''))
+
+    def test_the_failed_summary_reads_the_logs_and_never_fails(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as scratch:
+            log = Path(scratch) / 'stderr.log'
+            log.write_text(FAILED)
+            run = subprocess.run([sys.executable, '-I', '-B', str(TOOLS / 'test_summary.py'), 'failed',
+                                  str(Path(scratch) / 'missing.log'), str(log)], capture_output=True, text=True)
+            self.assertEqual((run.returncode, run.stdout, run.stderr), (0, FAILED_LINE, ''))
+            log.write_text(PASSED)
+            run = subprocess.run([sys.executable, '-I', '-B', str(TOOLS / 'test_summary.py'), 'failed', str(log)],
+                                 capture_output=True, text=True)
+            self.assertEqual((run.returncode, run.stdout, run.stderr), (0, '', ''))
+
+    def test_an_unknown_summary_is_a_usage_error(self):
+        run = subprocess.run([sys.executable, '-I', '-B', str(TOOLS / 'test_summary.py'), 'other'],
+                             capture_output=True, text=True)
+        self.assertEqual((run.returncode, run.stdout, run.stderr),
+                         (2, '', 'Usage: test_summary.py skipped|failed <log>...\n'))
 
 
 if __name__ == '__main__':

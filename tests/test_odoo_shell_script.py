@@ -63,7 +63,7 @@ class OdooShellScriptTests(unittest.TestCase):
         return [line for line in self.commands.read_text().splitlines() if line.startswith('odoo ')]
 
     def usage(self):
-        return 'Usage: ' + str(lifecycle.STAGE / 'oasis') + ' <database> [--script <file.py>]\n'
+        return 'Usage: ' + str(lifecycle.STAGE / 'oasis') + ' odoo-shell <database> [--script <file.py>]\n'
 
     def test_help_documents_both_forms(self):
         result = self.invoke('odoo-shell', '--help')

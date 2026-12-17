@@ -3,7 +3,7 @@ set -Eeuo pipefail
 source "$(dirname "$0")/common.sh"
 require_runtime
 if (( $# != 0 )); then
-  printf 'Usage: %s\n' "$(usage_name)" >&2
+  printf 'Usage: %s list-databases\n' "$(usage_name)" >&2
   exit 2
 fi
 # Only this checkout's namespace (common.sh list_checkout_databases); prune-test-databases reads every namespace.

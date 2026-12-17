@@ -95,7 +95,7 @@ class StartDatabaseTests(unittest.TestCase):
         self.assertEqual(self.calls(), [self.up()])
 
     def test_usage_and_help(self):
-        usage = f'Usage: {(ROOT / "oasis").resolve()}\n'
+        usage = f'Usage: {(ROOT / "oasis").resolve()} start-postgres\n'
         for args in (('extra',), ('--help', 'extra'), ('--wait',)):
             with self.subTest(args=args):
                 result = self.cli(*args)

@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 source "$(dirname "$0")/oasis_env.sh"
 if [[ ${1:-} == --help ]]; then
-  printf 'Usage: %s [--compact] <module> [test_database] [update_database]\n' "$(usage_name)"
+  printf 'Usage: %s verify-module [--compact] <module> [test_database] [update_database]\n' "$(usage_name)"
   printf 'Runs two distinct test targets: tests and current-code fresh-install/update baseline.\n'
   printf 'Without a test_database argument or test_database key both are disposable: a new\n'
   printf 'test_prefix + module + _r<6 hex> database (with slug_ after the prefix in a checkout with a\n'
@@ -22,7 +22,7 @@ if [[ ${1:-} == --compact ]]; then compact=true; shift; fi
 module=${1:-}
 require_runtime
 if [[ -z "$module" || $# -gt 3 ]]; then
-  printf 'Usage: %s <module> [%sdatabase] [%supdate_database]\n' "$(usage_name)" "$TEST_PREFIX" "$TEST_PREFIX" >&2
+  printf 'Usage: %s verify-module <module> [%sdatabase] [%supdate_database]\n' "$(usage_name)" "$TEST_PREFIX" "$TEST_PREFIX" >&2
   exit 2
 fi
 require_module "$module"

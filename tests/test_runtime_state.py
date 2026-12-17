@@ -954,7 +954,7 @@ class ServerLifecycleTests(unittest.TestCase):
             f'docker compose --env-file {self.root}/dev/.env -f {self.root}/dev/compose.yml stop db\n'))
 
     def stop_usage(self):
-        return f'Usage: {(lifecycle.STAGE / "oasis").resolve()} [--postgres --confirm <compose project> | --force]\n'
+        return f'Usage: {(lifecycle.STAGE / "oasis").resolve()} stop [--postgres --confirm <compose project> | --force]\n'
 
     def test_stop_usage(self):
         for args in (('--all',), ('--force', '--postgres'), ('--postgres', '--force'), ('--force', '--force')):

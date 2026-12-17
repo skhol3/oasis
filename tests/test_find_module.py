@@ -12,7 +12,8 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-USAGE = 'ERROR: Usage: find-module [--limit <n>] [--] <word>...\n'
+# v0.26.0 S5: the usage line names the entry point, then the command.
+USAGE = f'ERROR: Usage: {(ROOT / "oasis").resolve()} find-module [--limit <n>] [--] <word>...\n'
 LIMIT_ERROR = 'ERROR: --limit takes a whole number from 1 to 30.\n'
 # Test-only synthetic workspace (modelled on tests/fixtures/model_info/project): two addons paths, in this order.
 WORKSPACE = '''workspace_version = 3

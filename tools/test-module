@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 source "$(dirname "$0")/oasis_env.sh"
 if [[ ${1:-} == --help ]]; then
-  printf 'Usage: %s [--compact] [--only <Class[.method]>] [--reuse] <module> [test_database]\n' "$(usage_name)"
+  printf 'Usage: %s test-module [--compact] [--only <Class[.method]>] [--reuse] <module> [test_database]\n' "$(usage_name)"
   printf -- '--reuse keeps a working test database between runs: the explicit test_database, else\n'
   printf 'the test_database key, else test_prefix + [slug_] + module. When it exists with the module\n'
   printf 'installed, the run updates the module and runs the tests; otherwise it is reset and the\n'
@@ -19,7 +19,8 @@ if [[ ${1:-} == --help ]]; then
   printf 'names ending in _r<6 hex> (optionally _update) are reserved for disposable runs.\n'
   printf -- '--compact retains stdout/stderr under <logs>/<slug or main>/, the logs\n'
   printf 'of the series section. When Odoo skipped tests, its last line is\n'
-  printf 'skipped=<n> skip_reason=<the first reason the log gives, or not logged>.\n'
+  printf 'skipped=<n> skip_reason=<the first reason the log gives, or not logged>. When tests failed,\n'
+  printf 'failed=<n> failed_tests=<Class.method>... names each failing test once, before that line.\n'
   printf 'Tests use private short scratch; browser diagnostics remain under the same directory.\n'
   printf 'The test server gets its own free --http-port and a free second (gevent) port, so it never\n'
   printf 'collides with a running server.\n'
@@ -119,8 +120,11 @@ if "$compact"; then
     printf 'database_lifecycle=reused mode=%s\n' "$mode"
   fi
   printf 'stdout_log=%s\nstderr_log=%s\n' "$log_directory/stdout.log" "$log_directory/stderr.log"
+  # v0.26.0 S5: `failed=<n> failed_tests=<Class.method>...` names the failing tests, before the skipped line.
   # v0.24.0 S8 F5: Odoo passes a run whose tests it skipped; `skipped=<n> skip_reason=<reason>` says so, last, so
-  # the lines above keep their place. It never changes the run's status.
+  # the lines above keep their place. Neither changes the run's status.
+  python3 -I -B "$(dirname "$0")/test_summary.py" failed "$log_directory/stdout.log" "$log_directory/stderr.log" ||
+    true
   python3 -I -B "$(dirname "$0")/test_summary.py" skipped "$log_directory/stdout.log" "$log_directory/stderr.log" ||
     true
   exit "$status"

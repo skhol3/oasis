@@ -9,6 +9,24 @@ names) may still change in a minor release; every such change is listed here und
 
 ## [Unreleased]
 
+### Fixed
+
+- The generated `Changed from <series>` section of each rendered recipe says where each change is (section, example
+  or Mistakes rule) and which names it adds or drops, instead of a block id and a truncated first line.
+- `tools/recipe_module.py` builds the tests of the recipes' Verify sections into `library/tests/` and imports them, so
+  `test-module library` runs them; a Python Verify block with no `Test` class, or a test file `library/tests/__init__.py`
+  does not import, fails the build (exit 1) instead of being skipped.
+- The recipe tests' shared-copy check reads a `library/<path>` label that opens a wrapped paragraph, with the same
+  label rule as `tools/recipe_module.py`, so a stale shared copy no longer gets past it.
+- `oasis test-module --help` prints its help outside a workspace, and `test-module --compact` names each failing
+  test (`failed=<n> failed_tests=<Class.method>...`) before the `skipped=` line.
+- Every usage line names the command as the user types it, `Usage: <entry point> <command> ...`. Ten commands
+  left the command out (`test-module`, `update-module`, `verify-module`, `odoo-shell`, `drop-database`,
+  `list-databases`, `module-state`, `recreate-postgres-volume`, `start-postgres`, `stop`) and nine printed the bare
+  command without the entry point (`install-module`, `create-database`, `model-info`, `module-info`, `lint-module`,
+  `find-module`, `worktree-init`, `view-info`, `xmlid-info`); `doctor --environment` now names itself. A script that
+  matched the exact old usage text sees the command after the entry point; names, options and exit codes are unchanged.
+
 ## [0.25.0] - 2026-12-17
 
 ### Added

@@ -48,7 +48,8 @@ class OasisVariableTests(unittest.TestCase):
         result = self.tool('environment_checks.sh', '--bogus', OASIS_PROJECT_ROOT=str(self.root),
                            OASIS_ENTRYPOINT='/opt/bin/oasis', ODOO19_PROJECT_ROOT=self.wrong,
                            ODOO19_ENTRYPOINT='/opt/old/oasis')
-        self.assertEqual(self.observed(result), (2, '', 'Usage: /opt/bin/oasis [--quick|--full]\n'))
+        self.assertEqual(self.observed(result),
+                         (2, '', 'Usage: /opt/bin/oasis doctor --environment [--quick|--full]\n'))
 
     def test_shell_tools_ignore_the_legacy_variable_names(self):
         # v0.17.0 S3: ODOO19_PROJECT_ROOT, ODOO19_ENTRYPOINT and ODOO19_COMPOSE_LOCK_TIMEOUT are not read.
@@ -57,7 +58,8 @@ class OasisVariableTests(unittest.TestCase):
         self.assertEqual(self.observed(result), (2, '', ROOT_ERROR_SHELL))
         result = self.tool('environment_checks.sh', '--bogus', OASIS_PROJECT_ROOT=str(self.root),
                            ODOO19_ENTRYPOINT='/opt/old/oasis')
-        self.assertEqual(self.observed(result), (2, '', f'Usage: {TOOLS / "environment_checks.sh"} [--quick|--full]\n'))
+        self.assertEqual(self.observed(result),
+                         (2, '', f'Usage: {TOOLS / "environment_checks.sh"} doctor --environment [--quick|--full]\n'))
         result = self.tool('environment_checks.sh', '--bogus', OASIS_PROJECT_ROOT=self.wrong,
                            ODOO19_PROJECT_ROOT=str(self.root))
         self.assertEqual(self.observed(result), (2, '', ROOT_ERROR_SHELL))

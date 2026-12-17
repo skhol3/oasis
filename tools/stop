@@ -7,7 +7,7 @@
 set -Eeuo pipefail
 source "$(dirname "$0")/oasis_env.sh"
 usage() {
-  printf 'Usage: %s [--postgres --confirm <compose project> | --force]\n' "$(usage_name)"
+  printf 'Usage: %s stop [--postgres --confirm <compose project> | --force]\n' "$(usage_name)"
 }
 if [[ $# == 1 && $1 == --help ]]; then
   usage

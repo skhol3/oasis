@@ -297,14 +297,14 @@ Exceptions: none.
 
 ## Changed from 15.0
 
-- `book-views`: `<widget name="web_ribbon" title="Archived" bg_color="text-bg-danger" invisible="active"/>`
-- `chatter`: `<chatter/>`
-- `list-tag`: The list view is `<list>` and its type is `list` (`odoo/addons/base/models/ir_ui_view.py:149`,
-- `modifiers`: `invisible`, `readonly`, `required` and `column_invisible` hold a Python expression on the record's values,
-- `column-hide`: In a `<list>`, `column_invisible` drops the column (`addons/web/static/src/views/list/list_renderer.js:331`,
-- `fields-in-view`: A field an expression names is added to the view by itself when it is missing
-- `ribbon`: The ribbon of an archived record is the `web_ribbon` widget, first inside `<sheet>`, with
-- `chatter-form`: The chatter of a `mail.thread` form is `<chatter/>` after `</sheet>`; the form compiler builds it only from
-- `list-rule`: Why: `tree` is not a view type on this series, so a `<tree>` view is refused when the module loads.
-- `modifier-rule`: Why: a view that holds `attrs` or `states` is refused since 17.0, so the module update stops.
-- `column-rule`: Why: `invisible` in a list hides the value per record and keeps an empty column; only `column_invisible`
+- Example, `library/views/library_book_views.xml`: adds `bg_color="text-bg-danger"`, `invisible="active"`, `invisible="state != 'borrowed'"`, `required="state == 'borrowed'"`, `<list>`, `column_invisible="context.get('hide_borrower')"`; drops `bg_color="bg-danger"`, `attrs="{'invisible': [('active', '=', True)]}"`, `attrs="{'invisible': [('state', '!=', 'borrowed')], 'required': [('state', '=', 'borrowed')]}"`, `<tree>`, `invisible="context.get('hide_borrower')"`
+- Example, `library/views/library_author_views.xml`: adds `<chatter>`; drops `class="oe_chatter"`, `<div>`, `name="message_follower_ids"`, `name="activity_ids"`, `name="message_ids"`
+- Example: adds `<list>`; drops `<tree>`, `string`
+- Example: adds `column_invisible`, `invisible="state != 'borrowed'"`, `states`; drops `states="borrowed,lost"`, `context`, `invisible="1"`
+- Example: adds `<list>`; drops `<tree>`
+- Example: drops `attrs`, `state`, `active`, `"Field ... used in ... must be present in view but is missing."`
+- Example: adds `invisible="active"`, `text-bg-danger`; drops `attrs`, `active`
+- Example: adds `<chatter/>`; drops `<div class="oe_chatter">`, `message_follower_ids`, `activity_ids`, `message_ids`, `div`
+- Rule "Write the list tag of the checkout's series": good form adds `<list>`; drops `<tree>`
+- Rule "Write a condition on record values the series' way": good form adds `invisible="state != 'borrowed'"`; drops `attrs="{'invisible': [('state', '!=', 'borrowed')]}"`
+- Rule "Hide a list column the series' way": good form adds `column_invisible="context.get('hide_borrower')"`; drops `invisible="context.get('hide_borrower')"`

@@ -46,7 +46,7 @@ class DropDatabaseConfirmTests(trash.TrashFixture):
                             'drop-database cc_dev_coffee --terminate --confirm cc_dev_coffee\n', sessions=2)
 
     def test_usage_names_the_confirmation(self):
-        usage = 'Usage: {} <cc_dev_*|cc_test_*> [--terminate] [--confirm <database>]\n'.format(trash.ENTRY)
+        usage = 'Usage: {} drop-database <cc_dev_*|cc_test_*> [--terminate] [--confirm <database>]\n'.format(trash.ENTRY)
         for args in (('cc_dev_coffee', '--confirm'), ('cc_dev_coffee', '--confirm='),
                      ('cc_dev_coffee', '--confirm', 'a', '--confirm', 'a'), ('cc_dev_a', 'cc_dev_b')):
             with self.subTest(args=args):

@@ -36,12 +36,20 @@ nothing.
   supported series and renders as `Official docs: [<series>](<url>)`.
 - Do not write `## Changed from`: the renderer appends it. The oldest series gets
   `## Changed from earlier series` with `Oldest supported series.`; a later one gets
-  `## Changed from <previous supported series>` listing, as `` - `<id>`: <label> ``, each id whose
-  content differs from that series (`removed` when it is gone), else `No change from <previous>.` The
-  label of a fence is its first informative line (not blank, punctuation only, an XML declaration, a
-  root `<odoo>`/`<templates>`/`<data>` tag, an import or a module header), preferring a line the previous
-  series' block lacks; without one the entry is `` - `<id>` ``. A prose block's label is its first line.
-  Choose ids that name the change (`display-name`, `list-tag`).
+  `## Changed from <previous supported series>` with one `- <place>: <change>` entry per block whose
+  content differs from that series, else `No change from <previous>.` Ids never show there:
+  - The place is the block's section (`Example`, or `Introduction` before the first one), with the
+    `` `library/<path>` `` that opens the paragraph before a fence; a block in a Mistakes rule makes one
+    entry for the whole rule, `Rule "<title>"`, with `(was "<old title>")` when its title changed.
+  - The change lists the names the block adds and drops, `adds <names>; drops <names>`: in prose its
+    code spans and quoted messages, but not a `path:line` citation; in code, from the changed lines, a
+    whole `<tag ...>text</tag>` element, an `attribute=value` or `'key': 'value'` pair, a tag, a quoted
+    symbol, a defined name and a dotted, `_` or `@` name. A rule compares its good form (its last fence),
+    else its bad forms, else its explanation: `good form adds ...`, `bad form ...`, `explanation ...`.
+  - Otherwise the change is `new` or `removed` (with the names of a block outside a rule),
+    `` only its `path:line` sources change ``, or `reworded; no name added or dropped`.
+
+  Choose ids that name the change (`display-name`, `list-tag`); they stay in the source only.
 - Links are relative to the rendered file: `[model](model.md)` is the same series' recipe,
   `../../SKILL.md` the skill.
 

@@ -551,20 +551,20 @@ class LibraryBook(models.Model):
 
 ## Changed from 15.0
 
-- `loan-sql-objects-search`: `_duration_positive = models.Constraint('CHECK (duration > 0)', 'The loan duration must be positive.')`
-- `book-display-name-search`: `_rec_names_search = ['name', 'isbn']`
-- `sql-constraint`: A SQL constraint is a `models.Constraint(definition, message)` class attribute whose name starts with `_`
-- `multi-column-index`: An index on several columns is a `models.Index('(col_a, col_b)')` attribute, a unique one
-- `unique-any-case`: A value unique whatever its case (an ISBN, an email): `UNIQUE (isbn)` compares exact values, so either
-- `search-operators`: A search method gets normalized operators (`=` becomes `in`; a boolean condition arrives as `in` or
-- `domain-combine`: Domains are combined with `Domain` objects (`from odoo.fields import Domain`, `&`, `|`, `~`;
-- `create-api-model`: `@api.model` on `create` turns it into `model_create_multi` (`odoo/orm/decorators.py:322-323`): the method
-- `grouped-values`: Grouped values in code: `_read_group(domain, groupby, aggregates)` returns tuples, for example
-- `cache-before-sql`: Before raw SQL, write the pending values with `flush_model(fnames)` or `flush_recordset(fnames)` and, after
-- `env-attributes`: `self.env.cr`, `self.env.uid` and `self.env.context` are the cursor, user and context; `self._cr`,
-- `translation`: Messages are translated with `self.env._("...")` (`odoo/orm/environments.py:315`); `from odoo import _`
-- `archive-hook`: Side effects of archiving go in overrides of `action_archive` and `action_unarchive`; `toggle_active` is
-- `create-rule`: Why: `create` always receives a list here, so code written for one dict breaks (`vals.get` on a list), and a
-- `sql-objects-rule`: Why: `_sql_constraints` is ignored here with a warning, so the rule is silently missing from the database,
-- `search-rule`: Why: returning `[]` matches every record; `NotImplemented` lets the ORM try the equivalent operator it can
-- `raw-sql-rule`: Why: the query reads the database, not the pending values of the cache, and a value formatted into the query
+- Example, `library/models/library_loan.py`: adds `from odoo import api, fields, models`, `from odoo.exceptions import ValidationError`, `from odoo.fields import Domain`, `_duration_positive`, `models.Constraint`, `_book_date_idx`, `models.Index`, `'in'`, `self.env._`; drops `from odoo import _, api, fields, models, tools`, `from odoo.exceptions import UserError, ValidationError`, `_sql_constraints`, `'duration_positive'`, `init`, `'library_loan_book_date_idx'`, `tools.create_index`, `self.env.cr`, `self._table`, `_`
+- Example, `library/models/library_book.py`: adds `from odoo import api, fields, models`, `_rec_names_search`, `index='btree_not_null'`, `aggregator='avg'`, `_name_unique`, `models.Constraint`, `book.display_name`, `self.env._`, `self.search_count`, `'ir.cron'`, `self.env`, `_commit_progress`; drops `import threading`, `from odoo import _, api, fields, models`, `from odoo.osv import expression`, `group_operator='avg'`, `_sql_constraints`, `'name_unique'`, `name_get`, `book.id`, `_name_search`, `args=None`, `operator='ilike'`, `limit=100`, `name_get_uid=None`, `'ilike'`, `'like'`, `expression.AND`, `self._search`, `_`, `'testing'`, `threading.current_thread`, `self.env.cr.commit`
+- Example: adds `models.Constraint(definition, message)`, `_`, `"Model attribute '_sql_constraints' is no longer supported"`; drops `(name, definition, message)`
+- Example: adds `models.Index('(col_a, col_b)')`, `models.UniqueIndex(definition, message)`; drops `init()`, `tools.create_index`, `CREATE INDEX IF NOT EXISTS`
+- Example: adds `models.UniqueIndex`, `from odoo import models`, `_isbn_lower_unique`; drops `UNIQUE`, `init()`, `tools.create_unique_index`, `from odoo import models, tools`, `init`, `'library_book_isbn_lower_uniq'`, `self.env.cr`, `self._table`
+- Example: adds `in`, `not in`, `[True]`, `NotImplemented`, `Domain`; drops `!=`, `UserError`
+- Example: adds `Domain`, `from odoo.fields import Domain`, `&`, `|`, `~`, `odoo.osv.expression.AND`, `OR`, `"Since 19.0, use odoo.fields.Domain"`; drops `expression.AND([...])`, `expression.OR([...])`, `from odoo.osv import expression`
+- Example: adds `model_create_multi`; drops `model_create_single`, `@api.model_create_multi`
+- Example: adds `_read_group(domain, groupby, aggregates)`, `_read_group([...], ['category_id'], ['__count'])`, `read_group`, `"Since 19.0"`; drops `read_group(domain, fields, groupby)`, `category_id_count`
+- Example: adds `flush_model(fnames)`, `flush_recordset(fnames)`, `invalidate_model(fnames)`, `invalidate_recordset(fnames)`, `odoo.tools.SQL("... %s", value)`, `self.env.cr.execute(sql)`; drops `flush(fnames, records)`, `invalidate_cache(fnames, ids)`, `%s`, `cr.execute(query, params)`
+- Example: adds `"Deprecated since 19.0"`
+- Example: adds `self.env._("...")`, `from odoo import _`; drops `_`, `odoo`
+- Example: adds `"Deprecated since 19.0"`
+- Rule "Create in batch": explanation adds `create`, `vals.get`; drops `create(self, vals)`, `@api.model`
+- Rule "Declare SQL constraints and indexes in the form of the checkout's series": good form adds `from odoo import models`, `_duration_positive`, `models.Constraint`, `_book_date_idx`, `models.Index`; drops `from odoo import models, tools`, `_sql_constraints`, `'duration_positive'`, `init`, `'library_loan_book_date_idx'`, `'book_id'`, `'date'`, `tools.create_index`, `self.env.cr`, `self._table`
+- Rule "Refuse the search conditions the method does not handle": good form adds `from odoo import fields, models`, `from odoo.fields import Domain`, `'in'`; drops `from odoo import _, fields, models`, `from odoo.exceptions import UserError`, `_`
+- Rule "Flush before raw SQL and pass values as parameters": good form adds `from odoo.tools import SQL`

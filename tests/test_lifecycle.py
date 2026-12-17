@@ -264,8 +264,8 @@ exit 0
 
     def test_usage_names_the_entry_point_not_the_tool(self):
         for command, args, tail in (
-                ('update-module', ('coffee',), ' <module> <database>'),
-                ('list-databases', ('unexpected',), '')):
+                ('update-module', ('coffee',), ' update-module <module> <database>'),
+                ('list-databases', ('unexpected',), ' list-databases')):
             result = self.invoke(command, *args)
             self.assertEqual((result.returncode, result.stdout, result.stderr),
                              (2, '', 'Usage: ' + str(STAGE / 'oasis') + tail + '\n'))
@@ -274,14 +274,14 @@ exit 0
     def test_tier_b_flags_are_never_abbreviated_or_valued(self):
         # v0.16.0 S1 review: stop --postgres and drop-database --confirm take only their exact spelling
         # (no argparse abbreviations); the guard asks for the other spellings anyway (pi/lib/bash-guard.ts).
-        stop = 'Usage: ' + str(STAGE / 'oasis') + ' [--postgres --confirm <compose project> | --force]\n'
+        stop = 'Usage: ' + str(STAGE / 'oasis') + ' stop [--postgres --confirm <compose project> | --force]\n'
         for args in (('--p',), ('--postg',), ('--postgres=x',), ('--postgres', '--postgres')):
             with self.subTest(args=args):
                 result = self.invoke('stop', *args)
                 self.assertEqual((result.returncode, result.stdout, result.stderr), (2, '', stop))
                 self.unchanged()
         drop = ('Usage: ' + str(STAGE / 'oasis')
-                + ' <cc_dev_*|cc_test_*> [--terminate] [--confirm <database>]\n')
+                + ' drop-database <cc_dev_*|cc_test_*> [--terminate] [--confirm <database>]\n')
         for args in (('--conf', 'cc_dev_coffee'), ('--confirm', 'cc_dev_coffee', '--term'),
                      ('--terminate=1', '--confirm', 'cc_dev_coffee')):
             with self.subTest(args=args):
@@ -307,7 +307,7 @@ exit 0
         self.unchanged()
 
     def test_odoo_shell_refuses_extra_arguments_with_its_usage(self):
-        usage = 'Usage: ' + str(STAGE / 'oasis') + ' <database> [--script <file.py>]\n'
+        usage = 'Usage: ' + str(STAGE / 'oasis') + ' odoo-shell <database> [--script <file.py>]\n'
         self.env['FAKE_EXISTS'] = '1'
         for args in (('cc_dev_coffee', 'extra'), ('cc_dev_coffee', '--', 'x'), ('--help', 'extra'), ()):
             with self.subTest(args=args):
@@ -343,7 +343,7 @@ exit 0
         result = subprocess.run(['bash', str(update), 'coffee'], text=True, cwd=self.root, env=self.env,
                                 capture_output=True)
         self.assertEqual((result.returncode, result.stdout, result.stderr),
-                         (2, '', 'Usage: ' + str(update) + ' <module> <database>\n'))
+                         (2, '', 'Usage: ' + str(update) + ' update-module <module> <database>\n'))
         self.unchanged()
         # The copy and the entry point print the same and run the same commands.
         status = existing_wrapper_copy(self.root, 'status', entrypoint=False)

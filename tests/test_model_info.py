@@ -12,7 +12,8 @@ FIXTURE = ROOT / 'tests/fixtures/model_info'
 PROJECT = FIXTURE / 'project'
 HEADER = "model: coffee.order — Coffee Order (table coffee_order, order 'date desc, id')\n"
 DEFINED = 'defined: coffee coffee/models/coffee_order.py:4 inherits mail.thread\n'
-USAGE = ('ERROR: Usage: model-info <model> [--field <name>] [--module <technical>] '
+# v0.26.0 S5: the usage line names the entry point, then the command.
+USAGE = (f'ERROR: Usage: {(ROOT / "oasis").resolve()} model-info <model> [--field <name>] [--module <technical>] '
          '[--methods] [--all-fields]\n')
 
 
@@ -162,7 +163,7 @@ class ModelInfoTests(unittest.TestCase):
         result = self.invoke('--help', project=project)
         self.assertEqual((result.returncode, result.stderr), (0, ''))
         self.assertTrue(result.stdout.startswith(
-            'Usage: model-info <model> [--field <name>] [--module <technical>] [--methods] [--all-fields]\n'))
+            USAGE.removeprefix('ERROR: ')))
         self.assertIn('no project code is imported or executed', result.stdout)
 
 

@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 source "$(dirname "$0")/oasis_env.sh"
 if [[ ${1:-} == --help && $# == 1 ]]; then
-  printf 'Usage: %s [--compact] <module> <database>\n' "$(usage_name)"
+  printf 'Usage: %s update-module [--compact] <module> <database>\n' "$(usage_name)"
   printf 'Updates the module in an existing managed database (dev_prefix/test_prefix, with the\n'
   printf 'checkout slug in a checkout that has one). A missing database is refused, never created.\n'
   printf -- '--compact retains stdout/stderr under <logs>/<slug or main>/ (the logs of\n'
@@ -17,7 +17,7 @@ database=${2:-}
 require_runtime
 require_module "$module"
 if [[ -z "$database" ]]; then
-  printf 'Usage: %s <module> <database>\n' "$(usage_name)" >&2
+  printf 'Usage: %s update-module <module> <database>\n' "$(usage_name)" >&2
   exit 2
 fi
 require_working_database_name "$database"

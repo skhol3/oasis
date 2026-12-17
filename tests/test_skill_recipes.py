@@ -180,19 +180,16 @@ def recipe_problems(text, supported, hybrid=False):
     return problems
 
 
-LABEL = re.compile(r'^`(library/[\w./-]+)`')
-
-
 def shared_copy_problems(texts):
-    """S1: a file several recipes show (labelled `library/<path>` on the line before its block) is the
+    """S1: a file several recipes show (labelled `library/<path>` before its block, by the label rule of
+    tools/recipe_module.py label_of, which reads a label on a wrapped paragraph too: v0.26.0 S2) is the
     same copy everywhere, so following one recipe never leaves another's manifest or CSV stale."""
     copies = {}
     for name, text in texts.items():
         for match in FENCE.finditer(text):
-            before = [line for line in text[:match.start()].splitlines() if line.strip()]
-            label = LABEL.match(before[-1]) if before else None
+            label = recipe_module.label_of(text, match.start())
             if label:
-                copies.setdefault(label[1], {}).setdefault(match[2], []).append(name)
+                copies.setdefault(label, {}).setdefault(match[2], []).append(name)
     return sorted(path for path, versions in copies.items() if len(versions) > 1)
 
 
@@ -472,6 +469,17 @@ class SharedCopyTests(unittest.TestCase):
         self.assertEqual(shared_copy_problems({'a.md': same, 'b.md': same}), [])
         self.assertEqual(shared_copy_problems({'a.md': same, 'b.md': stale}), ['library/__init__.py'])
 
+    def test_a_stale_copy_labelled_by_a_wrapped_paragraph_is_named(self):
+        # v0.26.0 S2: the label opens a paragraph that wraps over several lines before the block.
+        same = '`library/__init__.py`:\n\n```python\nfrom . import models\n```\n'
+        wrapped = ('`library/__init__.py`, with the wizard package imported\nafter the models it extends:\n\n'
+                   '```python\nfrom . import models, wizard\n```\n')
+        self.assertEqual(shared_copy_problems({'a.md': same, 'b.md': wrapped}), ['library/__init__.py'])
+        self.assertEqual(shared_copy_problems({'a.md': same, 'b.md': wrapped.replace(', wizard', '')}), [])
+        # A paragraph whose first line is not a label labels nothing, as in tools/recipe_module.py.
+        prose = 'Import the wizard package\nin `library/__init__.py`:\n\n```python\nfrom . import models, wizard\n```\n'
+        self.assertEqual(shared_copy_problems({'a.md': same, 'b.md': prose}), [])
+
 
 # A synthetic source (recipes/README.md): {docs} is the Official docs map of the series a test renders.
 SOURCE = '''# Recipe: a thing
@@ -596,12 +604,12 @@ class Thing:
 
 ## Changed from 17.0
 
-- `intro`: Only from 19.0.
-- `model`: `class New:`
+- When to use: new
+- Example: adds `New`; drops `Old`
 '''
 
 
-# A synthetic source whose 19.0 blocks start with lines that say nothing (render_recipes.Variant.label).
+# A synthetic source whose 19.0 blocks change in ways the Changed from section describes (render_recipes.describe).
 LABELS = '''# Recipe: labels
 
 Checked against: every series.
@@ -671,7 +679,7 @@ class RenderTests(unittest.TestCase):
         self.assertIn('HELPER = 1', new)
         # Without the middle series, 19.0 changes from 15.0 and lists the helper too.
         self.assertTrue(self.render('19.0', supported=['15.0', '19.0']).endswith(
-            '## Changed from 15.0\n\n- `intro`: Only from 19.0.\n- `model`: `class New:`\n- `helper`: `HELPER = 1`\n'))
+            '## Changed from 15.0\n\n- When to use: new\n- Example: adds `New`; drops `Old`\n- Example: new; adds `HELPER`\n'))
 
     def test_shared_text_and_blocks_render_unchanged_in_every_series(self):
         for series in THREE:
@@ -687,21 +695,21 @@ class RenderTests(unittest.TestCase):
         self.assertNotIn('Only from 19.0.', self.render('17.0'))
         removed = SOURCE.replace('```xml', '<!-- since=19.0 id=helper -->\n<!-- end -->\n\n```xml')
         text = self.render('19.0', removed.format(docs=docs_map(THREE)))
-        self.assertNotIn('HELPER', text)
+        self.assertNotIn('HELPER', text[:text.index('## Changed from')])
         self.assertNotIn('<!--', text.replace('<odoo><!-- since=19.0 id=kept --></odoo>', ''))
-        self.assertTrue(text.endswith('- `model`: `class New:`\n- `helper`: removed\n'))
+        self.assertTrue(text.endswith('- Example: adds `New`; drops `Old`\n- Example: removed; drops `HELPER`\n'))
 
-    def test_a_changed_block_is_labelled_by_its_first_informative_line(self):
-        # A blank or punctuation-only line, an XML declaration, a root <odoo> or <templates> tag and an import say
-        # nothing; a line the previous series' block lacks comes first; without any other line the id stands alone.
+    def test_a_changed_fence_lists_the_names_it_adds_or_drops(self):
+        # v0.26.0 S3: an entry names its place and the names the change adds or drops, never a block id or a truncated
+        # line. An XML declaration and a root <odoo> or <templates> tag say nothing; an import is listed whole.
         source = LABELS.replace('{docs}', docs_map(['15.0', '19.0']))
         text = self.render('19.0', source, ['15.0', '19.0'])
         self.assertEqual(text[text.index('## Changed from'):], (
             '## Changed from 15.0\n\n'
-            "- `manifest`: `'version': '19.0.1.0.0',`\n"
-            '- `view`: `<list/>`\n'
-            '- `imports`\n'
-            '- `template`: `<t t-name="x.Thing"/>`\n'))
+            "- Example: adds `'version': '19.0.1.0.0'`; drops `'version': '15.0.1.0.0'`\n"
+            '- Example: new; adds `<list>`\n'
+            '- Example: new; adds `from datetime import timedelta`, `import json`\n'
+            '- Example: new; adds `t-name="x.Thing"`, `<t>`\n'))
 
     def test_checked_and_official_lines_name_the_rendered_series(self):
         text = self.render('17.0')

@@ -13,8 +13,9 @@ PROJECT = FIXTURE / 'project'
 CORE = 'coffee/views/coffee_order_views.xml'
 LOYALTY = 'coffee_loyalty/views/coffee_order_views.xml'
 SHOP = 'coffee_shop/views/order_views.xml'
-VIEW_USAGE = 'ERROR: Usage: view-info <model> [--type <tag>] [--module <technical>]\n'
-XMLID_USAGE = 'ERROR: Usage: xmlid-info <module>.<name>\n'
+# v0.26.0 S5: the usage line names the entry point, then the command.
+VIEW_USAGE = f'ERROR: Usage: {(ROOT / "oasis").resolve()} view-info <model> [--type <tag>] [--module <technical>]\n'
+XMLID_USAGE = f'ERROR: Usage: {(ROOT / "oasis").resolve()} xmlid-info <module>.<name>\n'
 ORDER_VIEWS = f'''model: coffee.order — 3 views, 4 extensions
 form coffee.view_coffee_order_form {CORE}:3
   + coffee_loyalty.view_coffee_order_form_loyalty {LOYALTY}:3 (2 changes)

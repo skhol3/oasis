@@ -11,8 +11,14 @@ import tomllib
 _spec = importlib.util.spec_from_file_location('oasis_siblings', Path(__file__).with_name('siblings.py'))
 _spec.loader.exec_module(siblings := importlib.util.module_from_spec(_spec))
 
-USAGE = 'Usage: lint-module <module>'
-HELP = USAGE + '''
+
+def usage(line=None):
+    """The usage line (v0.26.0 S5): the entry point that ran the tool (tools/config.py usage_name), then the command
+    and its arguments."""
+    return f'Usage: {siblings.load("config", "oasis_config").usage_name()} {line or USAGE}'
+
+USAGE = 'lint-module <module>'
+HELP = '''
 
 Lint one whole module from the configured project addon roots.
 Requires lint_rcfile in the series section and the configured isolated Python environment
@@ -53,10 +59,10 @@ def fail(message):
 def main():
     arguments = sys.argv[1:]
     if arguments in (['--help'], ['-h']):
-        print(HELP, end='')
+        print(usage() + HELP, end='')
         return 0
     if len(arguments) != 1:
-        return fail(USAGE)
+        return fail(usage())
     module_name = arguments[0]
     if not re.fullmatch(r'[A-Za-z0-9_]+', module_name):
         return fail('Module must use only letters, numbers, and underscores.')

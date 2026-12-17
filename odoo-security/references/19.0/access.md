@@ -379,17 +379,17 @@ if self.env.user.has_group('library.group_library_manager'):
 
 ## Changed from 15.0
 
-- `manifest-version-bundles`: `'version': '19.0.1.0.0',`
-- `groups-application`: `library/security/library_groups.xml`: a group's application is its `privilege_id`, a `res.groups.privilege`
-- `groups-xml`: `<record id="res_groups_privilege_library" model="res.groups.privilege">`
-- `acl-sum`: The rows of a user's groups add up: an operation is allowed when an active row of one of the user's groups,
-- `group-spec`: A group specification such as `'library.group_library_user,!library.group_library_manager'` is checked with
-- `group-order`: `sequence` orders the groups of a privilege (`_order = 'privilege_id, sequence, name, id'`,
-- `group-users`: A group's users are `user_ids`, the users put in it explicitly (`odoo/addons/base/models/res_groups.py:17`).
-- `user-groups`: A user's groups are `group_ids`, the ones given explicitly (write this one in data and tests), and
-- `group-name-unique`: A group name is unique per privilege, `UNIQUE (privilege_id, name)`
-- `implied-closure`: The groups a group implies, transitively, are `all_implied_ids`, and the groups that imply it
-- `acl-no-group`: A row without group that grants an operation logs "Rule ... has no group, this is a deprecated feature"
-- `group-fields-rule`: Why: `category_id` and `users` do not exist on `res.groups` here, so a group written for 15.0 fails the
-- `user-groups-rule`: Why: `groups_id` does not exist on `res.users` here; a create or write with it raises "Invalid field
-- `has-group-why`: Why: `has_group` looks the XML id up as written and an unknown one has no group
+- Example, `library/__manifest__.py`: adds `'version': '19.0.1.0.0'`; drops `'version': '15.0.1.0.0'`, `'web.assets_qweb'`
+- Example: adds `privilege_id`, `res.groups.privilege`, `res.groups`, `user_ids`; drops `Library`, `parent_id`, `users`
+- Example, `library/security/library_groups.xml`: adds `id="res_groups_privilege_library"`, `model="res.groups.privilege"`, `<field name="sequence">10</field>`, `name="privilege_id"`, `ref="res_groups_privilege_library"`, `<field name="sequence">20</field>`, `name="user_ids"`; drops `id="module_category_library"`, `model="ir.module.category"`, `name="parent_id"`, `ref="module_category_library"`, `name="users"`
+- Example: reworded; its `path:line` sources change
+- Example: adds `self.env.user.has_groups(spec)`, `user_has_groups`; drops `self.user_has_groups(spec)`, `res.users`, `has_groups`
+- Example: adds `_order = 'privilege_id, sequence, name, id'`; drops `res.groups`, `_order = 'name'`, `"Invalid field 'sequence' on model 'res.groups'"`
+- Example: adds `user_ids`; drops `users`
+- Example: reworded; its `path:line` sources change
+- Example: adds `UNIQUE (privilege_id, name)`; drops `unique (category_id, name)`
+- Example: adds `all_implied_ids`, `implied_by_ids`; drops `trans_implied_ids`
+- Example: adds `"Rule ... has no group, this is a deprecated feature"`
+- Rule "Write the group fields of the checkout's series": good form adds `name="privilege_id"`, `ref="res_groups_privilege_library"`, `name="user_ids"`; drops `name="category_id"`, `ref="module_category_library"`, `name="users"`
+- Rule "Write the user groups field of the checkout's series": good form adds `'group_ids'`; drops `'groups_id'`
+- Rule "Check a group by its full XML id": explanation drops `"External ID ... must be fully qualified"`

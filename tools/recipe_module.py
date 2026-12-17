@@ -8,15 +8,21 @@ right before a fenced code block (blank lines allowed between them); the block i
 A file several recipes show must be the same copy in each, so the order the recipes are read in does
 not matter (they are read by skill, then by file name).
 
+A Python block without a label under a recipe's `## Verify` heading is the recipe's Verify test (v0.26.0 S1):
+it becomes `library/tests/test_<class>.py`, named after its first `Test` class in snake case
+(`TestLibraryCron` gives `test_library_cron.py`), and the tool adds its import to `library/tests/__init__.py`,
+so `test-module library` runs it. Such a block without a `Test` class reaches no test file and is reported.
+
 The tool writes every labelled file under `<destination>/library/`, then checks without a database or
 Odoo that the module is complete: every `data` and `demo` file of the manifest, every module the
-`__init__.py` files import and every `assets` path or glob of the module has a source; Python files
-compile, XML files parse and CSV files are rectangular. The next step is the module's tests on a fresh
+`__init__.py` files import and every `assets` path or glob of the module has a source; every
+`library/tests/test_*.py` is imported by `library/tests/__init__.py` (Odoo runs only the imported test
+modules); Python files compile, XML files parse and CSV files are rectangular. The next step is the module's tests on a fresh
 database, `oasis --project <root> test-module --compact library`.
 
-Exit codes: 0 complete; 1 built but incomplete or a file does not parse (stdout lists what); 2 refused
-before writing anything (usage, `<destination>/library` already exists, two recipes give different
-content for one path, a label leaves `library/`, or the series has no rendered recipes).
+Exit codes: 0 complete; 1 built but incomplete, a file does not parse or a Verify block is not a test
+(stdout lists what); 2 refused before writing anything (usage, `<destination>/library` already exists,
+two recipes give different content for one path (a Verify test's path included), a label leaves `library/`, or the series has no rendered recipes).
 Standard library only.
 """
 import ast
@@ -35,7 +41,8 @@ USAGE = 'Usage: recipe_module.py <series> <destination> [--root <dir>]'
 HELP = USAGE + '''
 
 Build the library module of the recipes of <series> into <destination>/library and check it is
-complete and parses, without a database. --root is the bundle root that holds the skills (default:
+complete and parses, without a database. The Python blocks of a recipe's "## Verify" section become
+test files the module imports. --root is the bundle root that holds the skills (default:
 the directory above this script's tools/).
 '''
 SKILLS = ('odoo-backend', 'odoo-views-frontend', 'odoo-security', 'odoo-testing')
@@ -43,6 +50,9 @@ MODULE = 'library'
 SERIES = re.compile(r'\d+\.0')
 FENCE = re.compile(r'^```([a-z]*)\n(.*?)^```$', re.M | re.S)
 LABEL = re.compile(r'^`(library/[\w./-]+)`')
+HEADING = re.compile(r'^## (.*)$', re.M)
+TEST_CLASS = re.compile(r'^class (Test\w*)\b', re.M)
+TESTS_INIT = f'{MODULE}/tests/__init__.py'
 NEXT = 'oasis --project <root> test-module --compact library'
 
 
@@ -105,20 +115,40 @@ def recipes(root, series):
     return found
 
 
+def section_of(text, start):
+    """The `## ` heading the offset start sits under, or None."""
+    headings = [match[1].strip() for match in HEADING.finditer(text, 0, start)]
+    return headings[-1] if headings else None
+
+
+def test_path(class_name):
+    """library/tests/test_<snake case>.py of a Test class name."""
+    return f'{MODULE}/tests/' + re.sub(r'([a-z0-9])([A-Z])', r'\1_\2', class_name).lower() + '.py'
+
+
 def collect(root, series):
-    """{library/<path>: content} from every recipe of the series; Refused on a conflict."""
+    """({library/<path>: content}, Verify test paths, problems) from every recipe of the series; Refused on
+    a conflict. A problem is a Python block of `## Verify` without a Test class."""
     files = recipes(root, series)
     if not files:
         raise Refused(f'No rendered recipes for {series} under {root} '
                       f'(<skill>/references/{series}/*.md of {", ".join(SKILLS)}).')
-    contents, sources = {}, {}
+    contents, sources, tests, problems = {}, {}, [], []
     for path in files:
         name = path.relative_to(root).as_posix()
         text = path.read_text(encoding='utf-8')
         for match in FENCE.finditer(text):
             label = label_of(text, match.start())
             if label is None:
-                continue
+                if match[1] != 'python' or section_of(text, match.start()) != 'Verify':
+                    continue
+                test_class = TEST_CLASS.search(match[2])
+                if test_class is None:
+                    problems.append(f'{name}: a Python block of ## Verify defines no Test class, '
+                                    'so the module does not run it')
+                    continue
+                label = test_path(test_class[1])
+                tests.append(label)
             parts = PurePosixPath(label).parts
             if '..' in parts or '.' in parts or len(parts) < 2:
                 raise Refused(f'{name}: the label {label} leaves {MODULE}/.')
@@ -126,7 +156,39 @@ def collect(root, series):
                 raise Refused(f'{label} differs between {sources[label]} and {name}.')
             contents.setdefault(label, match[2])
             sources.setdefault(label, name)
-    return contents
+    return contents, list(dict.fromkeys(tests)), problems
+
+
+def imported_names(source):
+    """The modules `from . import x` and `from .x import ...` name in an __init__.py source."""
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return set()  # named by the compile check
+    names = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.level == 1:
+            if node.module:
+                names.add(node.module.split('.')[0])
+            else:
+                names |= {alias.name for alias in node.names}
+    return names
+
+
+def import_verify_tests(contents, tests):
+    """Add the import of each Verify test to library/tests/__init__.py when it has one and lacks it."""
+    if TESTS_INIT not in contents:
+        return  # completeness names the missing package
+    source = contents[TESTS_INIT]
+    imported = imported_names(source)
+    for label in tests:
+        stem = PurePosixPath(label).stem
+        if stem not in imported:
+            if source and not source.endswith('\n'):
+                source += '\n'
+            source += f'from . import {stem}\n'
+            imported.add(stem)
+    contents[TESTS_INIT] = source
 
 
 def module_exists(directory, name):
@@ -171,6 +233,19 @@ def asset_paths(assets):
     return paths
 
 
+def test_problems(destination, module):
+    """(missing, invalid) for the test modules under library/tests/ that Odoo would not run."""
+    tests = sorted((module / 'tests').glob('test_*.py'))
+    init = module / 'tests' / '__init__.py'
+    if not tests:
+        return [], []
+    if not init.is_file():
+        return [init.relative_to(destination).as_posix()], []
+    imported = imported_names(init.read_text(encoding='utf-8'))
+    return [], [f'{path.relative_to(destination).as_posix()}: {TESTS_INIT} does not import it, '
+                'so no test in it runs' for path in tests if path.stem not in imported]
+
+
 def completeness(destination):
     """(missing paths, invalid lines) of the module built under destination."""
     module = destination / MODULE
@@ -194,6 +269,9 @@ def completeness(destination):
             if isinstance(name, str) and not (module / name).is_file():
                 missing.append(f'{MODULE}/{name}')
     missing += import_problems(destination, module)
+    missing_tests, invalid_tests = test_problems(destination, module)
+    missing += missing_tests
+    invalid += invalid_tests
     for pattern in asset_paths(manifest.get('assets')):
         if not any(os.path.isfile(path)
                    for path in glob.glob(str(destination / pattern), recursive=True)):
@@ -238,15 +316,17 @@ def main(arguments):
         series, destination, root = parse_arguments(arguments)
         if (destination / MODULE).exists():
             raise Refused(f'{destination / MODULE} already exists: give a destination without {MODULE}/.')
-        contents = collect(root, series)
+        contents, tests, problems = collect(root, series)
     except Refused as refusal:
         print(f'ERROR: {refusal}', file=sys.stderr)
         return 2
+    import_verify_tests(contents, tests)
     for label, content in contents.items():
         target = destination.joinpath(*PurePosixPath(label).parts)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content, encoding='utf-8')
     missing, invalid = completeness(destination)
+    invalid = problems + invalid
     print(f'files={len(contents)}')
     if missing:
         print('missing=' + ','.join(missing))

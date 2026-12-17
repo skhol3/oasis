@@ -13,8 +13,8 @@ import re
 import sys
 import xml.parsers.expat
 
-VIEW_USAGE = 'Usage: view-info <model> [--type <tag>] [--module <technical>]'
-VIEW_HELP = VIEW_USAGE + '''
+VIEW_USAGE = 'view-info <model> [--type <tag>] [--module <technical>]'
+VIEW_HELP = '''
 
 List the views of one Odoo model from source without starting Odoo: each base view with its
 type (the root tag of its arch), XML id and file:line, and below it the views that extend it.
@@ -32,8 +32,8 @@ modules and tests/, migrations/, upgrades/, static/ and i18n/ directories are sk
 that extend them; `skipped:` lists files that are not well-formed XML. Long lists are capped
 (40 extensions per view, 10 unresolved, 5 skipped files) and end with the count of the rest.
 '''
-XMLID_USAGE = 'Usage: xmlid-info <module>.<name>'
-XMLID_HELP = XMLID_USAGE + '''
+XMLID_USAGE = 'xmlid-info <module>.<name>'
+XMLID_HELP = '''
 
 Show where one XML id is defined (record, template or menuitem) with its fields, the views
 that extend it and the files that reference it, without starting Odoo. References are found as
@@ -72,6 +72,12 @@ def fail(message):
 _spec = importlib.util.spec_from_file_location('oasis_siblings', Path(__file__).with_name('siblings.py'))
 _spec.loader.exec_module(siblings := importlib.util.module_from_spec(_spec))
 sibling = siblings.loader('oasis_xml_info_')
+
+
+def usage(line):
+    """The usage line (v0.26.0 S5): the entry point that ran the tool (tools/config.py usage_name), then the command
+    and its arguments."""
+    return f'Usage: {siblings.load("config", "oasis_config").usage_name()} {line}'
 
 
 def qualify(module, name):
@@ -470,12 +476,12 @@ def main(arguments):
     if command not in ('view', 'xmlid'):
         return fail('Usage: xml_info.py view|xmlid ...')
     if arguments in (['--help'], ['-h']):
-        print(VIEW_HELP if command == 'view' else XMLID_HELP, end='')
+        print(usage(VIEW_USAGE) + VIEW_HELP if command == 'view' else usage(XMLID_USAGE) + XMLID_HELP, end='')
         return 0
     if command == 'view':
         parsed = parse_view_arguments(arguments)
         if parsed is None:
-            return fail(VIEW_USAGE)
+            return fail(usage(VIEW_USAGE))
         model, kind, module = parsed
         if not MODEL.fullmatch(model):
             return fail('Invalid model name: use lowercase dotted words such as sale.order.')
@@ -485,7 +491,7 @@ def main(arguments):
             return fail('Module must use only letters, numbers, and underscores.')
     else:
         if len(arguments) != 1 or arguments[0].startswith('-'):
-            return fail(XMLID_USAGE)
+            return fail(usage(XMLID_USAGE))
         if not XML_ID.fullmatch(arguments[0]):
             return fail('Invalid XML id: use <module>.<name>, such as sale.view_order_form.')
     values, error = load_values()
