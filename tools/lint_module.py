@@ -12,6 +12,11 @@ _spec = importlib.util.spec_from_file_location('oasis_siblings', Path(__file__).
 _spec.loader.exec_module(siblings := importlib.util.module_from_spec(_spec))
 
 
+def usage_line(line):
+    """`Usage: <entry point> <line>`, from the usage helper the tools share (tools/config.py usage)."""
+    return siblings.load('config', 'oasis_config').usage(line)
+
+
 USAGE = 'lint-module <module>'
 HELP = '''
 
@@ -54,10 +59,10 @@ def fail(message):
 def main():
     arguments = sys.argv[1:]
     if arguments in (['--help'], ['-h']):
-        print(siblings.load('config', 'oasis_config').usage(USAGE) + HELP, end='')
+        print(usage_line(USAGE) + HELP, end='')
         return 0
     if len(arguments) != 1:
-        return fail(siblings.load('config', 'oasis_config').usage(USAGE))
+        return fail(usage_line(USAGE))
     module_name = arguments[0]
     if not re.fullmatch(r'[A-Za-z0-9_]+', module_name):
         return fail('Module must use only letters, numbers, and underscores.')

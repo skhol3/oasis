@@ -11,6 +11,8 @@ names) may still change in a minor release; every such change is listed here und
 
 ### Fixed
 
+- `start` and `restart` treat `--stop` (Odoo 20's alias of `--stop-after-init`) as a batch run: `start` runs it on free
+  ports without a record and refuses it with `--detach`; `restart` refuses it.
 - Recipe renderer: a `Changed from` entry whose block has no words shows its place alone (never `Example, :`);
   a fence is named by the words that start it, without blank lines or lines that only close (`}`, `</t>`).
 

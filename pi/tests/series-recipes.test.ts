@@ -1,0 +1,116 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import * as nodeModule from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+// v0.28.0 S1 (v0.27.0 L7 advisory): the prompt context asks tools/odoo_versions.py whether the project's series has
+// recipes (seriesRecipes in extensions/oasis.ts). Observed through the extension factory and its before_agent_start
+// handler; Pi's runtime packages are not installed here, so the two it imports at run time are stubbed, as in
+// scratch-wiring.test.ts.
+const STUBS: Record<string, string> = {
+  typebox: "export const Type = new Proxy({}, { get: () => () => ({}) });",
+  "@earendil-works/pi-tui": [
+    "export class Box {}", "export class Text {}", "export const decodeKittyPrintable = () => undefined;",
+    "export const truncateToWidth = (text) => text;", "export const visibleWidth = (text) => text.length;",
+  ].join("\n"),
+};
+const registerHooks = (nodeModule as { registerHooks?: (hooks: unknown) => void }).registerHooks;
+registerHooks?.({
+  resolve(specifier, context, nextResolve) {
+    const stub = STUBS[specifier];
+    if (stub === undefined) return nextResolve(specifier, context);
+    return { url: `data:text/javascript,${encodeURIComponent(stub)}`, shortCircuit: true };
+  },
+});
+const skip = registerHooks === undefined ? "needs node:module registerHooks (Node 22.15+ or 23.5+)" : false;
+
+type Handler = (event: unknown, ctx: unknown) => Promise<unknown>;
+type Exec = { code: number; stdout: string; stderr: string };
+type RecipesAnswer = Exec | "throw";
+
+const ROUTE = (series: string) => `(recipes: ~/.agents/skills/oasis/odoo-*/references/${series}/).`;
+const NONE = (series: string) => `(Odoo ${series} has no recipe yet).`;
+
+/** The layer with a fake exec: no git, config.py gives the series, odoo_versions.py `recipes` gives `answer`. */
+async function load(series: string, answer: RecipesAnswer) {
+  const { default: oasisLayer } = await import("../extensions/oasis.ts");
+  const handlers: Record<string, Handler[]> = {};
+  const reads: string[][] = [];
+  const known: Record<string, unknown> = {
+    on: (event: string, handler: Handler) => (handlers[event] ??= []).push(handler),
+    exec: async (command: string, args: string[]): Promise<Exec> => {
+      if (command === "python3" && args.at(-1) === "recipes") {
+        reads.push(args.slice(-2));
+        if (answer === "throw") throw new Error("spawn failed");
+        return answer;
+      }
+      if (command === "python3" && args.some((arg) => arg.endsWith("/tools/config.py"))) {
+        return { code: 0, stdout: `ODOO_VERSION=${series}\n`, stderr: "" };
+      }
+      return { code: 1, stdout: "", stderr: "" };
+    },
+  };
+  const pi = new Proxy(known, { get: (target, name: string) => target[name] ?? (() => undefined) });
+  oasisLayer(pi as never);
+  const [start] = handlers.before_agent_start;
+  return {
+    reads,
+    context: async (cwd: string) => {
+      const result = await start({ systemPrompt: "base" }, { cwd }) as { systemPrompt: string };
+      return result.systemPrompt;
+    },
+  };
+}
+
+function withProject(body: (project: string) => Promise<void>): () => Promise<void> {
+  return async () => {
+    const project = realpathSync(mkdtempSync(join(tmpdir(), "oasis-series-recipes-")));
+    try {
+      writeFileSync(join(project, "oasis-workspace.toml"), "");
+      await body(project);
+    } finally {
+      rmSync(project, { recursive: true, force: true });
+    }
+  };
+}
+
+test("a series whose recipes answer is false gets the no-recipe context, read once", { skip },
+  withProject(async (project) => {
+    const layer = await load("20.0", { code: 0, stdout: "false\n", stderr: "" });
+    for (let call = 0; call < 2; call++) {
+      const context = await layer.context(project);
+      assert.ok(context.includes(NONE("20.0")), context);
+      assert.ok(!context.includes("(recipes: "), context);
+    }
+    assert.deepEqual(layer.reads, [["20.0", "recipes"]]);
+  }));
+
+test("a series whose recipes answer is true gets the recipe route, read once", { skip },
+  withProject(async (project) => {
+    const layer = await load("19.0", { code: 0, stdout: "true\n", stderr: "" });
+    for (let call = 0; call < 2; call++) {
+      const context = await layer.context(project);
+      assert.ok(context.includes(ROUTE("19.0")), context);
+      assert.ok(!context.includes("has no recipe yet"), context);
+    }
+    assert.deepEqual(layer.reads, [["19.0", "recipes"]]);
+  }));
+
+test("an empty or failed recipes read falls back to the recipe route", { skip }, withProject(async (project) => {
+  // An empty answer is not `false`: it is kept as the recipe route, read once.
+  const empty = await load("20.0", { code: 0, stdout: "", stderr: "" });
+  for (let call = 0; call < 2; call++) assert.ok((await empty.context(project)).includes(ROUTE("20.0")));
+  assert.deepEqual(empty.reads, [["20.0", "recipes"]]);
+  // A failed read (an exit status, or exec itself failing) is not kept: the next context asks again.
+  for (const answer of [{ code: 2, stdout: "", stderr: "Unsupported Odoo version\n" }, "throw"] as RecipesAnswer[]) {
+    const failed = await load("20.0", answer);
+    for (let call = 0; call < 2; call++) {
+      const context = await failed.context(project);
+      assert.ok(context.includes(ROUTE("20.0")), context);
+      assert.ok(!context.includes("has no recipe yet"), context);
+    }
+    assert.deepEqual(failed.reads, [["20.0", "recipes"], ["20.0", "recipes"]]);
+  }
+}));

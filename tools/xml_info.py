@@ -74,6 +74,11 @@ _spec.loader.exec_module(siblings := importlib.util.module_from_spec(_spec))
 sibling = siblings.loader('oasis_xml_info_')
 
 
+def usage_line(line):
+    """`Usage: <entry point> <line>`, from the usage helper the tools share (tools/config.py usage)."""
+    return siblings.load('config', 'oasis_config').usage(line)
+
+
 def qualify(module, name):
     """An XML id as written in a data file, with the module it belongs to."""
     return name if '.' in name else f'{module}.{name}'
@@ -471,12 +476,12 @@ def main(arguments):
         return fail('Usage: xml_info.py view|xmlid ...')
     if arguments in (['--help'], ['-h']):
         line, text = (VIEW_USAGE, VIEW_HELP) if command == 'view' else (XMLID_USAGE, XMLID_HELP)
-        print(siblings.load('config', 'oasis_config').usage(line) + text, end='')
+        print(usage_line(line) + text, end='')
         return 0
     if command == 'view':
         parsed = parse_view_arguments(arguments)
         if parsed is None:
-            return fail(siblings.load('config', 'oasis_config').usage(VIEW_USAGE))
+            return fail(usage_line(VIEW_USAGE))
         model, kind, module = parsed
         if not MODEL.fullmatch(model):
             return fail('Invalid model name: use lowercase dotted words such as sale.order.')
@@ -486,7 +491,7 @@ def main(arguments):
             return fail('Module must use only letters, numbers, and underscores.')
     else:
         if len(arguments) != 1 or arguments[0].startswith('-'):
-            return fail(siblings.load('config', 'oasis_config').usage(XMLID_USAGE))
+            return fail(usage_line(XMLID_USAGE))
         if not XML_ID.fullmatch(arguments[0]):
             return fail('Invalid XML id: use <module>.<name>, such as sale.view_order_form.')
     values, error = load_values()

@@ -58,6 +58,11 @@ _spec.loader.exec_module(siblings := importlib.util.module_from_spec(_spec))
 sibling = siblings.loader('oasis_find_module_')
 
 
+def usage_line(line):
+    """`Usage: <entry point> <line>`, from the usage helper the tools share (tools/config.py usage)."""
+    return siblings.load('config', 'oasis_config').usage(line)
+
+
 def utf16(text):
     """The sort key of a JavaScript string comparison: UTF-16 code units, not code points."""
     return text.encode('utf-16-be', 'surrogatepass')
@@ -154,11 +159,11 @@ def parse_arguments(arguments):
 
 def main(arguments):
     if arguments in (['--help'], ['-h']):
-        print(siblings.load('config', 'oasis_config').usage(USAGE) + HELP, end='')
+        print(usage_line(USAGE) + HELP, end='')
         return 0
     parsed = parse_arguments(arguments)
     if parsed is None:
-        return fail(siblings.load('config', 'oasis_config').usage(USAGE))
+        return fail(usage_line(USAGE))
     if isinstance(parsed, str):
         return fail(parsed)
     words, limit = parsed

@@ -1083,6 +1083,29 @@ def create(db_name, *, demo, user_login='admin', user_password, lang, country_co
             'ERROR: Development setup failed; the new database was retained.\n')))
         self.assertEqual(json.loads(self.state.read_text()), {'users': {}, 'commits': 0})
 
+    def test_another_missing_module_of_odoo_service_db_is_not_taken_for_odoo_20(self):
+        # v0.28.0 S1: only odoo.service.db itself missing means odoo/modules/db.py creates the database; a module that
+        # odoo/service/db.py imports and the environment lacks is the error it was, and nothing is created.
+        self.use_odoo_20()
+        (self.source / 'odoo/service/db.py').write_text('import oasis_missing_dependency\n')
+        result = self.invoke('coffee', 'cc_dev_coffee')
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (1, '', (
+            'ERROR: Could not create a fresh development database; existing data was not modified.\n')))
+        self.assertFalse(self.state.exists())
+
+    def test_odoo_20_refuses_a_name_its_db_name_re_refuses_before_creating_it(self):
+        # v0.28.0 S1: the runner checks odoo/modules/db.py's DB_NAME_RE (20.0 :45) before the first creation step, as
+        # its create() does. Every name oasis accepts (cc_dev_<name>) matches 20.0's pattern, so the double's refuses
+        # this one.
+        self.use_odoo_20()
+        modules_db = self.source / 'odoo/modules/db.py'
+        modules_db.write_text(self.MODULES_DB_20.replace("r'^[a-zA-Z0-9][a-zA-Z0-9_.-]+$'", "r'^[a-z]{1,5}$'", 1))
+        self.assertNotEqual(modules_db.read_text(), self.MODULES_DB_20)
+        result = self.invoke('coffee', 'cc_dev_coffee')
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (1, '', (
+            'ERROR: Could not create a fresh development database; existing data was not modified.\n')))
+        self.assertFalse(self.state.exists())
+
     # v0.23.0 S3: development users per series. The field failure: the top-level users had groups of a 19.0 module,
     # and create-database on 15.0 failed on them; a [series."15.0"] section now holds its own.
     SERIES_DEVELOPMENT = '''

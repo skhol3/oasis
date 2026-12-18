@@ -19,7 +19,8 @@
 #   explicit_gevent     true when the series' second port option is given
 #   explicit_dev        true when --dev is given (`--dev <features>` or `--dev=<features>`)
 #   informational       true for -h, --help or --version
-#   batch               true for --stop-after-init
+#   batch               true for --stop-after-init or --stop: a series that declares --stop takes it as an alias of
+#                       --stop-after-init (odoo/tools/config.py), one that does not as its unambiguous abbreviation
 # Nothing after `--` is read.
 parse_server_arguments() {
   local arguments=("$@") index
@@ -62,7 +63,7 @@ parse_server_arguments() {
       --dev) explicit_dev=true; (( index += 1 )) ;;
       --dev=*) explicit_dev=true ;;
       -h|--help|--version) informational=true ;;
-      --stop-after-init) batch=true ;;
+      --stop|--stop-after-init) batch=true ;;
     esac
   done
 }

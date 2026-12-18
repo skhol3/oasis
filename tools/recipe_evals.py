@@ -21,7 +21,7 @@ import os
 from pathlib import Path
 import sys
 
-_spec = importlib.util.spec_from_file_location('oasis_siblings', Path(__file__).resolve().with_name('siblings.py'))
+_spec = importlib.util.spec_from_file_location('oasis_siblings', Path(__file__).with_name('siblings.py'))
 _spec.loader.exec_module(siblings := importlib.util.module_from_spec(_spec))
 
 USAGE = 'Usage: recipe_evals.py <series> <module-dir>'

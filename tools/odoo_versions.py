@@ -7,22 +7,9 @@ L3 of odd/tasks/v0.27.0.md); 20.0 was added after the existing rows. config.py e
 options of the configured series (ODOO_SECOND_PORT_OPTION, ODOO_DEMO_OFF_ARGS) for the shell tools.
 
 20.0 (v0.27.0 S8) was read from the 20.0 source (commit ddc89c84, odoo/release.py:15 20.0 FINAL) and
-compared with the 19.0 source: it differs from 19.0 only in python (odoo/release.py:39-40,
-MIN_PY_VERSION (3, 12) and MAX_PY_VERSION (3, 14); odoo/init.py:16 asserts the minimum and
-odoo/cli/server.py:67 refuses a newer Python) and postgres_min (release.py:41, MIN_PG_VERSION = 16;
-odoo/sql_db.py:721-722 warns below it), and in having no recipes yet. Every other value matches its 19.0
-line: --gevent-port, dest gevent_port (odoo/tools/config.py:298); --with-demo and --without-demo, with demo
-data off by default (config.py:261-265); -t/--test-tags (config.py:324) with test_enable implying
-stop_after_init (config.py:834-836) and the class filter `[/module][:class][.method]`
-(odoo/tests/tag_selector.py:11-20); --dev (config.py:462-471, its features in the help) and ALL_DEV_MODE
-(config.py:31); reload through inotify or watchdog (odoo/service/server.py:31-48, :1600-1612); res.users
-group_ids (odoo/addons/base/models/res_users.py:260); -d reads PGDATABASE (config.py:409) and paths go
-through expandvars and expanduser (config.py:1177-1180); MANIFEST_NAMES (odoo/modules/module.py:57);
-check_python_external_dependency skips a non-matching marker then reads importlib.metadata
-(module.py:617-635) and bin entries use find_in_path (module.py:310-313, odoo/tools/misc.py:136-140);
-the i18n subcommand (odoo/cli/i18n.py, the same file as 19.0's). runtime_requirements: none, no
-pkg_resources import in odoo/ or addons/. Outside the table: 20.0 has no odoo/service/db.py, so no
-exp_create_database (19.0: odoo/service/db.py:178-184, 15.0: :127-132); odoo/modules/db.py creates a database
+compared with the 19.0 source: it differs from 19.0 only in python and postgres_min, and in having no
+recipes yet; every other value matches its 19.0 line. The comments of its row cite the 20.0 source lines
+of each value. Outside the table: 20.0 has no odoo/service/db.py, so no exp_create_database (19.0: odoo/service/db.py:178-184, 15.0: :127-132); odoo/modules/db.py creates a database
 (create, :449-476: _create_empty_database, :341, then _initialize_db, :399-446, with keyword-only arguments and
 raising where 19.0's _initialize_db logged, odoo/service/db.py:69-104). dev_users_runtime.py uses it when the
 source has no odoo/service/db.py.
@@ -183,30 +170,36 @@ CAPABILITIES = {
     },
     # Added after the existing rows (v0.27.0 S8, L3).
     '20.0': {
-        # odoo/release.py:39-40 (MIN_PY_VERSION, MAX_PY_VERSION).
+        # odoo/release.py:39-40 (MIN_PY_VERSION (3, 12), MAX_PY_VERSION (3, 14)); odoo/init.py:16 asserts the minimum
+        # and odoo/cli/server.py:67 refuses a newer Python.
         'python': ('3.12', '3.14'),
         # The documented minimum (L3); within the range above.
         'python_default': '3.12',
-        # odoo/release.py:41 (MIN_PG_VERSION); the documented minimum, the compose file's (L3).
+        # odoo/release.py:41 (MIN_PG_VERSION = 16; odoo/sql_db.py:721-722 warns below it); the documented minimum, the
+        # compose file's (L3).
         'postgres_min': 16,
         'postgres_default': 16,
         'second_port_option': '--gevent-port',  # odoo/tools/config.py:298
         'second_port_conf_option': 'gevent_port',  # config.py:298, dest
+        # Demo data off by default (config.py:261-265).
         'demo_off_args': ['--without-demo'],  # config.py:263-265
         'demo_on_args': ['--with-demo'],  # config.py:261
-        'test_tags_implies_stop': True,  # config.py:834-836
-        'test_class_filter': True,  # odoo/tests/tag_selector.py:11-20
+        # -t/--test-tags (config.py:324) with test_enable implying stop_after_init (config.py:834-836).
+        'test_tags_implies_stop': True,
+        'test_class_filter': True,  # `[/module][:class][.method]`, odoo/tests/tag_selector.py:11-20
         'dev_option': '--dev',  # config.py:462
-        'dev_features': ['access', 'qweb', 'reload', 'replica', 'xml'],  # config.py:465-471
+        'dev_features': ['access', 'qweb', 'reload', 'replica', 'xml'],  # config.py:465-471, its help
         'dev_all': ['access', 'qweb', 'reload', 'xml'],  # config.py:31 (ALL_DEV_MODE)
         'dev_reload_packages': ['inotify', 'watchdog'],  # odoo/service/server.py:31-48, :1600-1612
         'user_groups_field': 'group_ids',  # odoo/addons/base/models/res_users.py:260
-        'runtime_requirements': [],
+        'runtime_requirements': [],  # no pkg_resources import in odoo/ or addons/
         # -d reads PGDATABASE and -c expands variables and ~ (odoo/tools/config.py:409, :1177-1180).
         'configuration_reads_environment': True,
         'manifest_names': ['__manifest__.py'],  # odoo/modules/module.py:57
-        'manifest_python_markers': True,  # module.py:617-635
-        'translations_command': 'i18n',  # odoo/cli/i18n.py
+        # check_python_external_dependency skips a non-matching marker, then reads importlib.metadata
+        # (module.py:617-635); a bin entry uses find_in_path (module.py:310-313, odoo/tools/misc.py:136-140).
+        'manifest_python_markers': True,
+        'translations_command': 'i18n',  # odoo/cli/i18n.py, the same file as 19.0's
         # No recipes yet (S8): recipes/ renders none, recipe_module and recipe_evals refuse it.
         'recipes': False,
     },

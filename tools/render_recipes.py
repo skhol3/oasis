@@ -59,11 +59,12 @@ ROOT_TAGS = {'<odoo>', '<data>', '<templates>', 'xml:space="preserve"'}
 DEFINED = re.compile(r'\b(?:def|class|function)\s+([A-Za-z_]\w*)')
 NAME = re.compile(r'@?[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*')
 # v0.27.0 S4: the first words that tell apart entries with one place. A word keeps a code span whole; a list marker,
-# an XML declaration and a root tag line are no words, nor (v0.28.0 S2) a code line that only closes: one without a
-# letter or digit (`}`, `});`) or of closing tags only (`</t>`, `</templates>`).
+# an XML declaration and a root tag line are no words, nor (v0.28.0 S2) a code line that only closes (CLOSING).
 WORD = re.compile(r'(?:[^\s`]|`[^`]*`)+')
 LIST_MARKER = re.compile(r'^(?:[-*]|\d+\.)\s+')
 NOT_WORDS = re.compile(r'<\?xml\b|<(?:odoo|data|templates)\b[^>]*>$')
+# A line that only closes: no letter, digit or underscore (`}`, `});`), or closing tags only (`</t>`). It is skipped
+# wherever it falls in a fence's first words, not only at the start.
 CLOSING = re.compile(r'\W*|(?:</[\w.:-]+>\s*)+')
 # Five words carry the subject and verb of a sentence ("A list shows its records") or the opening of a statement
 # ("from odoo import api, fields"), which tells most blocks of one place apart while the entry stays one short line;
