@@ -3,6 +3,7 @@ import oasis_test_env  # noqa: F401  first: XDG_CONFIG_HOME is scratch (tests/oa
 import contextlib
 import importlib.util
 import io
+import os
 from pathlib import Path
 import re
 import shutil
@@ -115,6 +116,47 @@ def run(*arguments):
                           capture_output=True, text=True, check=False)
 
 
+# v0.28.0 S4: a checkout of one series in a system temp directory, its community an Odoo source with or without skills/.
+WORKSPACE = '''workspace_version = 3
+
+[series."{series}"]
+community = '{community}'
+environment = 'environment'
+config = 'dev/odoo.conf'
+env_file = 'dev/database_env'
+compose = 'dev/compose.yml'
+addons_paths = ['.']
+db_service = 'db'
+dev_prefix = 'lib_dev_'
+test_prefix = 'lib_test_'
+logs = 'logs'
+data_dir = 'data'
+'''
+
+
+def checkout_of(scratch, series, skills):
+    """(checkout, <community>/skills) of a checkout of series under scratch, outside git."""
+    scratch = Path(scratch).resolve()
+    source = scratch / 'source'
+    (source / 'odoo').mkdir(parents=True)
+    if skills:
+        (source / 'skills' / 'odoo-security').mkdir(parents=True)
+    checkout = scratch / 'checkout'
+    checkout.mkdir()
+    workspace = checkout / 'oasis-workspace.toml'
+    workspace.write_text(WORKSPACE.format(series=series, community=source), encoding='utf-8')
+    workspace.chmod(0o644)
+    return checkout, source / 'skills'
+
+
+def run_in(scratch, *arguments):
+    """run() with git kept out of scratch and no inherited oasis or git variable."""
+    environment = {key: value for key, value in os.environ.items() if not key.startswith(('GIT_', 'OASIS_'))}
+    environment['GIT_CEILING_DIRECTORIES'] = str(scratch)
+    return subprocess.run([sys.executable, '-B', str(SCRIPT), *arguments],
+                          capture_output=True, text=True, check=False, env=environment, timeout=120)
+
+
 class RecipeEvalsTest(unittest.TestCase):
     def setUp(self):
         scratch = tempfile.TemporaryDirectory(prefix='oasis-recipe-evals-')
@@ -194,6 +236,28 @@ class RecipeEvalsTest(unittest.TestCase):
                                  (2, '', f'ERROR: Odoo {series} has no recipe yet (recipes: '
                                          f'{", ".join(odoo_versions.recipe_series())}).\n'))
         self.assertIn('20.0', SUPPORTED)
+
+    def test_a_series_without_recipes_names_the_odoo_sources_skills_of_the_checkout(self):
+        # v0.28.0 S4: the refusal sends the agent to <community>/skills/ of the checkout the module is in, read in place,
+        # only when the configured series is the refused one and that directory exists; exit 2 either way.
+        scratch = Path(tempfile.mkdtemp(prefix='oasis-recipe-evals-skills-')).resolve()
+        self.addCleanup(shutil.rmtree, scratch, ignore_errors=True)
+        for series in [series for series in SUPPORTED if series not in odoo_versions.recipe_series()]:
+            for configured, skills, named in ((series, True, True), (series, False, False),
+                                              (odoo_versions.recipe_series()[0], True, False)):
+                with self.subTest(series=series, configured=configured, skills=skills):
+                    case = scratch / f'{series}-{configured}-{skills}'
+                    checkout, directory = checkout_of(case, configured, skills)
+                    module = checkout / 'library'
+                    module.mkdir()
+                    (module / '__init__.py').write_text('', encoding='utf-8')
+                    result = run_in(case, series, str(module))
+                    refusal = (f'ERROR: Odoo {series} has no recipe yet (recipes: '
+                               f'{", ".join(odoo_versions.recipe_series())}).')
+                    if named:
+                        refusal += f" Read the Odoo source's own skills in place: {directory}/."
+                    refusal += '\n'
+                    self.assertEqual((result.returncode, result.stdout, result.stderr), (2, '', refusal))
 
     def test_a_missing_directory_is_a_usage_error(self):
         result = run(SUPPORTED[0], str(self.module))

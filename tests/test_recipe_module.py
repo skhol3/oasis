@@ -1,11 +1,14 @@
 """v0.19.0 S6: tools/recipe_module.py builds the recipes' module of a series and checks it is complete."""
 import oasis_test_env  # noqa: F401  first: XDG_CONFIG_HOME is scratch (tests/oasis_test_env.py)
 import importlib.util
+import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+
+from test_recipe_evals import checkout_of
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / 'tools/recipe_module.py'
@@ -328,6 +331,29 @@ class RecipeModuleTests(unittest.TestCase):
                     self.assertFalse(self.destination.exists())
         self.assertIn('20.0', odoo_versions.supported())
         self.assertNotIn('20.0', odoo_versions.recipe_series())
+
+    def test_a_series_without_recipes_names_the_odoo_sources_skills_of_the_destinations_checkout(self):
+        # v0.28.0 S4: the refusal names <community>/skills/ of the checkout holding the destination (or its nearest
+        # existing directory), read in place, only when it is configured for the refused series and the directory
+        # exists; exit 2 and nothing written either way.
+        environment = {key: value for key, value in os.environ.items() if not key.startswith(('GIT_', 'OASIS_'))}
+        environment['GIT_CEILING_DIRECTORIES'] = str(self.temp)
+        for series in [series for series in odoo_versions.supported() if series not in odoo_versions.recipe_series()]:
+            for configured, skills, named in ((series, True, True), (series, False, False),
+                                              (odoo_versions.recipe_series()[0], True, False)):
+                case = self.temp / f'{series}-{configured}-{skills}'
+                checkout, directory = checkout_of(case, configured, skills)
+                for destination in (checkout, checkout / 'scratch' / 'out'):
+                    with self.subTest(series=series, configured=configured, skills=skills, destination=destination):
+                        result = subprocess.run([sys.executable, '-I', '-B', str(SCRIPT), series, str(destination)],
+                                                capture_output=True, text=True, timeout=120, env=environment)
+                        refusal = (f'ERROR: Odoo {series} has no recipe yet (recipes: '
+                                   f'{", ".join(odoo_versions.recipe_series())}).')
+                        if named:
+                            refusal += f" Read the Odoo source's own skills in place: {directory}/."
+                        self.assertEqual((result.returncode, result.stdout, result.stderr), (2, '', refusal + '\n'))
+                        self.assertFalse((checkout / 'library').exists())
+                        self.assertFalse((checkout / 'scratch').exists())
 
     def test_an_unsupported_series_keeps_its_previous_refusal(self):
         # PRESERVE: a series outside the table is still looked up under the root (no rendered recipes).

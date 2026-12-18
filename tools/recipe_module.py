@@ -23,7 +23,9 @@ database, `oasis --project <root> test-module --compact library`.
 Exit codes: 0 complete; 1 built but incomplete, a file does not parse or a Verify block is not a test
 (stdout lists what); 2 refused before writing anything (usage, `<destination>/library` already exists,
 two recipes give different content for one path (a Verify test's path included), a label leaves `library/`, the series has no rendered recipes,
-or it is a supported series without recipes yet: `Odoo <series> has no recipe yet (recipes: ...)`, v0.27.0 S8).
+or it is a supported series without recipes yet: `Odoo <series> has no recipe yet (recipes: ...)`, v0.27.0 S8, followed
+by `Read the Odoo source's own skills in place: <community>/skills/.` when the checkout holding <destination> is
+configured for that series and the directory exists, v0.28.0 S4).
 Standard library only.
 """
 import ast
@@ -49,7 +51,8 @@ HELP = USAGE + '''
 Build the library module of the recipes of <series> into <destination>/library and check it is
 complete and parses, without a database. The Python blocks of a recipe's "## Verify" section become
 test files the module imports. --root is the bundle root that holds the skills (default:
-the directory above this script's tools/).
+the directory above this script's tools/). A series without recipes is refused (exit 2), naming the
+Odoo source's own skills (<community>/skills/ of the checkout holding <destination>) when they exist.
 '''
 SKILLS = ('odoo-backend', 'odoo-views-frontend', 'odoo-security', 'odoo-testing')
 MODULE = 'library'
@@ -90,7 +93,7 @@ def parse_arguments(arguments):
         raise Refused(f'Invalid series {series!r}: expected <major>.0.')
     versions = sibling('odoo_versions')
     if series in versions.supported() and series not in versions.recipe_series():
-        raise Refused(versions.no_recipe(series))
+        raise Refused(versions.no_recipe(series, versions.checkout_skills(series, destination, sibling('config'))))
     return series, Path(destination), root
 
 

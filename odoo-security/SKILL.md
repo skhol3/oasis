@@ -11,7 +11,7 @@ metadata:
 
 Use when Odoo work touches access control, authentication, controllers, `sudo()`, company isolation, or sensitive records. Not for model logic without a permission change (`odoo-backend`) or for choosing the test layer (`odoo-testing`). Project-specific security restrictions still apply.
 
-Common to every series: run `oasis doctor` and open `references/<series>/` for its `series=`, else `odoo_release=`.
+Common to every series: run `oasis doctor` and open `references/<series>/` for its `series=`, else `odoo_release=`. No `references/<series>/` (a series without recipes): read the Odoo source's own skills in place at `<community>/skills/` (the workspace's `community`) when that directory exists; oasis never installs them.
 
 ## Hard Rules
 

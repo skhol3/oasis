@@ -9,6 +9,13 @@ names) may still change in a minor release; every such change is listed here und
 
 ## [Unreleased]
 
+### Added
+
+- A series without recipes (20.0) points to the Odoo source's own skills, read in place at `<community>/skills/`
+  when that directory exists: the code skills say so, the Gentle Shell context names the directory, and the refusal
+  of `recipe_module.py` and `recipe_evals.py` (still exit 2) adds `Read the Odoo source's own skills in place:
+  <community>/skills/.` for a checkout configured for that series. oasis never copies or installs them.
+
 ### Changed
 
 - Recipes: record-rules says to leave a creator rule's `perm_create` true; module says `tests/` needs no import;

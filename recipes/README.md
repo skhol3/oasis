@@ -2,7 +2,11 @@
 
 One source per recipe: `recipes/<skill>/<recipe>.md` renders into `<skill>/references/<series>/<recipe>.md`
 for every series `tools/odoo_versions.py` supports with recipes (`recipes` true in its row, `recipe_series()`):
-20.0 has none yet (since 0.27.0), so nothing renders for it and `references/20.0/` does not exist. These
+20.0 has none yet (since 0.27.0), so nothing renders for it and `references/20.0/` does not exist. For a
+series without recipes, the code skills, the Gentle Shell context and the refusal of `recipe_module.py` and
+`recipe_evals.py` send the agent to the Odoo source's own skills, read in place at `<community>/skills/` (the
+workspace's community source) when that directory exists (since 0.28.0); oasis never copies or installs them,
+so their `odoo-security` never clashes with oasis's. These
 files are not skills (no `SKILL.md`); agents read the rendered files, which are committed because
 `install.sh` installs the committed HEAD.
 

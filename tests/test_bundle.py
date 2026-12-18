@@ -23,6 +23,10 @@ SERIES = tuple(sorted(odoo_versions.supported(), key=lambda series: tuple(int(pa
 RECIPE_SKILLS = {'odoo-backend', 'odoo-security', 'odoo-views-frontend', 'odoo-testing'}
 RECIPE_SERIES_LINE = ('Common to every series: run `oasis doctor` and open `references/<series>/` for its '
                       '`series=`, else `odoo_release=`.')
+# v0.28.0 S4: a series without recipes sends the agent to the Odoo source's own skills, read in place, never installed.
+RECIPE_FALLBACK_LINE = ('No `references/<series>/` (a series without recipes): read the Odoo source\'s own skills in '
+                        'place at `<community>/skills/` (the workspace\'s `community`) when that directory exists; '
+                        'oasis never installs them.')
 
 
 def series_named(text, series):
@@ -167,6 +171,7 @@ class BundleTests(unittest.TestCase):
                 front, body = text.split('---\n', 2)[1:]
                 description = next(line for line in front.splitlines() if line.startswith('description: '))
                 problems = [] if RECIPE_SERIES_LINE in body else ['no series line']
+                problems += [] if RECIPE_FALLBACK_LINE in body else ['no line for a series without recipes']
                 problems += [f'description names {series}' for series in SERIES if series_named(description, series)]
                 problems += [f'body names {series}' for series in SERIES if series_named(body, series)]
                 self.assertEqual(problems, [])

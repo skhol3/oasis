@@ -159,6 +159,21 @@ export function projectRootResolver(
   };
 }
 
+/**
+ * `<community>/skills`, the skills an Odoo source ships (Odoo 20's odoo-security, odoo-guidelines, ...), when
+ * `community` (the configured community source: ODOO_SOURCE of tools/config.py) is an absolute path and that
+ * directory exists; else null, so no path is made up (v0.28.0 S4). Read in place: oasis never copies them.
+ */
+export function odooSkillsDirectory(community: string | undefined): string | null {
+  if (!community || !isAbsolute(community)) return null;
+  const skills = join(community, "skills");
+  try {
+    return statSync(skills).isDirectory() ? skills : null;
+  } catch {
+    return null;
+  }
+}
+
 const TOOL_LINES: Record<string, string> = {
   oasis_test_module: "run a module's tests; only result and failures, full logs stay on disk.",
   oasis_test_summary: "the same for a background run; pass what test-module --compact printed.",
@@ -182,8 +197,9 @@ const TOOL_LINES: Record<string, string> = {
  * skills are read for and the recipe directories of that series in the install directory
  * (odoo-<topic>/references/<series>/, v0.19.0 S5), so the route is visible before any skill is opened.
  * `recipes` false (a supported series without recipes yet, such as 20.0: the `recipes` key of
- * tools/odoo_versions.py, v0.27.0 S8) says so instead of naming a recipe directory that does not exist.
- * The last
+ * tools/odoo_versions.py, v0.27.0 S8) says so instead of naming a recipe directory that does not exist;
+ * with `odooSkills` (odooSkillsDirectory: the Odoo source's own skills, v0.28.0 S4) it also sends the agent
+ * there, read in place (oasis never installs them). A series with recipes never names it. The last
  * line names the commands the bash guard asks the user about (docs/bash-guard.md).
  */
 export function projectContext(
@@ -192,6 +208,7 @@ export function projectContext(
   tools?: readonly string[],
   version?: string,
   recipes = true,
+  odooSkills?: string | null,
 ): string {
   // The series comes from the project's configuration; without it no number is made up.
   const odoo = version ? `Odoo ${version}` : "Odoo";
@@ -215,7 +232,10 @@ export function projectContext(
       ? `framework APIs; load the ${skills} first.`
       : recipes
         ? `framework APIs; load the ${skills} first (recipes: ~/.agents/skills/oasis/odoo-*/references/${version}/).`
-        : `framework APIs; load the ${skills} first (Odoo ${version} has no recipe yet).`,
+        : odooSkills
+          ? `framework APIs; load the ${skills} first (Odoo ${version} has no recipe yet; `
+            + `read its own skills in place: ${odooSkills}/).`
+          : `framework APIs; load the ${skills} first (Odoo ${version} has no recipe yet).`,
     // v0.25.0: only [tooling].agent_destructive = ask (the default) waits for the user; deny refuses, allow runs.
     "Tier B (oasis policy --json) waits for the user if agent_destructive=ask; never bypass a refusal.",
   ].join("\n");

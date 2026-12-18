@@ -13,7 +13,7 @@ import { withHeartbeat } from "../lib/heartbeat.ts";
 import { DECISION_ENTRY, type GateEffects, settingReader, toolCallRouter } from "../lib/destructive.ts";
 import { DEFAULT_LIMIT } from "../lib/modules.ts";
 import {
-  findWorkspaceFile, notProject, type PlanFlow, projectContext, projectRootResolver, worktreeFlow,
+  findWorkspaceFile, notProject, odooSkillsDirectory, type PlanFlow, projectContext, projectRootResolver, worktreeFlow,
 } from "../lib/project.ts";
 import { formatStatus, listModules, parseAssignments, parseGit, parseServer, type StatusInput } from "../lib/status.ts";
 import { nextActiveTools, OASIS_TOOLS } from "../lib/activation.ts";
@@ -100,18 +100,20 @@ export default function oasisLayer(pi: ExtensionAPI) {
     return { error: config.stderr.trim() || `config.py exited with ${config.code}` };
   }
 
-  // The project's Odoo series (ODOO_VERSION of tools/config.py), read once per root; a failed
-  // read is retried on the next call.
-  const versions = new Map<string, string>();
-  async function projectVersion(root: string): Promise<string | undefined> {
-    const known = versions.get(root);
+  // The project's Odoo series and community source (ODOO_VERSION and ODOO_SOURCE of tools/config.py), read once per
+  // root; a failed read is retried on the next call.
+  type Series = { version?: string; community?: string };
+  const seriesOfRoot = new Map<string, Series>();
+  async function projectSeries(root: string): Promise<Series> {
+    const known = seriesOfRoot.get(root);
     if (known) return known;
     try {
-      const version = (await projectConfig(root)).config?.ODOO_VERSION;
-      if (version) versions.set(root, version);
-      return version;
+      const config = (await projectConfig(root)).config;
+      const series = { version: config?.ODOO_VERSION || undefined, community: config?.ODOO_SOURCE || undefined };
+      if (series.version) seriesOfRoot.set(root, series);
+      return series;
     } catch {
-      return undefined;
+      return {};
     }
   }
 
@@ -384,8 +386,11 @@ export default function oasisLayer(pi: ExtensionAPI) {
     // the overlay has none.
     const workspace = findWorkspaceFile(root);
     if (!workspace) return;
-    const version = await projectVersion(root);
-    const context = projectContext(root, workspace, pi.getActiveTools(), version, await seriesRecipes(root, version));
+    // A series without recipes names the Odoo source's own skills, looked up for each prompt (v0.28.0 S4).
+    const { version, community } = await projectSeries(root);
+    const recipes = await seriesRecipes(root, version);
+    const context = projectContext(root, workspace, pi.getActiveTools(), version, recipes,
+      recipes ? null : odooSkillsDirectory(community));
     const sections = event.systemPromptOptions?.sections;
     if (sections) {
       sections.oasis = context;

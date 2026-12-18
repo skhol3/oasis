@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import * as nodeModule from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -33,8 +33,9 @@ type RecipesAnswer = Exec | "throw";
 const ROUTE = (series: string) => `(recipes: ~/.agents/skills/oasis/odoo-*/references/${series}/).`;
 const NONE = (series: string) => `(Odoo ${series} has no recipe yet).`;
 
-/** The layer with a fake exec: no git, config.py gives the series, odoo_versions.py `recipes` gives `answer`. */
-async function load(series: string, answer: RecipesAnswer) {
+/** The layer with a fake exec: no git, config.py gives the series (and `community` as ODOO_SOURCE when given),
+ * odoo_versions.py `recipes` gives `answer`. */
+async function load(series: string, answer: RecipesAnswer, community?: string) {
   const { default: oasisLayer } = await import("../extensions/oasis.ts");
   const handlers: Record<string, Handler[]> = {};
   const reads: string[][] = [];
@@ -47,7 +48,8 @@ async function load(series: string, answer: RecipesAnswer) {
         return answer;
       }
       if (command === "python3" && args.some((arg) => arg.endsWith("/tools/config.py"))) {
-        return { code: 0, stdout: `ODOO_VERSION=${series}\n`, stderr: "" };
+        const source = community === undefined ? "" : `ODOO_SOURCE='${community}'\n`;
+        return { code: 0, stdout: `ODOO_VERSION=${series}\n${source}`, stderr: "" };
       }
       return { code: 1, stdout: "", stderr: "" };
     },
@@ -114,3 +116,32 @@ test("an empty or failed recipes read falls back to the recipe route", { skip },
     assert.deepEqual(failed.reads, [["20.0", "recipes"], ["20.0", "recipes"]]);
   }
 }));
+
+// v0.28.0 S4: a series without recipes names the Odoo source's own skills (<community>/skills/, from config.py's
+// ODOO_SOURCE), read in place, only when that directory exists; a series with recipes never names it.
+const POINTER = (skills: string) => `(Odoo 20.0 has no recipe yet; read its own skills in place: ${skills}/).`;
+
+test("a series without recipes names the Odoo source's skills directory only when it exists", { skip },
+  withProject(async (project) => {
+    const community = join(project, "source");
+    mkdirSync(community);
+    const layer = await load("20.0", { code: 0, stdout: "false\n", stderr: "" }, community);
+    const before = await layer.context(project);
+    assert.ok(before.includes(NONE("20.0")), before);
+    assert.ok(!before.includes("skills in place"), before);
+    // Looked up for each prompt: the directory appearing later is named then.
+    mkdirSync(join(community, "skills"));
+    const after = await layer.context(project);
+    assert.ok(after.includes(POINTER(join(community, "skills"))), after);
+    assert.deepEqual(layer.reads, [["20.0", "recipes"]]);
+  }));
+
+test("a series with recipes never names the Odoo source's skills directory", { skip },
+  withProject(async (project) => {
+    const community = join(project, "source");
+    mkdirSync(join(community, "skills"), { recursive: true });
+    const layer = await load("19.0", { code: 0, stdout: "true\n", stderr: "" }, community);
+    const context = await layer.context(project);
+    assert.ok(context.includes(ROUTE("19.0")), context);
+    assert.ok(!context.includes("skills in place"), context);
+  }));

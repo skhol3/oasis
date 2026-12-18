@@ -9,9 +9,9 @@ metadata:
 
 ## Activation Contract
 
-Use for Odoo views, actions, menus, templates, reports, Owl components, and asset bundles. Not for Python model logic (`odoo-backend`) or groups and record rules (`odoo-security`). Obey project-specific boundaries first.
+Use for Odoo views, actions, menus, templates, reports, Owl components, and asset bundles. Not for Python model logic (`odoo-backend`) or groups and record rules (`odoo-security`). Project boundaries come first.
 
-Common to every series: run `oasis doctor` and open `references/<series>/` for its `series=`, else `odoo_release=`.
+Common to every series: run `oasis doctor` and open `references/<series>/` for its `series=`, else `odoo_release=`. No `references/<series>/` (a series without recipes): read the Odoo source's own skills in place at `<community>/skills/` (the workspace's `community`) when that directory exists; oasis never installs them.
 
 ## Hard Rules
 
@@ -21,7 +21,7 @@ Common to every series: run `oasis doctor` and open `references/<series>/` for i
 - Preserve manifest ordering, asset bundle registration, groups, visibility, translations, and accessibility.
 - Check JavaScript, Owl templates, services, registries, and assets as one behavior unit.
 - In server QWeb, write `t-out`; `t-esc` and `t-raw` are deprecated in every supported series.
-- XML parsing alone cannot prove inherited views work; use actual installation/update when available and authorized.
+- XML parsing alone cannot prove inherited views work; install/update when available and authorized.
 - While writing code, apply concise validated project/Odoo criteria; do not query SonarQube per edit. At verification, follow the [bounded SonarQube workflow](../odoo-testing/references/evidence-policy.md); static analysis does not replace functional checks.
 
 ## Decision Gates
@@ -45,7 +45,7 @@ Common to every series: run `oasis doctor` and open `references/<series>/` for i
 
 ## Output Contract
 
-Report changed files, verified parent IDs, installation/update and UI evidence, skipped checks, and compatibility risks.
+Report changed files, verified parent IDs, install/update and UI evidence, skipped checks, compatibility risks.
 
 ## References
 
