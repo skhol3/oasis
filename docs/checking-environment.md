@@ -3,7 +3,7 @@
 One command, `doctor`, for two questions (v0.16.0: `check-environment` became `doctor --environment`; v0.21.0
 removed the old name, see [check-environment, removed](#check-environment-removed)):
 
-- `oasis --project /absolute/project doctor` asks *can oasis work here at all?* It checks the environment contract up front and is read-only: it never starts a service and never prints file contents; its one connection logs in to PostgreSQL with the account Odoo uses (`postgres_connection`, below). In Gentle Shell, `/oasis doctor` shows the same report.
+- `oasis --project /absolute/project doctor` asks *can oasis work here at all?* It checks the environment contract up front and is read-only: it never starts a service and never prints file contents; its one connection logs in to PostgreSQL with the account Odoo uses (`postgres_connection`, below) and, when the enterprise source has Odoo's `ai` module, reads whether that server offers pgvector (`pgvector`, below). In Gentle Shell, `/oasis doctor` shows the same report.
 - `oasis --project /absolute/project doctor --environment [--quick|--full]` asks *is the project's environment there, and what is it missing?* The environment is yours (v0.22.0): you create and repair it with your own tool (uv or pip), and oasis never creates, syncs or changes it, never chooses its Python and keeps no locks. `--quick` (the default) checks, in order:
   - The runtime files `start` needs: `odoo-bin` of the Odoo source, `odoo.conf`, the compose file and the env file. Each missing one is `FAIL missing_file=<path>`, followed on stderr by `  fix: run oasis --project <checkout> setup --plan to see what setup would write, or point the workspace file at it`, and counted.
   - The environment: `PASS environment=<dir>` when it has a `pyvenv.cfg` and an executable `bin/python`; otherwise `FAIL environment=missing` (`  fix: create the environment <dir> with your own tool (uv or pip), then run oasis --project <checkout> doctor --environment`) or `FAIL environment=incomplete` (`  fix: repair the environment <dir> with your own tool (uv or pip): it has no executable bin/python; then run ...`). Without one, the checks that run its Python are left out.
@@ -127,5 +127,25 @@ The commands the fix lines name start with `oasis`. `doctor` and `setup` are the
 | `logs_dir`, `data_dir` | the section's `logs` and `data_dir` directory, or its nearest existing parent, is writable | `FAIL logs_dir=not_writable`, `FAIL data_dir=not_writable` |
 | `http_port` | the port `start` would use is free, or is this checkout's running server (`server=this_checkout`) | `WARN http_port=<port> in_use` |
 | `postgres_connection` | the environment's Python logs in to the PostgreSQL `odoo.conf` names (`db_host` and `db_port`, each left to libpq when empty, as Odoo does) with the account Odoo uses: the `db_user` and `db_password` of `odoo.conf`, else `ODOO_DB_USER` and `ODOO_DB_PASSWORD` of the env file (`tools/db_account.py probe`, psycopg2). Left out when `python`, `odoo_conf` or `env_file` failed. Only one word is reported, never a value or the server's message | `FAIL postgres_connection=authentication_failed` (a server answered and refused the account: a volume initialized with other credentials, or `odoo.conf` values that differ from the env file); `WARN postgres_connection=not_running` (nothing answered: every database command starts the service), followed by `  fix: oasis --project <checkout> start-postgres` (v0.16.0: it names no env file); `WARN postgres_connection=unchecked` (no psycopg2 in the environment, or another error) |
+| `pgvector` | only when the configured enterprise source has `ai/__manifest__.py` (no line otherwise): the same connection reads `pg_available_extensions` (`tools/db_account.py extension <odoo.conf> <env file> vector`, one read-only query) and the server offers the extension `vector` ([pgvector and Odoo's ai module](#pgvector-and-odoos-ai-module)) | `WARN pgvector=missing`, followed by `  fix: set the image of the <db_service> service in <compose file> to pgvector/pgvector:pg<major> (installing ai fails without it: "PostgreSQL extension 'vector' is required to enable RAG for AI agents"; ai_auto_install skips ai without a message), then oasis --project <checkout> start-postgres` (`<major>` is the one of the compose file's `postgres:<major>` image, written literally when oasis cannot read it); `WARN pgvector=unchecked` when `postgres_connection` is not `PASS` or was left out, or the read gave another answer. Never a `FAIL`: a project may not use `ai` |
 
-Tools are found on PATH, as `command -v` finds them, never through a tool manager; the only programs doctor runs are `git --version`, `docker compose version` and the environment's Python (for its version and the connection probe). A tool-manager shim on PATH can still install on first use (see [Tool-manager side effects](troubleshooting.md#tool-manager-side-effects)). No agent tool runs this report; the agent tool `oasis_doctor_environment` runs `doctor --environment`.
+Tools are found on PATH, as `command -v` finds them, never through a tool manager; the only programs doctor runs are `git --version`, `docker compose version` and the environment's Python (for its version, the connection probe and the pgvector read). A tool-manager shim on PATH can still install on first use (see [Tool-manager side effects](troubleshooting.md#tool-manager-side-effects)). No agent tool runs this report; the agent tool `oasis_doctor_environment` runs `doctor --environment`.
+
+### pgvector and Odoo's ai module
+
+Odoo's enterprise `ai` module (19.0 and 20.0) stores its embeddings in a pgvector column (`ai/models/ai_embedding.py`:
+`Vector(size=1536)`, 19.0 line 38, 20.0 line 39) and needs the PostgreSQL extension `vector`. Its `pre_init_hook`
+`_pre_init_ai` (`ai/__manifest__.py`: 19.0 line 49, 20.0 line 77) calls `pgvector_is_available` (`ai/__init__.py`
+lines 20-30, the same in both), which runs `CREATE EXTENSION IF NOT EXISTS vector` and, when the server does not have
+it, stops the install with `PostgreSQL extension 'vector' is required to enable RAG for AI agents.` (`ai/__init__.py`
+lines 14-17, `MISSING_PGVECTOR_LOG_MESSAGE`). `ai_auto_install` (`auto_install: True`) calls the same check in its
+`post_init_hook` and, when it fails, returns without a message and leaves `ai` uninstalled
+(`ai_auto_install/__init__.py` lines 6-14). The compose file `oasis setup` writes uses the official `postgres:<major>`
+image, which does not have the extension; the compose user is a superuser, so Odoo creates the extension itself
+once the image has it.
+
+`doctor` reads this only when the configured enterprise source has `ai/__manifest__.py`, and only reports it: it
+never changes a compose file or a database. To use `ai`, set the `image:` of the database service in the compose
+file to `pgvector/pgvector:pg<major>`, the same PostgreSQL major (its data directory stays readable), then run
+`oasis --project <checkout> start-postgres`, which recreates the container with the new image and keeps the volume.
+`oasis setup` never edits a compose file it keeps ([The database account](setup.md#the-database-account)).

@@ -31,15 +31,36 @@ ROOT = lifecycle.STAGE
 ACCOUNT = ROOT / 'tools' / 'db_account.py'
 MARKER = 'credentials-must-not-print-this'
 # A fake psycopg2: connect() records its keyword arguments in FAKE_PG_LOG, then fails with
-# FAKE_PG_ERROR when it is set; FAKE_PG_MISSING makes the import fail.
+# FAKE_PG_ERROR when it is set; FAKE_PG_MISSING makes the import fail. A cursor records each query and its
+# parameters in FAKE_PG_LOG.query, fails with FAKE_PG_QUERY_ERROR when it is set, and finds a row only for a
+# parameter listed in FAKE_PG_EXTENSIONS (comma-separated).
 FAKE_PSYCOPG2 = '''import json, os
 if os.environ.get('FAKE_PG_MISSING'):
     raise ImportError('no psycopg2')
-class OperationalError(Exception):
+class Error(Exception):
     pass
-class Connection:
+class OperationalError(Error):
+    pass
+class ProgrammingError(Error):
+    pass
+class Cursor:
+    def execute(self, query, params=None):
+        with open(os.environ['FAKE_PG_LOG'] + '.query', 'a') as stream:
+            stream.write(json.dumps([query, list(params or ())]) + '\\n')
+        if os.environ.get('FAKE_PG_QUERY_ERROR'):
+            raise ProgrammingError(os.environ['FAKE_PG_QUERY_ERROR'])
+        found = os.environ.get('FAKE_PG_EXTENSIONS', '').split(',')
+        self.row = (1,) if params and params[0] in found else None
+    def fetchone(self):
+        return self.row
     def close(self):
         pass
+class Connection:
+    def cursor(self):
+        return Cursor()
+    def close(self):
+        if os.environ.get('FAKE_PG_CLOSE_ERROR'):
+            raise OperationalError(os.environ['FAKE_PG_CLOSE_ERROR'])
 def connect(**kwargs):
     with open(os.environ['FAKE_PG_LOG'], 'w') as stream:
         json.dump(kwargs, stream)
@@ -611,6 +632,11 @@ class ProbeTests(unittest.TestCase):
         self.assertEqual(json.loads(self.log.read_text()), {
             'dbname': 'postgres', 'connect_timeout': 5, 'port': '6001', 'user': 'mine', 'password': 'theirs'})
 
+    def test_a_failing_close_after_the_connection_is_failed_as_before(self):
+        # v0.28.0: the probe shares its connection with `extension`; a close that fails still reads failed.
+        result = self.probe(FAKE_PG_CLOSE_ERROR='server closed the connection unexpectedly')
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, 'failed\n', ''))
+
     def test_each_failure_is_one_word_without_the_server_message(self):
         for message, word in (('FATAL:  password authentication failed for user "oasis_cc"', 'authentication_failed'),
                               ('FATAL:  role "oasis_cc" does not exist', 'authentication_failed'),
@@ -625,6 +651,57 @@ class ProbeTests(unittest.TestCase):
                 self.assertEqual((result.returncode, result.stdout, result.stderr), (0, f'{word}\n', ''))
         result = self.probe(FAKE_PG_MISSING='1')
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, 'no_driver\n', ''))
+
+    # -- db_account.py extension (v0.28.0 S5): whether the server offers a PostgreSQL extension --------------
+
+    def extension(self, *names, **env):
+        names = names or ('vector',)
+        result = subprocess.run([sys.executable, '-B', str(ACCOUNT), 'extension', str(self.conf), str(self.env_file),
+                                 *names], capture_output=True, text=True, env={**self.env, **env}, timeout=60)
+        self.assertNotIn(MARKER, result.stdout + result.stderr)
+        return result
+
+    def queries(self):
+        path = Path(f'{self.log}.query')
+        return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+    def test_extension_reads_pg_available_extensions_through_the_probes_connection(self):
+        result = self.extension(FAKE_PG_EXTENSIONS='plpgsql,vector')
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, 'present\n', ''))
+        # The probe's connection: the same arguments, Odoo's account.
+        self.assertEqual(json.loads(self.log.read_text()), {
+            'dbname': 'postgres', 'connect_timeout': 5, 'host': '127.0.0.1', 'port': '6001', 'user': 'oasis_cc',
+            'password': MARKER})
+        # One read-only query, the name passed as a parameter, never in the SQL text.
+        self.assertEqual(self.queries(), [['SELECT 1 FROM pg_available_extensions WHERE name = %s', ['vector']]])
+        result = self.extension(FAKE_PG_EXTENSIONS='plpgsql')
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, 'missing\n', ''))
+
+    def test_extension_reports_the_probes_word_when_it_cannot_ask(self):
+        for message, word in (('FATAL:  password authentication failed for user "oasis_cc"', 'authentication_failed'),
+                              ('connection to server at "127.0.0.1", port 6001 failed: Connection refused',
+                               'not_running'),
+                              ('FATAL:  the database system is starting up', 'failed')):
+            with self.subTest(message=message):
+                result = self.extension(FAKE_PG_ERROR=message, FAKE_PG_EXTENSIONS='vector')
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (0, f'{word}\n', ''))
+        self.assertEqual(self.queries(), [])
+        result = self.extension(FAKE_PG_MISSING='1')
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, 'no_driver\n', ''))
+        # A failing query is one word too, never the server's message.
+        result = self.extension(FAKE_PG_QUERY_ERROR=f'ERROR:  {MARKER}', FAKE_PG_EXTENSIONS='vector')
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, 'failed\n', ''))
+
+    def test_extension_needs_exactly_one_name(self):
+        for names in ((), ('vector', 'postgis')):
+            with self.subTest(names=names):
+                result = subprocess.run([sys.executable, '-B', str(ACCOUNT), 'extension', str(self.conf),
+                                         str(self.env_file), *names], capture_output=True, text=True, env=self.env,
+                                        timeout=60)
+                self.assertEqual(result.returncode, 2)
+                self.assertEqual(result.stdout, '')
+                self.assertIn('extension <odoo.conf> <env_file> <name>', result.stderr)
+                self.assertFalse(self.log.exists())
 
 
 class EnvironmentConnectionTests(unittest.TestCase):

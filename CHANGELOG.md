@@ -11,6 +11,10 @@ names) may still change in a minor release; every such change is listed here und
 
 ### Added
 
+- `doctor` reports whether the database service offers the PostgreSQL extension `vector` (pgvector) when the
+  configured enterprise source has Odoo's `ai` module: `PASS pgvector`, `WARN pgvector=missing` with a fix naming the
+  compose image `pgvector/pgvector:pg<major>` and `start-postgres`, or `WARN pgvector=unchecked`; never a FAIL and never
+  a change to the compose file.
 - A series without recipes (20.0) points to the Odoo source's own skills, read in place at `<community>/skills/`
   when that directory exists: the code skills say so, the Gentle Shell context names the directory, and the refusal
   of `recipe_module.py` and `recipe_evals.py` (still exit 2) adds `Read the Odoo source's own skills in place:

@@ -16,7 +16,10 @@ series-style version, S11). Its one connection is postgres_connection (v0.16.0
 S2): the environment's Python logs in with Odoo's account to the PostgreSQL odoo.conf names
 (tools/db_account.py probe) and reports one word, never a value. The only external programs it runs
 are `git --version`, `docker compose version` and the environment's Python (its version and that
-probe); tools are found on PATH, like `command -v`, never through a tool manager.
+probe); tools are found on PATH, like `command -v`, never through a tool manager. When the configured enterprise
+source has the `ai` module, the same connection (tools/db_account.py extension) also reads whether the service offers
+the PostgreSQL extension `vector` (pgvector, v0.28.0 S5): a WARN, never a FAIL, and doctor never changes the compose
+file.
 
 The environment is the user's (v0.22.0 S5): oasis never creates it nor chooses its Python, so an environment of
 any Python passes (Odoo itself checks the Python it runs on); a missing one is a FAIL whose fix says to create it
@@ -54,6 +57,13 @@ ENV_ASSIGNMENT = re.compile(r'\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)'
 # name), the database prefixes and the env file (the database account).
 ISOLATION = (('db_port', ('db_port',)), ('compose_project', ('compose_project',)),
              ('prefixes', ('dev_prefix', 'test_prefix')), ('env_file', ('env_file',)))
+# Odoo's enterprise `ai` module needs the PostgreSQL extension `vector` (v0.28.0 S5; alike in every series with ai):
+# ai/__init__.py pgvector_is_available runs CREATE EXTENSION IF NOT EXISTS vector and raises AI_ERROR when the
+# server lacks it, as the module's pre_init_hook; ai_auto_install/__init__.py skips ai silently then.
+AI_MANIFEST = Path('ai', '__manifest__.py')
+AI_ERROR = "PostgreSQL extension 'vector' is required to enable RAG for AI agents"
+# The PostgreSQL major of a compose image: postgres:<major>[...] (with an optional registry) or pgvector/pgvector:pg<major>.
+POSTGRES_IMAGE = re.compile(r'''\s*image\s*:\s*["']?(?:\S*/)?(?:postgres:|pgvector:pg)([0-9]+)''')
 
 
 _spec = importlib.util.spec_from_file_location('oasis_siblings', Path(__file__).with_name('siblings.py'))
@@ -370,26 +380,73 @@ def check_env_file(report: Report, values: dict, program: str):
     return report.check('env_file')
 
 
-def check_connection(report: Report, values: dict, program: str):
+def check_connection(report: Report, values: dict, program: str) -> str:
     """Odoo's account logs in to the PostgreSQL odoo.conf names (v0.16.0 S2): tools/db_account.py probe with
     the environment's Python and psycopg2. Refused credentials FAIL with what fixes them (odoo.conf's own
     values that differ from the env file's, else the Tier B volume recreate); a service that does not answer is a
-    WARN followed by the fix start-postgres, and a probe that cannot run is a WARN."""
+    WARN followed by the fix start-postgres, and a probe that cannot run is a WARN. Returns the probe's word
+    (`unchecked` for any other answer)."""
     helper = Path(__file__).with_name('db_account.py')
     output = probe([values['PYTHON'], '-I', '-B', str(helper), 'probe', values['ODOO_CONFIG'], values['ENV_FILE']])
     outcome = (output or '').strip()
     if outcome == 'ready':
-        return report.check('postgres_connection')
+        report.check('postgres_connection')
+        return outcome
     if outcome == 'authentication_failed':
         fix = sibling('db_account').authentication_fix(values['ODOO_CONFIG'], values['ENV_FILE'],
                                                        values['COMPOSE_FILE'], program, values['PROJECT_ROOT'])
-        return report.fail('postgres_connection', outcome, fix)
+        report.fail('postgres_connection', outcome, fix)
+        return outcome
     if outcome == 'not_running':
         # Nothing answered: the oasis command that starts the service, which names no env file (v0.16.0 S6).
         report.warn('postgres_connection', 'not_running')
         print(f'  fix: {shlex.join([program, "--project", values["PROJECT_ROOT"], "start-postgres"])}')
+        return outcome
+    report.warn('postgres_connection', 'unchecked')
+    return 'unchecked'
+
+
+def uses_ai(values: dict) -> bool:
+    """Whether the configured enterprise source has the ai module (v0.28.0 S5)."""
+    enterprise = values.get('ENTERPRISE_SOURCE') or ''
+    return bool(enterprise) and (Path(enterprise) / AI_MANIFEST).is_file()
+
+
+def postgres_major(compose: str) -> str:
+    """The PostgreSQL major of the compose file's first postgres or pgvector image, else `<major>`."""
+    try:
+        lines = Path(compose).read_text(encoding='utf-8').splitlines()
+    except (OSError, UnicodeError):
+        return '<major>'
+    for line in lines:
+        match = POSTGRES_IMAGE.match(line)
+        if match:
+            return match.group(1)
+    return '<major>'
+
+
+def check_pgvector(report: Report, values: dict, program: str, ready: bool):
+    """With the enterprise ai module only: whether the service offers `vector`, read through the connection
+    postgres_connection checked (tools/db_account.py extension). PASS, or a WARN naming the pgvector image and
+    start-postgres; `unchecked` when the connection is not ready or the read gives another word. Never a FAIL (a
+    project may not use ai) and never a change to the compose file."""
+    if not uses_ai(values):
         return True
-    return report.warn('postgres_connection', 'unchecked')
+    outcome = ''
+    if ready:
+        helper = Path(__file__).with_name('db_account.py')
+        outcome = (probe([values['PYTHON'], '-I', '-B', str(helper), 'extension', values['ODOO_CONFIG'],
+                          values['ENV_FILE'], 'vector']) or '').strip()
+    if outcome == 'present':
+        return report.check('pgvector')
+    if outcome != 'missing':
+        return report.warn('pgvector', 'unchecked')
+    start = shlex.join([program, '--project', values['PROJECT_ROOT'], 'start-postgres'])
+    report.warn('pgvector', 'missing')
+    print(f'  fix: set the image of the {values.get("DB_SERVICE") or "database"} service in {values["COMPOSE_FILE"]} '
+          f'to pgvector/pgvector:pg{postgres_major(values["COMPOSE_FILE"])} (installing ai fails without it: '
+          f'"{AI_ERROR}"; ai_auto_install skips ai without a message), then {start}')
+    return True
 
 
 def check_writable(report: Report, check: str, directory: Path):
@@ -468,12 +525,15 @@ the compose file's top-level name, the env file (exists, and the database accoun
 whether odoo.conf holds a db_password (a WARN naming setup --apply, which moves it to the env file), the
 logs and data directories,
 and the HTTP port, and that Odoo's database account logs in to the PostgreSQL odoo.conf names (a refused
-account names its fix; a service that does not answer is a WARN whose fix is start-postgres). With workspace_version 2 or 3: the checkout's series and where it came from, its
+account names its fix; a service that does not answer is a WARN whose fix is start-postgres). When the
+enterprise source has the ai module: whether that service offers the PostgreSQL extension vector (pgvector), a
+WARN whose fix names the image pgvector/pgvector:pg<major> and start-postgres, never a change to the compose
+file. With workspace_version 2 or 3: the checkout's series and where it came from, its
 series exceptions, and that the workspace's series share no database port, prefixes, compose
 project or env file.
 Prints PASS|WARN|FAIL <check>[=<value>] per check, `  fix: <command or action>` after each FAIL,
 and doctor_failures=<n>; exit 1 when n > 0.
-Never starts services or prints file contents or values; it connects only to check that account.
+Never starts services or prints file contents or values; it connects only to check that account and pgvector.
 
 --environment runs the environment checks instead (v0.16.0 S5): --quick (the default) checks that the
 environment is there (its pyvenv.cfg and Python; a missing one is yours to create with your own tool),
@@ -592,8 +652,10 @@ def main(arguments: list[str]) -> int:
             check_writable(report, 'data_dir', Path(values['DATA_DIR']))
         if conf_ok:
             check_port(report, values, conf_reader, sibling('runtime_state'))
+        connection = ''
         if python_ok and conf_ok and env_ok:
-            check_connection(report, values, program)
+            connection = check_connection(report, values, program)
+        check_pgvector(report, values, program, connection == 'ready')
     print(f'doctor_failures={report.failures}')
     return 1 if report.failures else 0
 
