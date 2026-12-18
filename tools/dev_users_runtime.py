@@ -61,17 +61,39 @@ def main():
         sys.path.insert(0, runtime['odoo_source'])
         import odoo
         import odoo.service.common
-        import odoo.service.db
+        try:
+            import odoo.service.db
+            databases = None
+        except ModuleNotFoundError as error:
+            # A source without odoo/service/db.py creates databases in odoo/modules/db.py (its create; the series
+            # are named in tools/odoo_versions.py). Any other missing module is the error it was.
+            if error.name != 'odoo.service.db':
+                raise
+            import odoo.modules.db
+            databases = odoo.modules.db
         from odoo.modules.registry import Registry
 
         odoo.tools.config.parse_config([*config_args, '--no-http',
                                        *demo_flags, '--log-level=critical'])
-        # Odoo creates the DB itself, as its database manager form does (every supported series takes the same
-        # arguments): an existing name or a concurrent CREATE fails, never reusing another caller's DB.
-        odoo.service.db.exp_create_database(
-            database, with_demo, lang, user_password=passwords[0],
-            login=declaration['administrator_login'], country_code=country)
-        created = True
+        # Odoo creates the DB itself, as its database manager form does: an existing name or a concurrent CREATE
+        # fails, never reusing another caller's DB.
+        if databases is None:
+            # exp_create_database of odoo/service/db.py (the same arguments in every series that has it).
+            odoo.service.db.exp_create_database(
+                database, with_demo, lang, user_password=passwords[0],
+                login=declaration['administrator_login'], country_code=country)
+            created = True
+        else:
+            # The two steps of odoo.modules.db.create, with its name check, so that a failed initialization is
+            # known to follow the creation: this _initialize_db raises (odoo/service/db.py's logged, and the
+            # authentication below failed). Its arguments are keyword-only.
+            if not databases.DB_NAME_RE.fullmatch(database):
+                raise ValueError('Odoo refuses the database name.')
+            databases._create_empty_database(database)
+            created = True
+            databases._initialize_db(
+                database, demo=with_demo, user_login=declaration['administrator_login'],
+                user_password=passwords[0], lang=lang, country_code=country)
         if not odoo.service.common.exp_authenticate(
                 database, declaration['administrator_login'], passwords[0], {}):
             raise ValueError('Administrator initialization could not be verified.')

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Creates a new database with its accounts, the one oasis command that creates a database (v0.20.0 S12), through
-# Odoo's exp_create_database as its database manager form does: a development database (dev_prefix) or a test one
-# (test_prefix), the module, the demo data, the language (--lang or -l, en_US without it) and the company's country
-# (--country, none without it). tools/dev_users.py: the administrator keeps Odoo's default password or the env
+# Odoo's exp_create_database (or odoo.modules.db's create) as its database manager form does: a development database
+# (dev_prefix) or a test one (test_prefix), the module, the demo data, the language (--lang or -l, en_US without
+# it) and the company's country (--country, none without it). tools/dev_users.py: the administrator keeps Odoo's default password or the env
 # file's ODOO_ADMIN_PASSWORD (v0.20.0 S7); no password file (S8); the accounts of the series' own
 # [series."<x.y>".development], else of [development] (v0.23.0 S3, config.development). Tier A in the agent policy
 # (tools/policy.py, v0.25.0 S17; Tier B from v0.20.0 S5): a new database of the checkout's namespace, which

@@ -21,7 +21,11 @@ through expandvars and expanduser (config.py:1177-1180); MANIFEST_NAMES (odoo/mo
 check_python_external_dependency skips a non-matching marker then reads importlib.metadata
 (module.py:617-635) and bin entries use find_in_path (module.py:310-313, odoo/tools/misc.py:136-140);
 the i18n subcommand (odoo/cli/i18n.py, the same file as 19.0's). runtime_requirements: none, no
-pkg_resources import in odoo/ or addons/.
+pkg_resources import in odoo/ or addons/. Outside the table: 20.0 has no odoo/service/db.py, so no
+exp_create_database (19.0: odoo/service/db.py:178-184, 15.0: :127-132); odoo/modules/db.py creates a database
+(create, :449-476: _create_empty_database, :341, then _initialize_db, :399-446, with keyword-only arguments and
+raising where 19.0's _initialize_db logged, odoo/service/db.py:69-104). dev_users_runtime.py uses it when the
+source has no odoo/service/db.py.
 
 15.0 (v0.15.0 S2) was read from the 15.0 source (commit 3a28e5b0): odoo/__init__.py:19-20
 (MIN_PY_VERSION, MAX_PY_VERSION; odoo/cli/server.py:69 refuses a newer Python), odoo/tools/config.py
