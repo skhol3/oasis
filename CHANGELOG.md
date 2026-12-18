@@ -9,6 +9,11 @@ names) may still change in a minor release; every such change is listed here und
 
 ## [Unreleased]
 
+### Fixed
+
+- Recipe renderer: a `Changed from` entry whose block has no words shows its place alone (never `Example, :`);
+  a fence is named by the words that start it, without blank lines or lines that only close (`}`, `</t>`).
+
 ## [0.27.0] - 2026-12-17
 
 ### Added

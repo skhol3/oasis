@@ -53,8 +53,10 @@ nothing.
   - Entries with the same place name their block after the place by its first words, as many as tell
     them apart (five at least): `Example, "A list shows its records..."` for prose (without its list
     marker), `` Example, `class Book(models.Model): ...` `` for a fence (its code, without an XML
-    declaration or a root tag line); a removed block by its words on the previous series. Entries still
-    alike add their ordinal, `(1 of 2)`. An entry alone in its place keeps the place only.
+    declaration, a root tag line, a blank line or a line that only closes, such as `}` or `</t>`); a
+    removed block by its words on the previous series. Entries still alike add their ordinal,
+    `(1 of 2)`. An entry alone in its place, or a block without words, keeps the place only:
+    `Example: ...`, or `Example (1 of 2): ...` when other blocks without words share it.
 
   Choose ids that name the change (`display-name`, `list-tag`); they stay in the source only.
 - Links are relative to the rendered file: `[model](model.md)` is the same series' recipe,
