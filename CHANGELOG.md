@@ -13,7 +13,7 @@ names) may still change in a minor release; every such change is listed here und
 
 - `doctor` reports whether the database service offers the PostgreSQL extension `vector` (pgvector) when the
   configured enterprise source has Odoo's `ai` module: `PASS pgvector`, `WARN pgvector=missing` with a fix naming the
-  compose image `pgvector/pgvector:pg<major>` and `start-postgres`, or `WARN pgvector=unchecked`; never a FAIL and never
+  compose image `pgvector/pgvector:pg<major>` (the major of the database service's image) and `start-postgres`, or `WARN pgvector=unchecked`; never a FAIL and never
   a change to the compose file.
 - A series without recipes (20.0) points to the Odoo source's own skills, read in place at `<community>/skills/`
   when that directory exists: the code skills say so, the Gentle Shell context names the directory, and the refusal
@@ -28,8 +28,9 @@ names) may still change in a minor release; every such change is listed here und
 
 ### Fixed
 
-- `start` and `restart` treat `--stop` (Odoo 20's alias of `--stop-after-init`) as a batch run: `start` runs it on free
-  ports without a record and refuses it with `--detach`; `restart` refuses it.
+- `start` and `restart` treat every abbreviation Odoo reads as `--stop-after-init` (from `--st`, Odoo 20's `--stop`
+  included) as a batch run: `start` runs it on free ports without a record and refuses it with `--detach`; `restart`
+  refuses it.
 - Recipe renderer: a `Changed from` entry whose block has no words shows its place alone (never `Example, :`);
   a fence is named by the words that start it, without blank lines or lines that only close (`}`, `</t>`).
 

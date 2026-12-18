@@ -355,6 +355,41 @@ class RecipeModuleTests(unittest.TestCase):
                         self.assertFalse((checkout / 'library').exists())
                         self.assertFalse((checkout / 'scratch').exists())
 
+    def test_a_destination_in_a_git_checkout_names_the_skills_of_its_top_level(self):
+        # v0.28.0 L3 (odoo_versions.checkout_skills): inside a git checkout the configuration is read at the git top
+        # level, not at the destination's own directory; a `.git` that git cannot read (git failing inside a
+        # repository) names nothing, rather than reading the destination's directory as a checkout outside git.
+        environment = {key: value for key, value in os.environ.items() if not key.startswith(('GIT_', 'OASIS_'))}
+        environment['GIT_CEILING_DIRECTORIES'] = str(self.temp)
+        series = next(series for series in odoo_versions.supported() if series not in odoo_versions.recipe_series())
+        refusal = f'ERROR: Odoo {series} has no recipe yet (recipes: {", ".join(odoo_versions.recipe_series())}).'
+        checkout, directory = checkout_of(self.temp / 'git', series, True)
+        subprocess.run(['git', 'init', '-q', str(checkout)], check=True, capture_output=True, timeout=120,
+                       env=environment)
+        (checkout / 'addons').mkdir()
+        for destination in (checkout / 'addons', checkout / 'addons' / 'new'):
+            with self.subTest(destination=destination):
+                result = subprocess.run([sys.executable, '-I', '-B', str(SCRIPT), series, str(destination)],
+                                        capture_output=True, text=True, timeout=120, env=environment)
+                self.assertEqual((result.returncode, result.stdout, result.stderr),
+                                 (2, '', f"{refusal} Read the Odoo source's own skills in place: {directory}/.\n"))
+                self.assertEqual(sorted(path.name for path in (checkout / 'addons').iterdir()), [])
+        # A `.git` directory git cannot read, and a linked worktree's gitfile to a missing git directory whose checkout
+        # slug would let the configuration load (tools/config.py checkout_identity).
+        for name in ('directory', 'gitfile'):
+            with self.subTest(dot_git=name):
+                broken, _directory = checkout_of(self.temp / name, series, True)
+                if name == 'directory':
+                    (broken / '.git').mkdir()
+                else:
+                    (broken / '.git').write_text(f'gitdir: {self.temp / "missing"}\n')
+                    (broken / 'oasis-checkout.toml').write_text("[tooling]\ncheckout_slug = 'wt'\n")
+                    (broken / 'oasis-checkout.toml').chmod(0o644)
+                result = subprocess.run([sys.executable, '-I', '-B', str(SCRIPT), series, str(broken)],
+                                        capture_output=True, text=True, timeout=120, env=environment)
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (2, '', refusal + '\n'))
+                self.assertFalse((broken / 'library').exists())
+
     def test_an_unsupported_series_keeps_its_previous_refusal(self):
         # PRESERVE: a series outside the table is still looked up under the root (no rendered recipes).
         result = self.run_tool('17.0', str(self.destination))

@@ -80,6 +80,22 @@ class DoctorPgvectorTests(unittest.TestCase):
                 compose.write_text(f'name: {test_doctor.MARKER}\nservices:\n  db:\n    image: {image}\n')
                 self.assert_report(self.with_pgvector(self.missing_fix(major)))
 
+    def test_the_major_is_read_from_the_image_of_the_database_service(self):
+        # v0.28.0 L3: the major is that of the image of the database service doctor checks (DB_SERVICE, db here), not
+        # of the first postgres image in the file; a db service whose image is not a postgres one keeps <major>.
+        self.env.update(FAKE_CONNECTION='ready', FAKE_EXTENSION='missing')
+        compose = self.root / 'dev/compose.yml'
+        for services, major in (
+                ('  other:\n    image: postgres:14\n  db:\n    image: postgres:17\n', '17'),
+                ('  db:\n    environment:\n      IMAGE: postgres:13\n    image: pgvector/pgvector:pg16\n'
+                 '  other:\n    image: postgres:14\n', '16'),
+                ('  other:\n    image: postgres:14\n  db:\n    image: ${POSTGRES_IMAGE}\n', '<major>'),
+                ('  other:\n    image: postgres:14\n', '<major>')):
+            with self.subTest(services=services):
+                self.commands.unlink(missing_ok=True)
+                compose.write_text(f'name: {test_doctor.MARKER}\nservices:\n{services}')
+                self.assert_report(self.with_pgvector(self.missing_fix(major)))
+
     def test_a_service_that_cannot_be_asked_is_unchecked(self):
         # Nothing answered, the probe could not run, or the read gave another word: not checked, never a FAIL.
         for connection, answer in (('not_running', 'present'), ('no_driver', 'present'), ('ready', 'failed'),

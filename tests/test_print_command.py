@@ -203,6 +203,32 @@ class PrintCommandTests(menu.MenuFixture):
                          (2, '', 'restart starts a server; it cannot be combined with --stop-after-init.\n'))
         self.assert_no_side_effects()
 
+    def test_every_abbreviation_odoo_reads_as_stop_after_init_is_a_batch_run(self):
+        # v0.28.0 L3: Odoo's optparse reads every unambiguous prefix of a long option as that option. --st is the
+        # shortest one only --stop-after-init (and 20.0's --stop, the same option, odoo/tools/config.py:55-66 and :472
+        # of the 20.0 source) starts with in odoo/tools/config.py of 15.0, 19.0 and 20.0; --s is shared (--save,
+        # --smtp, --syslog...), so it stays a server run. The exact forms --stop and --stop-after-init are pinned too.
+        for option in ('--st', '--sto', '--stop', '--stop-', '--stop-after', '--stop-after-ini', '--stop-after-init'):
+            with self.subTest(option=option):
+                result = self.run_in(self.root, 'start', '--print-command', option, '-u', 'coffee')
+                self.assertEqual((result.returncode, result.stderr), (0, ''))
+                words = shlex.split(result.stdout)
+                self.assertEqual(words[:5] + words[7:], [str(self.python), str(self.source / 'odoo-bin'), '-c',
+                                                         str(self.conf), f'--data-dir={self.root / "data"}',
+                                                         option, '-u', 'coffee'])
+                self.assertRegex(' '.join(words[5:7]), r'^--http-port=\d+ --gevent-port=\d+$')
+                self.assertNotEqual(words[5], f'--http-port={self.port}')
+                result = self.run_in(self.root, 'start', '--print-command', '--detach', option)
+                self.assertEqual((result.returncode, result.stdout, result.stderr),
+                                 (2, '', '--detach starts a server; it cannot be combined with --stop-after-init.\n'))
+                result = self.run_in(self.root, 'restart', '--print-command', option)
+                self.assertEqual((result.returncode, result.stdout, result.stderr),
+                                 (2, '', 'restart starts a server; it cannot be combined with --stop-after-init.\n'))
+        result = self.run_in(self.root, 'start', '--print-command', '--s')
+        self.assertEqual((result.returncode, result.stdout, result.stderr),
+                         (0, self.line('-c', str(self.conf), f'--http-port={self.port}', '--s'), ''))
+        self.assert_no_side_effects()
+
     def test_start_print_errors_keep_their_messages(self):
         with socket.socket() as holder:
             holder.bind(('127.0.0.1', self.port))

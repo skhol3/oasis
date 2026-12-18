@@ -64,6 +64,11 @@ AI_MANIFEST = Path('ai', '__manifest__.py')
 AI_ERROR = "PostgreSQL extension 'vector' is required to enable RAG for AI agents"
 # The PostgreSQL major of a compose image: postgres:<major>[...] (with an optional registry) or pgvector/pgvector:pg<major>.
 POSTGRES_IMAGE = re.compile(r'''\s*image\s*:\s*["']?(?:\S*/)?(?:postgres:|pgvector:pg)([0-9]+)''')
+# postgres_major reads it from the image of the database service: the top-level `services:` key (block style), a
+# service key under it (optionally quoted, nothing after the colon) and that service's own `image:` key.
+SERVICES_KEY = re.compile(r'services\s*:\s*(?:#.*)?')
+SERVICE_KEY = re.compile(r'''\s+["']?([^"'\s:#]+)["']?\s*:\s*(?:#.*)?''')
+IMAGE_KEY = re.compile(r'\s*image\s*:')
 
 
 _spec = importlib.util.spec_from_file_location('oasis_siblings', Path(__file__).with_name('siblings.py'))
@@ -412,16 +417,36 @@ def uses_ai(values: dict) -> bool:
     return bool(enterprise) and (Path(enterprise) / AI_MANIFEST).is_file()
 
 
-def postgres_major(compose: str) -> str:
-    """The PostgreSQL major of the compose file's first postgres or pgvector image, else `<major>`."""
+def postgres_major(compose: str, service: str) -> str:
+    """The PostgreSQL major of the image of service (DB_SERVICE) under the compose file's top-level `services:`
+    (POSTGRES_IMAGE), else `<major>`: no such service, an image that is not a postgres or pgvector one, or a file
+    that cannot be read. Read by indentation as YAML block style nests it; no YAML parser is used."""
     try:
         lines = Path(compose).read_text(encoding='utf-8').splitlines()
     except (OSError, UnicodeError):
         return '<major>'
+    in_services, service_indent, inside, child = False, None, False, None
     for line in lines:
-        match = POSTGRES_IMAGE.match(line)
-        if match:
-            return match.group(1)
+        stripped = line.strip()
+        if not stripped or stripped.startswith('#'):
+            continue
+        width = len(line) - len(line.lstrip())
+        if width == 0:
+            in_services, service_indent, inside = SERVICES_KEY.fullmatch(line) is not None, None, False
+            continue
+        if not in_services:
+            continue
+        if service_indent is None:
+            service_indent = width
+        if width <= service_indent:
+            key = SERVICE_KEY.fullmatch(line)
+            inside, child = key is not None and key.group(1) == service and width == service_indent, None
+            continue
+        if inside:
+            child = width if child is None else child
+            if width == child and IMAGE_KEY.match(line):
+                match = POSTGRES_IMAGE.match(line)
+                return match.group(1) if match else '<major>'
     return '<major>'
 
 
@@ -443,8 +468,9 @@ def check_pgvector(report: Report, values: dict, program: str, ready: bool):
         return report.warn('pgvector', 'unchecked')
     start = shlex.join([program, '--project', values['PROJECT_ROOT'], 'start-postgres'])
     report.warn('pgvector', 'missing')
+    major = postgres_major(values['COMPOSE_FILE'], values.get('DB_SERVICE') or '')
     print(f'  fix: set the image of the {values.get("DB_SERVICE") or "database"} service in {values["COMPOSE_FILE"]} '
-          f'to pgvector/pgvector:pg{postgres_major(values["COMPOSE_FILE"])} (installing ai fails without it: '
+          f'to pgvector/pgvector:pg{major} (installing ai fails without it: '
           f'"{AI_ERROR}"; ai_auto_install skips ai without a message), then {start}')
     return True
 
