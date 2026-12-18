@@ -47,6 +47,9 @@ It follows `crm`'s `crm_rainbowman` tour (`addons/crm/static/tests/tours/crm_rai
    series' `requirements.txt` lists it, so `oasis doctor --environment` does not report it missing, and oasis
    installs nothing: install it into the environment yourself, for example
    `uv pip install --python <environment>/bin/python websocket-client`; check the log for `skipped TestLibraryUi`.
+   Check it with the Python of the Odoo environment, `<environment>/bin/python -c "import websocket"`, not the
+   system's `python3`: Odoo imports it in the interpreter that runs the tests and skips on an `ImportError` there
+   (15.0 `odoo/tests/common.py:55-59`; 19.0 `odoo/tests/common.py:74-78`), whatever the system Python has.
 7. A tour of an add-on module that depends on `library` (`library_member`): the same files in the add-on's own
    directory, with its own `web.assets_tests` glob, and the list, form and action of a model that has no views
    yet; see the end of the Example.
@@ -692,15 +695,21 @@ Source: `odoo/tests/common.py:2541`, `odoo/addons/base/models/ir_model.py:2178`.
   disposable database. Report the `phase=tests database=<name> exit=<code>` line, the `stdout_log=` and
   `stderr_log=` paths and the failures; `tests=<K>` (and `failed=` when a test failed; since oasis 0.27.0) come from the Odoo log's line
   `<N> failed, <M> error(s) of <K> tests when loading database ...` (15.0 `odoo/service/server.py:566-568`;
-  19.0 `odoo/service/server.py:722-725`). The tour ran only when the log shows it succeeded; a log line
-  `skipped TestLibraryUi` means it did not run (no `websocket-client`) even though the run exits 0.
+  19.0 `odoo/service/server.py:722-725`). A log line `skipped TestLibraryUi` means the tour did not run (no
+  `websocket-client`) even though the run exits 0.
+
+- The tour ran only when the Odoo log has the line `tour succeeded`: the tour logs it to the browser console
+  when the last step passes (`addons/web_tour/static/src/js/tour_automatic/tour_automatic.js:133-134`), the
+  test waits for it (`odoo/tests/common.py:2618`) and logs each console line (`odoo/tests/common.py:1750-1758`).
+  Search for that line, not for `library`: every log line names its database (`odoo/netsvc.py:255`) and the
+  test database is named after the module, so `library` matches every line.
 - `oasis --project <root> test-module --compact --only TestLibraryUi.test_create_book_tour library`: the tour
   alone while iterating. `--reuse` keeps the test database (`test_prefix`, the checkout slug, then `library`)
   between runs; run once without it at the end. The kept database stays afterwards (`prune-test-databases` drops
   only disposable `_r<hex>` ones): `oasis --project <root> drop-database <name>` moves it to the trash, and it
   runs only with `--confirm <name>`.
 - `oasis --project <root> test-module --compact library_member`: the add-on's tour, with `library` installed as
-  its dependency; the same `skipped` check applies (`skipped TestLibraryMemberUi`).
+  its dependency; the same `skipped` and succeeded checks apply (`skipped TestLibraryMemberUi`).
 - `oasis --project <root> view-info library.book` and
   `oasis --project <root> xmlid-info library.library_book_action`: the fields and the action the tour depends
   on.
@@ -743,3 +752,4 @@ Source: `odoo/tests/common.py:2541`, `odoo/addons/base/models/ir_model.py:2178`.
 - Rule "Write the field steps the way the series renders and types them": explanation adds `.o_field_widget[name=<field>] :is(input, textarea)`, `run: "edit <value>"`, `text`, `.o_field_widget`, `name`, `<textarea>`, `widget="text"`, `run`; drops `.o_field_widget[name=<field>] input, input[name=<field>]`, `run: "text <value>"`, `edit`, `.o_field_widget[name=...]`
 - Rule "End on a check of the saved form, then assert in Python": good form adds `".o_form_saved"`; drops `".o_form_readonly"`
 - Rule "Log in as a user with the groups the flow needs": only its `path:line` sources change
+- Verify: adds `tour succeeded`; drops `Tour library_book_tour succeeded`

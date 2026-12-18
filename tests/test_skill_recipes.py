@@ -757,12 +757,12 @@ class RenderTests(unittest.TestCase):
         text = self.render('19.0', source, ['15.0', '19.0'])
         self.assertEqual(text[text.index('## Changed from'):], (
             '## Changed from 15.0\n\n'
-            "- Example, `'name': 'Thing', 'version': '19.0.1.0.0', }`: adds `'version': '19.0.1.0.0'`; "
+            "- Example, `'name': 'Thing', 'version': '19.0.1.0.0',`: adds `'version': '19.0.1.0.0'`; "
             "drops `'version': '15.0.1.0.0'`\n"
-            '- Example, `<list/> </odoo>`: new; adds `<list>`\n'
+            '- Example, `<list/>`: new; adds `<list>`\n'
             '- Example, `from datetime import timedelta import...`: new; adds `from datetime import timedelta`, '
             '`import json`\n'
-            '- Example, `<t t-name="x.Thing"/> </templates>`: new; adds `t-name="x.Thing"`, `<t>`\n'))
+            '- Example, `<t t-name="x.Thing"/>`: new; adds `t-name="x.Thing"`, `<t>`\n'))
 
     def test_checked_and_official_lines_name_the_rendered_series(self):
         text = self.render('17.0')

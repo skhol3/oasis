@@ -42,8 +42,8 @@ first that a core widget does not already do it (15.0 `addons/web/static/src/leg
    name the widget, `<field name="copies" widget="library_copies"/>`. Building the widget alone, put that line
    in any form or list of `library.book`.
 6. An add-on that shows an existing field of `library` with a new widget (here `library_member`, with
-   `'depends': ['library']`): its own widget files and a view that inherits the `library` view and sets the
-   field's `widget` attribute, the last example below.
+   `'depends': ['library']`): its own widget files, a view that inherits the `library` view and sets the
+   field's `widget` attribute, and a model test that the inherited view sets it, the last examples below.
 
 ## Example
 
@@ -609,6 +609,53 @@ add-on module bullet above:
   `_t("...")` of a `.js` file under `static/src` is extracted (`odoo/tools/translate.py:1495-1500`).
 <!-- end -->
 
+Its model test, `library_member/tests/test_library_member_views.py` (imported by `library_member/tests/__init__.py`),
+reads the list of `library` as the web client gets it, with the inherited views applied, and checks the widget,
+without a browser:
+
+```python id=addon-view-test since=15.0
+from lxml import etree
+
+from odoo.tests import TransactionCase, tagged
+
+
+@tagged('post_install', '-at_install')
+class TestLibraryMemberViews(TransactionCase):
+
+    def test_list_shows_copies_as_text(self):
+        view = self.env.ref('library.library_book_view_list')
+        arch = self.env['library.book'].fields_view_get(view_id=view.id, view_type='tree')['arch']
+        field = etree.fromstring(arch).xpath("//field[@name='copies']")[0]
+        self.assertEqual(field.get('widget'), 'library_member_copies')
+```
+
+```python id=addon-view-test since=19.0
+from lxml import etree
+
+from odoo.tests import TransactionCase, tagged
+
+
+@tagged('post_install', '-at_install')
+class TestLibraryMemberViews(TransactionCase):
+
+    def test_list_shows_copies_as_text(self):
+        view = self.env.ref('library.library_book_view_list')
+        arch = self.env['library.book'].get_views([(view.id, 'list')])['views']['list']['arch']
+        field = etree.fromstring(arch).xpath("//field[@name='copies']")[0]
+        self.assertEqual(field.get('widget'), 'library_member_copies')
+```
+
+<!-- since=15.0 id=addon-view-test-method -->
+- `fields_view_get` returns the view with its inherited views applied (`odoo/models.py:1704`, `:1684-1686`); the
+  list type is `tree`. `get_views` does not exist on this series.
+<!-- end -->
+
+<!-- since=19.0 id=addon-view-test-method -->
+- `get_views` returns each view with its inherited views applied under `['views'][<type>]`
+  (`odoo/addons/base/models/ir_ui_view.py:2926`, `:2954-2960`, `:3051`); the list type is `list`.
+  `fields_view_get` no longer exists on this series.
+<!-- end -->
+
 ## Conventions
 
 - Check that no core widget already gives the display or the input before writing one.
@@ -970,8 +1017,9 @@ Source: `addons/web/static/src/model/relational_model/record.js:311-316`.
 <!-- end -->
 
 <!-- since=19.0 id=syntax-check -->
-- `node --check` on a copy of each JavaScript file saved as `.mjs` catches syntax errors before Odoo runs (the
-  file uses `import`).
+- `node --input-type=module --check < library/static/src/copies_field/copies_field.js` catches syntax errors
+  before Odoo runs, with no copy of the file: the file uses `import`, so node reads it from stdin as an ES
+  module; it exits 1 and prints the `SyntaxError` on an error.
 <!-- end -->
 
 - `oasis --project <root> test-module --compact library` installs the module on a disposable database with

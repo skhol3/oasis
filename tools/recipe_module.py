@@ -39,8 +39,9 @@ import sys
 import tempfile
 import xml.etree.ElementTree as ElementTree
 
-_spec = importlib.util.spec_from_file_location('oasis_siblings', Path(__file__).resolve().with_name('siblings.py'))
+_spec = importlib.util.spec_from_file_location('oasis_siblings', Path(__file__).with_name('siblings.py'))
 _spec.loader.exec_module(siblings := importlib.util.module_from_spec(_spec))
+sibling = siblings.loader('oasis_recipe_module_')
 
 USAGE = 'Usage: recipe_module.py <series> <destination> [--root <dir>]'
 HELP = USAGE + '''
@@ -87,7 +88,7 @@ def parse_arguments(arguments):
     series, destination = positional
     if not SERIES.fullmatch(series):
         raise Refused(f'Invalid series {series!r}: expected <major>.0.')
-    versions = siblings.load('odoo_versions', 'recipe_module_odoo_versions')
+    versions = sibling('odoo_versions')
     if series in versions.supported() and series not in versions.recipe_series():
         raise Refused(versions.no_recipe(series))
     return series, Path(destination), root

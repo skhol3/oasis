@@ -182,6 +182,27 @@ class PrintCommandTests(menu.MenuFixture):
         self.assertRegex(' '.join(words[5:7]), r'^--http-port=\d+ --gevent-port=\d+$')
         self.assert_no_side_effects()
 
+    def test_stop_is_a_batch_run_like_stop_after_init(self):
+        # v0.28.0 S1: Odoo 20.0 declares --stop as an alias of --stop-after-init (odoo/tools/config.py:472 of the 20.0
+        # source, its parser taking --st.. as either, :55-66); 15.0 and 19.0's optparse read --stop as the unambiguous
+        # abbreviation of --stop-after-init. A batch run: free ephemeral ports, no record; never detached or restarted.
+        result = self.run_in(self.root, 'start', '--print-command', '--stop', '-u', 'coffee')
+        self.assertEqual((result.returncode, result.stderr), (0, ''))
+        words = shlex.split(result.stdout)
+        self.assertEqual(result.stdout.count('\n'), 1)
+        self.assertEqual(words[:5] + words[7:], [str(self.python), str(self.source / 'odoo-bin'), '-c',
+                                                 str(self.conf), f'--data-dir={self.root / "data"}',
+                                                 '--stop', '-u', 'coffee'])
+        self.assertRegex(' '.join(words[5:7]), r'^--http-port=\d+ --gevent-port=\d+$')
+        self.assertNotEqual(words[5], f'--http-port={self.port}')
+        result = self.run_in(self.root, 'start', '--print-command', '--detach', '--stop')
+        self.assertEqual((result.returncode, result.stdout, result.stderr),
+                         (2, '', '--detach starts a server; it cannot be combined with --stop-after-init.\n'))
+        result = self.run_in(self.root, 'restart', '--print-command', '--stop')
+        self.assertEqual((result.returncode, result.stdout, result.stderr),
+                         (2, '', 'restart starts a server; it cannot be combined with --stop-after-init.\n'))
+        self.assert_no_side_effects()
+
     def test_start_print_errors_keep_their_messages(self):
         with socket.socket() as holder:
             holder.bind(('127.0.0.1', self.port))

@@ -10,7 +10,8 @@ oldest without one) until a later block of the same id replaces it; `Checked aga
 `Official docs:` lines name the rendered series. Each rendered file ends with a generated
 `## Changed from <previous series>` section that says, for each block whose content differs from that
 series, where it is (its section, the file its example shows, or its Mistakes rule) and which names it
-adds or drops (v0.26.0 S3); entries with the same place also name their block by its first words (v0.27.0 S4).
+adds or drops (v0.26.0 S3); entries with the same place also name their block by its first words (v0.27.0 S4),
+a fence's without its blank and closing lines, and a block without words by its place alone (v0.28.0 S2).
 
 Usage: render_recipes.py [--check] [--root <repository>]
 Without --check it writes the rendered files that differ. --check renders into a temporary directory
@@ -58,10 +59,16 @@ ROOT_TAGS = {'<odoo>', '<data>', '<templates>', 'xml:space="preserve"'}
 DEFINED = re.compile(r'\b(?:def|class|function)\s+([A-Za-z_]\w*)')
 NAME = re.compile(r'@?[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*')
 # v0.27.0 S4: the first words that tell apart entries with one place. A word keeps a code span whole; a list marker,
-# an XML declaration and a root tag line are no words.
+# an XML declaration and a root tag line are no words, nor (v0.28.0 S2) a code line that only closes (CLOSING).
 WORD = re.compile(r'(?:[^\s`]|`[^`]*`)+')
 LIST_MARKER = re.compile(r'^(?:[-*]|\d+\.)\s+')
 NOT_WORDS = re.compile(r'<\?xml\b|<(?:odoo|data|templates)\b[^>]*>$')
+# A line that only closes: no letter, digit or underscore (`}`, `});`), or closing tags only (`</t>`). It is skipped
+# wherever it falls in a fence's first words, not only at the start.
+CLOSING = re.compile(r'\W*|(?:</[\w.:-]+>\s*)+')
+# Five words carry the subject and verb of a sentence ("A list shows its records") or the opening of a statement
+# ("from odoo import api, fields"), which tells most blocks of one place apart while the entry stays one short line;
+# blocks that still read alike grow one word at a time (distinguish).
 FIRST_WORDS = 5
 
 
@@ -400,8 +407,7 @@ def opening(lines):
     if prose:
         return WORD.findall(LIST_MARKER.sub('', prose)), False
     code = [line.strip() for fence in fences[:1] for line in fence]
-    while code and (not re.search(r'\w', code[0]) or NOT_WORDS.match(code[0])):
-        code.pop(0)
+    code = [line for line in code if not CLOSING.fullmatch(line) and not NOT_WORDS.match(line)]
     return WORD.findall(' '.join(code)), True
 
 
@@ -412,6 +418,32 @@ def quoted(words, code, count):
     return f'`` {text} ``' if '`' in text else f'`{text}`'
 
 
+def first_words(openings):
+    """The quoted first words of each (words, code) opening of one place, '' for one without words. Each starts at
+    FIRST_WORDS and grows by one word while it reads like another opening and has words left; it stops when every
+    opening reads apart or has no word left."""
+    counts = [FIRST_WORDS] * len(openings)
+    while True:
+        told = [quoted(words, code, count) if words else '' for (words, code), count in zip(openings, counts)]
+        growing = [index for index, (words, _) in enumerate(openings)
+                   if told.count(told[index]) > 1 and counts[index] < len(words)]
+        if not growing:
+            return told
+        for index in growing:
+            counts[index] += 1
+
+
+def block_names(told):
+    """The words after the place of each entry of one place: `, <first words>`, then ` (<n> of <m>)` among the
+    entries still alike; nothing for an entry without words alone in that (v0.28.0 S2: never `, :`)."""
+    found = []
+    for index, text in enumerate(told):
+        same = [other for other, other_text in enumerate(told) if other_text == text]
+        ordinal = f' ({same.index(index) + 1} of {len(same)})' if len(same) > 1 else ''
+        found.append((f', {text}' if text else '') + ordinal)
+    return found
+
+
 def distinguish(entries):
     """v0.27.0 S4: [(place, (words, code), what)] as entry lines. Entries that share a place name their block by
     its first words, as many as tell them apart, then by their ordinal among those still alike; never by an id."""
@@ -420,22 +452,8 @@ def distinguish(entries):
         shared.setdefault(where, []).append(index)
     names = {}
     for indexes in shared.values():
-        if len(indexes) < 2:
-            continue
-        counts = {index: FIRST_WORDS for index in indexes}
-        while True:
-            told = {index: quoted(*entries[index][1], counts[index]) if entries[index][1][0] else ''
-                    for index in indexes}
-            alike = [index for index in indexes if list(told.values()).count(told[index]) > 1
-                     and counts[index] < len(entries[index][1][0])]
-            if not alike:
-                break
-            for index in alike:
-                counts[index] += 1
-        for index in indexes:
-            same = [other for other in indexes if told[other] == told[index]]
-            ordinal = f'({same.index(index) + 1} of {len(same)})' if len(same) > 1 else ''
-            names[index] = ', ' + ' '.join(part for part in (told[index], ordinal) if part)
+        if len(indexes) > 1:
+            names.update(zip(indexes, block_names(first_words([entries[index][1] for index in indexes]))))
     return [f'- {where}{names.get(index, "")}: {what}\n' for index, (where, _, what) in enumerate(entries)]
 
 

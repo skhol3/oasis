@@ -57,6 +57,11 @@ _spec = importlib.util.spec_from_file_location('oasis_siblings', Path(__file__).
 _spec.loader.exec_module(siblings := importlib.util.module_from_spec(_spec))
 
 
+def usage_line(line):
+    """`Usage: <entry point> <line>`, from the usage helper the tools share (tools/config.py usage)."""
+    return siblings.load('config', 'oasis_config').usage(line)
+
+
 @functools.cache
 def load_config():
     """The packaged parser, tools/config.py, loaded once."""
@@ -227,11 +232,11 @@ def used_folder(new):
 def main():
     arguments = sys.argv[1:]
     if arguments in (['--help'], ['-h']):
-        print(siblings.load('config', 'oasis_config').usage(USAGE) + HELP, end='')
+        print(usage_line(USAGE) + HELP, end='')
         return 0
     parsed = parse_arguments(arguments)
     if parsed is None:
-        return fail(siblings.load('config', 'oasis_config').usage(USAGE))
+        return fail(usage_line(USAGE))
     feature_input, branch, dry_run, resume, path, confirm, kept = parsed
     config = load_config()
     root = config.selected_root()

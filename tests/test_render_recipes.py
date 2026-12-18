@@ -321,6 +321,45 @@ class ChangedFromTests(unittest.TestCase):
             '- Example, `class A: x = 2` (1 of 2): reworded; no name added or dropped\n'
             '- Example, `class A: x = 2` (2 of 2): reworded; no name added or dropped\n'))
 
+    def test_an_entry_whose_block_has_no_words_never_renders_an_empty_name(self):
+        # v0.28.0 S2: a block without words (a fence of closing lines only) keeps its place alone, or with its ordinal
+        # when another such block shares the place; never `Example, :`.
+        source = ('# Recipe: no words\n\nChecked against: every series.\n\nOfficial docs: ' + DOCS + '\n\n## Example\n\n'
+                  '<!-- since=15.0 id=worded -->\n- A list is shown as a tree.\n<!-- end -->\n\n'
+                  '<!-- since=19.0 id=worded -->\n- A list shows its records in rows.\n<!-- end -->\n\n'
+                  '```js id=closing since=15.0\n}\n```\n\n```js id=closing since=19.0\n});\n```\n')
+        section = changed_from(renderer.render(source, '19.0', TWO))
+        self.assertNotIn(', :', section)
+        self.assertEqual(section, (
+            '## Changed from 15.0\n\n'
+            '- Example, "A list shows its records...": reworded; no name added or dropped\n'
+            '- Example: reworded; no name added or dropped\n'))
+        both = source.replace('<!-- since=19.0 id=worded -->\n- A list shows its records in rows.\n<!-- end -->',
+                              '```js id=worded since=19.0\n)\n```').replace(
+            '<!-- since=15.0 id=worded -->\n- A list is shown as a tree.\n<!-- end -->', '```js id=worded since=15.0\n]\n```')
+        self.assertEqual(changed_from(renderer.render(both, '19.0', TWO)), (
+            '## Changed from 15.0\n\n'
+            '- Example (1 of 2): reworded; no name added or dropped\n'
+            '- Example (2 of 2): reworded; no name added or dropped\n'))
+
+    def test_a_fence_is_named_by_the_words_that_start_it_without_blank_or_closing_lines(self):
+        # v0.28.0 S2: blank lines and lines that only close (`}`, `});`, `</t>`, `</templates>`) are no words, so a
+        # fence's first words read as the start of its block.
+        source = ('# Recipe: fences\n\nChecked against: every series.\n\nOfficial docs: ' + DOCS + '\n\n## Example\n\n'
+                  '```xml id=template since=15.0\n<?xml version="1.0" encoding="UTF-8"?>\n'
+                  '<templates xml:space="preserve">\n    <t t-name="a.B" owl="1">\n        <span t-esc="x"/>\n'
+                  '    </t>\n</templates>\n```\n\n'
+                  '```xml id=template since=19.0\n<?xml version="1.0" encoding="UTF-8"?>\n'
+                  '<templates xml:space="preserve">\n    <t t-name="a.B">\n        <span t-out="x"/>\n'
+                  '    </t>\n</templates>\n```\n\n'
+                  '```js id=script since=15.0\nsetup() {\n}\n\nstart() {\n    old();\n}\n```\n\n'
+                  '```js id=script since=19.0\nsetup() {\n}\n\nstart() {\n    renamed();\n}\n```\n')
+        self.maxDiff = None
+        self.assertEqual(changed_from(renderer.render(source, '19.0', TWO)), (
+            '## Changed from 15.0\n\n'
+            '- Example, `<t t-name="a.B"> <span t-out="x"/>`: adds `t-out="x"`; drops `owl="1"`, `t-esc="x"`\n'
+            '- Example, `setup() { start() { renamed();`: reworded; no name added or dropped\n'))
+
     def test_the_oldest_and_an_unchanged_series_keep_their_lines(self):
         self.assertTrue(renderer.render(SOURCE, '15.0', TWO).endswith(
             '## Changed from earlier series\n\nOldest supported series.\n'))
