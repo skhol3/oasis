@@ -33,7 +33,7 @@ Missing /work/shop/coffee/i18n/es.po; export it with: oasis --project /work/shop
 
 `<lang>` is the ISO code of a language that is active in the database (`es`, `es_AR`, `sr@latin`): the name Odoo gives
 the language's `.po` file. oasis reads the database's active languages and passes Odoo the language's code (`es` is
-`es_ES`), which both series need. A language that is not active is refused before Odoo starts, with the list of the
+`es_ES`), which every series needs. A language that is not active is refused before Odoo starts, with the list of the
 active ones:
 
 ```text

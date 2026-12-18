@@ -269,6 +269,13 @@ class DoctorTests(unittest.TestCase):
             f'FAIL python=missing\n  fix: create the environment {self.python.parent.parent} with your own tool '
             '(uv or pip), then run oasis doctor'))
 
+    def test_a_20_checkout_passes_every_check(self):
+        # v0.27.0 S8: a checkout whose section, source and module manifests are 20.0 passes like a 19.0 one; the
+        # series comes from its 20.0 module manifests.
+        lifecycle.use_odoo_20(self)
+        self.assert_report(self.expected('PASS odoo_version=20.0', 'PASS series=20.0 from=manifests',
+                                         'PASS odoo_release=20.0'))
+
     def test_wrong_odoo_release_fails(self):
         (self.source / 'odoo/release.py').write_text('version_info = (18, 0, 0, "final", 0)\n')
         self.assert_report(self.expected('FAIL odoo_release=18.0 expected=19.0\n'

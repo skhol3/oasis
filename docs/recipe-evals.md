@@ -22,7 +22,8 @@ hits=1
 ```
 
 Exit codes: 0 no hit, 1 hits, 2 usage error (a series `tools/odoo_versions.py` does not support, a
-supported series without forms, a missing directory, a missing or broken `recipes/eval_forms.py`). The
+supported series without recipes yet, such as 20.0: `Odoo 20.0 has no recipe yet (recipes: 19.0, 15.0).`
+(since 0.27.0), a series with recipes but without forms, a missing directory, a missing or broken `recipes/eval_forms.py`). The
 forms are the `FORMS` table of `recipes/eval_forms.py`, beside the recipes rather than in `tools/`: per
 series, each form with its regular expression, the file kinds it applies to, the reason, the line of
 the Odoo source of that series that proves it, and per file kind a sample where the form is wrong

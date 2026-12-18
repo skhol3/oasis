@@ -502,7 +502,7 @@ class WorkspaceVersion3Tests(unittest.TestCase):
                 ('workspace_version = 3\nenvironments = 1\n\n' + SECTION_19, f'Invalid [environments] in {file}.'),
                 (ONE + '\n[environments]\nnext = 1\n', f'Invalid environment "next" in {file}.'),
                 (ONE + '\n[series."16.0"]\nlogs = \'logs/16.0\'\n',
-                 f'Unknown series "16.0" in {file}; supported: 19.0, 15.0.'),
+                 f'Unknown series "16.0" in {file}; supported: 19.0, 15.0, 20.0.'),
                 (ONE + "series_exceptions = 'report_xlsx'\n",
                  f'Invalid series."19.0".series_exceptions in {file}: use a list of module names.'),
                 (TWO.replace("series_exceptions = ['report_xlsx']", "series_exceptions = ['report-xlsx']"),

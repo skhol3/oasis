@@ -53,6 +53,9 @@ fields of a model are in [model.md](model.md); computes and constraints in
    `odoo/modules/loading.py:64`; 19.0 `odoo/modules/loading.py:55`); the official module page states no
    order inside `data`, so this one comes from the loader.
 7. The manifest `assets`: bundles of static files, not `data` files.
+8. An add-on module of `library` (end of the Example) is its own directory beside `library`: a manifest that
+   depends on `library`, an `__init__.py` that imports nothing when the add-on has no Python, and its data
+   files, whose XML ids take the add-on's name as prefix.
 
 ## Example
 
@@ -185,9 +188,63 @@ calls from the web client takes `type='jsonrpc'`; `type='json'` still works but 
 @route(type='json') is a deprecated alias to @route(type='jsonrpc')" (`odoo/http.py:812-818`). The routes of
 `library` are in [controllers.md](controllers.md).
 
+An add-on module of `library` lives in its own directory beside it: `library_lost_filter` adds a "Lost" filter
+to the books' search view of the `views` recipe. Its manifest depends on `library` (which brings `mail` and
+`web`) and lists only its own files; it is not an `application`.
+
+`library_lost_filter/__manifest__.py`:
+
+```python
+{
+    'name': 'Library Lost Filter',
+    'version': '19.0.1.0.0',
+    'summary': 'A Lost filter on books',
+    'category': 'Services',
+    'author': 'Your Company',
+    'license': 'LGPL-3',
+    'depends': ['library'],
+    'data': [
+        'views/library_book_views.xml',
+    ],
+    'installable': True,
+}
+```
+
+`library_lost_filter/__init__.py` imports nothing, since the add-on has no models, controllers or hooks; the
+file stays, because Odoo imports every installed module as the package `odoo.addons.<name>` (15.0
+`odoo/modules/module.py:407`; 19.0 `odoo/modules/module.py:506`). `addons/gamification_sale_crm` has the same
+shape in both series: an `__init__.py` with comments only and one data file.
+
+```python
+# No Python in this add-on: it only loads data files.
+```
+
+`library_lost_filter/views/library_book_views.xml` names its own record without a prefix, so its XML id is
+`library_lost_filter.library_book_view_search_lost`, and names the view of `library` with that module's prefix,
+as `addons/gamification_sale_crm/data/gamification_sale_crm_data.xml:10` refers to
+`account.model_account_invoice_report` in both series:
+
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="library_book_view_search_lost" model="ir.ui.view">
+        <field name="name">library.book.search.lost</field>
+        <field name="model">library.book</field>
+        <field name="inherit_id" ref="library.library_book_view_search"/>
+        <field name="arch" type="xml">
+            <filter name="borrowed" position="after">
+                <filter string="Lost" name="lost" domain="[('state', '=', 'lost')]"/>
+            </filter>
+        </field>
+    </record>
+</odoo>
+```
+
 ## Conventions
 
 - Name the module directory with its technical name (`library`); the manifest `name` is the label users see.
+- Name an add-on after the module it extends and what it adds: `library_lost_filter`, as `crm_sms` adds SMS to
+  `crm`.
 - Put demo records under `demo`, never `data`.
 - Import `controllers` and `wizard` from `library/__init__.py` beside `models`.
 
@@ -359,6 +416,28 @@ class LibraryController(http.Controller):
 
 Source: `odoo/http.py:812-820`.
 
+### Prefix the XML ids of other modules
+
+Rule: a data file refers to another module's XML id with that module's name (`ref="library.library_book_view_search"`)
+and to its own module's ids without a prefix.
+
+Why: an XML id without a dot belongs to the module that loads the file, so `ref="library_book_view_search"` in
+`library_lost_filter` looks up `library_lost_filter.library_book_view_search` and the install stops with
+"External ID not found in the system".
+
+Exceptions: the module's own prefix on its own ids (`library_lost_filter.library_book_view_search_lost`) also
+works.
+
+```xml
+<field name="inherit_id" ref="library_book_view_search"/>
+```
+
+```xml
+<field name="inherit_id" ref="library.library_book_view_search"/>
+```
+
+Source: `odoo/tools/convert.py:236-239`, `:594-596`, `odoo/addons/base/models/ir_model.py:2306`.
+
 ### Write `auto_install`, not `active`
 
 Rule: a module that must install itself with its dependencies sets `'auto_install': True` (or a list of
@@ -416,6 +495,7 @@ Source: `odoo/modules/module.py:428-430`, `:432-434`.
 - Example, "Python: 3.10 to 3.14 (`odoo/release.py:39-40`);...": drops `match`, `X | Y`
 - Example, "An install hook is a...": adds `pre_init_hook(env)`, `post_init_hook(env)`, `uninstall_hook(env)`; drops `pre_init_hook(cr)`, `post_init_hook(cr, registry)`, `uninstall_hook(cr, registry)`, `from odoo import SUPERUSER_ID, api`, `api.Environment`
 - Example, "A controller lives in `library/controllers/`,...": adds `type='jsonrpc'`, `"Since 19.0, @route(type='json') is a deprecated alias to @route(type='jsonrpc')"`; drops `'http'`, `'json'`
+- Example, `'name': 'Library Lost Filter', 'version':...`: adds `'version': '19.0.1.0.0'`; drops `'version': '15.0.1.0.0'`
 - Rule "Write the version of the checkout's series": good form adds `'version': '19.0.1.0.0'`; drops `'version': '15.0.1.0.0'`
 - Rule "Depend on every module whose models, groups or views you use": only its `path:line` sources change
 - Rule "List each data file after the files it refers to": only its `path:line` sources change
@@ -423,6 +503,7 @@ Source: `odoo/modules/module.py:428-430`, `:432-434`.
 - Rule "Give every new model an access row": only its `path:line` sources change
 - Rule "Write the hook signature of the checkout's series": good form drops `from odoo import SUPERUSER_ID, api`, `api.Environment`
 - Rule "Write the route type of the checkout's series": good form adds `type='jsonrpc'`; drops `type='json'`
+- Rule "Prefix the XML ids of other modules": only its `path:line` sources change
 - Rule "Write `auto_install`, not `active`": only its `path:line` sources change
 - Rule "Set `license` and `author`": only its `path:line` sources change
 - Rule "Write Python the series' interpreter runs": removed

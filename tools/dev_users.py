@@ -12,8 +12,8 @@ default", "from <env file> ODOO_ADMIN_PASSWORD", typed, or generated and not sto
 
 The language and the country of the new database (v0.20.0 S12: create-database's --lang and --country, what
 Odoo's database manager form asks) are checked against the lists the form shows, read from the Odoo source, before
-anything runs; the runner passes them to exp_create_database, which takes them the same way in every supported
-series.
+anything runs; the runner passes them to exp_create_database of odoo/service/db.py or, in a source without that file,
+to _initialize_db of odoo/modules/db.py (tools/odoo_versions.py names the series); each takes them the same way.
 
 A direct call is guarded like create-database (v0.20.0 L19): the database's name passes the name guards of
 tools/common.sh (database_refusal) and, to create it, the first two arguments are `--confirm <database>`, which

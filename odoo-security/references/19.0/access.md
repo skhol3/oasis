@@ -171,8 +171,10 @@ those points rely on the source.
 
 - Name a row `access_<model with dots as underscores>_<group>` and its `name` `<model>.<group>`, the id the
   loader's warning suggests (`access_<model>`) followed by the group.
+
 - Name the access file `security/ir.model.access.csv`: a CSV data file loads into the model its file name spells
-  (15.0 `odoo/tools/convert.py:763-764`; 19.0 `odoo/tools/convert.py:721-722`).
+  (`odoo/tools/convert.py:721-722`).
+
 - Link groups with `Command.link(ref('<group>'))`, not the numeric `(4, ref('<group>'))`.
 
 ## Mistakes
@@ -439,6 +441,7 @@ Source: `odoo/addons/base/models/res_users.py:1094-1096`, `odoo/tools/set_expres
 - Example, "A group name is unique...": adds `UNIQUE (privilege_id, name)`; drops `unique (category_id, name)`
 - Example, "The groups a group implies,...": adds `all_implied_ids`, `implied_by_ids`; drops `trans_implied_ids`
 - Example, "A row without group that...": adds `"Rule ... has no group, this is a deprecated feature"`
+- Conventions: only its `path:line` sources change
 - Rule "List the groups before the CSV that names them": only its `path:line` sources change
 - Rule "Write the model XML id in `model_id:id`": only its `path:line` sources change
 - Rule "Write the group fields of the checkout's series": good form adds `name="privilege_id"`, `ref="res_groups_privilege_library"`, `name="user_ids"`; drops `name="category_id"`, `ref="module_category_library"`, `name="users"`

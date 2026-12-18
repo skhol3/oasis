@@ -4,7 +4,8 @@ Series knowledge lives with the recipes, not in tools/ (tools name no series but
 entry per form: the form, the file kinds it applies to, a regular expression (multi-line mode; a group
 named `hit` marks the reported line when the match starts earlier, for a field inside a `<record>`), a
 short reason and the source line that proves it, relative to the Odoo source tree of that series:
-19.0 at commit 8a2481dfc, 15.0 at commit 3a28e5b0. Every supported series needs an entry.
+19.0 at commit 8a2481dfc, 15.0 at commit 3a28e5b0. Every supported series with recipes needs an entry
+(tools/odoo_versions.py recipe_series(); v0.27.0 S8: 20.0 has no recipe yet, so no entry).
 
 Each entry also holds, per file kind it applies to, a sample and a negative (tests/test_recipe_evals.py
 scans them): the sample is the smallest text of that kind where the form is wrong on the series, reported

@@ -61,7 +61,12 @@ def series_key(series):
 
 
 def ascending():
-    return sorted(odoo_versions.supported(), key=series_key)
+    """The series with recipes, oldest first (v0.27.0 S8: a supported series may have none yet, such as 20.0)."""
+    return sorted(odoo_versions.recipe_series(), key=series_key)
+
+
+def without_recipes():
+    return [series for series in odoo_versions.supported() if series not in odoo_versions.recipe_series()]
 
 
 def sections(text):
@@ -814,6 +819,11 @@ class RenderCommandTests(unittest.TestCase):
         for path in rendered:
             self.assertTrue((self.root / path).is_file(), path)
         self.assertFalse((self.root / 'odoo-backend/references/README.md').exists())
+        # v0.27.0 S8: a supported series without recipes (20.0) gets no directory, and its missing Official docs
+        # page is no error.
+        self.assertIn('20.0', without_recipes())
+        for series in without_recipes():
+            self.assertFalse((self.root / 'odoo-backend/references' / series).exists(), series)
         again = self.run_tool()
         self.assertEqual((again.returncode, again.stdout), (0, f'render_recipes: {len(rendered)} files, 0 written.\n'))
         fresh = self.run_tool('--check')
@@ -851,6 +861,13 @@ class SkillRecipeTests(unittest.TestCase):
         result = subprocess.run([sys.executable, '-I', '-B', str(RENDERER), '--check'],
                                 capture_output=True, text=True, timeout=120)
         self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
+
+    def test_no_skill_holds_recipes_of_a_series_without_recipes(self):
+        # v0.27.0 S8: 20.0 is supported but has no recipe yet: no rendered directory for it.
+        for series in without_recipes():
+            for skill in RECIPES:
+                with self.subTest(skill=skill, series=series):
+                    self.assertFalse((ROOT / skill / 'references' / series).exists())
 
     def test_every_rendered_recipe_is_complete_and_checked_against_its_series(self):
         for series in ascending():

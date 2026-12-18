@@ -9,6 +9,25 @@ names) may still change in a minor release; every such change is listed here und
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-17
+
+### Added
+
+- Odoo 20.0 is a supported series of the CLI (setup, doctor, start, test-module, create-database and every command
+  that reads the series), its row in `tools/odoo_versions.py` read from the 20.0 source: 19.0's options with Python
+  3.12 to 3.14 (default 3.12) and PostgreSQL 16 (`oasis setup` writes `postgres:16`); the environment and module
+  lifecycle skills have a 20.0 reference. 20.0 has no recipes yet: `render_recipes.py` renders none,
+  `recipe_module.py` and `recipe_evals.py` exit 2 with `Odoo 20.0 has no recipe yet (recipes: 19.0, 15.0).`, and the
+  Gentle Shell prompt context says so instead of naming a recipe directory. The order of the existing series is
+  unchanged, and the error messages that list the supported series now end with 20.0.
+
+### Changed
+
+- Recipes, from the gaps the 0.26.0 evals named: record-rules names `create_uid` for the records a user created and
+  says the manager rule must cover the user rule's operations; module shows a minimal add-on that depends on `library`
+  and a rule to prefix other modules' XML ids; owl-component covers singular and plural as two `_t` terms and an add-on
+  that switches an existing field to its own widget; tours cover a tour in an add-on module and a model without views; Conventions bullets cite only the rendered series.
+
 ### Fixed
 
 - `test-module --compact`: `failed=` counts only the test runner's `FAIL:`/`ERROR:` lines (test module, class error
@@ -2115,7 +2134,8 @@ First tagged release: one project checkout per Odoo project.
 - The bash guard is a guard rail, not a sandbox: piping into a shell, scripts and `ssh` are
   not detected.
 
-[Unreleased]: https://github.com/skhol3/oasis/compare/v0.26.0...HEAD
+[Unreleased]: https://github.com/skhol3/oasis/compare/v0.27.0...HEAD
+[0.27.0]: https://github.com/skhol3/oasis/releases/tag/v0.27.0
 [0.26.0]: https://github.com/skhol3/oasis/releases/tag/v0.26.0
 [0.25.0]: https://github.com/skhol3/oasis/releases/tag/v0.25.0
 [0.24.0]: https://github.com/skhol3/oasis/releases/tag/v0.24.0

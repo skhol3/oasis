@@ -997,6 +997,92 @@ class DevelopmentUsersTests(unittest.TestCase):
         state = json.loads(self.state.read_text())
         self.assertEqual((state['lang'], state['country']), ('es_AR', 'ar'))
 
+    # Odoo 20.0 has no odoo/service/db.py (exp_create_database is gone): odoo/modules/db.py creates a database, its
+    # create() (odoo/modules/db.py:449-476 of the 20.0 source) running _create_empty_database then _initialize_db, which
+    # takes keyword arguments only and raises where 19.0's logged (odoo/service/db.py:69-104 of the 19.0 source).
+    # The double keeps those signatures; FAKE_INITIALIZE_RAISE fails the initialization after the database exists.
+    MODULES_DB_20 = '''
+import os, re
+from .. import read, save, digest
+DB_NAME_RE = re.compile(r'^[a-zA-Z0-9][a-zA-Z0-9_.-]+$')
+class DatabaseExists(ValueError):
+    pass
+def _create_empty_database(db_name):
+    if read():
+        raise DatabaseExists(db_name)
+    save({'users': {}, 'commits': 0})
+def _initialize_db(db_name, *, demo, user_login='admin', user_password, lang, country_code=None, phone=None):
+    if os.environ.get('FAKE_INITIALIZE_RAISE'):
+        raise RuntimeError('initialization failed')
+    save({'demo': demo, 'lang': lang, 'country': country_code,
+          'users': {user_login: {'id': 2, 'password': digest(user_password), 'groups': [1, 2]}}, 'commits': 0})
+def create(db_name, *, demo, user_login='admin', user_password, lang, country_code=None, phone=None):
+    if not DB_NAME_RE.fullmatch(db_name):
+        raise ValueError(db_name)
+    _create_empty_database(db_name)
+    return _initialize_db(db_name, demo=demo, user_login=user_login, user_password=user_password, lang=lang,
+                          country_code=country_code, phone=phone)
+'''
+
+    def use_odoo_20(self):
+        """An Odoo 20.0 checkout (v0.27.0 S8): workspace series, source release, its odoo/modules/db.py and no
+        odoo/service/db.py."""
+        self.profile.write_text(self.profile.read_text().replace('[series."19.0"]', '[series."20.0"]', 1))
+        (self.source / 'odoo/release.py').write_text('version_info = (20, 0, 0, "final", 0)\n')
+        self.python.write_text(self.python.read_text().replace('Odoo Server 19.0', 'Odoo Server 20.0', 1))
+        (self.source / 'odoo/service/db.py').unlink()
+        (self.source / 'odoo/modules/db.py').write_text(self.MODULES_DB_20)
+
+    def test_odoo_20_creates_the_database_through_odoo_modules_db(self):
+        # The field run's failure: on 20.0 create-database said "Could not create a fresh development database".
+        self.use_odoo_20()
+        self.base_data()
+        conf = str(self.root / 'dev/odoo.conf')
+        data = f'--data-dir={self.root / "data"}'
+        for demo, flags, options in ((False, ['--without-demo'], ['--lang', 'es_AR', '--country', 'ar']),
+                                     (True, ['--with-demo'], [])):
+            with self.subTest(demo=demo):
+                self.state.unlink(missing_ok=True)
+                result = self.invoke(*(['--with-demo'] if demo else []), *options, 'coffee', 'cc_dev_coffee')
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (0, (
+                    'Development database initialized: cc_dev_coffee\nAccounts ready: 3\n' + ACCOUNTS), ''))
+                state = json.loads(self.state.read_text())
+                self.assertEqual((state['demo'], state['lang'], state['country']),
+                                 (demo, *(('es_AR', 'ar') if options else ('en_US', None))))
+                self.assertEqual(set(state['users']), {'local_admin', 'planner', 'manager'})
+                self.assertEqual({user.get('groups_field') for user in state['users'].values()}, {None, 'group_ids'})
+                self.assertEqual(json.loads(Path(str(self.state) + '.config').read_text()),
+                                 ['-c', conf, data, '--no-http', *flags, '--log-level=critical'])
+                self.assertEqual([call[call.index('-i') + 1] for call in state['installs']], ['coffee'])
+        # An existing database is refused before anything changes, as on 15.0 and 19.0.
+        before = self.state.read_bytes()
+        result = self.invoke('coffee', 'cc_dev_coffee')
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (1, '', (
+            'ERROR: Could not create a fresh development database; existing data was not modified.\n')))
+        self.assertEqual(self.state.read_bytes(), before)
+
+    def test_odoo_20_without_a_creation_step_changes_nothing(self):
+        # Review advisory R4 (v0.27.0): a 20.x whose odoo/modules/db.py lacks one of create's steps must fail before
+        # the empty database exists, so "existing data was not modified" stays true.
+        self.use_odoo_20()
+        modules_db = self.source / 'odoo/modules/db.py'
+        modules_db.write_text(self.MODULES_DB_20.replace('def _initialize_db(', 'def _initialize_database('))
+        result = subprocess.run(self.command('coffee', 'cc_dev_coffee'), input='', text=True, capture_output=True,
+                                env=self.env, timeout=60)
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (1, '', (
+            'ERROR: Could not create a fresh development database; existing data was not modified.\n')))
+        self.assertFalse(self.state.exists())
+
+    def test_odoo_20_keeps_the_database_when_its_initialization_fails(self):
+        # 20.0's _initialize_db raises once the database exists (19.0's logged, then authentication failed): the
+        # database is retained and the administrator's password named, never Odoo's exception.
+        self.use_odoo_20()
+        result = subprocess.run(self.command('coffee', 'cc_dev_coffee'), input='', text=True, capture_output=True,
+                                env={**self.env, 'FAKE_INITIALIZE_RAISE': '1'}, timeout=60)
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (1, ADMIN_DEFAULT, (
+            'ERROR: Development setup failed; the new database was retained.\n')))
+        self.assertEqual(json.loads(self.state.read_text()), {'users': {}, 'commits': 0})
+
     # v0.23.0 S3: development users per series. The field failure: the top-level users had groups of a 19.0 module,
     # and create-database on 15.0 failed on them; a [series."15.0"] section now holds its own.
     SERIES_DEVELOPMENT = '''

@@ -165,7 +165,7 @@ def environment_step(environment):
     return (f'create the environment {environment} with your own tool (uv or pip); doctor then says what it is '
             'missing')
 NOT_TTY_SERIES = ('ERROR: Cannot infer the Odoo series of {root}: no module manifest declares one; pass --series '
-                  '<x.y> (supported: 19.0, 15.0).\n')
+                  '<x.y> (supported: 19.0, 15.0, 20.0).\n')
 
 
 @unittest.skipUnless(shutil.which('git'), 'git is required')
@@ -375,6 +375,37 @@ class SetupTests(unittest.TestCase):
         self.assertEqual(self.tree(), before)
         self.assertFalse(self.log.exists())
 
+    def test_a_20_checkout_takes_its_series_from_the_manifests_and_postgres_16(self):
+        # v0.27.0 S8: 20.0 is a supported series; its compose file runs PostgreSQL 16 (postgres_default of the 20.0
+        # row: the documented minimum, release.py:41 of the 20.0 source), nothing else of the plan changes.
+        (self.checkout / 'shop_sale/__manifest__.py').write_text(MANIFEST.replace('19.0.1.0.0', '20.0.1.0.0'))
+        self.git(self.checkout, 'commit', '-q', '-am', 'odoo 20')
+        source = self.scratch / 'sources20' / 'community'
+        self.odoo_source(source)
+        (source / 'odoo/release.py').write_text(RELEASE.replace('(19, 0,', '(20, 0,'))
+        arguments = ('--community', str(source), '--no-enterprise', '--answer', 'environment=.oasis/venv/20.0',
+                     *answers(layout(series='20.0')))
+        before = self.tree()
+        result = self.setup_cmd(*arguments)
+        port = self.port_of(result.stdout)
+        expected = (self.plan(port).replace(str(self.source), str(source)).replace('19.0', '20.0')
+                    .replace('PostgreSQL 17 (postgres:17)', 'PostgreSQL 16 (postgres:16)'))
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, expected + DRY_RUN, ''))
+        self.assertIn('series: 20.0 (from the module manifests)\n', result.stdout)
+        self.assertEqual(self.tree(), before)
+        applied = self.setup_cmd('--apply', *arguments)
+        self.assertEqual((applied.returncode, applied.stderr), (0, ''), applied.stdout)
+        workspace = (self.checkout / 'oasis-workspace.toml').read_text()
+        self.assertIn('[series."20.0"]\n', workspace)
+        self.assertNotIn('19.0', workspace)
+        compose = (self.checkout / '.oasis/config/20.0/compose.yml').read_text()
+        self.assertIn('    image: postgres:16\n', compose)
+        values = subprocess.run([sys.executable, '-B', str(READER), str(self.checkout)], capture_output=True,
+                                text=True, env=self.env)
+        self.assertEqual((values.returncode, values.stderr), (0, ''))
+        for line in ('ODOO_VERSION=20.0\n', f'ODOO_SOURCE={source}\n', 'ODOO_SECOND_PORT_OPTION=--gevent-port\n'):
+            self.assertIn(line, values.stdout)
+
     def test_workspace_option_puts_the_layout_in_another_directory(self):
         directory = self.scratch / 'work'
         before = self.tree()
@@ -416,7 +447,7 @@ class SetupTests(unittest.TestCase):
             0, f'checkout: {self.checkout} (main)\nopen question series: '
                f'{NOT_TTY_SERIES.format(root=self.checkout)[len("ERROR: "):]}{OPEN_PLAN}', ''))
         self.assert_refused(self.setup_cmd('--series', '18.0'),
-                            'Unsupported series 18.0; supported: 19.0, 15.0.', before)
+                            'Unsupported series 18.0; supported: 19.0, 15.0, 20.0.', before)
 
     def test_modules_of_another_series_or_of_several_are_refused(self):
         self.module('old_sale', "{'name': 'Old', 'version': '18.0.1.0.0'}\n")
@@ -428,7 +459,7 @@ class SetupTests(unittest.TestCase):
         before = self.tree()
         self.assert_refused(self.setup_cmd('--community', str(self.source), '--no-enterprise'),
                             f'The module manifests of {self.checkout} declare Odoo 18.0, which oasis does not '
-                            'support (supported: 19.0, 15.0).', before)
+                            'support (supported: 19.0, 15.0, 20.0).', before)
 
     def test_without_a_terminal_a_missing_answer_names_its_flag_and_a_found_path_is_only_suggested(self):
         before = self.tree()

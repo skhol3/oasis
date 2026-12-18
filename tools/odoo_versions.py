@@ -1,9 +1,31 @@
 """What differs between Odoo series, in one table; the only place tools write such options.
 
-19.0 and 15.0 are listed, each read from its source; values for other series stay out of the
-table until they are verified (see odd/tasks/location-independence.md, L6). 19.0 comes first: the
-series a tool takes when it must pick one. config.py emits the Odoo options of the configured series
-(ODOO_SECOND_PORT_OPTION, ODOO_DEMO_OFF_ARGS) for the shell tools.
+19.0, 15.0 and 20.0 are listed, each read from its source; values for other series stay out of the
+table until they are verified (see odd/tasks/location-independence.md, L6). No series is a
+default: no tool picks a row by its place, and the order only lists the series in messages (v0.27.0 S8,
+L3 of odd/tasks/v0.27.0.md); 20.0 was added after the existing rows. config.py emits the Odoo
+options of the configured series (ODOO_SECOND_PORT_OPTION, ODOO_DEMO_OFF_ARGS) for the shell tools.
+
+20.0 (v0.27.0 S8) was read from the 20.0 source (commit ddc89c84, odoo/release.py:15 20.0 FINAL) and
+compared with the 19.0 source: it differs from 19.0 only in python (odoo/release.py:39-40,
+MIN_PY_VERSION (3, 12) and MAX_PY_VERSION (3, 14); odoo/init.py:16 asserts the minimum and
+odoo/cli/server.py:67 refuses a newer Python) and postgres_min (release.py:41, MIN_PG_VERSION = 16;
+odoo/sql_db.py:721-722 warns below it), and in having no recipes yet. Every other value matches its 19.0
+line: --gevent-port, dest gevent_port (odoo/tools/config.py:298); --with-demo and --without-demo, with demo
+data off by default (config.py:261-265); -t/--test-tags (config.py:324) with test_enable implying
+stop_after_init (config.py:834-836) and the class filter `[/module][:class][.method]`
+(odoo/tests/tag_selector.py:11-20); --dev (config.py:462-471, its features in the help) and ALL_DEV_MODE
+(config.py:31); reload through inotify or watchdog (odoo/service/server.py:31-48, :1600-1612); res.users
+group_ids (odoo/addons/base/models/res_users.py:260); -d reads PGDATABASE (config.py:409) and paths go
+through expandvars and expanduser (config.py:1177-1180); MANIFEST_NAMES (odoo/modules/module.py:57);
+check_python_external_dependency skips a non-matching marker then reads importlib.metadata
+(module.py:617-635) and bin entries use find_in_path (module.py:310-313, odoo/tools/misc.py:136-140);
+the i18n subcommand (odoo/cli/i18n.py, the same file as 19.0's). runtime_requirements: none, no
+pkg_resources import in odoo/ or addons/. Outside the table: 20.0 has no odoo/service/db.py, so no
+exp_create_database (19.0: odoo/service/db.py:178-184, 15.0: :127-132); odoo/modules/db.py creates a database
+(create, :449-476: _create_empty_database, :341, then _initialize_db, :399-446, with keyword-only arguments and
+raising where 19.0's _initialize_db logged, odoo/service/db.py:69-104). dev_users_runtime.py uses it when the
+source has no odoo/service/db.py.
 
 15.0 (v0.15.0 S2) was read from the 15.0 source (commit 3a28e5b0): odoo/__init__.py:19-20
 (MIN_PY_VERSION, MAX_PY_VERSION; odoo/cli/server.py:69 refuses a newer Python), odoo/tools/config.py
@@ -21,12 +43,16 @@ Keys:
   [environments] (a named environment declares its own); within the range above. The Python of the
   official Debian package Odoo builds for the series (v0.15.0 S9), from the base image of its
   setup/package.dfdebian: 19.0 `FROM ubuntu:noble` (Python 3.12), 15.0 `FROM debian:bullseye`
-  (Python 3.9).
+  (Python 3.9). 20.0: 3.12, the minimum of its range and of the 20.0 documentation ("Odoo requires
+  Python 3.12 or later to run", L3 of odd/tasks/v0.27.0.md); its setup/docker/package.dfdebian is
+  `FROM ubuntu:resolute`, whose Python was not checked.
 - postgres_min: lowest supported PostgreSQL major version.
 - postgres_default: the PostgreSQL major version of the compose file `oasis setup` writes (the image
   postgres:<version>); at or above postgres_min. 19.0: 17, a release with years of upstream support
   left, while 13 (the minimum) reached its end of life in November 2025. A choice within the
-  supported range, not a value read from the 19.0 source (v0.14.0 L13).
+  supported range, not a value read from the 19.0 source (v0.14.0 L13). 20.0: 16, the minimum
+  (release.py:41) and what the 20.0 documentation names ("Changed in version 20: Minimum requirement
+  updated from PostgreSQL 13 to PostgreSQL 16", L3 of odd/tasks/v0.27.0.md).
 - second_port_option: the option of the second (gevent/longpolling) server port.
 - second_port_conf_option: the odoo.conf option of that port (a linked worktree's second port
   starts after it): gevent_port on 19.0, longpolling_port on 15.0 (config.py:136, dest).
@@ -88,6 +114,10 @@ Keys:
   without -l) and `--i18n-import=<file> -l <code> --i18n-overwrite -d <db>` overwrites the terms;
   Odoo runs either and exits (odoo/cli/server.py:162-168) after creating a missing database, which
   oasis refuses first. Both take the language's code (es_ES), not its ISO code (es).
+- recipes: whether recipes/ renders the series' recipes into <skill>/references/<series>/ (v0.27.0 S8).
+  20.0: false until its recipes are written; tools/render_recipes.py renders, tools/recipe_module.py
+  builds and tools/recipe_evals.py checks only the series of recipe_series(), and the last two refuse a
+  supported series without recipes with no_recipe() (exit 2).
 
 Shell tools read one value with `python3 -I -B odoo_versions.py <version> <key>`: a boolean
 prints true or false, a list its items quoted for the shell, anything else its text. An
@@ -122,6 +152,7 @@ CAPABILITIES = {
         'manifest_names': ['__manifest__.py'],
         'manifest_python_markers': True,
         'translations_command': 'i18n',
+        'recipes': True,
     },
     '15.0': {
         'python': ('3.7', '3.12'),
@@ -148,6 +179,36 @@ CAPABILITIES = {
         'manifest_names': ['__manifest__.py', '__openerp__.py'],
         'manifest_python_markers': False,
         'translations_command': 'options',
+        'recipes': True,
+    },
+    # Added after the existing rows (v0.27.0 S8, L3).
+    '20.0': {
+        # odoo/release.py:39-40 (MIN_PY_VERSION, MAX_PY_VERSION).
+        'python': ('3.12', '3.14'),
+        # The documented minimum (L3); within the range above.
+        'python_default': '3.12',
+        # odoo/release.py:41 (MIN_PG_VERSION); the documented minimum, the compose file's (L3).
+        'postgres_min': 16,
+        'postgres_default': 16,
+        'second_port_option': '--gevent-port',  # odoo/tools/config.py:298
+        'second_port_conf_option': 'gevent_port',  # config.py:298, dest
+        'demo_off_args': ['--without-demo'],  # config.py:263-265
+        'demo_on_args': ['--with-demo'],  # config.py:261
+        'test_tags_implies_stop': True,  # config.py:834-836
+        'test_class_filter': True,  # odoo/tests/tag_selector.py:11-20
+        'dev_option': '--dev',  # config.py:462
+        'dev_features': ['access', 'qweb', 'reload', 'replica', 'xml'],  # config.py:465-471
+        'dev_all': ['access', 'qweb', 'reload', 'xml'],  # config.py:31 (ALL_DEV_MODE)
+        'dev_reload_packages': ['inotify', 'watchdog'],  # odoo/service/server.py:31-48, :1600-1612
+        'user_groups_field': 'group_ids',  # odoo/addons/base/models/res_users.py:260
+        'runtime_requirements': [],
+        # -d reads PGDATABASE and -c expands variables and ~ (odoo/tools/config.py:409, :1177-1180).
+        'configuration_reads_environment': True,
+        'manifest_names': ['__manifest__.py'],  # odoo/modules/module.py:57
+        'manifest_python_markers': True,  # module.py:617-635
+        'translations_command': 'i18n',  # odoo/cli/i18n.py
+        # No recipes yet (S8): recipes/ renders none, recipe_module and recipe_evals refuse it.
+        'recipes': False,
     },
 }
 
@@ -160,6 +221,16 @@ class UnsupportedVersion(ValueError):
 
 def supported() -> list[str]:
     return list(CAPABILITIES)
+
+
+def recipe_series() -> list[str]:
+    """The supported series with recipes (v0.27.0 S8), in table order."""
+    return [version for version, row in CAPABILITIES.items() if row['recipes']]
+
+
+def no_recipe(version: str) -> str:
+    """What a recipe tool says for a supported series without recipes (v0.27.0 S8)."""
+    return f'Odoo {version} has no recipe yet (recipes: {", ".join(recipe_series())}).'
 
 
 def capability(version, key: str):

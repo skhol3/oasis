@@ -211,7 +211,7 @@ An example, formatted:
 | --- | --- |
 | `oasis-workspace.toml` | `workspace_version = 3`, then `[development]` with `administrator_login = 'admin'` (unless the question `development` is answered `none`), then one `[series."<x.y>"]` section with every path answered ([Writing workspace_version 3](#writing-workspace_version-3)): `community` (and `enterprise`), the environment, `config`, `env_file`, `compose`, `addons_paths`, `db_service = 'db'`, the prefixes, `logs` and `data_dir`. Mode 0600. No machine file is written (v0.22.0). |
 | `odoo.conf` | Path-free (no `addons_path`, no `data_dir`; see [Path-free odoo.conf](path-free-odoo-conf.md)): `db_host = 127.0.0.1`, the `db_port` of the compose file, `db_user` and `db_password` empty: Odoo gets the [database account](#the-database-account) of the environment file. Mode 0600. |
-| Compose file | `name: oasis-<name>-<6 hex of the workspace directory>` and the PostgreSQL service (`postgres:<postgres_default>` of the series in `tools/odoo_versions.py`: `postgres:17` on 19.0) with the variables oasis uses, published on `127.0.0.1` on the [port](#one-port-for-odooconf-and-the-compose-file) `odoo.conf` connects to. |
+| Compose file | `name: oasis-<name>-<6 hex of the workspace directory>` and the PostgreSQL service (`postgres:<postgres_default>` of the series in `tools/odoo_versions.py`: `postgres:17` on 19.0, `postgres:16` on 20.0) with the variables oasis uses, published on `127.0.0.1` on the [port](#one-port-for-odooconf-and-the-compose-file) `odoo.conf` connects to. |
 | Environment file | The [database account](#the-database-account): `ODOO_DB_USER=oasis_<name>` and a random `ODOO_DB_PASSWORD`, or the `db_user` and `db_password` a kept `odoo.conf` sets; mode 0600. The password is never printed. A kept environment file gets the account in the variables it leaves empty, every other byte kept; a kept `odoo.conf` whose account it holds loses those two lines ([The database account](#the-database-account)). |
 | Requirements directory | Nothing (v0.22.0): setup neither asks nor writes the `requirements` key and creates no directory nor file for it; the ones that exist are left as they are, with no plan line. A section may set `requirements` yourself: `doctor --environment` then reads its `runtime.in` and `dev.in` ([Workspace file](workspace-file.md#one-section-per-series-workspace_version-3)). |
 | Locks | Nothing (v0.22.0): setup compiles no lock. |
@@ -444,6 +444,15 @@ The 19.0 checkouts keep `config/odoo.conf`, `cc_dev_` and their environment; `do
 - On a machine with OpenLDAP 2.6, the `python-ldap==3.4.0` that Odoo 15 pins does not build from source:
   it links `-lldap_r`, a library OpenLDAP 2.6 no longer has. Install `python-ldap==3.4.4` in the
   environment instead (setup asks nothing about it since v0.22.0).
+
+### Odoo 20.0 requirements
+
+- Odoo 20.0 (since oasis 0.27.0) runs on Python 3.12 to 3.14 (`odoo/release.py:39-40` of the 20.0 source); its
+  `python_default` is 3.12, the minimum the 20.0 documentation names ("Odoo requires Python 3.12 or later to run").
+- PostgreSQL 16 or newer (`MIN_PG_VERSION`, `odoo/release.py:41`; "Changed in version 20: Minimum requirement
+  updated from PostgreSQL 13 to PostgreSQL 16"): the compose file setup writes runs `postgres:16`.
+- Every other option the tools pass is 19.0's (`--gevent-port`, `--without-demo`, `--with-demo`, `--dev`,
+  `res.users.group_ids`, the `i18n` subcommand). The code skills have no 20.0 recipes yet.
 
 ### The project's requirement files
 

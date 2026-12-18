@@ -1,6 +1,6 @@
 ---
 name: odoo-module-lifecycle
-description: "Trigger: Odoo 15.0 or 19.0 install module, update module, module status, database lifecycle. Operate guarded local tooling only."
+description: "Trigger: Odoo 15.0, 19.0 or 20.0 install module, update module, module status, database lifecycle. Operate guarded local tooling only."
 license: Apache-2.0
 metadata:
   author: openalliance
@@ -11,7 +11,7 @@ metadata:
 
 Use for authorized local Odoo module installation, updates, test runs, and state inspection. Not for environment diagnostics (`odoo-environment`) or test design (`odoo-testing`). Never operate on production or unknown databases.
 
-Common to every series. Also read [15.0](references/15.0.md) or [19.0](references/19.0.md), per `oasis doctor` `series=`, else `odoo_release=`.
+Common to every series. Also read [15.0](references/15.0.md), [19.0](references/19.0.md) or [20.0](references/20.0.md), per `oasis doctor` `series=`, else `odoo_release=`.
 
 ## Hard Rules
 
@@ -43,6 +43,6 @@ Report module, exact database, commands and exit codes, phase/baseline evidence,
 
 ## References
 
-- [Odoo 15.0 differences](references/15.0.md) and [Odoo 19.0 differences](references/19.0.md).
+- [Odoo 15.0 differences](references/15.0.md), [Odoo 19.0 differences](references/19.0.md) and [Odoo 20.0 differences](references/20.0.md).
 - [Project capability contract](../odoo-environment/references/project-contract.md).
 - [Checkout resource rules](references/checkout-resources.md).

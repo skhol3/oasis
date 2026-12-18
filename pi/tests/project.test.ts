@@ -193,7 +193,8 @@ test("before_agent_start passes projectContext the workspace file of the root", 
   for (const part of [
     "const root = await projectRoot(ctx.cwd); if (!root) return;",
     "const workspace = findWorkspaceFile(root); if (!workspace) return;",
-    "const context = projectContext(root, workspace, pi.getActiveTools(), await projectVersion(root));",
+    "const version = await projectVersion(root);",
+    "const context = projectContext(root, workspace, pi.getActiveTools(), version, await seriesRecipes(root, version));",
   ]) {
     assert.ok(flat.includes(part), part);
   }
@@ -294,6 +295,13 @@ test("projectContext names the configured Odoo series and its recipe directories
     + "(recipes: ~/.agents/skills/oasis/odoo-*/references/15.0/)."), other);
   assert.ok(!other.includes("references/19.0/"), other);
   for (const context of [text, other]) assert.ok(!/odoo\d+-\*/.test(context), context);
+  // v0.27.0 S8: a supported series without recipes yet (20.0) is named, but no recipe directory is.
+  const none = projectContext("/work/coffee", "/work/coffee/oasis-workspace.toml", undefined, "20.0", false);
+  assert.match(none, /^Odoo 20\.0 project root: /);
+  assert.ok(none.includes("load the odoo-* skill for series 20.0 first (Odoo 20.0 has no recipe yet)."), none);
+  assert.ok(!none.includes("references/"), none);
+  // Recipes are assumed unless the table says otherwise: the 19.0 line is unchanged with recipes true.
+  assert.equal(projectContext("/work/coffee", "/work/coffee/oasis-workspace.toml", undefined, "19.0", true), text);
   // Unknown series (the configuration could not be read): no number is made up.
   const unknown = projectContext("/work/coffee", "/work/coffee/oasis-workspace.toml");
   assert.match(unknown, /^Odoo project root: /);

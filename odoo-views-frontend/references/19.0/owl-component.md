@@ -30,6 +30,9 @@ first that a core widget does not already do it (15.0 `addons/web/static/src/leg
 5. `library/views/library_book_views.xml`, the same copy as the [views recipe](views.md): the form and the list
    name the widget, `<field name="copies" widget="library_copies"/>`. Building the widget alone, put that line
    in any form or list of `library.book`.
+6. An add-on that shows an existing field of `library` with a new widget (here `library_member`, with
+   `'depends': ['library']`): its own widget files and a view that inherits the `library` view and sets the
+   field's `widget` attribute, the last example below.
 
 ## Example
 
@@ -236,6 +239,81 @@ How it behaves:
 - The official Owl pages of both series say every Odoo version since 14 ships the same Owl; the sources do
   not (1.4.11 on 15.0, 2.8.4 on 19.0), and this recipe follows the sources.
 
+An add-on that switches an existing field to a new widget: `library_member` shows the list's `copies` as
+"1 copy" or "3 copies". First search every addons path of the checkout for the key:
+`grep -rnE "\.add\(['\"]library_member_copies['\"]" <addons path>/*/static/src`. When a module the add-on
+depends on already registers a widget of that key, the view inheritance below alone switches the field, with no
+JavaScript, as for a core widget; a new widget takes a key no module registers (the key rule below).
+
+`addons/base_iban` does the same for `acc_number`: it registers `iban`
+(`addons/base_iban/static/src/components/iban_widget/iban_widget.js:33`) and sets it from an inherited view
+(`addons/base_iban/views/partner_view.xml:8-10`).
+
+The add-on's component, `library_member/static/src/copies_text_field/copies_text_field.js`, with the singular
+and the plural as two terms (a rule below):
+
+```javascript
+import { Component } from "@odoo/owl";
+import { _t } from "@web/core/l10n/translation";
+import { registry } from "@web/core/registry";
+import { standardFieldProps } from "@web/views/fields/standard_field_props";
+
+export class CopiesTextField extends Component {
+    static template = "library_member.CopiesTextField";
+    static props = { ...standardFieldProps };
+
+    get copiesText() {
+        const copies = this.props.record.data[this.props.name] || 0;
+        return copies === 1 ? _t("1 copy") : _t("%s copies", copies);
+    }
+}
+
+registry.category("fields").add("library_member_copies", {
+    component: CopiesTextField,
+    displayName: _t("Copies as text"),
+    supportedTypes: ["integer"],
+});
+```
+
+Its template, `library_member/static/src/copies_text_field/copies_text_field.xml`:
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="library_member.CopiesTextField">
+        <span t-out="copiesText"/>
+    </t>
+</templates>
+```
+
+Its view, `library_member/views/library_book_views.xml`, listed in the add-on's `data`, with the assets of the
+add-on module bullet above:
+
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="library_book_view_list_library_member" model="ir.ui.view">
+        <field name="name">library.book.list.library_member</field>
+        <field name="model">library.book</field>
+        <field name="inherit_id" ref="library.library_book_view_list"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='copies']" position="attributes">
+                <attribute name="widget">library_member_copies</attribute>
+            </xpath>
+        </field>
+    </record>
+</odoo>
+```
+
+- `position="attributes"` sets each `<attribute>` to its text, so `widget="library_member_copies"` replaces the
+  parent's `library_copies` and keeps the field's other attributes (`odoo/tools/template_inheritance.py:305-311`;
+  the view inheritance recipe's rule "Change attributes instead of replacing a node"). Without
+  `library_member` installed, the list keeps `library_copies`.
+
+- The `_t` of this series has no plural form; `addons/mail/static/src/discuss/core/common/thread_model_patch.js:325`
+  picks one of two terms by the count the same way. Both literals reach the translation files, since every
+  `_t("...")` of a `.js` file under `static/src` is extracted (`odoo/tools/translate.py:1495-1500`).
+
 ## Conventions
 
 - Check that no core widget already gives the display or the input before writing one.
@@ -344,6 +422,26 @@ const text = _t("%s copies", count);
 
 Source: `addons/web/static/src/core/l10n/translation.js:95`.
 
+### Translate a singular and a plural as two terms
+
+Rule: a text that counts is two literal terms picked by the count, `"1 copy"` when it is 1 and `"%s copies"`
+with the count otherwise, never one term with a plural ending added in code.
+
+Why: `_t` has no plural form, so an ending added in code stays English in every language, and a term built
+with it is never found among the translations.
+
+Exceptions: none.
+
+```javascript
+const text = _t("%s copy", count) + (count === 1 ? "" : "s");
+```
+
+```javascript
+const text = count === 1 ? _t("1 copy") : _t("%s copies", count);
+```
+
+Source: `addons/web/static/src/core/l10n/translation.js:95`, `addons/mail/static/src/discuss/core/common/thread_model_patch.js:325`, `odoo/tools/translate.py:1495-1500`.
+
 ### Read and write the value through the series' field API
 
 Rule: a field component writes its value with `this.props.record.update({ [this.props.name]: value })`, never
@@ -375,6 +473,8 @@ Source: `addons/web/static/src/model/relational_model/record.js:311-316`.
   `odoo-testing`), since a missing widget or template, or a list that fails on the widget, shows only when a
   view loads it.
 - `oasis --project <root> view-info library.book` confirms which views name `widget="library_copies"`.
+- For the add-on, `oasis --project <root> test-module --compact library_member` installs it on top of `library`;
+  its inherited list view fails the install when the parent has no `copies` field.
 
 ## Changed from 15.0
 
@@ -390,11 +490,17 @@ Source: `addons/web/static/src/model/relational_model/record.js:311-316`.
 - Example, "Templates: the XML goes in...": adds `t-name`, `markup`; drops `web.assets_qweb`, `owl="1"`, `<templates>`, `t-esc`, `t-raw`, `t-on-click="increment(-1)"`
 - Example, "In a list the same...": adds `readonly`; drops `label`, `noLabel`
 - Example, "A widget of a module...": adds `add`, `'web.assets_backend': ['library_member/static/src/**/*']`, `@library/copies_field/copies_field`, `"Template ... already exists"`; drops `odoo.define`, `'web.assets_backend': ['library_member/static/src/**/*.js']`, `'web.assets_qweb': ['library_member/static/src/**/*.xml']`, `"Template ... already defined"`, `"Service ... already defined"`
+- Example, "`addons/base_iban` does the same for...": only its `path:line` sources change
+- Example, `import { Component } from...`: adds `import { Component } from "@odoo/owl";`, `import { _t } from "@web/core/l10n/translation";`, `import { registry } from "@web/core/registry";`, `import { standardFieldProps } from "@web/views/fields/standard_field_props";`, `"library_member.CopiesTextField"`, `this.props.record.data`, `this.props.name`, `"fields"`, `"library_member_copies"`, `registry.category`, `"integer"`; drops `'library_member.CopiesTextField'`, `odoo.define`, `'web.AbstractFieldOwl'`, `'web.core'`, `'web.field_registry_owl'`, `this.value`, `_.str.sprintf`, `CopiesTextField.template`, `'integer'`, `CopiesTextField.supportedFieldTypes`, `'library_member_copies'`, `fieldRegistryOwl.add`
+- Example, `<t t-name="library_member.CopiesTextField"> <span t-out="copiesText"/> </t>...`: adds `t-out="copiesText"`; drops `owl="1"`, `t-esc="copiesText"`
+- Example, "`position="attributes"` sets each `<attribute>` to...": only its `path:line` sources change
+- Example, "The `_t` of this series...": only its `path:line` sources change
 - Rule "Register an entry object, not the component class" (was "Register a form widget in the legacy Owl registry"): good form adds `"fields"`, `"library_copies"`, `registry.category`, `"integer"`; drops `'library.CopiesField'`, `odoo.define`, `'web.AbstractFieldOwl'`, `'web.field_registry_owl'`, `CopiesField`, `CopiesField.template`, `'library_copies'`, `fieldRegistryOwl.add`
 - Rule "Prefix the widget key with the module name": good form adds `"fields"`, `"library_copies"`, `registry.category`; drops `'library_copies'`, `fieldRegistryOwl.add`
 - Rule "Load the template where the series' Owl reads it": good form adds `'assets'`, `'web.assets_backend'`; drops `t-name="library.CopiesField"`, `owl="1"`, `<t>`, `t-esc="copies"`, `<span>`
 - Rule "Write the output directive of the series' Owl": good form adds `t-out="value"`; drops `t-esc="copies"`
 - Rule "Name no getter `label` or `noLabel` on a widget class": removed
 - Rule "Translate the text, then put the value in": good form adds `import { _t } from "@web/core/l10n/translation";`; drops `'web.core'`, `_.str.sprintf`
+- Rule "Translate a singular and a plural as two terms": good form drops `_.str.sprintf`
 - Rule "Read and write the value through the series' field API": good form adds `this.props.record.update`, `this.props.name`, `this.value`; drops `this._setValue`, `this.copies`
 - Verify: adds `node --check`, `.mjs`, `import`; drops `node --check library/static/src/copies_field/copies_field.js`, `odoo.define`

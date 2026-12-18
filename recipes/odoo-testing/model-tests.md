@@ -589,7 +589,7 @@ Source: `odoo/tests/__init__.py:10`, `odoo/tests/common.py:92-104`.
 
 - `oasis --project <root> test-module --compact library`: installs on a disposable database and runs the
   tests. Report the `phase=tests database=<name> exit=<code>` line, the `stdout_log=` and `stderr_log=` paths
-  and the failures; the number of tests is only in the Odoo log (`stderr_log`), the line
+  and the failures; `tests=<K>` (and `failed=` when a test failed; since oasis 0.27.0) come from the Odoo log's line
   `<N> failed, <M> error(s) of <K> tests when loading database ...` (15.0 `odoo/service/server.py:566-568`;
   19.0 `odoo/service/server.py:722-725`), and `0 tests` there means none ran.
 - `oasis --project <root> test-module --compact --only TestLibraryBook.test_name_is_unique library`: one

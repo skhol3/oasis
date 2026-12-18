@@ -342,7 +342,7 @@ class ShippedChangedFromTests(unittest.TestCase):
     """S3 on the shipped recipes: no entry of a rendered Changed from section is a block id."""
 
     def test_every_entry_names_a_place_and_a_change_not_a_block_id(self):
-        supported = sorted(load('odoo_versions').supported(), key=renderer.series_key)
+        supported = sorted(load('odoo_versions').recipe_series(), key=renderer.series_key)
         for path in sorted((ROOT / 'recipes').glob('*/*.md')):
             ids = {item.id for item in renderer.parse(path.read_text(encoding='utf-8'), path.name)
                    if isinstance(item, renderer.Variant)}

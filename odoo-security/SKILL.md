@@ -43,5 +43,5 @@ Report permission matrix, changed files, positive/negative evidence, skipped che
 
 ## References
 
-- Recipes in `references/<series>/`: `access.md` (`ir.model.access.csv`, groups, implied groups, manifest order) and `record-rules.md` (`ir.rule`, global and group rules, multi-company rules, `sudo()`, access checks, controller routes).
+- Recipes in `references/<series>/`: `access.md` (`ir.model.access.csv`, groups, implied groups, manifest order) and `record-rules.md` (`ir.rule`, global and group rules, rules on the records a user created (`create_uid`), multi-company rules, `sudo()`, access checks, controller routes).
 - [Project capability contract](../odoo-environment/references/project-contract.md).

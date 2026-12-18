@@ -183,8 +183,7 @@ The route type itself is a rule of [module.md](module.md) ("Write the route type
 - Give `methods=['GET']` to a route that only reads.
 - Take a record id as `<int:book_id>`, browse it with `exists()` and raise `request.not_found()` when it is empty.
 - An override keeps the parent's `type`; a route of another type is a new method with its own URL.
-- Name a download with `content_disposition(filename)` from `odoo.http` (15.0 `odoo/http.py:1738`; 19.0
-  `odoo/http.py:352`).
+- Name a download with `content_disposition(filename)` from `odoo.http` (`odoo/http.py:352`).
 
 ## Mistakes
 
@@ -359,6 +358,7 @@ class TestLibraryController(HttpCase):
 - Example, "The check before `sudo()` is...": adds `check_access(operation)`, `has_access(operation)`; drops `check_access_rights(operation)`, `check_access_rule(operation)`
 - Example, "A route argument `<model("library.book"):book>` is...": reworded; its `path:line` sources change
 - Example, "The routes of a controller...": adds `odoo.addons.web.controllers.home`, `"The endpoint ... changes the route type"`, `"is not decorated by @route(), decorating it myself"`; drops `"Subclass re-defines ... with different type than original"`
+- Conventions: only its `path:line` sources change
 - Rule "Decorate every override of a route with `@http.route()`": explanation adds `route`
 - Rule "Import `Home` from its module in the checkout's series": good form adds `from odoo.addons.web.controllers.home import Home`; drops `from odoo.addons.web.controllers.main import Home`
 - Rule "Check the user's access before `sudo()`": good form adds `book.check_access`; drops `book.check_access_rights`, `book.check_access_rule`

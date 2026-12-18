@@ -6,13 +6,15 @@ scans the module's .py, .xml, .js and .csv files for the forms another series us
 given one, such as a list view root or a modifier syntax another series uses.
 
 The forms come from recipes/eval_forms.py (FORMS, per series; series knowledge stays with the recipes).
-Every series tools/odoo_versions.py supports needs an entry: a supported series without one is a usage
-error, so adding a series means adding its forms. The file is read when a scan starts: a missing or broken
-recipes/eval_forms.py is a usage error too.
+Every series tools/odoo_versions.py supports with recipes (recipe_series()) needs an entry: such a series
+without one is a usage error, so adding a series' recipes means adding its forms. A supported series without
+recipes yet is a usage error that says so (odoo_versions.no_recipe, v0.27.0 S8). The file is read when a scan
+starts: a missing or broken recipes/eval_forms.py is a usage error too.
 
 Output: one `wrong=<path>:<line>: <form> (<reason>)` line per hit (path relative to the module directory,
 sorted by path and line), then `hits=<n>`. Exit codes: 0 no hit, 1 hits, 2 usage error (unknown or
-unlisted series, missing directory, missing or broken recipes/eval_forms.py). Standard library only.
+unlisted series, a series without recipes, missing directory, missing or broken recipes/eval_forms.py).
+Standard library only.
 """
 import importlib.util
 import os
@@ -56,8 +58,12 @@ def load_forms():
     return forms
 
 
+def versions():
+    return siblings.load('odoo_versions', 'odoo_versions')
+
+
 def supported_series():
-    return siblings.load('odoo_versions', 'odoo_versions').supported()
+    return versions().supported()
 
 
 def module_files(directory):
@@ -98,6 +104,8 @@ def parse(arguments):
     supported = supported_series()
     if series not in supported:
         raise UsageError(f'Unknown series {series}; supported: {", ".join(supported)}.')
+    if series not in versions().recipe_series():
+        raise UsageError(versions().no_recipe(series))
     forms = load_forms().get(series)
     if not forms:
         raise UsageError(f'No forms for series {series} in recipes/eval_forms.py: '
