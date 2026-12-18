@@ -701,7 +701,7 @@ Source: `odoo/tests/common.py:1723`, `odoo/addons/base/models/ir_model.py:1786`.
 
 - `oasis --project <root> test-module --compact library`: the tour runs in the `post_install` phase of a
   disposable database. Report the `phase=tests database=<name> exit=<code>` line, the `stdout_log=` and
-  `stderr_log=` paths and the failures; the number of tests is only in the Odoo log (`stderr_log`), the line
+  `stderr_log=` paths and the failures; `tests=<K>` (and `failed=` when a test failed; since oasis 0.27.0) come from the Odoo log's line
   `<N> failed, <M> error(s) of <K> tests when loading database ...` (15.0 `odoo/service/server.py:566-568`;
   19.0 `odoo/service/server.py:722-725`). The tour ran only when the log shows it succeeded; a log line
   `skipped TestLibraryUi` means it did not run (no `websocket-client`) even though the run exits 0.
