@@ -9,6 +9,8 @@ names) may still change in a minor release; every such change is listed here und
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-17
+
 ### Added
 
 - Odoo 20.0 is a supported series of the CLI (setup, doctor, start, test-module, create-database and every command
@@ -2132,7 +2134,8 @@ First tagged release: one project checkout per Odoo project.
 - The bash guard is a guard rail, not a sandbox: piping into a shell, scripts and `ssh` are
   not detected.
 
-[Unreleased]: https://github.com/skhol3/oasis/compare/v0.26.0...HEAD
+[Unreleased]: https://github.com/skhol3/oasis/compare/v0.27.0...HEAD
+[0.27.0]: https://github.com/skhol3/oasis/releases/tag/v0.27.0
 [0.26.0]: https://github.com/skhol3/oasis/releases/tag/v0.26.0
 [0.25.0]: https://github.com/skhol3/oasis/releases/tag/v0.25.0
 [0.24.0]: https://github.com/skhol3/oasis/releases/tag/v0.24.0
