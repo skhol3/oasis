@@ -67,6 +67,12 @@ def usage_name() -> str:
     return variable('ENTRYPOINT') or 'oasis'
 
 
+def usage(line: str) -> str:
+    """The usage line of a command (v0.26.0 S5, shared by the Python tools since v0.27.0 S3): `Usage: `, the entry point
+    that ran the tool (usage_name), then line, the command and its arguments."""
+    return f'Usage: {usage_name()} {line}'
+
+
 @functools.cache
 def versions():
     """tools/odoo_versions.py, loaded when first needed: the entry point's workspace finder must not

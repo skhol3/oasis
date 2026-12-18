@@ -537,19 +537,19 @@ Source: `odoo/tests/common.py:2541`, `odoo/addons/base/models/ir_model.py:2178`.
 - Example, `library/views/library_book_views.xml`: adds `bg_color="text-bg-danger"`, `invisible="active"`, `invisible="state != 'borrowed'"`, `required="state == 'borrowed'"`, `<list>`, `column_invisible="context.get('hide_borrower')"`; drops `bg_color="bg-danger"`, `attrs="{'invisible': [('active', '=', True)]}"`, `attrs="{'invisible': [('state', '!=', 'borrowed')], 'required': [('state', '=', 'borrowed')]}"`, `<tree>`, `invisible="context.get('hide_borrower')"`
 - Example, `library/views/library_menus.xml`: adds `<field name="path">library-books</field>`, `<field name="view_mode">list,form</field>`; drops `<field name="view_mode">tree,form</field>`
 - Example, `library/tests/test_ui.py`: adds `'/odoo/action-library.library_book_action'`
-- Example: adds `web_tour.tours`, `test`; drops `tour.register(name, options, steps)`, `web_tour.tour`, `test: true`
-- Example: adds `static/src`, `static/tests`; drops `import`
-- Example: drops `url: '/web'`, `.o_list_button_add`
-- Example: adds `/odoo/action-<xml id>`; drops `/web#action=<xml id>`
-- Example: adds `run: "click"`
-- Example: adds `run: "edit Dune"`; drops `run: "text Dune"`
-- Example: adds `.o_field_widget[name=<field>]`, `<textarea>`, `widget="text"`, `base.view_partner_form`, `.o_field_widget[name=<field>] :is(input, textarea)`, `:is()`, `:contains`, `input`; drops `o_field_widget`, `input[name=<field>]`, `div`, `div.o_field_widget[name=partner_id] div input`, `vat`, `partner_autocomplete`, `.o_field_widget[name=<field>] input, input[name=<field>]`
-- Example: adds `.o_form_saved`; drops `.o_form_readonly`
-- Example: adds `trigger`
-- Example: adds `edit`, `run: "click"`; drops `run: 'click'`, `run`
-- Example: reworded; its `path:line` sources change
-- Example: adds `web.assets_unit_tests`; drops `web.qunit_suite_tests`
-- Example: new; adds `import tour from 'web_tour.tour'; tour.register(...)`, `registry.category("web_tour.tours").add(...)`
+- Example, "The tour is added to...": adds `web_tour.tours`, `test`; drops `tour.register(name, options, steps)`, `web_tour.tour`, `test: true`
+- Example, "Every file under `static/src` and...": adds `static/src`, `static/tests`; drops `import`
+- Example, "`start_tour` opens the action; the...": drops `url: '/web'`, `.o_list_button_add`
+- Example, "The web client URL of...": adds `/odoo/action-<xml id>`; drops `/web#action=<xml id>`
+- Example, "A step without `run` only...": adds `run: "click"`
+- Example, "Typing is `run: "edit Dune"` (`addons/web_tour/static/src/js/tour_automatic/tour_helpers_hoot.js:130-133`).": adds `run: "edit Dune"`; drops `run: "text Dune"`
+- Example, "A field renders as `.o_field_widget[name=<field>]`...": adds `.o_field_widget[name=<field>]`, `<textarea>`, `widget="text"`, `base.view_partner_form`, `.o_field_widget[name=<field>] :is(input, textarea)`, `:is()`, `:contains`, `input`; drops `o_field_widget`, `input[name=<field>]`, `div`, `div.o_field_widget[name=partner_id] div input`, `vat`, `partner_autocomplete`, `.o_field_widget[name=<field>] input, input[name=<field>]`
+- Example, "A saved record without changes...": adds `.o_form_saved`; drops `.o_form_readonly`
+- Example, "The step schema has no...": adds `trigger`
+- Example, "A many2one is typed in...": adds `edit`, `run: "click"`; drops `run: 'click'`, `run`
+- Example, "A list is checked on...": reworded; its `path:line` sources change
+- Example, "JavaScript unit tests are Hoot,...": adds `web.assets_unit_tests`; drops `web.qunit_suite_tests`
+- Example, "The official 19.0 testing page...": new; adds `import tour from 'web_tour.tour'; tour.register(...)`, `registry.category("web_tour.tours").add(...)`
 - Rule "Put the tour in `static/tests/tours` and `web.assets_tests`": only its `path:line` sources change
 - Rule "Start the tour by the name it is registered with": only its `path:line` sources change
 - Rule "Tag an `HttpCase` `post_install`": only its `path:line` sources change

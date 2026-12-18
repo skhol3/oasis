@@ -609,16 +609,16 @@ Source: `odoo/tests/common.py:1080`, `odoo/addons/base/models/ir_rule.py:120-121
 
 ## Changed from 15.0
 
-- When to use: adds `"Invalid domain"`
-- When to use: reworded; its `path:line` sources change
+- When to use, "`domain_force` is evaluated with `user`...": adds `"Invalid domain"`
+- When to use, "The rules of an `_inherits`...": reworded; its `path:line` sources change
 - Example, `library/__manifest__.py`: adds `'version': '19.0.1.0.0'`; drops `'version': '15.0.1.0.0'`, `'web.assets_qweb'`
 - Example, `library/security/library_groups.xml`: adds `id="res_groups_privilege_library"`, `model="res.groups.privilege"`, `<field name="sequence">10</field>`, `name="privilege_id"`, `ref="res_groups_privilege_library"`, `<field name="sequence">20</field>`, `name="user_ids"`; drops `id="module_category_library"`, `model="ir.module.category"`, `name="parent_id"`, `ref="module_category_library"`, `name="users"`
 - Example, `library/tests/test_library_rules.py`: reworded; no name added or dropped
-- Example: adds `records.check_access('write')`, `records.has_access('write')`, `check_access_rights`, `check_access_rule`; drops `records.check_access_rights('write')`, `raise_exception=False`, `records.check_access_rule('write')`, `records`, `check_access`, `has_access`
-- Example: adds `records._filtered_access('write')`, `_filter_access_rules`; drops `records._filter_access_rules('write')`
-- Example: adds `assert isinstance(flag, bool)`; drops `with_user`, `"deprecated use of sudo(user), use with_user(user) instead"`
-- Example: reworded; its `path:line` sources change
-- Example: adds `type='jsonrpc'`; drops `'http'`, `'json'`
+- Example, "In code, `records.check_access('write')` raises an...": adds `records.check_access('write')`, `records.has_access('write')`, `check_access_rights`, `check_access_rule`; drops `records.check_access_rights('write')`, `raise_exception=False`, `records.check_access_rule('write')`, `records`, `check_access`, `has_access`
+- Example, "`records._filtered_access('write')` keeps the allowed subset...": adds `records._filtered_access('write')`, `_filter_access_rules`; drops `records._filter_access_rules('write')`
+- Example, "`sudo()` keeps the user but...": adds `assert isinstance(flag, bool)`; drops `with_user`, `"deprecated use of sudo(user), use with_user(user) instead"`
+- Example, "A `Many2one` with `check_company=True` gets...": reworded; its `path:line` sources change
+- Example, "A controller that returns records...": adds `type='jsonrpc'`; drops `'http'`, `'json'`
 - Rule "Remove an operation from the access row, not with `perm_read="False"`": only its `path:line` sources change
 - Rule "Isolate companies in one global rule and put ownership in group rules": only its `path:line` sources change
 - Rule "Give the manager a rule that matches everything": only its `path:line` sources change

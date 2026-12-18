@@ -355,12 +355,12 @@ class TestLibraryCron(TransactionCase):
 
 - Example, `library/data/ir_cron_data.xml`: drops `<field name="numbercall">-1</field>`, `name="doall"`, `eval="False"`
 - Example, `library/models/library_book.py`: adds `from odoo import api, fields, models`, `_rec_names_search`, `index='btree_not_null'`, `aggregator='avg'`, `_name_unique`, `models.Constraint`, `book.display_name`, `self.env._`, `self.search_count`, `'ir.cron'`, `self.env`, `_commit_progress`; drops `import threading`, `from odoo import _, api, fields, models`, `from odoo.osv import expression`, `group_operator='avg'`, `_sql_constraints`, `'name_unique'`, `name_get`, `book.id`, `_name_search`, `args=None`, `operator='ilike'`, `limit=100`, `name_get_uid=None`, `'ilike'`, `'like'`, `expression.AND`, `self._search`, `_`, `'testing'`, `threading.current_thread`, `self.env.cr.commit`
-- Example: adds `"The interval number must be a strictly positive number."`; drops `"has been disabled because its interval number is null or negative"`
-- Example: adds `_reschedule_later`, `"Invalid field 'numbercall' in 'ir.cron'"`; drops `1`, `-1`
-- Example: adds `failure_count`, `_notify_admin`, `"has been deactivated after failing"`; drops `"Call from cron ... failed in Job #..."`
-- Example: drops `nextcall`
-- Example: adds `self.env['ir.cron']._commit_progress(processed, remaining=...)`, `_autopost_draft_entries`, `_commit_progress`; drops `testing`
-- Example: adds `_process_job`; drops `user_id`
+- Example, "An `interval_number` of zero or...": adds `"The interval number must be a strictly positive number."`; drops `"has been disabled because its interval number is null or negative"`
+- Example, "`numbercall` and `doall` do not...": adds `_reschedule_later`, `"Invalid field 'numbercall' in 'ir.cron'"`; drops `1`, `-1`
+- Example, "A run has its own...": adds `failure_count`, `_notify_admin`, `"has been deactivated after failing"`; drops `"Call from cron ... failed in Job #..."`
+- Example, "With workers, a cron worker...": drops `nextcall`
+- Example, "`_cron_mark_lost` handles one batch of...": adds `self.env['ir.cron']._commit_progress(processed, remaining=...)`, `_autopost_draft_entries`, `_commit_progress`; drops `testing`
+- Example, ""Run Manually" on the job...": adds `_process_job`; drops `user_id`
 - Rule "Write the call-count fields of the checkout's series": good form drops `<field name="numbercall">-1</field>`, `name="doall"`, `eval="False"`, `<field>`
 - Rule "Call one model method from `code`": only its `path:line` sources change
 - Rule "Select only the records still to process": only its `path:line` sources change

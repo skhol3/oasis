@@ -9,7 +9,7 @@ oldest without one) until a later block of the same id replaces it; `Checked aga
 `Official docs:` lines name the rendered series. Each rendered file ends with a generated
 `## Changed from <previous series>` section that says, for each block whose content differs from that
 series, where it is (its section, the file its example shows, or its Mistakes rule) and which names it
-adds or drops (v0.26.0 S3).
+adds or drops (v0.26.0 S3); entries with the same place also name their block by its first words (v0.27.0 S4).
 
 Usage: render_recipes.py [--check] [--root <repository>]
 Without --check it writes the rendered files that differ. --check renders into a temporary directory
@@ -56,6 +56,12 @@ ASSIGNED = re.compile(r'([A-Za-z_]\w*)\s*=(?!=)')
 ROOT_TAGS = {'<odoo>', '<data>', '<templates>', 'xml:space="preserve"'}
 DEFINED = re.compile(r'\b(?:def|class|function)\s+([A-Za-z_]\w*)')
 NAME = re.compile(r'@?[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*')
+# v0.27.0 S4: the first words that tell apart entries with one place. A word keeps a code span whole; a list marker,
+# an XML declaration and a root tag line are no words.
+WORD = re.compile(r'(?:[^\s`]|`[^`]*`)+')
+LIST_MARKER = re.compile(r'^(?:[-*]|\d+\.)\s+')
+NOT_WORDS = re.compile(r'<\?xml\b|<(?:odoo|data|templates)\b[^>]*>$')
+FIRST_WORDS = 5
 
 
 class RecipeError(ValueError):
@@ -386,9 +392,55 @@ def place(section, label):
     return ', '.join(part for part in (section.h2 or 'Introduction', section.h3, label and f'`{label}`') if part)
 
 
+def opening(lines):
+    """(words, code) a block starts with: its prose without a list marker, else the code of its first fence."""
+    prose, fences = split(lines)
+    if prose:
+        return WORD.findall(LIST_MARKER.sub('', prose)), False
+    code = [line.strip() for fence in fences[:1] for line in fence]
+    while code and (not re.search(r'\w', code[0]) or NOT_WORDS.match(code[0])):
+        code.pop(0)
+    return WORD.findall(' '.join(code)), True
+
+
+def quoted(words, code, count):
+    text = ' '.join(words[:count]) + ('...' if count < len(words) else '')
+    if not code:
+        return f'"{text}"'
+    return f'`` {text} ``' if '`' in text else f'`{text}`'
+
+
+def distinguish(entries):
+    """v0.27.0 S4: [(place, (words, code), what)] as entry lines. Entries that share a place name their block by
+    its first words, as many as tell them apart, then by their ordinal among those still alike; never by an id."""
+    shared = {}
+    for index, (where, _, _) in enumerate(entries):
+        shared.setdefault(where, []).append(index)
+    names = {}
+    for indexes in shared.values():
+        if len(indexes) < 2:
+            continue
+        counts = {index: FIRST_WORDS for index in indexes}
+        while True:
+            told = {index: quoted(*entries[index][1], counts[index]) if entries[index][1][0] else ''
+                    for index in indexes}
+            alike = [index for index in indexes if list(told.values()).count(told[index]) > 1
+                     and counts[index] < len(entries[index][1][0])]
+            if not alike:
+                break
+            for index in alike:
+                counts[index] += 1
+        for index in indexes:
+            same = [other for other in indexes if told[other] == told[index]]
+            ordinal = f'({same.index(index) + 1} of {len(same)})' if len(same) > 1 else ''
+            names[index] = ', ' + ' '.join(part for part in (told[index], ordinal) if part)
+    return [f'- {where}{names.get(index, "")}: {what}\n' for index, (where, _, what) in enumerate(entries)]
+
+
 def changed_section(items, series, previous):
     """v0.26.0 S3: one entry per changed block, or per changed Mistakes rule, saying where it is and which
-    names it adds or drops, instead of the block id and its first line."""
+    names it adds or drops, instead of the block id and its first line; v0.27.0 S4: entries with one place name
+    their block by its first words."""
     if previous is None:
         return f'## Changed from {OLDEST_TITLE}\n\n{OLDEST_TEXT}\n'
     (now, now_rules), (before, before_rules) = layout(items, series), layout(items, previous)
@@ -407,7 +459,7 @@ def changed_section(items, series, previous):
         old = next((pair[1] for pair in pairs if pair[1]), None)
         if kind == 'block':
             what = describe(old and old[0].lines, new and new[0].lines, False)
-            entries.append(f'- {place((new or old)[1], (new or old)[2])}: {what}\n')
+            entries.append((place((new or old)[1], (new or old)[2]), opening((new or old)[0].lines), what))
             continue
         # A rule is compared as a whole: its section on each side, found by a changed block or by its title.
         new_rule = new[1] if new else now_rules.get(title)
@@ -416,8 +468,8 @@ def changed_section(items, series, previous):
         if new_rule and old_rule and old_rule.h3 != new_rule.h3:
             where += f' (was "{old_rule.h3}")'
         what = describe(old_rule and old_rule.lines, new_rule and new_rule.lines, True)
-        entries.append(f'- {where}: {what}\n')
-    return f'## Changed from {previous}\n\n' + (''.join(entries) or f'No change from {previous}.\n')
+        entries.append((where, ([], False), what))
+    return f'## Changed from {previous}\n\n' + (''.join(distinguish(entries)) or f'No change from {previous}.\n')
 
 
 def render(text, series, supported, source='<source>'):

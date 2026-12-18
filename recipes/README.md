@@ -48,6 +48,11 @@ nothing.
     else its bad forms, else its explanation: `good form adds ...`, `bad form ...`, `explanation ...`.
   - Otherwise the change is `new` or `removed` (with the names of a block outside a rule),
     `` only its `path:line` sources change ``, or `reworded; no name added or dropped`.
+  - Entries with the same place name their block after the place by its first words, as many as tell
+    them apart (five at least): `Example, "A list shows its records..."` for prose (without its list
+    marker), `` Example, `class Book(models.Model): ...` `` for a fence (its code, without an XML
+    declaration or a root tag line); a removed block by its words on the previous series. Entries still
+    alike add their ordinal, `(1 of 2)`. An entry alone in its place keeps the place only.
 
   Choose ids that name the change (`display-name`, `list-tag`); they stay in the source only.
 - Links are relative to the rendered file: `[model](model.md)` is the same series' recipe,

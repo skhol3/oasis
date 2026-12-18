@@ -266,6 +266,21 @@ class RecipeModuleTests(unittest.TestCase):
                'defines no Test class, so the module does not run it\n', ''))
         self.assertEqual(tree(self.destination / 'library/tests'), ['__init__.py', 'test_library_book.py'])
 
+    def test_a_heading_inside_a_fence_does_not_change_the_section(self):
+        # v0.27.0 S5: a `## ` line inside a fenced block is code, not a heading of the recipe.
+        texts = recipes()
+        # In Example: a markdown fence that shows a Verify heading, then a Python block that is no test.
+        texts['odoo-backend/model.md'] += ('\n' + FENCE + 'markdown\n## Verify\n' + FENCE + '\n\n'
+                                           + FENCE + 'python\nbooks = env["library.book"]\n' + FENCE + '\n')
+        # In Verify: a markdown fence that shows another heading, then the Verify test.
+        texts['odoo-security/access.md'] += verify(CHECK).replace(
+            'for example:\n\n', 'for example:\n\n' + FENCE + 'markdown\n## Notes\n' + FENCE + '\n\n')
+        self.write_recipes(texts)
+        result = self.run_tool(SERIES, str(self.destination))
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, 'files=10\nok\n' + NEXT, ''))
+        self.assertEqual(tree(self.destination / 'library/tests'),
+                         ['__init__.py', 'test_library_book.py', 'test_library_check.py'])
+
     def test_reports_a_verify_test_without_a_tests_package(self):
         texts = recipes()
         texts['odoo-backend/model.md'] += verify(CHECK)

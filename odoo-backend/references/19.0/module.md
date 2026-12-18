@@ -410,12 +410,12 @@ Source: `odoo/modules/module.py:428-430`, `:432-434`.
 ## Changed from 15.0
 
 - Example, `library/__manifest__.py`: adds `'version': '19.0.1.0.0'`; drops `'version': '15.0.1.0.0'`, `'web.assets_qweb'`
-- Example: drops `*.xml`, `web.assets_qweb`, `owl="1"`, `<templates>`, `owl-component`
-- Example: adds `installable=False`, `"incompatible version"`; drops `15.0.`, `15.0.19.0.1.0.0`
-- Example: adds `['base']`, `` "Missing `author` key in manifest" ``; drops `'Odoo S.A.'`
-- Example: drops `match`, `X | Y`
-- Example: adds `pre_init_hook(env)`, `post_init_hook(env)`, `uninstall_hook(env)`; drops `pre_init_hook(cr)`, `post_init_hook(cr, registry)`, `uninstall_hook(cr, registry)`, `from odoo import SUPERUSER_ID, api`, `api.Environment`
-- Example: adds `type='jsonrpc'`, `"Since 19.0, @route(type='json') is a deprecated alias to @route(type='jsonrpc')"`; drops `'http'`, `'json'`
+- Example, "`assets` on this series: the...": drops `*.xml`, `web.assets_qweb`, `owl="1"`, `<templates>`, `owl-component`
+- Example, "`version` starts with the series,...": adds `installable=False`, `"incompatible version"`; drops `15.0.`, `15.0.19.0.1.0.0`
+- Example, "A missing `author` logs "Missing...": adds `['base']`, `` "Missing `author` key in manifest" ``; drops `'Odoo S.A.'`
+- Example, "Python: 3.10 to 3.14 (`odoo/release.py:39-40`);...": drops `match`, `X | Y`
+- Example, "An install hook is a...": adds `pre_init_hook(env)`, `post_init_hook(env)`, `uninstall_hook(env)`; drops `pre_init_hook(cr)`, `post_init_hook(cr, registry)`, `uninstall_hook(cr, registry)`, `from odoo import SUPERUSER_ID, api`, `api.Environment`
+- Example, "A controller lives in `library/controllers/`,...": adds `type='jsonrpc'`, `"Since 19.0, @route(type='json') is a deprecated alias to @route(type='jsonrpc')"`; drops `'http'`, `'json'`
 - Rule "Write the version of the checkout's series": good form adds `'version': '19.0.1.0.0'`; drops `'version': '15.0.1.0.0'`
 - Rule "Depend on every module whose models, groups or views you use": only its `path:line` sources change
 - Rule "List each data file after the files it refers to": only its `path:line` sources change

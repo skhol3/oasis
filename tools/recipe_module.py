@@ -116,9 +116,14 @@ def recipes(root, series):
 
 
 def section_of(text, start):
-    """The `## ` heading the offset start sits under, or None."""
-    headings = [match[1].strip() for match in HEADING.finditer(text, 0, start)]
-    return headings[-1] if headings else None
+    """The `## ` heading the offset start sits under, or None. A `## ` line inside a fence is code (v0.27.0 S5)."""
+    heading, fence = None, False
+    for line in text[:start].splitlines():
+        if line.startswith('```'):
+            fence = not fence
+        elif not fence and (match := HEADING.match(line)):
+            heading = match[1].strip()
+    return heading
 
 
 def test_path(class_name):

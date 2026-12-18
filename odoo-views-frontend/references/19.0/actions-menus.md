@@ -339,10 +339,10 @@ Source: `odoo/tools/convert.py:292-297`.
 - Example, `library/__manifest__.py`: adds `'version': '19.0.1.0.0'`; drops `'version': '15.0.1.0.0'`, `'web.assets_qweb'`
 - Example, `library/security/library_groups.xml`: adds `id="res_groups_privilege_library"`, `model="res.groups.privilege"`, `<field name="sequence">10</field>`, `name="privilege_id"`, `ref="res_groups_privilege_library"`, `<field name="sequence">20</field>`, `name="user_ids"`; drops `id="module_category_library"`, `model="ir.module.category"`, `name="parent_id"`, `ref="module_category_library"`, `name="users"`
 - Example, `library/views/library_menus.xml`: adds `<field name="path">library-books</field>`, `<field name="view_mode">list,form</field>`; drops `<field name="view_mode">tree,form</field>`
-- Example: adds `list`, `list,form`; drops `tree`, `tree,form`
-- Example: adds `/odoo/library-books`, `_`, `-`, `new`, `m-`, `action-`
-- Example: adds `group_ids`; drops `groups_id`
-- Example: reworded; its `path:line` sources change
+- Example, "`view_mode` lists the modes the...": adds `list`, `list,form`; drops `tree`, `tree,form`
+- Example, "`path` is the readable URL...": adds `/odoo/library-books`, `_`, `-`, `new`, `m-`, `action-`
+- Example, "Written as a field of...": adds `group_ids`; drops `groups_id`
+- Example, "`target` is `current` (the default),...": reworded; its `path:line` sources change
 - Conventions: removed; drops `view_mode`, `tree`, `tree,form`
 - Rule "Declare the action before the menu that opens it": only its `path:line` sources change
 - Rule "Write the list mode as `list`": new

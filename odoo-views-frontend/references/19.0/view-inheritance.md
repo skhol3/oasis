@@ -266,9 +266,9 @@ Source: `odoo/tools/convert.py:588-596`, `odoo/addons/base/models/ir_model.py:23
 ## Changed from 15.0
 
 - Example, `library/views/res_partner_views.xml`: adds `name="required"`, `add="is_company and library_card"`, `separator="or"`, `<attribute>`; drops `<attribute name="attrs">{'readonly': [('parent_id', '!=', False)], 'required': [('is_company', '=', True), ('library_card', '!=', False)]}</attribute>`
-- Example: adds `add`, `separator="or"`; drops `<attribute name="attrs">`
-- Example: adds `invisible`, `readonly`, `required`, `column_invisible`, `t-if`, `t-elif`, `decoration-*`, `and`, `or`, `name`, `data-oe-*`, `states`; drops `vat`, `attrs="{'readonly': [('parent_id','!=',False)]}"`, `<attribute name="attrs">`, `parent_id`, `is_company`, `,`
-- Example: only its `path:line` sources change
+- Example, "Positions (`odoo/tools/template_inheritance.py:109-343`): `inside` (the default)...": adds `add`, `separator="or"`; drops `<attribute name="attrs">`
+- Example, "`add` and `remove` on `invisible`,...": adds `invisible`, `readonly`, `required`, `column_invisible`, `t-if`, `t-elif`, `decoration-*`, `and`, `or`, `name`, `data-oe-*`, `states`; drops `vat`, `attrs="{'readonly': [('parent_id','!=',False)]}"`, `<attribute name="attrs">`, `parent_id`, `is_company`, `,`
+- Example, "The specs of one view...": only its `path:line` sources change
 - Rule "Target a repeated field with a full XPath": reworded; its `path:line` sources change
 - Rule "Read the parent arch of the series before targeting it": only its `path:line` sources change
 - Rule "Change attributes instead of replacing a node": only its `path:line` sources change

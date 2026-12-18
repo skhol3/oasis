@@ -397,16 +397,16 @@ Source: `odoo/tests/__init__.py:10`, `odoo/tests/common.py:92-104`.
 ## Changed from 15.0
 
 - Example, `library/tests/test_library_book.py`: adds `self.env.flush_all`; drops `other.flush`
-- Example: adds `self.env.flush_all()`, `flush()`; drops `records.flush()`, `self.env['base'].flush()`, `flush_all`
-- Example: adds `group_ids`; drops `groups_id`
-- Example: reworded; its `path:line` sources change
-- Example: drops `test_*`, `unittest.TestLoader().loadTestsFromModule`
-- Example: reworded; its `path:line` sources change
-- Example: adds `"Since 18.0: odoo.tests.common.Form is deprecated"`; drops `from odoo.tests import Form`
-- Example: adds `rollback()`, `"Cannot commit or rollback a cursor from inside a test"`
-- Example: reworded; its `path:line` sources change
-- Example: adds `--with-demo`; drops `--without-demo=all`
-- Example: adds `--gevent-port`; drops `--longpolling-port`
+- Example, "The flush is `self.env.flush_all()` (`odoo/orm/environments.py:380`);...": adds `self.env.flush_all()`, `flush()`; drops `records.flush()`, `self.env['base'].flush()`, `flush_all`
+- Example, "`new_test_user` takes a comma-separated list...": adds `group_ids`; drops `groups_id`
+- Example, "The default tags are set...": reworded; its `path:line` sources change
+- Example, "From a test file the...": drops `test_*`, `unittest.TestLoader().loadTestsFromModule`
+- Example, "`SavepointCase` no longer exists: write...": reworded; its `path:line` sources change
+- Example, "`Form` lives in `odoo/tests/form.py:27`, re-exported...": adds `"Since 18.0: odoo.tests.common.Form is deprecated"`; drops `from odoo.tests import Form`
+- Example, "`self.env.cr.commit()` and `rollback()` raise "Cannot...": adds `rollback()`, `"Cannot commit or rollback a cursor from inside a test"`
+- Example, "`--test-tags` implies `--stop-after-init` (`odoo/tools/config.py:725-726`).": reworded; its `path:line` sources change
+- Example, "A new database loads no...": adds `--with-demo`; drops `--without-demo=all`
+- Example, "The second server port of...": adds `--gevent-port`; drops `--longpolling-port`
 - Rule "Name test files `test_*.py` and import them": only its `path:line` sources change
 - Rule "Tag a class `post_install` and remove `at_install`": only its `path:line` sources change
 - Rule "Call `super().setUpClass()` first": only its `path:line` sources change

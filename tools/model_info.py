@@ -15,11 +15,6 @@ _spec = importlib.util.spec_from_file_location('oasis_siblings', Path(__file__).
 _spec.loader.exec_module(siblings := importlib.util.module_from_spec(_spec))
 
 
-def usage(line=None):
-    """The usage line (v0.26.0 S5): the entry point that ran the tool (tools/config.py usage_name), then the command
-    and its arguments."""
-    return f'Usage: {siblings.load("config", "oasis_config").usage_name()} {line or USAGE}'
-
 USAGE = 'model-info <model> [--field <name>] [--module <technical>] [--methods] [--all-fields]'
 HELP = '''
 
@@ -395,11 +390,11 @@ def render(model, options, found):
 def main():
     arguments = sys.argv[1:]
     if arguments in (['--help'], ['-h']):
-        print(usage() + HELP, end='')
+        print(siblings.load('config', 'oasis_config').usage(USAGE) + HELP, end='')
         return 0
     options = parse_arguments(arguments)
     if options is None:
-        return fail(usage())
+        return fail(siblings.load('config', 'oasis_config').usage(USAGE))
     if not MODEL.fullmatch(options['model']):
         return fail('Invalid model name: use lowercase dotted words such as sale.order.')
     if options['field'] is not None and not FIELD.fullmatch(options['field']):

@@ -74,12 +74,6 @@ _spec.loader.exec_module(siblings := importlib.util.module_from_spec(_spec))
 sibling = siblings.loader('oasis_xml_info_')
 
 
-def usage(line):
-    """The usage line (v0.26.0 S5): the entry point that ran the tool (tools/config.py usage_name), then the command
-    and its arguments."""
-    return f'Usage: {siblings.load("config", "oasis_config").usage_name()} {line}'
-
-
 def qualify(module, name):
     """An XML id as written in a data file, with the module it belongs to."""
     return name if '.' in name else f'{module}.{name}'
@@ -476,12 +470,13 @@ def main(arguments):
     if command not in ('view', 'xmlid'):
         return fail('Usage: xml_info.py view|xmlid ...')
     if arguments in (['--help'], ['-h']):
-        print(usage(VIEW_USAGE) + VIEW_HELP if command == 'view' else usage(XMLID_USAGE) + XMLID_HELP, end='')
+        line, text = (VIEW_USAGE, VIEW_HELP) if command == 'view' else (XMLID_USAGE, XMLID_HELP)
+        print(siblings.load('config', 'oasis_config').usage(line) + text, end='')
         return 0
     if command == 'view':
         parsed = parse_view_arguments(arguments)
         if parsed is None:
-            return fail(usage(VIEW_USAGE))
+            return fail(siblings.load('config', 'oasis_config').usage(VIEW_USAGE))
         model, kind, module = parsed
         if not MODEL.fullmatch(model):
             return fail('Invalid model name: use lowercase dotted words such as sale.order.')
@@ -491,7 +486,7 @@ def main(arguments):
             return fail('Module must use only letters, numbers, and underscores.')
     else:
         if len(arguments) != 1 or arguments[0].startswith('-'):
-            return fail(usage(XMLID_USAGE))
+            return fail(siblings.load('config', 'oasis_config').usage(XMLID_USAGE))
         if not XML_ID.fullmatch(arguments[0]):
             return fail('Invalid XML id: use <module>.<name>, such as sale.view_order_form.')
     values, error = load_values()
