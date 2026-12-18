@@ -9,6 +9,19 @@ names) may still change in a minor release; every such change is listed here und
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-18
+
+### Added
+
+- `doctor` reports whether the database service offers the PostgreSQL extension `vector` (pgvector) when the
+  configured enterprise source has Odoo's `ai` module: `PASS pgvector`, `WARN pgvector=missing` with a fix naming the
+  compose image `pgvector/pgvector:pg<major>` (the major of the database service's image) and `start-postgres`, or `WARN pgvector=unchecked`; never a FAIL and never
+  a change to the compose file.
+- A series without recipes (20.0) points to the Odoo source's own skills, read in place at `<community>/skills/`
+  when that directory exists: the code skills say so, the Gentle Shell context names the directory, and the refusal
+  of `recipe_module.py` and `recipe_evals.py` (still exit 2) adds `Read the Odoo source's own skills in place:
+  <community>/skills/.` for a checkout configured for that series. oasis never copies or installs them.
+
 ### Changed
 
 - Recipes: record-rules says to leave a creator rule's `perm_create` true; module says `tests/` needs no import;
@@ -17,8 +30,9 @@ names) may still change in a minor release; every such change is listed here und
 
 ### Fixed
 
-- `start` and `restart` treat `--stop` (Odoo 20's alias of `--stop-after-init`) as a batch run: `start` runs it on free
-  ports without a record and refuses it with `--detach`; `restart` refuses it.
+- `start` and `restart` treat every abbreviation Odoo reads as `--stop-after-init` (from `--st`, Odoo 20's `--stop`
+  included) as a batch run: `start` runs it on free ports without a record and refuses it with `--detach`; `restart`
+  refuses it.
 - Recipe renderer: a `Changed from` entry whose block has no words shows its place alone (never `Example, :`);
   a fence is named by the words that start it, without blank lines or lines that only close (`}`, `</t>`).
 
@@ -2147,7 +2161,8 @@ First tagged release: one project checkout per Odoo project.
 - The bash guard is a guard rail, not a sandbox: piping into a shell, scripts and `ssh` are
   not detected.
 
-[Unreleased]: https://github.com/skhol3/oasis/compare/v0.27.0...HEAD
+[Unreleased]: https://github.com/skhol3/oasis/compare/v0.28.0...HEAD
+[0.28.0]: https://github.com/skhol3/oasis/releases/tag/v0.28.0
 [0.27.0]: https://github.com/skhol3/oasis/releases/tag/v0.27.0
 [0.26.0]: https://github.com/skhol3/oasis/releases/tag/v0.26.0
 [0.25.0]: https://github.com/skhol3/oasis/releases/tag/v0.25.0

@@ -697,6 +697,12 @@ report](checking-environment.md#the-doctor-report)).
   interpolation ($) or a double-quoted escape (\), which oasis does not read: write the value literally in
   single quotes.`, and `doctor` and `doctor --environment` fail `env_file=unsupported_value <names>`, naming
   the variables, never the value.
+- pgvector (v0.28.0): the compose file setup writes uses `postgres:<major>`, which lacks the PostgreSQL
+  extension `vector` that Odoo's enterprise `ai` module needs. When the enterprise source has `ai`, `doctor`
+  reports it (`WARN pgvector=missing`) with the fix: set the database service's `image:` to
+  `pgvector/pgvector:pg<major>` yourself, then run `oasis --project <checkout> start-postgres`. setup never
+  changes a compose file it keeps, nor this image ([pgvector and Odoo's ai
+  module](checking-environment.md#pgvector-and-odoos-ai-module)).
 - `doctor` and `doctor --environment --full` log in with that account (`postgres_connection`, see
   [The doctor report](checking-environment.md#the-doctor-report)). When the compose service refuses it,
   its volume was initialized with other credentials (the environment file changed after the service first

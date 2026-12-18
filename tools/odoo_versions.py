@@ -104,7 +104,9 @@ Keys:
 - recipes: whether recipes/ renders the series' recipes into <skill>/references/<series>/ (v0.27.0 S8).
   20.0: false until its recipes are written; tools/render_recipes.py renders, tools/recipe_module.py
   builds and tools/recipe_evals.py checks only the series of recipe_series(), and the last two refuse a
-  supported series without recipes with no_recipe() (exit 2).
+  supported series without recipes with no_recipe() (exit 2). That refusal names the Odoo source's own skills,
+  read in place at <community>/skills/ of the checkout (checkout_skills), when that directory exists (v0.28.0 S4:
+  oasis never copies or installs them).
 
 Shell tools read one value with `python3 -I -B odoo_versions.py <version> <key>`: a boolean
 prints true or false, a list its items quoted for the shell, anything else its text. An
@@ -112,6 +114,7 @@ unsupported series or an unknown key exits 2.
 """
 import copy
 import json
+from pathlib import Path
 import re
 import shlex
 import sys
@@ -221,9 +224,38 @@ def recipe_series() -> list[str]:
     return [version for version, row in CAPABILITIES.items() if row['recipes']]
 
 
-def no_recipe(version: str) -> str:
-    """What a recipe tool says for a supported series without recipes (v0.27.0 S8)."""
-    return f'Odoo {version} has no recipe yet (recipes: {", ".join(recipe_series())}).'
+def no_recipe(version: str, skills=None) -> str:
+    """What a recipe tool says for a supported series without recipes (v0.27.0 S8); with skills (checkout_skills),
+    it also sends the agent to the Odoo source's own skills, read in place (v0.28.0 S4)."""
+    message = f'Odoo {version} has no recipe yet (recipes: {", ".join(recipe_series())}).'
+    if skills is not None:
+        message += f" Read the Odoo source's own skills in place: {skills}/."
+    return message
+
+
+def checkout_skills(version: str, start, config):
+    """<community>/skills of the checkout holding start (its nearest existing directory) when that checkout is
+    configured for the series version and the directory exists, else None (v0.28.0 S4). The checkout is found as the
+    oasis entry point finds one without --project: the git top level, else the directory outside git; config is
+    tools/config.py, passed in so this table imports nothing. Only a pointer: any failure to read it is None."""
+    try:
+        directory = Path(start).absolute()
+        while not directory.is_dir():
+            directory = directory.parent
+        try:
+            _kind, root, _main = config.git_checkout(directory)
+        except config.GitFailed:
+            if config.dot_git(directory) is not None:
+                return None
+            root = directory
+        values = config.load(root, series_guard=False)
+    except Exception:  # noqa: BLE001  no configuration (or an unreadable one) names no directory
+        return None
+    source = Path(values.get('ODOO_SOURCE') or '.')
+    if values.get('ODOO_VERSION') != version or not source.is_absolute():
+        return None
+    skills = source / 'skills'
+    return skills if skills.is_dir() else None
 
 
 def capability(version, key: str):

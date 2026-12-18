@@ -9,20 +9,20 @@ metadata:
 
 ## Activation Contract
 
-Use for Odoo Python backend changes: modules, models, fields, computes, constraints, `create`/`write`, inheritance, crons, controllers. Not for ACL or record rules (`odoo-security`), views or assets (`odoo-views-frontend`), or test design (`odoo-testing`). Follow the project's own instructions and permissions; this skill does not authorize file or environment access.
+Use for Odoo Python backend changes: modules, models, fields, computes, constraints, `create`/`write`, inheritance, crons, controllers. Not for ACL or record rules (`odoo-security`), views or assets (`odoo-views-frontend`), or test design (`odoo-testing`). Project instructions and permissions apply; this skill authorizes no access.
 
-Common to every series: run `oasis doctor` and open `references/<series>/` for its `series=`, else `odoo_release=`.
+Common to every series: run `oasis doctor` and open `references/<series>/` for its `series=`, else `odoo_release=`. No `references/<series>/` (a series without recipes): read the Odoo source's own skills in place at `<community>/skills/` (the workspace's `community`) when that directory exists; oasis never installs them.
 
 ## Hard Rules
 
 - Inspect the manifest, dependencies, inherited models, security and nearby tests before editing.
-- Confirm uncertain APIs in the checkout series' Odoo source only when permitted; keep upstream read-only; never copy another series' API.
-- Preserve recordset cardinality and batch behavior in `create`/`write`, computes and jobs.
+- Confirm uncertain APIs in the checkout series' Odoo source when permitted, read-only; never copy another series' API.
+- Keep `create`/`write`, computes and jobs batch-safe for any recordset.
 - Declare accurate `@api.depends`; weigh stored recomputation cost.
 - Enforce invariants server-side, never with `onchange` alone. Prefer ORM; justify raw SQL with parameterization and cache/flush handling.
 - Minimize and justify `sudo()`; respect permissions, company context, transactions and side effects.
 - Take controller route types and access checks from `controllers.md`.
-- While writing code, apply validated project/Odoo criteria; do not query SonarQube per edit. At verification, follow the [bounded SonarQube workflow](../odoo-testing/references/evidence-policy.md); static analysis does not replace functional checks.
+- Apply validated project/Odoo criteria while coding; query SonarQube only at verification, per the [bounded SonarQube workflow](../odoo-testing/references/evidence-policy.md); static analysis never replaces functional checks.
 
 ## Decision Gates
 
@@ -35,19 +35,19 @@ Common to every series: run `oasis doctor` and open `references/<series>/` for i
 | Compute, constraint, index, `create`/`write` override | `references/<series>/compute-constraint.md` |
 | `_inherit`, `_inherits` or a mixin | `references/<series>/inheritance.md` |
 | Behavior change with a deterministic test | Observe the failure, then verify the fix |
-| Stored field added or changed | Plan a fresh installation and a separate module update |
+| Stored field added or changed | Plan a fresh installation and a separate update |
 | Cron or external call | `references/<series>/crons.md`: idempotency, timeout, failure visibility, retries |
 | Only a functional module name is known | `oasis --project <root> find-module <words>` (Gentle Shell: `oasis_find_module`) |
 
 ## Execution Steps
 
-1. Trace callers, exact field names and tests in scope. Before opening Odoo source to learn a model, run `oasis --project <root> model-info <model>` (Gentle Shell: `oasis_model_info`); add `--field`, `--module` or `--methods`.
-2. Implement the smallest Odoo-native change following the gate's recipe for the checkout's series.
-3. Run supported focused tests and applicable install/update checks; do not invent a runner.
+1. Trace callers, field names and tests in scope. Before reading Odoo source on a model, run `oasis --project <root> model-info <model>` (Gentle Shell: `oasis_model_info`); add `--field`, `--module` or `--methods`.
+2. Implement the smallest Odoo-native change per the gate's recipe.
+3. Run focused tests and applicable install/update checks; never invent a runner.
 
 ## Output Contract
 
-Report changed files, database and command evidence, skipped checks, and security or recomputation risks.
+Report changed files, commands and evidence, skipped checks, security and recomputation risks.
 
 ## References
 

@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative as relativePath } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  findProjectRoot, findWorkspaceFile, notProject, type PlanFlow, planConfirmation,
+  findProjectRoot, findWorkspaceFile, notProject, odooSkillsDirectory, type PlanFlow, planConfirmation,
   projectContext, projectRootResolver, worktreeFlow,
 } from "../lib/project.ts";
 
@@ -193,8 +193,10 @@ test("before_agent_start passes projectContext the workspace file of the root", 
   for (const part of [
     "const root = await projectRoot(ctx.cwd); if (!root) return;",
     "const workspace = findWorkspaceFile(root); if (!workspace) return;",
-    "const version = await projectVersion(root);",
-    "const context = projectContext(root, workspace, pi.getActiveTools(), version, await seriesRecipes(root, version));",
+    "const { version, community } = await projectSeries(root);",
+    "const recipes = await seriesRecipes(root, version);",
+    "const context = projectContext(root, workspace, pi.getActiveTools(), version, recipes, "
+      + "recipes ? null : odooSkillsDirectory(community));",
   ]) {
     assert.ok(flat.includes(part), part);
   }
@@ -300,6 +302,18 @@ test("projectContext names the configured Odoo series and its recipe directories
   assert.match(none, /^Odoo 20\.0 project root: /);
   assert.ok(none.includes("load the odoo-* skill for series 20.0 first (Odoo 20.0 has no recipe yet)."), none);
   assert.ok(!none.includes("references/"), none);
+  // v0.28.0 S4: with the Odoo source's own skills directory, the context sends the agent there, read in place.
+  const pointed = projectContext("/work/coffee", "/work/coffee/oasis-workspace.toml", undefined, "20.0", false,
+    "/src/odoo-20/skills");
+  assert.ok(pointed.includes("load the odoo-* skill for series 20.0 first (Odoo 20.0 has no recipe yet; "
+    + "read its own skills in place: /src/odoo-20/skills/)."), pointed);
+  // The path is the user's configuration: the bound holds for the words around it.
+  const words = pointed.length - "/src/odoo-20/skills".length;
+  assert.ok(words < COMPACT, `context must stay compact, got ${words} chars besides the path`);
+  assert.equal(projectContext("/work/coffee", "/work/coffee/oasis-workspace.toml", undefined, "20.0", false, null), none);
+  // A series with recipes never names that directory.
+  assert.equal(projectContext("/work/coffee", "/work/coffee/oasis-workspace.toml", undefined, "19.0", true,
+    "/src/odoo-19/skills"), text);
   // Recipes are assumed unless the table says otherwise: the 19.0 line is unchanged with recipes true.
   assert.equal(projectContext("/work/coffee", "/work/coffee/oasis-workspace.toml", undefined, "19.0", true), text);
   // Unknown series (the configuration could not be read): no number is made up.
@@ -307,6 +321,26 @@ test("projectContext names the configured Odoo series and its recipe directories
   assert.match(unknown, /^Odoo project root: /);
   assert.ok(unknown.includes("load the odoo-* skill first."), unknown);
   assert.ok(!/odoo\d+-\*|references\//.test(unknown), unknown);
+});
+
+test("odooSkillsDirectory names <community>/skills only when that directory exists", () => {
+  // v0.28.0 S4: never a made-up path; nothing without a community path, a skills directory or with a skills file.
+  const root = scratch();
+  try {
+    const withSkills = join(root, "with");
+    mkdirSync(join(withSkills, "skills", "odoo-security"), { recursive: true });
+    const withFile = join(root, "file");
+    mkdirSync(withFile);
+    writeFileSync(join(withFile, "skills"), "");
+    const without = join(root, "without");
+    mkdirSync(without);
+    assert.equal(odooSkillsDirectory(withSkills), join(withSkills, "skills"));
+    for (const community of [withFile, without, join(root, "missing"), "", undefined]) {
+      assert.equal(odooSkillsDirectory(community), null, String(community));
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test("projectContext tells the agent which oasis commands are Tier B, and stays compact", () => {

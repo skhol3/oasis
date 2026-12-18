@@ -8,7 +8,9 @@ given one, such as a list view root or a modifier syntax another series uses.
 The forms come from recipes/eval_forms.py (FORMS, per series; series knowledge stays with the recipes).
 Every series tools/odoo_versions.py supports with recipes (recipe_series()) needs an entry: such a series
 without one is a usage error, so adding a series' recipes means adding its forms. A supported series without
-recipes yet is a usage error that says so (odoo_versions.no_recipe, v0.27.0 S8). The file is read when a scan
+recipes yet is a usage error that says so (odoo_versions.no_recipe, v0.27.0 S8) and names the Odoo source's own
+skills, read in place at <community>/skills/ of the checkout holding <module-dir>, when that checkout is configured
+for the series and the directory exists (odoo_versions.checkout_skills, v0.28.0 S4). The file is read when a scan
 starts: a missing or broken recipes/eval_forms.py is a usage error too.
 
 Output: one `wrong=<path>:<line>: <form> (<reason>)` line per hit (path relative to the module directory,
@@ -29,7 +31,8 @@ HELP = USAGE + '''
 
 Scan the .py, .xml, .js and .csv files of <module-dir> for the forms that are wrong on Odoo <series>
 and print one wrong=<path>:<line>: <form> (<reason>) line per hit, then hits=<n>.
-Exit 0 without hits, 1 with hits, 2 on a usage error.
+Exit 0 without hits, 1 with hits, 2 on a usage error. A series without recipes is a usage error
+that names the Odoo source's own skills (<community>/skills/ of the checkout) when they exist.
 '''
 KINDS = ('py', 'xml', 'js', 'csv')
 SKIPPED_DIRECTORIES = {'__pycache__', 'node_modules'}
@@ -105,7 +108,9 @@ def parse(arguments):
     if series not in supported:
         raise UsageError(f'Unknown series {series}; supported: {", ".join(supported)}.')
     if series not in versions().recipe_series():
-        raise UsageError(versions().no_recipe(series))
+        table = versions()
+        raise UsageError(table.no_recipe(series, table.checkout_skills(series, directory,
+                                                                       siblings.load('config', 'config'))))
     forms = load_forms().get(series)
     if not forms:
         raise UsageError(f'No forms for series {series} in recipes/eval_forms.py: '

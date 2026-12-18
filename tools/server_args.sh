@@ -19,8 +19,10 @@
 #   explicit_gevent     true when the series' second port option is given
 #   explicit_dev        true when --dev is given (`--dev <features>` or `--dev=<features>`)
 #   informational       true for -h, --help or --version
-#   batch               true for --stop-after-init or --stop: a series that declares --stop takes it as an alias of
-#                       --stop-after-init (odoo/tools/config.py), one that does not as its unambiguous abbreviation
+#   batch               true for --stop-after-init and every unambiguous prefix of it down to --st (--stop included):
+#                       no other option of odoo/tools/config.py starts with --st in any supported series, and a
+#                       series that declares --stop as its alias reads --st and --sto as that one option (the source
+#                       parser is OdooOptionParser._match_long_opt in odoo/tools/config.py); --s is shared (--save, ...)
 # Nothing after `--` is read.
 parse_server_arguments() {
   local arguments=("$@") index
@@ -63,7 +65,8 @@ parse_server_arguments() {
       --dev) explicit_dev=true; (( index += 1 )) ;;
       --dev=*) explicit_dev=true ;;
       -h|--help|--version) informational=true ;;
-      --stop|--stop-after-init) batch=true ;;
+      --st|--sto|--stop|--stop-|--stop-a|--stop-af|--stop-aft|--stop-afte|--stop-after|--stop-after-|\
+      --stop-after-i|--stop-after-in|--stop-after-ini|--stop-after-init) batch=true ;;
     esac
   done
 }

@@ -17,6 +17,11 @@ Usage:
       run with the environment's Python: connect to the PostgreSQL odoo.conf names (db_host and db_port,
       each left to libpq when empty, as Odoo does) with that account through psycopg2, and print one
       word: ready, authentication_failed, not_running, no_driver or failed.
+  db_account.py extension <odoo.conf> <env_file> <name>
+      run with the environment's Python, through the probe's connection: whether that server offers the
+      PostgreSQL extension <name> (pg_available_extensions, one read-only query, the name as a parameter), as
+      one word: present or missing; when it cannot ask, the probe's word (authentication_failed, not_running,
+      no_driver or failed; a failing query is failed). doctor reads `vector` (v0.28.0 S5).
   db_account.py compose-project <compose file>
       the compose file's top-level name, or nothing.
   db_account.py fix <odoo.conf> <env_file> <compose file> <program> <project root>
@@ -348,11 +353,9 @@ def outcome(message: str) -> str:
     return 'failed'
 
 
-def probe(conf, env_file) -> str:
-    try:
-        import psycopg2
-    except ImportError:
-        return 'no_driver'
+def connection_arguments(conf, env_file):
+    """psycopg2.connect's arguments for the PostgreSQL odoo.conf names with the account Odoo uses, or None when
+    the account holds a value this reader does not implement."""
     options, found = conf_options(conf), account(conf, env_file)
     arguments = {'dbname': 'postgres', 'connect_timeout': 5}
     for key, option in (('host', 'db_host'), ('port', 'db_port')):
@@ -361,15 +364,54 @@ def probe(conf, env_file) -> str:
     for key in ('user', 'password'):
         if key in found:
             if found[key] is UNSUPPORTED:
-                return 'failed'
+                return None
             arguments[key] = found[key]
+    return arguments
+
+
+def connected(conf, env_file, use):
+    """use(connection)'s word, or the word of why it could not connect (probe); never an error's text."""
     try:
-        psycopg2.connect(**arguments).close()
+        import psycopg2
+    except ImportError:
+        return 'no_driver'
+    arguments = connection_arguments(conf, env_file)
+    if arguments is None:
+        return 'failed'
+    try:
+        connection = psycopg2.connect(**arguments)
     except psycopg2.OperationalError as exc:
         return outcome(str(exc))
     except Exception:  # noqa: BLE001  any other error is reported as one word, never its text
         return 'failed'
-    return 'ready'
+    try:
+        return use(connection)
+    except Exception:  # noqa: BLE001  idem
+        return 'failed'
+    finally:
+        try:
+            connection.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def probe(conf, env_file) -> str:
+    def closes(connection):
+        connection.close()  # a close that fails is failed, as before the shared connection
+        return 'ready'
+    return connected(conf, env_file, closes)
+
+
+def extension(conf, env_file, name) -> str:
+    """present or missing: whether the server offers the extension name (v0.28.0 S5); else probe's word."""
+    def offered(connection):
+        cursor = connection.cursor()
+        try:
+            cursor.execute('SELECT 1 FROM pg_available_extensions WHERE name = %s', (name,))
+            return 'present' if cursor.fetchone() else 'missing'
+        finally:
+            cursor.close()
+    return connected(conf, env_file, offered)
 
 
 def compose_project(path):
@@ -565,6 +607,9 @@ def main(argv: list) -> int:
         if len(argv) == 3 and argv[0] == 'probe':
             print(probe(argv[1], argv[2]))
             return 0
+        if len(argv) == 4 and argv[0] == 'extension':
+            print(extension(argv[1], argv[2], argv[3]))
+            return 0
         if len(argv) == 2 and argv[0] == 'compose-project':
             try:
                 project = compose_project(argv[1])
@@ -595,9 +640,9 @@ def main(argv: list) -> int:
     except (AccountError, UnsupportedValue) as exc:
         print(f'ERROR: {exc}', file=sys.stderr)
         return 2
-    print('Usage: db_account.py exports|probe|unsupported <odoo.conf> <env_file> | compose-project <compose file> | '
-          'compose-project-name <env_file> | fix <odoo.conf> <env_file> <compose file> <program> <project root>',
-          file=sys.stderr)
+    print('Usage: db_account.py exports|probe|unsupported <odoo.conf> <env_file> | extension <odoo.conf> <env_file> '
+          '<name> | compose-project <compose file> | compose-project-name <env_file> | fix <odoo.conf> <env_file> '
+          '<compose file> <program> <project root>', file=sys.stderr)
     return 2
 
 
