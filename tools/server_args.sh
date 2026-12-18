@@ -20,9 +20,9 @@
 #   explicit_dev        true when --dev is given (`--dev <features>` or `--dev=<features>`)
 #   informational       true for -h, --help or --version
 #   batch               true for --stop-after-init and every unambiguous prefix of it down to --st (--stop included):
-#                       no other option of odoo/tools/config.py starts with --st in any supported series, and 20.0
-#                       declares --stop as an alias of --stop-after-init whose parser reads --st and --sto as that
-#                       one option (20.0 odoo/tools/config.py:55-66, :472); --s is shared (--save, --smtp...)
+#                       no other option of odoo/tools/config.py starts with --st in any supported series, and a
+#                       series that declares --stop as its alias reads --st and --sto as that one option (the source
+#                       parser is OdooOptionParser._match_long_opt in odoo/tools/config.py); --s is shared (--save, ...)
 # Nothing after `--` is read.
 parse_server_arguments() {
   local arguments=("$@") index
