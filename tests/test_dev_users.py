@@ -1061,6 +1061,18 @@ def create(db_name, *, demo, user_login='admin', user_password, lang, country_co
             'ERROR: Could not create a fresh development database; existing data was not modified.\n')))
         self.assertEqual(self.state.read_bytes(), before)
 
+    def test_odoo_20_without_a_creation_step_changes_nothing(self):
+        # Review advisory R4 (v0.27.0): a 20.x whose odoo/modules/db.py lacks one of create's steps must fail before
+        # the empty database exists, so "existing data was not modified" stays true.
+        self.use_odoo_20()
+        modules_db = self.source / 'odoo/modules/db.py'
+        modules_db.write_text(self.MODULES_DB_20.replace('def _initialize_db(', 'def _initialize_database('))
+        result = subprocess.run(self.command('coffee', 'cc_dev_coffee'), input='', text=True, capture_output=True,
+                                env=self.env, timeout=60)
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (1, '', (
+            'ERROR: Could not create a fresh development database; existing data was not modified.\n')))
+        self.assertFalse(self.state.exists())
+
     def test_odoo_20_keeps_the_database_when_its_initialization_fails(self):
         # 20.0's _initialize_db raises once the database exists (19.0's logged, then authentication failed): the
         # database is retained and the administrator's password named, never Odoo's exception.

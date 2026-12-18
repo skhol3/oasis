@@ -89,6 +89,10 @@ def main():
             # authentication below failed). Its arguments are keyword-only.
             if not databases.DB_NAME_RE.fullmatch(database):
                 raise ValueError('Odoo refuses the database name.')
+            # Every step must exist before the first one runs: a release without one fails with nothing changed.
+            if not all(callable(getattr(databases, step, None))
+                       for step in ('_create_empty_database', '_initialize_db')):
+                raise ValueError('Odoo has no database creation steps this runner knows.')
             databases._create_empty_database(database)
             created = True
             databases._initialize_db(
