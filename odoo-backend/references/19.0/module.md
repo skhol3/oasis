@@ -33,7 +33,8 @@ fields of a model are in [model.md](model.md); computes and constraints in
    directory name is the technical name (`library`).
 2. `library/__init__.py`: `from . import controllers`, `from . import models` and `from . import wizard`
    (plus hooks when there are some).
-   It does not import `tests`: Odoo finds the tests package itself.
+   It does not import `tests`: the test loader imports `<module>.tests` itself and runs the `test_*` modules that
+   `tests/__init__.py` imports (15.0 `odoo/tests/loader.py:29`, `:45-46`; 19.0 `odoo/tests/loader.py:57-66`).
 3. `library/models/__init__.py`: one `from . import <file>` per model file. A file that extends a model
    defined in this module comes after the file that defines it: models are built in import order, and an
    extension of a model not built yet fails with "Model ... does not exist in registry" (15.0
@@ -55,7 +56,8 @@ fields of a model are in [model.md](model.md); computes and constraints in
 7. The manifest `assets`: bundles of static files, not `data` files.
 8. An add-on module of `library` (end of the Example) is its own directory beside `library`: a manifest that
    depends on `library`, an `__init__.py` that imports nothing when the add-on has no Python, and its data
-   files, whose XML ids take the add-on's name as prefix.
+   files, whose XML ids take the add-on's name as prefix. A `tests/` package of the add-on still runs with that
+   empty `__init__.py`: the test loader imports it, as for `library` (item 2).
 
 ## Example
 
@@ -213,7 +215,9 @@ to the books' search view of the `views` recipe. Its manifest depends on `librar
 `library_lost_filter/__init__.py` imports nothing, since the add-on has no models, controllers or hooks; the
 file stays, because Odoo imports every installed module as the package `odoo.addons.<name>` (15.0
 `odoo/modules/module.py:407`; 19.0 `odoo/modules/module.py:506`). `addons/gamification_sale_crm` has the same
-shape in both series: an `__init__.py` with comments only and one data file.
+shape in both series: an `__init__.py` with comments only and one data file. Tests of the add-on go in its own
+`tests/` package and need no import in this file: the test loader imports `library_lost_filter.tests` itself
+(15.0 `odoo/tests/loader.py:29`; 19.0 `odoo/tests/loader.py:57-61`).
 
 ```python
 # No Python in this add-on: it only loads data files.

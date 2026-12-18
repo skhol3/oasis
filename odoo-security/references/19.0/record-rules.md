@@ -401,8 +401,11 @@ whose default is the current user.
 
 Why: the ORM sets `create_uid` to the creating user and drops any value a create or write gives it, while a
 field with a default can be set to another user in the create values or changed later. It is set before the
-rule's create check runs, so with `perm_create` true the rule always matches the user's new record and never
-refuses a create: forbid creating in the access row.
+rule's create check runs, so the rule always matches the user's new record. When users must create, leave
+`perm_create` at its default true, as the example does; false makes no difference to them, since the rule then
+only stops applying to create, where it refused nothing. Set it false only when another rule of the user's groups
+limits creating: group rules are joined with OR, so a true one here lifts that limit. Forbid creating in the
+access row.
 
 Exceptions: a model with `_log_access = False` has no `create_uid`; an owner that can be handed over, as the
 librarian `user_id` of the example, is a field of its own.
@@ -431,7 +434,7 @@ librarian `user_id` of the example, is a field of its own.
 </odoo>
 ```
 
-Source: `odoo/orm/models.py:4392-4399`, `:4786-4790`, `:4808`, `:4957`, `addons/base_import/security/base_import_security.xml:6`.
+Source: `odoo/orm/models.py:4392-4399`, `:4786-4790`, `:4808`, `:4957`, `addons/base_import/security/base_import_security.xml:6`, `odoo/addons/base/models/ir_rule.py:29`, `:126`, `:171-173`.
 
 ### Narrow a group's access in its existing rule, not with another group rule
 

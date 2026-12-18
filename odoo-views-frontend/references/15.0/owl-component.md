@@ -33,8 +33,8 @@ first that a core widget does not already do it (15.0 `addons/web/static/src/leg
    name the widget, `<field name="copies" widget="library_copies"/>`. Building the widget alone, put that line
    in any form or list of `library.book`.
 6. An add-on that shows an existing field of `library` with a new widget (here `library_member`, with
-   `'depends': ['library']`): its own widget files and a view that inherits the `library` view and sets the
-   field's `widget` attribute, the last example below.
+   `'depends': ['library']`): its own widget files, a view that inherits the `library` view and sets the
+   field's `widget` attribute, and a model test that the inherited view sets it, the last examples below.
 
 ## Example
 
@@ -330,6 +330,29 @@ add-on module bullet above:
 - The `_t` of this series has no plural form; `addons/web/static/src/legacy/js/fields/basic_fields.js:1204-1206`
   picks one of two terms by the count the same way. Both literals reach the translation files, since every
   `_t("...")` of a `.js` file under `static/src` is extracted (`odoo/tools/translate.py:1144-1149`).
+
+Its model test, `library_member/tests/test_library_member_views.py` (imported by `library_member/tests/__init__.py`),
+reads the list of `library` as the web client gets it, with the inherited views applied, and checks the widget,
+without a browser:
+
+```python
+from lxml import etree
+
+from odoo.tests import TransactionCase, tagged
+
+
+@tagged('post_install', '-at_install')
+class TestLibraryMemberViews(TransactionCase):
+
+    def test_list_shows_copies_as_text(self):
+        view = self.env.ref('library.library_book_view_list')
+        arch = self.env['library.book'].fields_view_get(view_id=view.id, view_type='tree')['arch']
+        field = etree.fromstring(arch).xpath("//field[@name='copies']")[0]
+        self.assertEqual(field.get('widget'), 'library_member_copies')
+```
+
+- `fields_view_get` returns the view with its inherited views applied (`odoo/models.py:1704`, `:1684-1686`); the
+  list type is `tree`. `get_views` does not exist on this series.
 
 ## Conventions
 

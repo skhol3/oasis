@@ -31,8 +31,8 @@ first that a core widget does not already do it (15.0 `addons/web/static/src/leg
    name the widget, `<field name="copies" widget="library_copies"/>`. Building the widget alone, put that line
    in any form or list of `library.book`.
 6. An add-on that shows an existing field of `library` with a new widget (here `library_member`, with
-   `'depends': ['library']`): its own widget files and a view that inherits the `library` view and sets the
-   field's `widget` attribute, the last example below.
+   `'depends': ['library']`): its own widget files, a view that inherits the `library` view and sets the
+   field's `widget` attribute, and a model test that the inherited view sets it, the last examples below.
 
 ## Example
 
@@ -314,6 +314,30 @@ add-on module bullet above:
   picks one of two terms by the count the same way. Both literals reach the translation files, since every
   `_t("...")` of a `.js` file under `static/src` is extracted (`odoo/tools/translate.py:1495-1500`).
 
+Its model test, `library_member/tests/test_library_member_views.py` (imported by `library_member/tests/__init__.py`),
+reads the list of `library` as the web client gets it, with the inherited views applied, and checks the widget,
+without a browser:
+
+```python
+from lxml import etree
+
+from odoo.tests import TransactionCase, tagged
+
+
+@tagged('post_install', '-at_install')
+class TestLibraryMemberViews(TransactionCase):
+
+    def test_list_shows_copies_as_text(self):
+        view = self.env.ref('library.library_book_view_list')
+        arch = self.env['library.book'].get_views([(view.id, 'list')])['views']['list']['arch']
+        field = etree.fromstring(arch).xpath("//field[@name='copies']")[0]
+        self.assertEqual(field.get('widget'), 'library_member_copies')
+```
+
+- `get_views` returns each view with its inherited views applied under `['views'][<type>]`
+  (`odoo/addons/base/models/ir_ui_view.py:2926`, `:2954-2960`, `:3051`); the list type is `list`.
+  `fields_view_get` no longer exists on this series.
+
 ## Conventions
 
 - Check that no core widget already gives the display or the input before writing one.
@@ -464,8 +488,9 @@ Source: `addons/web/static/src/model/relational_model/record.js:311-316`.
 
 ## Verify
 
-- `node --check` on a copy of each JavaScript file saved as `.mjs` catches syntax errors before Odoo runs (the
-  file uses `import`).
+- `node --input-type=module --check < library/static/src/copies_field/copies_field.js` catches syntax errors
+  before Odoo runs, with no copy of the file: the file uses `import`, so node reads it from stdin as an ES
+  module; it exits 1 and prints the `SyntaxError` on an error.
 
 - `oasis --project <root> test-module --compact library` installs the module on a disposable database with
   its manifest and the views that name the widget, then runs its tests (a new module has no database to
@@ -495,6 +520,8 @@ Source: `addons/web/static/src/model/relational_model/record.js:311-316`.
 - Example, `<t t-name="library_member.CopiesTextField"> <span t-out="copiesText"/>`: adds `t-out="copiesText"`; drops `owl="1"`, `t-esc="copiesText"`
 - Example, "`position="attributes"` sets each `<attribute>` to...": only its `path:line` sources change
 - Example, "The `_t` of this series...": only its `path:line` sources change
+- Example, `from lxml import etree from...`: adds `'list'`, `'views'`, `view.id`; drops `view_type='tree'`
+- Example, "`get_views` returns each view with...": adds `['views'][<type>]`, `list`; drops `tree`
 - Rule "Register an entry object, not the component class" (was "Register a form widget in the legacy Owl registry"): good form adds `"fields"`, `"library_copies"`, `registry.category`, `"integer"`; drops `'library.CopiesField'`, `odoo.define`, `'web.AbstractFieldOwl'`, `'web.field_registry_owl'`, `CopiesField`, `CopiesField.template`, `'library_copies'`, `fieldRegistryOwl.add`
 - Rule "Prefix the widget key with the module name": good form adds `"fields"`, `"library_copies"`, `registry.category`; drops `'library_copies'`, `fieldRegistryOwl.add`
 - Rule "Load the template where the series' Owl reads it": good form adds `'assets'`, `'web.assets_backend'`; drops `t-name="library.CopiesField"`, `owl="1"`, `<t>`, `t-esc="copies"`, `<span>`
@@ -503,4 +530,4 @@ Source: `addons/web/static/src/model/relational_model/record.js:311-316`.
 - Rule "Translate the text, then put the value in": good form adds `import { _t } from "@web/core/l10n/translation";`; drops `'web.core'`, `_.str.sprintf`
 - Rule "Translate a singular and a plural as two terms": good form drops `_.str.sprintf`
 - Rule "Read and write the value through the series' field API": good form adds `this.props.record.update`, `this.props.name`, `this.value`; drops `this._setValue`, `this.copies`
-- Verify: adds `node --check`, `.mjs`, `import`; drops `node --check library/static/src/copies_field/copies_field.js`, `odoo.define`
+- Verify: adds `node --input-type=module --check < library/static/src/copies_field/copies_field.js`, `import`, `SyntaxError`; drops `node --check library/static/src/copies_field/copies_field.js`, `odoo.define`

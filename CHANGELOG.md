@@ -9,6 +9,12 @@ names) may still change in a minor release; every such change is listed here und
 
 ## [Unreleased]
 
+### Changed
+
+- Recipes: record-rules says to leave a creator rule's `perm_create` true; module says `tests/` needs no import;
+  tours checks websocket-client with the environment's Python and confirms a run by its succeeded line; owl-component
+  checks JS syntax from stdin and shows a model test that an inherited view sets the widget.
+
 ### Fixed
 
 - `start` and `restart` treat `--stop` (Odoo 20's alias of `--stop-after-init`) as a batch run: `start` runs it on free
