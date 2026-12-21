@@ -112,6 +112,11 @@ class TestLibraryBook(TransactionCase):
 - `setUpClass` builds the data once for the class; each test runs in a savepoint rolled back after it (15.0
   `odoo/tests/common.py:803`, `:862-864`; 19.0 `odoo/tests/common.py:990`). `cls.env` is the superuser:
   access is only tested through `with_user`.
+- A record created through the test's own environment (`cls.env`, `self.env`) belongs to the superuser: the
+  ORM sets `create_uid` to the user of the environment that creates it (15.0 `odoo/tests/common.py:832`,
+  `odoo/models.py:4038`; 19.0 `odoo/tests/common.py:1080`, `odoo/orm/models.py:4808`). A record rule on
+  `create_uid` (the `record-rules` recipe of `odoo-security`) is exercised only by records created
+  `self.env['library.book'].with_user(user).create(...)`.
 - `self.assertRaises` opens a savepoint and rolls it back when the exception is raised, so the test goes on
   with the data unchanged; for `AccessError` it also clears the cache first (15.0
   `odoo/tests/common.py:419-431`; 19.0 `odoo/tests/common.py:502-512`).

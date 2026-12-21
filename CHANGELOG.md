@@ -9,6 +9,13 @@ names) may still change in a minor release; every such change is listed here und
 
 ## [Unreleased]
 
+### Changed
+
+- Recipes: creator-rule tests create their records `with_user(user).create` (record-rules, model-tests); a
+  unique value that must be present is also `required=True`, since `UNIQUE` lets several NULLs through
+  (compute-constraint, model); owl-component says when an add-on reuses its base module's widget or registers its own
+  key, and that its inherited view changes only the views the task names.
+
 ## [0.28.0] - 2026-12-18
 
 ### Added
