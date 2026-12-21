@@ -11,6 +11,10 @@ names) may still change in a minor release; every such change is listed here und
 
 ### Changed
 
+- Recipes: the controllers example caps `/library/books` and the public catalog at 80 records, quotes CSV cells that
+  start with `=`, `+`, `-`, `@`, tab or CR, and locks the book before the borrow check (`FOR UPDATE NOWAIT` on 15.0,
+  `lock_for_update()` on 19.0), with Verify tests for the limit and the CSV; the wizards Verify adds a refused borrow
+  that leaves the books unchanged.
 - Recipes: owl-component puts a widget where the task's words point when it names no view; tours (and owl-component's
   tour check) find a read-only list cell by `.o_data_cell[name=<field>]`; record-rules says records created before a
   creator rule keep their creator and how to reassign them; model-tests and tours say `test-module --compact` prints
