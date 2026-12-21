@@ -20,9 +20,10 @@ if [[ ${1:-} == --help ]]; then
   printf -- '--compact retains stdout/stderr under <logs>/<slug or main>/, the logs\n'
   printf 'of the series section. When Odoo skipped tests, its last line is\n'
   printf 'skipped=<n> skip_reason=<the first reason the log gives, or not logged>. When tests failed,\n'
-  printf 'failed=<n> failed_tests=<Class.method>... names each failing test once, before that line.\n'
+  printf 'failed=<n> failed_tests=<Class.method>... names each failing test once, before that line;\n'
+  printf 'failed=0 says no test failed when the log has Odoo'"'"'s summary and no failure.\n'
   printf 'When the log has Odoo'"'"'s summary (<f> failed, <e> error(s) of <n> tests), tests=<n> says\n'
-  printf 'how many tests ran, before those lines.\n'
+  printf 'how many tests ran, before those lines. A run that stopped before any test has neither.\n'
   printf 'Tests use private short scratch; browser diagnostics remain under the same directory.\n'
   printf 'The test server gets its own free --http-port and a free second (gevent) port, so it never\n'
   printf 'collides with a running server.\n'
@@ -124,6 +125,7 @@ if "$compact"; then
   printf 'stdout_log=%s\nstderr_log=%s\n' "$log_directory/stdout.log" "$log_directory/stderr.log"
   # v0.27.0 S2: `tests=<n>`, the number of tests Odoo's summary line gives, first.
   # v0.26.0 S5: `failed=<n> failed_tests=<Class.method>...` names the failing tests, before the skipped line.
+  # v0.30.0 S1: `failed=0` when the log has Odoo's summary and no failing test.
   # v0.24.0 S8 F5: Odoo passes a run whose tests it skipped; `skipped=<n> skip_reason=<reason>` says so, last, so
   # the lines above keep their place. None changes the run's status.
   python3 -I -B "$(dirname "$0")/test_summary.py" tests "$log_directory/stdout.log" "$log_directory/stderr.log" ||

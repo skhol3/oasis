@@ -9,6 +9,12 @@ names) may still change in a minor release; every such change is listed here und
 
 ## [Unreleased]
 
+### Changed
+
+- `test-module --compact` prints `failed=0` (after `tests=<n>`, before `skipped=`) when the log has Odoo's summary
+  and no test failed; `failed_tests=` follows only when tests failed, and a run that stopped before any test still has
+  no `failed=` line. Output only: names, options and exit codes are unchanged.
+
 ## [0.29.0] - 2026-12-21
 
 ### Fixed
