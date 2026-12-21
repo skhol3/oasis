@@ -93,7 +93,9 @@ def parse_arguments(arguments):
         raise Refused(f'Invalid series {series!r}: expected <major>.0.')
     versions = sibling('odoo_versions')
     if series in versions.supported() and series not in versions.recipe_series():
-        raise Refused(versions.no_recipe(series, versions.checkout_skills(series, destination, sibling('config'))))
+        config = sibling('config')
+        skills = versions.checkout_skills(series, destination, config)
+        raise Refused(versions.no_recipe(series, skills))
     return series, Path(destination), root
 
 

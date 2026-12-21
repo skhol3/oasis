@@ -5,6 +5,8 @@ import importlib.util
 import re
 import sys
 import subprocess
+import tempfile
+import types
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -139,6 +141,64 @@ class CapabilityTableTests(unittest.TestCase):
         for python in ('3', '3.12.1', '3.x', ' 3.12', '', 3.12, None, '03.12'):
             with self.subTest(python=python):
                 self.assertIs(odoo_versions.python_supported('19.0', python), False)
+
+
+class CheckoutSkillsTests(unittest.TestCase):
+    """v0.29.0 S2: checkout_skills names nothing for a configuration tools/config.py refuses (InvalidConfig, which its
+    load raises for every refusal) and lets any other error, a programming error, propagate."""
+    CONFIG_SPEC = importlib.util.spec_from_file_location('oasis_config_for_skills', TOOLS / 'config.py')
+
+    def setUp(self):
+        self.config = importlib.util.module_from_spec(self.CONFIG_SPEC)
+        self.CONFIG_SPEC.loader.exec_module(self.config)
+        self.scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(self.scratch.cleanup)
+        self.directory = Path(self.scratch.name)
+
+    def config_loading(self, load):
+        """tools/config.py outside git (git fails, no .git), with load in place of its own."""
+        config = self.config
+
+        def git_checkout(directory):
+            raise config.GitFailed('exit 128')
+        return types.SimpleNamespace(GitFailed=config.GitFailed, InvalidConfig=config.InvalidConfig,
+                                     git_checkout=git_checkout, dot_git=lambda directory: None, load=load)
+
+    def test_a_refused_configuration_names_nothing(self):
+        def refuse(error):
+            def load(root, series_guard=True):
+                raise error
+            return load
+        series = odoo_versions.supported()[0]
+        for error in (self.config.InvalidConfig('Invalid TOML.'), self.config.MissingSeries('no section')):
+            with self.subTest(error=type(error).__name__):
+                self.assertIsNone(odoo_versions.checkout_skills(series, self.directory,
+                                                                self.config_loading(refuse(error))))
+        # The real loader on a directory without a workspace file refuses it too.
+        self.assertIsNone(odoo_versions.checkout_skills(series, self.directory, self.config_loading(self.config.load)))
+
+    def test_any_other_error_propagates(self):
+        series = odoo_versions.supported()[0]
+        for error in (TypeError('load() got an unexpected keyword argument'), AttributeError('no attribute'),
+                      KeyError('ODOO_VERSION'), OSError('unreadable')):
+            def load(root, series_guard=True, error=error):
+                raise error
+            with self.subTest(error=type(error).__name__):
+                with self.assertRaises(type(error)):
+                    odoo_versions.checkout_skills(series, self.directory, self.config_loading(load))
+        # git failing in an unexpected way is not GitFailed either.
+        config = self.config_loading(lambda root, series_guard=True: {})
+        config.git_checkout = lambda directory: 1 / 0
+        with self.assertRaises(ZeroDivisionError):
+            odoo_versions.checkout_skills(series, self.directory, config)
+
+    def test_a_configured_checkout_names_its_skills(self):
+        series = odoo_versions.supported()[0]
+        source = self.directory / 'source'
+        (source / 'skills').mkdir(parents=True)
+        values = {'ODOO_VERSION': series, 'ODOO_SOURCE': str(source)}
+        self.assertEqual(odoo_versions.checkout_skills(
+            series, self.directory, self.config_loading(lambda root, series_guard=True: values)), source / 'skills')
 
 
 class VersionNeutralToolsTests(unittest.TestCase):

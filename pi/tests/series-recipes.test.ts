@@ -39,6 +39,7 @@ async function load(series: string, answer: RecipesAnswer, community?: string) {
   const { default: oasisLayer } = await import("../extensions/oasis.ts");
   const handlers: Record<string, Handler[]> = {};
   const reads: string[][] = [];
+  const configReads: string[] = [];
   const known: Record<string, unknown> = {
     on: (event: string, handler: Handler) => (handlers[event] ??= []).push(handler),
     exec: async (command: string, args: string[]): Promise<Exec> => {
@@ -48,7 +49,8 @@ async function load(series: string, answer: RecipesAnswer, community?: string) {
         return answer;
       }
       if (command === "python3" && args.some((arg) => arg.endsWith("/tools/config.py"))) {
-        const source = community === undefined ? "" : `ODOO_SOURCE='${community}'\n`;
+        configReads.push(String(layer.community));
+        const source = layer.community === undefined ? "" : `ODOO_SOURCE='${layer.community}'\n`;
         return { code: 0, stdout: `ODOO_VERSION=${series}\n${source}`, stderr: "" };
       }
       return { code: 1, stdout: "", stderr: "" };
@@ -57,13 +59,17 @@ async function load(series: string, answer: RecipesAnswer, community?: string) {
   const pi = new Proxy(known, { get: (target, name: string) => target[name] ?? (() => undefined) });
   oasisLayer(pi as never);
   const [start] = handlers.before_agent_start;
-  return {
+  const layer = {
     reads,
+    configReads,
+    /** What config.py answers as ODOO_SOURCE from now on. */
+    community,
     context: async (cwd: string) => {
       const result = await start({ systemPrompt: "base" }, { cwd }) as { systemPrompt: string };
       return result.systemPrompt;
     },
   };
+  return layer;
 }
 
 function withProject(body: (project: string) => Promise<void>): () => Promise<void> {
@@ -144,4 +150,24 @@ test("a series with recipes never names the Odoo source's skills directory", { s
     const context = await layer.context(project);
     assert.ok(context.includes(ROUTE("19.0")), context);
     assert.ok(!context.includes("skills in place"), context);
+  }));
+
+// v0.29.0 S2: the community path is read with the series, once per root and session (projectSeries); only the
+// skills directory under it is looked up for each prompt. A community changed later counts after /reload.
+test("the community path is read once per root while its skills directory is looked up for each prompt", { skip },
+  withProject(async (project) => {
+    const first = join(project, "first");
+    const second = join(project, "second");
+    mkdirSync(join(first, "skills"), { recursive: true });
+    mkdirSync(join(second, "skills"), { recursive: true });
+    const layer = await load("20.0", { code: 0, stdout: "false\n", stderr: "" }, first);
+    assert.ok((await layer.context(project)).includes(POINTER(join(first, "skills"))));
+    layer.community = second;
+    const later = await layer.context(project);
+    assert.ok(later.includes(POINTER(join(first, "skills"))), later);
+    assert.deepEqual(layer.configReads, [first]);
+    rmSync(join(first, "skills"), { recursive: true });
+    const removed = await layer.context(project);
+    assert.ok(removed.includes(NONE("20.0")) && !removed.includes("skills in place"), removed);
+    assert.deepEqual(layer.configReads, [first]);
   }));

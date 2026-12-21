@@ -10,9 +10,9 @@ set -Eeuo pipefail
 # ($ODOO_SECOND_PORT_OPTION from config.py) unless one is given. A server started without
 # -d/--database prints `WARNING: no database given (-d); Odoo will use odoo.conf's db_name (<name>).`
 # to stderr when odoo.conf names one (server_args.sh warn_without_database); nothing else changes.
-# A batch run (--stop-after-init, or a prefix of it down to --st: server_args.sh parse_server_arguments) serves nothing: no server check, no port check, no record;
-# like test runs it gets a free ephemeral --http-port and a distinct free second port (explicit
-# ones are passed as given).
+# A batch run (--stop-after-init, or a prefix of it down to --st: server_args.sh parse_server_arguments) serves nothing:
+# no server check, no port check, no record; like test runs it gets a free ephemeral --http-port and a distinct free
+# second port (explicit ones are passed as given).
 # --detach, as the first argument only, runs the server in its own session instead of in the
 # foreground: stdin from /dev/null, stdout and stderr appended to the checkout's server.log (the
 # compact log directory: <logs>/<slug or main>/, [tooling].logs or else logs next to the workspace file). It
@@ -38,14 +38,16 @@ set -Eeuo pipefail
 # waits for the editor), and prints pid=<pid> port=<port> log=<path> debug=127.0.0.1:<port>. A batch run may be
 # debugged too; Odoo's informational options may not (exit 2). --print-command prints the debug form; it checks the
 # port, not debugpy (it runs nothing). The record is the same: runtime_state.py knows the debugpy launch.
-# --debug also adds --workers=0 --limit-time-real=0 --limit-time-real-cron=0 after the port options, leaving out each one
-# the options give, so a request held at a breakpoint never makes Odoo reload and lose the debugger; a --workers other
-# than 0 (prefork) gets none of them and a note on stderr (server_args.sh debug_limit_arguments, docs/debugging.md).
+# --debug also adds --workers=0 --limit-time-real=0 --limit-time-real-cron=0 after the port options, leaving out each
+# one the options give, so a request held at a breakpoint never makes Odoo reload and lose the debugger; a --workers
+# other than 0 (prefork) gets none of them and a note on stderr (server_args.sh debug_limit_arguments,
+# docs/debugging.md).
 # Odoo creates a database it is given that does not exist (v0.20.0 L19): before Odoo starts, a server or a batch run
-# checks that the database of -d, else (where the series reads it) each one of PGDATABASE, else each one of the db_name of the configuration
-# file Odoo reads (a later -c/--config, else odoo.conf), exists, and refuses a missing one (exit 2) naming
-# create-database --plan (server_args.sh server_databases, require_existing_server_databases). Without a database from
-# any source (Odoo's database selector) nothing is checked; --print-command and Odoo's informational options never check.
+# checks that the database of -d, else (where the series reads it) each one of PGDATABASE, else each one of the db_name
+# of the configuration file Odoo reads (a later -c/--config, else odoo.conf), exists, and refuses a missing one (exit 2)
+# naming create-database --plan (server_args.sh server_databases, require_existing_server_databases). Without a database
+# from any source (Odoo's database selector) nothing is checked; --print-command and Odoo's informational options never
+# check.
 source "$(dirname "$0")/oasis_env.sh"
 source "$(dirname "$0")/server_args.sh"
 usage() {

@@ -100,8 +100,10 @@ export default function oasisLayer(pi: ExtensionAPI) {
     return { error: config.stderr.trim() || `config.py exited with ${config.code}` };
   }
 
-  // The project's Odoo series and community source (ODOO_VERSION and ODOO_SOURCE of tools/config.py), read once per
-  // root; a failed read is retried on the next call.
+  // The project's Odoo series and community source (ODOO_VERSION and ODOO_SOURCE of tools/config.py), read together
+  // once per root and session (v0.29.0 S2): a community changed in the workspace file is read after /reload or in a
+  // new session, like the series. Only whether <community>/skills exists is looked up for each prompt
+  // (odooSkillsDirectory). A read that gives no series is not kept: the next call reads again.
   type Series = { version?: string; community?: string };
   const seriesOfRoot = new Map<string, Series>();
   async function projectSeries(root: string): Promise<Series> {
@@ -386,7 +388,8 @@ export default function oasisLayer(pi: ExtensionAPI) {
     // the overlay has none.
     const workspace = findWorkspaceFile(root);
     if (!workspace) return;
-    // A series without recipes names the Odoo source's own skills, looked up for each prompt (v0.28.0 S4).
+    // A series without recipes names the Odoo source's own skills (v0.28.0 S4): its directory is looked up for each
+    // prompt, under the community path projectSeries read once per root.
     const { version, community } = await projectSeries(root);
     const recipes = await seriesRecipes(root, version);
     const context = projectContext(root, workspace, pi.getActiveTools(), version, recipes,

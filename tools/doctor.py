@@ -16,10 +16,11 @@ series-style version, S11). Its one connection is postgres_connection (v0.16.0
 S2): the environment's Python logs in with Odoo's account to the PostgreSQL odoo.conf names
 (tools/db_account.py probe) and reports one word, never a value. The only external programs it runs
 are `git --version`, `docker compose version` and the environment's Python (its version and that
-probe); tools are found on PATH, like `command -v`, never through a tool manager. When the configured enterprise
-source has the `ai` module, the same connection (tools/db_account.py extension) also reads whether the service offers
-the PostgreSQL extension `vector` (pgvector, v0.28.0 S5): a WARN, never a FAIL, and doctor never changes the compose
-file.
+probe), and for the pgvector fix line, when the compose file names no literal image, `docker compose ... config`
+(postgres_major); tools are found on PATH, like `command -v`, never through a tool manager. When the configured
+enterprise source has the `ai` module, the same connection (tools/db_account.py extension) also reads whether the
+service offers the PostgreSQL extension `vector` (pgvector, v0.28.0 S5): a WARN, never a FAIL, and doctor never
+changes the compose file.
 
 The environment is the user's (v0.22.0 S5): oasis never creates it nor chooses its Python, so an environment of
 any Python passes (Odoo itself checks the Python it runs on); a missing one is a FAIL whose fix says to create it
@@ -31,6 +32,7 @@ odoo.conf cannot be read, `postgres_connection` when python, odoo_conf or env_fi
 """
 import ast
 import importlib.util
+import json
 import os
 from pathlib import Path
 import re
@@ -42,6 +44,8 @@ import sys
 
 GIT_MINIMUM = (2, 31)
 PROBE_TIMEOUT_SECONDS = 20
+# How long postgres_major waits for docker compose to resolve the compose file.
+COMPOSE_CONFIG_TIMEOUT_SECONDS = 10
 PYTHON_PROBE = 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")'
 # odoo.conf options that oasis passes on the command line for a workspace checkout.
 LOCATION_OPTIONS = ('addons_path', 'data_dir')
@@ -62,10 +66,13 @@ ISOLATION = (('db_port', ('db_port',)), ('compose_project', ('compose_project',)
 # server lacks it, as the module's pre_init_hook; ai_auto_install/__init__.py skips ai silently then.
 AI_MANIFEST = Path('ai', '__manifest__.py')
 AI_ERROR = "PostgreSQL extension 'vector' is required to enable RAG for AI agents"
-# The PostgreSQL major of a compose image: postgres:<major>[...] (with an optional registry) or pgvector/pgvector:pg<major>.
-POSTGRES_IMAGE = re.compile(r'''\s*image\s*:\s*["']?(?:\S*/)?(?:postgres:|pgvector:pg)([0-9]+)''')
-# postgres_major reads it from the image of the database service: the top-level `services:` key (block style), a
-# service key under it (optionally quoted, nothing after the colon) and that service's own `image:` key.
+# The PostgreSQL major of a compose image: postgres:<major>[...] (with an optional registry) or
+# pgvector/pgvector:pg<major>; POSTGRES_IMAGE reads it from an `image:` line.
+IMAGE_MAJOR = r'''(?:\S*/)?(?:postgres:|pgvector:pg)([0-9]+)'''
+POSTGRES_IMAGE = re.compile(r'''\s*image\s*:\s*["']?''' + IMAGE_MAJOR)
+RESOLVED_IMAGE = re.compile(IMAGE_MAJOR)
+# postgres_major reads it from the image of the database service: the top-level `services:` key (block style),
+# a service key under it (optionally quoted, nothing after the colon) and that service's own `image:` key.
 SERVICES_KEY = re.compile(r'services\s*:\s*(?:#.*)?')
 SERVICE_KEY = re.compile(r'''\s+["']?([^"'\s:#]+)["']?\s*:\s*(?:#.*)?''')
 IMAGE_KEY = re.compile(r'\s*image\s*:')
@@ -98,11 +105,10 @@ class Report:
         return False
 
 
-def probe(argv: list[str]) -> str | None:
+def probe(argv: list[str], timeout: int = PROBE_TIMEOUT_SECONDS) -> str | None:
     """stdout of a version probe, or None when it cannot run, times out or exits non-zero."""
     try:
-        result = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                                timeout=PROBE_TIMEOUT_SECONDS)
+        result = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
     except (OSError, subprocess.SubprocessError):
         return None
     return result.stdout if result.returncode == 0 else None
@@ -417,10 +423,34 @@ def uses_ai(values: dict) -> bool:
     return bool(enterprise) and (Path(enterprise) / AI_MANIFEST).is_file()
 
 
-def postgres_major(compose: str, service: str) -> str:
+def resolved_major(compose: str, env_file: str, service: str) -> str:
+    """The PostgreSQL major of the image docker compose resolves for service (anchors, merge keys and variables
+    applied), else `<major>`: docker compose fails or times out (COMPOSE_CONFIG_TIMEOUT_SECONDS), or its output has no
+    postgres or pgvector image for service. Read-only and quiet: `config` changes nothing, and its output is parsed,
+    never printed. The same --env-file and -f as the compose_config check of doctor --environment
+    (tools/common.sh compose)."""
+    output = probe(['docker', 'compose', '--env-file', env_file, '-f', compose, 'config', '--format', 'json'],
+                   COMPOSE_CONFIG_TIMEOUT_SECONDS)
+    try:
+        image = json.loads(output or '')['services'][service]['image']
+    except (ValueError, KeyError, TypeError):
+        return '<major>'
+    match = RESOLVED_IMAGE.match(image) if isinstance(image, str) else None
+    return match.group(1) if match else '<major>'
+
+
+def postgres_major(compose: str, env_file: str, service: str) -> str:
     """The PostgreSQL major of the image of service (DB_SERVICE) under the compose file's top-level `services:`
-    (POSTGRES_IMAGE), else `<major>`: no such service, an image that is not a postgres or pgvector one, or a file
-    that cannot be read. Read by indentation as YAML block style nests it; no YAML parser is used."""
+    (POSTGRES_IMAGE), read literally; when that finds none (an image given through an anchor, a merge key or a
+    variable, or no image line), the one docker compose resolves (resolved_major); else `<major>`."""
+    major = literal_major(compose, service)
+    return major if major != '<major>' else resolved_major(compose, env_file, service)
+
+
+def literal_major(compose: str, service: str) -> str:
+    """The major of the literal `image:` line of service, else `<major>`: no such service or line, an image that is
+    not a postgres or pgvector one, or a file that cannot be read. Read by indentation as YAML block style nests it;
+    no YAML parser is used."""
     try:
         lines = Path(compose).read_text(encoding='utf-8').splitlines()
     except (OSError, UnicodeError):
@@ -468,7 +498,7 @@ def check_pgvector(report: Report, values: dict, program: str, ready: bool):
         return report.warn('pgvector', 'unchecked')
     start = shlex.join([program, '--project', values['PROJECT_ROOT'], 'start-postgres'])
     report.warn('pgvector', 'missing')
-    major = postgres_major(values['COMPOSE_FILE'], values.get('DB_SERVICE') or '')
+    major = postgres_major(values['COMPOSE_FILE'], values['ENV_FILE'], values.get('DB_SERVICE') or '')
     print(f'  fix: set the image of the {values.get("DB_SERVICE") or "database"} service in {values["COMPOSE_FILE"]} '
           f'to pgvector/pgvector:pg{major} (installing ai fails without it: '
           f'"{AI_ERROR}"; ai_auto_install skips ai without a message), then {start}')

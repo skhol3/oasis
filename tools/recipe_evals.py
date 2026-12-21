@@ -109,8 +109,9 @@ def parse(arguments):
         raise UsageError(f'Unknown series {series}; supported: {", ".join(supported)}.')
     if series not in versions().recipe_series():
         table = versions()
-        raise UsageError(table.no_recipe(series, table.checkout_skills(series, directory,
-                                                                       siblings.load('config', 'config'))))
+        config = siblings.load('config', 'config')
+        skills = table.checkout_skills(series, directory, config)
+        raise UsageError(table.no_recipe(series, skills))
     forms = load_forms().get(series)
     if not forms:
         raise UsageError(f'No forms for series {series} in recipes/eval_forms.py: '
