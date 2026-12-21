@@ -867,10 +867,10 @@ class LibraryMember(models.Model):
     _name = 'library.member'
     _description = 'Library member'
 
-    email = fields.Char()
+    card_number = fields.Char()
 
     _sql_constraints = [
-        ('email_unique', 'UNIQUE (email)', 'A member with this email already exists.'),
+        ('card_number_unique', 'UNIQUE (card_number)', 'A member with this card number already exists.'),
     ]
 ```
 
@@ -882,9 +882,9 @@ class LibraryMember(models.Model):
     _name = 'library.member'
     _description = 'Library member'
 
-    email = fields.Char()
+    card_number = fields.Char()
 
-    _email_unique = models.Constraint('UNIQUE (email)', 'A member with this email already exists.')
+    _card_number_unique = models.Constraint('UNIQUE (card_number)', 'A member with this card number already exists.')
 ```
 
 ```python id=unique-required-good since=15.0
@@ -895,10 +895,10 @@ class LibraryMember(models.Model):
     _name = 'library.member'
     _description = 'Library member'
 
-    email = fields.Char(required=True)
+    card_number = fields.Char(required=True)
 
     _sql_constraints = [
-        ('email_unique', 'UNIQUE (email)', 'A member with this email already exists.'),
+        ('card_number_unique', 'UNIQUE (card_number)', 'A member with this card number already exists.'),
     ]
 ```
 
@@ -910,9 +910,9 @@ class LibraryMember(models.Model):
     _name = 'library.member'
     _description = 'Library member'
 
-    email = fields.Char(required=True)
+    card_number = fields.Char(required=True)
 
-    _email_unique = models.Constraint('UNIQUE (email)', 'A member with this email already exists.')
+    _card_number_unique = models.Constraint('UNIQUE (card_number)', 'A member with this card number already exists.')
 ```
 
 <!-- since=15.0 id=unique-required-source -->

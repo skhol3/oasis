@@ -530,9 +530,9 @@ class LibraryMember(models.Model):
     _name = 'library.member'
     _description = 'Library member'
 
-    email = fields.Char()
+    card_number = fields.Char()
 
-    _email_unique = models.Constraint('UNIQUE (email)', 'A member with this email already exists.')
+    _card_number_unique = models.Constraint('UNIQUE (card_number)', 'A member with this card number already exists.')
 ```
 
 ```python
@@ -543,9 +543,9 @@ class LibraryMember(models.Model):
     _name = 'library.member'
     _description = 'Library member'
 
-    email = fields.Char(required=True)
+    card_number = fields.Char(required=True)
 
-    _email_unique = models.Constraint('UNIQUE (email)', 'A member with this email already exists.')
+    _card_number_unique = models.Constraint('UNIQUE (card_number)', 'A member with this card number already exists.')
 ```
 
 Source: `odoo/orm/fields_textual.py:89-90`, `:107-109`, `odoo/orm/fields.py:1161-1167`.
@@ -667,6 +667,6 @@ Source: `odoo/orm/models.py:6372`, `odoo/tools/sql.py:46-60`, `addons/lunch/mode
 - Rule "Assign the computed field on every record": only its `path:line` sources change
 - Rule "Constrain local fields, not dotted paths": only its `path:line` sources change
 - Rule "Declare SQL constraints and indexes in the form of the checkout's series": good form adds `from odoo import models`, `_duration_positive`, `models.Constraint`, `_book_date_idx`, `models.Index`; drops `from odoo import models, tools`, `_sql_constraints`, `'duration_positive'`, `init`, `'library_loan_book_date_idx'`, `'book_id'`, `'date'`, `tools.create_index`, `self.env.cr`, `self._table`
-- Rule "Make a unique value that must be present `required=True`": good form adds `_email_unique`, `models.Constraint`; drops `_sql_constraints`, `'email_unique'`
+- Rule "Make a unique value that must be present `required=True`": good form adds `_card_number_unique`, `models.Constraint`; drops `_sql_constraints`, `'card_number_unique'`
 - Rule "Refuse the search conditions the method does not handle": good form adds `from odoo import fields, models`, `from odoo.fields import Domain`, `'in'`; drops `from odoo import _, fields, models`, `from odoo.exceptions import UserError`, `_`
 - Rule "Flush before raw SQL and pass values as parameters": good form adds `from odoo.tools import SQL`
