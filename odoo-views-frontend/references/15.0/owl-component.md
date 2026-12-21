@@ -257,10 +257,23 @@ How it behaves:
   not (1.4.11 on 15.0, 2.8.4 on 19.0), and this recipe follows the sources.
 
 An add-on that switches an existing field to a new widget: `library_member` shows the list's `copies` as
-"1 copy" or "3 copies". First search every addons path of the checkout for the key:
-`grep -rnE "\.add\(['\"]library_member_copies['\"]" <addons path>/*/static/src`. When a module the add-on
-depends on already registers a widget of that key, the view inheritance below alone switches the field, with no
-JavaScript, as for a core widget; a new widget takes a key no module registers (the key rule below).
+"1 copy" or "3 copies". First read the widgets the modules of its `depends` register, `library` included:
+`grep -rnE "\.add\(['\"]" <addons path>/<module>/static/src` for each `<module>` of them.
+
+- When one already shows what the task asks (the counter with buttons of `library_copies`, here), reuse its key:
+  only the view changes, an inherited view that sets `widget` to that key, with no JavaScript, as for a core
+  widget. The field registry is one for the whole web client, so a key of `library` is found from a view of
+  `library_member` (15.0 `addons/web/static/src/legacy/js/views/basic/basic_view.js:87-88`; 19.0
+  `addons/web/static/src/views/fields/field.js:122-142`).
+- When none does (the count as text, here), the add-on registers its own widget under a key no module registers,
+  `library_member_copies` (search every addons path of the checkout for it:
+  `grep -rnE "\.add\(['\"]library_member_copies['\"]" <addons path>/*/static/src`; the key rule below), and leaves
+  the base module's widget and its registration as they are.
+- Either way, the inherited view changes only the views the task names: the task names the list, so the add-on
+  inherits `library.library_book_view_list` only and the form keeps `library_copies`. An inherited view applies
+  only to the view of its `inherit_id` and the views that inherit it (15.0
+  `odoo/addons/base/models/ir_ui_view.py:647`; 19.0 `odoo/addons/base/models/ir_ui_view.py:756`); a second view
+  takes a record of its own.
 
 `addons/base_iban` does the same for `acc_number`: it registers `iban`
 (`addons/base_iban/static/src/js/iban_widget.js:126`) and sets it from an inherited view
@@ -359,6 +372,8 @@ class TestLibraryMemberViews(TransactionCase):
 - Check that no core widget already gives the display or the input before writing one.
 - Keep a widget's JavaScript and its template side by side in `static/src/<widget>/`, named after the widget.
 - Name the template `<module>.<Component>`, as `library.CopiesField`.
+- Reuse the widget a dependency registers when it already shows what the task asks; then only the view changes.
+- Inherit only the views the task names, one inherited record per view.
 
 ## Mistakes
 

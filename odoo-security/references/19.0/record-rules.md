@@ -251,6 +251,13 @@ The manager test writes `pages`, not `name`: the unique title of `model.md` refu
 books are created by the superuser of the test (`cls.env`); `with_user` runs each check as the user it names,
 with that user's rules.
 
+A record created through the test's own environment (`cls.env`, `self.env`) belongs to the superuser: the ORM
+sets `create_uid` to the user of the environment that creates it (15.0 `odoo/tests/common.py:832`,
+`odoo/models.py:4038`; 19.0 `odoo/tests/common.py:1080`, `odoo/orm/models.py:4808`). A rule on `create_uid`
+(the creator rule below) is therefore exercised only by records the test creates
+`self.env['library.book'].with_user(self.user).create(...)`; on a record created by the superuser it matches
+no user, and the test proves only the denied path.
+
 In code, `records.check_access('write')` raises an `AccessError` and `records.has_access('write')` returns a
 boolean; both cover the access rows and the rules (`odoo/orm/models.py:4106`, `:4123`).
 `check_access_rights` and `check_access_rule` are deprecated since 18.0 (`odoo/orm/models.py:4166-4189`).
@@ -435,6 +442,33 @@ librarian `user_id` of the example, is a field of its own.
 ```
 
 Source: `odoo/orm/models.py:4392-4399`, `:4786-4790`, `:4808`, `:4957`, `addons/base_import/security/base_import_security.xml:6`, `odoo/addons/base/models/ir_rule.py:29`, `:126`, `:171-173`.
+
+### Create the records of a creator rule's test as the user
+
+Rule: a test of a rule on `create_uid` creates its records `with_user(user).create(...)` as the user the rule
+matches, never through `self.env` or `cls.env`.
+
+Why: a record created through the test's own environment has the superuser as `create_uid`, so the creator
+rule matches it for no user: the allowed path fails, or a test that expects only refusals passes without
+exercising the rule.
+
+Exceptions: a record the test means to belong to someone else, as the book of another user a denied path
+needs.
+
+```python
+def test_user_changes_the_books_they_created(self):
+    book = self.env['library.book'].create({'name': 'Mine'})
+    book.with_user(self.user).write({'pages': 10})
+```
+
+```python
+def test_user_changes_the_books_they_created(self):
+    book = self.env['library.book'].with_user(self.user).create({'name': 'Mine'})
+    book.write({'pages': 10})
+    self.assertEqual(book.create_uid, self.user)
+```
+
+Source: `odoo/tests/common.py:1080`, `odoo/orm/models.py:4808`.
 
 ### Narrow a group's access in its existing rule, not with another group rule
 
@@ -676,6 +710,7 @@ Source: `odoo/tests/common.py:1080`, `odoo/addons/base/models/ir_rule.py:120-121
 - Rule "Isolate companies in one global rule and put ownership in group rules": only its `path:line` sources change
 - Rule "Give the manager a rule that matches everything": only its `path:line` sources change
 - Rule "Filter the records a user created on `create_uid`": only its `path:line` sources change
+- Rule "Create the records of a creator rule's test as the user": only its `path:line` sources change
 - Rule "Narrow a group's access in its existing rule, not with another group rule": only its `path:line` sources change
 - Rule "Prove a changed `noupdate` rule on a fresh install": only its `path:line` sources change
 - Rule "Filter companies on `company_ids`": only its `path:line` sources change

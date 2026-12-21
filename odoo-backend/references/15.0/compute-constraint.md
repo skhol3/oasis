@@ -228,6 +228,12 @@ How the parts behave:
 - SQL constraints are a `_sql_constraints` list of `(name, definition, message)` on the class
   (`odoo/models.py:497`, as `addons/lunch/models/lunch_supplier.py:110-114`).
 
+- `UNIQUE` treats empty values as distinct: the ORM stores `False` or `None` as NULL (15.0
+  `odoo/fields.py:1741-1743`; 19.0 `odoo/orm/fields_textual.py:89-90`, `:107-109`), and PostgreSQL never counts
+  two NULLs as equal, so `UNIQUE (email)` lets any number of records without an email through. A value that must
+  be unique and present is also `required=True`, which makes the column `NOT NULL` (15.0
+  `odoo/fields.py:980-986`; 19.0 `odoo/orm/fields.py:1161-1167`), as the book's title is (a rule below).
+
 - An index on several columns is raw SQL in `init()`, which runs at every install and update:
   `tools.create_index` creates it unless it exists (`odoo/tools/sql.py:223-229`), as
   `addons/lunch/models/lunch_order.py:79-81` writes `CREATE INDEX IF NOT EXISTS`.
@@ -520,6 +526,50 @@ class LibraryLoan(models.Model):
 ```
 
 Source: `odoo/models.py:497`, `odoo/tools/sql.py:223-229`.
+
+### Make a unique value that must be present `required=True`
+
+Rule: a field whose `UNIQUE` constraint stands for "every record has its own value" is also `required=True`;
+the constraint alone never refuses an empty value.
+
+Why: the ORM stores an empty value (`False` or `None`) as NULL, and PostgreSQL's `UNIQUE` treats NULLs as
+distinct, so any number of records without the value pass the constraint; `required=True` makes the column
+`NOT NULL`.
+
+Exceptions: a value that may be missing but is unique when set (an ISBN some books lack) keeps the field
+optional.
+
+```python
+from odoo import fields, models
+
+
+class LibraryMember(models.Model):
+    _name = 'library.member'
+    _description = 'Library member'
+
+    email = fields.Char()
+
+    _sql_constraints = [
+        ('email_unique', 'UNIQUE (email)', 'A member with this email already exists.'),
+    ]
+```
+
+```python
+from odoo import fields, models
+
+
+class LibraryMember(models.Model):
+    _name = 'library.member'
+    _description = 'Library member'
+
+    email = fields.Char(required=True)
+
+    _sql_constraints = [
+        ('email_unique', 'UNIQUE (email)', 'A member with this email already exists.'),
+    ]
+```
+
+Source: `odoo/fields.py:1741-1743`, `:980-986`.
 
 ### Refuse the search conditions the method does not handle
 

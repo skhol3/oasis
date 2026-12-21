@@ -142,6 +142,10 @@ What each part does:
   [compute-constraint.md](compute-constraint.md); the `model-tests` recipe tests both. The message of
   `_check_pages` is translated with `self.env._` (`odoo/orm/environments.py:315`).
 
+- The unique `name` is also `required=True`: PostgreSQL's `UNIQUE` treats empty values (NULL) as distinct, so
+  the constraint alone lets any number of books without a title through ([compute-constraint.md](compute-constraint.md)
+  cites where the ORM stores an empty value as NULL and `required=True` makes the column `NOT NULL`).
+
 - Code that must check the current user's rights before acting (for example before a `sudo()`) calls
   `check_access(operation)`, which checks the access rows and the record rules of `self` and raises, or
   `has_access(operation)`, which returns a boolean (`odoo/orm/models.py:4106`, `:4123`);

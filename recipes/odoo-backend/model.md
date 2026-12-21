@@ -256,6 +256,10 @@ What each part does:
   `_check_pages` is translated with `self.env._` (`odoo/orm/environments.py:315`).
 <!-- end -->
 
+- The unique `name` is also `required=True`: PostgreSQL's `UNIQUE` treats empty values (NULL) as distinct, so
+  the constraint alone lets any number of books without a title through ([compute-constraint.md](compute-constraint.md)
+  cites where the ORM stores an empty value as NULL and `required=True` makes the column `NOT NULL`).
+
 <!-- since=15.0 id=access-check -->
 - Code that must check the current user's rights before acting (for example before a `sudo()`) calls
   `check_access_rights(operation)` for the access rows and `check_access_rule(operation)` for the record

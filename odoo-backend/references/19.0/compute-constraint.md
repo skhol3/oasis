@@ -210,6 +210,12 @@ How the parts behave:
   (`odoo/orm/table_objects.py:79`, as `addons/lunch/models/lunch_supplier.py:116`); `_sql_constraints` is
   ignored with "Model attribute '_sql_constraints' is no longer supported" (`odoo/orm/model_classes.py:162-164`).
 
+- `UNIQUE` treats empty values as distinct: the ORM stores `False` or `None` as NULL (15.0
+  `odoo/fields.py:1741-1743`; 19.0 `odoo/orm/fields_textual.py:89-90`, `:107-109`), and PostgreSQL never counts
+  two NULLs as equal, so `UNIQUE (email)` lets any number of records without an email through. A value that must
+  be unique and present is also `required=True`, which makes the column `NOT NULL` (15.0
+  `odoo/fields.py:980-986`; 19.0 `odoo/orm/fields.py:1161-1167`), as the book's title is (a rule below).
+
 - An index on several columns is a `models.Index('(col_a, col_b)')` attribute, a unique one
   `models.UniqueIndex(definition, message)` (`odoo/orm/table_objects.py:125`, `:185`, as
   `addons/lunch/models/lunch_order.py:64`); the ORM creates it at install and update.
@@ -504,6 +510,46 @@ class LibraryLoan(models.Model):
 
 Source: `odoo/orm/model_classes.py:162-164`, `odoo/orm/table_objects.py:44`, `:79`, `:125`, `:185`.
 
+### Make a unique value that must be present `required=True`
+
+Rule: a field whose `UNIQUE` constraint stands for "every record has its own value" is also `required=True`;
+the constraint alone never refuses an empty value.
+
+Why: the ORM stores an empty value (`False` or `None`) as NULL, and PostgreSQL's `UNIQUE` treats NULLs as
+distinct, so any number of records without the value pass the constraint; `required=True` makes the column
+`NOT NULL`.
+
+Exceptions: a value that may be missing but is unique when set (an ISBN some books lack) keeps the field
+optional.
+
+```python
+from odoo import fields, models
+
+
+class LibraryMember(models.Model):
+    _name = 'library.member'
+    _description = 'Library member'
+
+    email = fields.Char()
+
+    _email_unique = models.Constraint('UNIQUE (email)', 'A member with this email already exists.')
+```
+
+```python
+from odoo import fields, models
+
+
+class LibraryMember(models.Model):
+    _name = 'library.member'
+    _description = 'Library member'
+
+    email = fields.Char(required=True)
+
+    _email_unique = models.Constraint('UNIQUE (email)', 'A member with this email already exists.')
+```
+
+Source: `odoo/orm/fields_textual.py:89-90`, `:107-109`, `odoo/orm/fields.py:1161-1167`.
+
 ### Refuse the search conditions the method does not handle
 
 Rule: a search method returns `NotImplemented` for an operator it does not handle and a `Domain` for the others,
@@ -621,5 +667,6 @@ Source: `odoo/orm/models.py:6372`, `odoo/tools/sql.py:46-60`, `addons/lunch/mode
 - Rule "Assign the computed field on every record": only its `path:line` sources change
 - Rule "Constrain local fields, not dotted paths": only its `path:line` sources change
 - Rule "Declare SQL constraints and indexes in the form of the checkout's series": good form adds `from odoo import models`, `_duration_positive`, `models.Constraint`, `_book_date_idx`, `models.Index`; drops `from odoo import models, tools`, `_sql_constraints`, `'duration_positive'`, `init`, `'library_loan_book_date_idx'`, `'book_id'`, `'date'`, `tools.create_index`, `self.env.cr`, `self._table`
+- Rule "Make a unique value that must be present `required=True`": good form adds `_email_unique`, `models.Constraint`; drops `_sql_constraints`, `'email_unique'`
 - Rule "Refuse the search conditions the method does not handle": good form adds `from odoo import fields, models`, `from odoo.fields import Domain`, `'in'`; drops `from odoo import _, fields, models`, `from odoo.exceptions import UserError`, `_`
 - Rule "Flush before raw SQL and pass values as parameters": good form adds `from odoo.tools import SQL`
