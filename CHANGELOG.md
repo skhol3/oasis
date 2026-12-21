@@ -9,6 +9,8 @@ names) may still change in a minor release; every such change is listed here und
 
 ## [Unreleased]
 
+## [0.30.0] - 2026-12-21
+
 ### Changed
 
 - Recipes: the controllers example caps `/library/books` and the public catalog at 80 records, quotes CSV cells that
@@ -2192,7 +2194,8 @@ First tagged release: one project checkout per Odoo project.
 - The bash guard is a guard rail, not a sandbox: piping into a shell, scripts and `ssh` are
   not detected.
 
-[Unreleased]: https://github.com/skhol3/oasis/compare/v0.29.0...HEAD
+[Unreleased]: https://github.com/skhol3/oasis/compare/v0.30.0...HEAD
+[0.30.0]: https://github.com/skhol3/oasis/releases/tag/v0.30.0
 [0.29.0]: https://github.com/skhol3/oasis/releases/tag/v0.29.0
 [0.28.0]: https://github.com/skhol3/oasis/releases/tag/v0.28.0
 [0.27.0]: https://github.com/skhol3/oasis/releases/tag/v0.27.0
