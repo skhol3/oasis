@@ -624,6 +624,12 @@ class TestLibraryUi(HttpCase):
 - A list is checked on its cells: a step on `.o_data_row .o_data_cell:contains(Dune)` waits for a row that shows
   the text, `:contains` being jQuery's (`addons/sale_product_configurator/static/tests/tours/product_configurator_advanced_ui.js:102`).
   A display-only widget is checked the same way, on the text of its cell or field.
+- A read-only cell of a field without a `widget` is the `<td>` alone, `.o_data_cell[name=<field>]` with the
+  formatted value as its text and no `.o_field_widget` inside
+  (`addons/web/static/src/legacy/js/views/list/list_renderer.js:521`, `:584`): a step on
+  `.o_field_widget[name=<field>]` waits for it until the tour times out. A cell whose field has a `widget` gets
+  no `name`; the widget inside carries it, `.o_data_cell .o_field_widget[name=<field>]` (`:530-531`,
+  `:562-564`; `addons/web/static/src/legacy/js/fields/abstract_field_owl.js:88-89`).
 <!-- end -->
 
 <!-- since=19.0 id=list-cell -->
@@ -631,6 +637,13 @@ class TestLibraryUi(HttpCase):
   the text, `:contains` being hoot's (`addons/web/static/lib/hoot-dom/helpers/dom.js:1217`, as
   `addons/hr_skills/static/tests/tours/skills_tour.js:117` writes it). A display-only widget is checked the same
   way, on the text of its cell or field.
+- Every field cell is `.o_data_cell[name=<field>]` (`addons/web/static/src/views/list/list_renderer.xml:290-292`).
+  A read-only cell of a field without a `widget` holds only the formatted value, with no `.o_field_widget`
+  inside (`:299`, `addons/web/static/src/views/list/list_renderer.js:501-511`): a step on
+  `.o_field_widget[name=<field>]` waits for it until the tour times out. The `.o_field_widget` is there only for
+  a field with a `widget` or a row in edition (`list_renderer.xml:300`), as
+  `addons/purchase_stock/static/tests/tours/product_replenishment.js:152` finds a cell by
+  `.o_data_cell[name="supplier_id"]:contains("Partner A")`.
 <!-- end -->
 
 - Records the test creates in `setUpClass` or `setUp` with `cls.env` reach the browser: the server's requests
@@ -1174,6 +1187,40 @@ const step = { trigger: ".o_field_widget[name=name] :is(input, textarea)", run: 
 Source: `addons/web/static/src/views/fields/field.js:375`, `addons/web/static/src/views/fields/text/text_field.xml:10`, `addons/web_tour/static/src/js/tour_automatic/tour_helpers_hoot.js:130-133`, `addons/web_tour/static/src/js/tour_automatic/tour_step_automatic.js:112-116`.
 <!-- end -->
 
+### Find a read-only list cell by `.o_data_cell[name=<field>]`
+
+Rule: a step on a read-only list cell of a field without a `widget` triggers on `.o_data_cell[name=<field>]`,
+never on `.o_field_widget[name=<field>]`.
+
+Why: the list prints such a cell as its formatted text, with no field widget inside, so a step on
+`.o_field_widget[name=<field>]` waits for an element that never appears and the tour times out.
+
+<!-- since=15.0 id=list-cell-rule-exceptions -->
+Exceptions: a cell whose field has a `widget` carries no `name` itself; find it by
+`.o_data_cell .o_field_widget[name=<field>]`.
+<!-- end -->
+
+<!-- since=19.0 id=list-cell-rule-exceptions -->
+Exceptions: a cell whose field has a `widget`, or a row in edition, also holds `.o_field_widget[name=<field>]`;
+`.o_data_cell[name=<field>]` still finds it.
+<!-- end -->
+
+```javascript
+const step = { trigger: ".o_data_row .o_field_widget[name=name]:contains(Dune)" };
+```
+
+```javascript
+const step = { trigger: ".o_data_row .o_data_cell[name=name]:contains(Dune)" };
+```
+
+<!-- since=15.0 id=list-cell-rule-source -->
+Source: `addons/web/static/src/legacy/js/views/list/list_renderer.js:521`, `:562-564`, `:584`.
+<!-- end -->
+
+<!-- since=19.0 id=list-cell-rule-source -->
+Source: `addons/web/static/src/views/list/list_renderer.xml:290-300`, `addons/web/static/src/views/list/list_renderer.js:501-511`.
+<!-- end -->
+
 ### End on a check of the saved form, then assert in Python
 
 <!-- since=15.0 id=end-check-rule -->
@@ -1259,10 +1306,11 @@ Source: `odoo/tests/common.py:2541`, `odoo/addons/base/models/ir_model.py:2178`.
 
 - `oasis --project <root> test-module --compact library`: the tour runs in the `post_install` phase of a
   disposable database. Report the `phase=tests database=<name> exit=<code>` line, the `stdout_log=` and
-  `stderr_log=` paths and the failures; `tests=<K>` (and `failed=` when a test failed; since oasis 0.27.0) come from the Odoo log's line
+  `stderr_log=` paths and the failures; `tests=<K>` (since oasis 0.27.0) comes from the Odoo log's line
   `<N> failed, <M> error(s) of <K> tests when loading database ...` (15.0 `odoo/service/server.py:566-568`;
-  19.0 `odoo/service/server.py:722-725`). A log line `skipped TestLibraryUi` means the tour did not run (no
-  `websocket-client`) even though the run exits 0.
+  19.0 `odoo/service/server.py:722-725`). Whenever the log has that summary, `failed=<n>` follows, `failed=0`
+  included (since oasis 0.30.0), and `failed_tests=` only when n > 0. A log line `skipped TestLibraryUi` means
+  the tour did not run (no `websocket-client`) even though the run exits 0.
 
 <!-- since=15.0 id=tour-succeeded -->
 - The tour ran only when the Odoo log has the line `Tour library_book_tour succeeded`: the tour manager logs it to

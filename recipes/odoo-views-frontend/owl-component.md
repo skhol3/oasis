@@ -40,7 +40,8 @@ first that a core widget does not already do it (15.0 `addons/web/static/src/leg
    its own, not a `data` file.
 5. `library/views/library_book_views.xml`, the same copy as the [views recipe](views.md): the form and the list
    name the widget, `<field name="copies" widget="library_copies"/>`. Building the widget alone, put that line
-   in any form or list of `library.book`.
+   in the views of `library.book` the task names; when it names none, in the one its words point to: a count
+   shown in a list goes in the list, a value changed on one record in the form.
 6. An add-on that shows an existing field of `library` with a new widget (here `library_member`, with
    `'depends': ['library']`): its own widget files, a view that inherits the `library` view and sets the
    field's `widget` attribute, and a model test that the inherited view sets it, the last examples below.
@@ -495,6 +496,10 @@ An add-on that switches an existing field to a new widget: `library_member` show
   only to the view of its `inherit_id` and the views that inherit it (15.0
   `odoo/addons/base/models/ir_ui_view.py:647`; 19.0 `odoo/addons/base/models/ir_ui_view.py:756`); a second view
   takes a record of its own.
+- When the task names no view, put the widget where its words point and nowhere else: "show the count in the
+  list", or a value read across many records, means the list, so the add-on inherits
+  `library.library_book_view_list` only; a value changed on one record means the form. The inherited view
+  still changes only that view.
 
 <!-- since=15.0 id=addon-widget-source -->
 `addons/base_iban` does the same for `acc_number`: it registers `iban`
@@ -675,7 +680,8 @@ class TestLibraryMemberViews(TransactionCase):
 - Keep a widget's JavaScript and its template side by side in `static/src/<widget>/`, named after the widget.
 - Name the template `<module>.<Component>`, as `library.CopiesField`.
 - Reuse the widget a dependency registers when it already shows what the task asks; then only the view changes.
-- Inherit only the views the task names, one inherited record per view.
+- Inherit only the views the task names (when it names none, the one its words point to), one inherited record
+  per view.
 
 ## Mistakes
 
@@ -1041,7 +1047,10 @@ Source: `addons/web/static/src/model/relational_model/record.js:311-316`.
   its manifest and the views that name the widget, then runs its tests (a new module has no database to
   update); a tour that opens the list and the form proves the widget renders (the `tours` recipe of
   `odoo-testing`), since a missing widget or template, or a list that fails on the widget, shows only when a
-  view loads it.
+  view loads it. In the list, the tour finds the widget's cell by `.o_data_cell .o_field_widget[name=copies]`
+  and a read-only cell without a widget by `.o_data_cell[name=<field>]`, which has no `.o_field_widget`
+  inside (15.0 `addons/web/static/src/legacy/js/views/list/list_renderer.js:562-564`, `:584`; 19.0
+  `addons/web/static/src/views/list/list_renderer.xml:290-300`).
 - `oasis --project <root> view-info library.book` confirms which views name `widget="library_copies"`.
 - For the add-on, `oasis --project <root> test-module --compact library_member` installs it on top of `library`;
   its inherited list view fails the install when the parent has no `copies` field.

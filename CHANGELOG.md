@@ -11,6 +11,10 @@ names) may still change in a minor release; every such change is listed here und
 
 ### Changed
 
+- Recipes: owl-component puts a widget where the task's words point when it names no view; tours (and owl-component's
+  tour check) find a read-only list cell by `.o_data_cell[name=<field>]`; record-rules says records created before a
+  creator rule keep their creator and how to reassign them; model-tests and tours say `test-module --compact` prints
+  `failed=<n>`, `failed=0` included.
 - `test-module --compact` prints `failed=0` (after `tests=<n>`, before `skipped=`) when the log has Odoo's summary
   and no test failed; `failed_tests=` follows only when tests failed, and a run that stopped before any test still has
   no `failed=` line. Output only: names, options and exit codes are unchanged.

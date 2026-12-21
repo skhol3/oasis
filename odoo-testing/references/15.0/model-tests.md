@@ -392,9 +392,10 @@ Source: `odoo/tests/__init__.py:2`, `odoo/tests/common.py:1884`.
 
 - `oasis --project <root> test-module --compact library`: installs on a disposable database and runs the
   tests. Report the `phase=tests database=<name> exit=<code>` line, the `stdout_log=` and `stderr_log=` paths
-  and the failures; `tests=<K>` (and `failed=` when a test failed; since oasis 0.27.0) come from the Odoo log's line
+  and the failures; `tests=<K>` (since oasis 0.27.0) comes from the Odoo log's line
   `<N> failed, <M> error(s) of <K> tests when loading database ...` (15.0 `odoo/service/server.py:566-568`;
-  19.0 `odoo/service/server.py:722-725`), and `0 tests` there means none ran.
+  19.0 `odoo/service/server.py:722-725`), and `0 tests` there means none ran. Whenever the log has that
+  summary, `failed=<n>` follows, `failed=0` included (since oasis 0.30.0), and `failed_tests=` only when n > 0.
 - `oasis --project <root> test-module --compact --only TestLibraryBook.test_name_is_unique library`: one
   class or method while iterating; add `--reuse` to keep the test database between runs, then run once
   without it. The kept database stays afterwards: `oasis --project <root> drop-database <name>` moves it to the

@@ -346,6 +346,12 @@ class TestLibraryUi(HttpCase):
 - A list is checked on its cells: a step on `.o_data_row .o_data_cell:contains(Dune)` waits for a row that shows
   the text, `:contains` being jQuery's (`addons/sale_product_configurator/static/tests/tours/product_configurator_advanced_ui.js:102`).
   A display-only widget is checked the same way, on the text of its cell or field.
+- A read-only cell of a field without a `widget` is the `<td>` alone, `.o_data_cell[name=<field>]` with the
+  formatted value as its text and no `.o_field_widget` inside
+  (`addons/web/static/src/legacy/js/views/list/list_renderer.js:521`, `:584`): a step on
+  `.o_field_widget[name=<field>]` waits for it until the tour times out. A cell whose field has a `widget` gets
+  no `name`; the widget inside carries it, `.o_data_cell .o_field_widget[name=<field>]` (`:530-531`,
+  `:562-564`; `addons/web/static/src/legacy/js/fields/abstract_field_owl.js:88-89`).
 
 - Records the test creates in `setUpClass` or `setUp` with `cls.env` reach the browser: the server's requests
   run on the test's cursor (15.0 `odoo/tests/common.py:1599-1603`; 19.0 `odoo/tests/common.py:2241-2244`), and
@@ -652,6 +658,27 @@ const step = { trigger: ".o_field_widget[name=name] input, input[name=name]", ru
 
 Source: `addons/web/static/src/legacy/js/fields/abstract_field.js:223-224`, `addons/web_tour/static/src/js/running_tour_action_helper.js:28-29`, `addons/web_tour/static/src/js/tour_manager.js:519-520`.
 
+### Find a read-only list cell by `.o_data_cell[name=<field>]`
+
+Rule: a step on a read-only list cell of a field without a `widget` triggers on `.o_data_cell[name=<field>]`,
+never on `.o_field_widget[name=<field>]`.
+
+Why: the list prints such a cell as its formatted text, with no field widget inside, so a step on
+`.o_field_widget[name=<field>]` waits for an element that never appears and the tour times out.
+
+Exceptions: a cell whose field has a `widget` carries no `name` itself; find it by
+`.o_data_cell .o_field_widget[name=<field>]`.
+
+```javascript
+const step = { trigger: ".o_data_row .o_field_widget[name=name]:contains(Dune)" };
+```
+
+```javascript
+const step = { trigger: ".o_data_row .o_data_cell[name=name]:contains(Dune)" };
+```
+
+Source: `addons/web/static/src/legacy/js/views/list/list_renderer.js:521`, `:562-564`, `:584`.
+
 ### End on a check of the saved form, then assert in Python
 
 Rule: a tour that saves ends on a step that only waits for `.o_form_readonly`, and the test asserts the record
@@ -704,10 +731,11 @@ Source: `odoo/tests/common.py:1723`, `odoo/addons/base/models/ir_model.py:1786`.
 
 - `oasis --project <root> test-module --compact library`: the tour runs in the `post_install` phase of a
   disposable database. Report the `phase=tests database=<name> exit=<code>` line, the `stdout_log=` and
-  `stderr_log=` paths and the failures; `tests=<K>` (and `failed=` when a test failed; since oasis 0.27.0) come from the Odoo log's line
+  `stderr_log=` paths and the failures; `tests=<K>` (since oasis 0.27.0) comes from the Odoo log's line
   `<N> failed, <M> error(s) of <K> tests when loading database ...` (15.0 `odoo/service/server.py:566-568`;
-  19.0 `odoo/service/server.py:722-725`). A log line `skipped TestLibraryUi` means the tour did not run (no
-  `websocket-client`) even though the run exits 0.
+  19.0 `odoo/service/server.py:722-725`). Whenever the log has that summary, `failed=<n>` follows, `failed=0`
+  included (since oasis 0.30.0), and `failed_tests=` only when n > 0. A log line `skipped TestLibraryUi` means
+  the tour did not run (no `websocket-client`) even though the run exits 0.
 
 - The tour ran only when the Odoo log has the line `Tour library_book_tour succeeded`: the tour manager logs it to
   the browser console when the last step passes (`addons/web_tour/static/src/js/tour_manager.js:459-460`), and
