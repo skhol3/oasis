@@ -6,13 +6,13 @@ default: no tool picks a row by its place, and the order only lists the series i
 L3 of odd/tasks/v0.27.0.md); 20.0 was added after the existing rows. config.py emits the Odoo
 options of the configured series (ODOO_SECOND_PORT_OPTION, ODOO_DEMO_OFF_ARGS) for the shell tools.
 
-20.0 (v0.27.0 S8) was read from the 20.0 source (commit ddc89c84, odoo/release.py:15 20.0 FINAL) and
-compared with the 19.0 source: it differs from 19.0 only in python and postgres_min, and in having no
-recipes yet; every other value matches its 19.0 line. The comments of its row cite the 20.0 source lines
-of each value. Outside the table: 20.0 has no odoo/service/db.py, so no exp_create_database (19.0: odoo/service/db.py:178-184, 15.0: :127-132); odoo/modules/db.py creates a database
-(create, :449-476: _create_empty_database, :341, then _initialize_db, :399-446, with keyword-only arguments and
-raising where 19.0's _initialize_db logged, odoo/service/db.py:69-104). dev_users_runtime.py uses it when the
-source has no odoo/service/db.py.
+20.0 (v0.27.0 S8) was read from the 20.0 source (commit ddc89c84, odoo/release.py:15 20.0 FINAL) and compared with
+the 19.0 source: it differs from 19.0 only in python and postgres_min, and in having no recipes yet; every other
+value matches its 19.0 line. The comments of its row cite the 20.0 source lines of each value. Outside the table:
+20.0 has no odoo/service/db.py, so no exp_create_database (19.0: odoo/service/db.py:178-184, 15.0: :127-132);
+odoo/modules/db.py creates a database (create, :449-476: _create_empty_database, :341, then _initialize_db,
+:399-446, with keyword-only arguments and raising where 19.0's _initialize_db logged, odoo/service/db.py:69-104).
+dev_users_runtime.py uses it when the source has no odoo/service/db.py.
 
 15.0 (v0.15.0 S2) was read from the 15.0 source (commit 3a28e5b0): odoo/__init__.py:19-20
 (MIN_PY_VERSION, MAX_PY_VERSION; odoo/cli/server.py:69 refuses a newer Python), odoo/tools/config.py
@@ -237,19 +237,22 @@ def checkout_skills(version: str, start, config):
     """<community>/skills of the checkout holding start (its nearest existing directory) when that checkout is
     configured for the series version and the directory exists, else None (v0.28.0 S4). The checkout is found as the
     oasis entry point finds one without --project: the git top level, else the directory outside git; config is
-    tools/config.py, passed in so this table imports nothing. Only a pointer: any failure to read it is None."""
+    tools/config.py, passed in so this table imports nothing. Only a pointer: git failing inside a repository
+    (GitFailed) and a configuration the loader refuses (InvalidConfig, which config.load raises for every refusal,
+    a missing workspace file included) name no directory; any other error is a programming error and propagates
+    (v0.29.0 S2)."""
+    directory = Path(start).absolute()
+    while not directory.is_dir():
+        directory = directory.parent
     try:
-        directory = Path(start).absolute()
-        while not directory.is_dir():
-            directory = directory.parent
-        try:
-            _kind, root, _main = config.git_checkout(directory)
-        except config.GitFailed:
-            if config.dot_git(directory) is not None:
-                return None
-            root = directory
+        _kind, root, _main = config.git_checkout(directory)
+    except config.GitFailed:
+        if config.dot_git(directory) is not None:
+            return None
+        root = directory
+    try:
         values = config.load(root, series_guard=False)
-    except Exception:  # noqa: BLE001  no configuration (or an unreadable one) names no directory
+    except config.InvalidConfig:
         return None
     source = Path(values.get('ODOO_SOURCE') or '.')
     if values.get('ODOO_VERSION') != version or not source.is_absolute():

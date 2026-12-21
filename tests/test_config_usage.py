@@ -65,7 +65,8 @@ class SharedUsageTests(unittest.TestCase):
             with self.subTest(tool=name):
                 lines = [line for line in (TOOLS / f'{name}.py').read_text().splitlines()
                          if line.startswith('_spec')]
-                self.assertEqual(lines, idiom)
+                self.assertEqual(lines, idiom, f'tools/{name}.py must load its siblings with exactly these lines of '
+                                               'tools/siblings.py\'s docstring, unindented:\n' + '\n'.join(idiom))
 
 
 if __name__ == '__main__':

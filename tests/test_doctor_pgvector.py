@@ -10,6 +10,7 @@ FAKE_CONNECTION and the extension read (tools/db_account.py extension) with FAKE
 outside the checkout tree.
 """
 import oasis_test_env  # noqa: F401  first: XDG_CONFIG_HOME is scratch (tests/oasis_test_env.py)
+import json
 from pathlib import Path
 import shlex
 import unittest
@@ -35,6 +36,16 @@ class DoctorPgvectorTests(unittest.TestCase):
             '#!/bin/sh\n', '#!/bin/sh\nif [ "$4" = extension ]; then printf \'%s\\n\' "$*" >> "$FAKE_EXTENSION_LOG"; '
             'echo "${FAKE_EXTENSION:-present}"; exit 0; fi\n', 1))
         self.env['FAKE_EXTENSION_LOG'] = str(self.extension_log)
+        # The resolved compose file (`docker compose ... config --format json`) answers FAKE_COMPOSE_CONFIG with exit
+        # FAKE_CONFIG_EXIT, its arguments recorded in FAKE_CONFIG_LOG rather than in the fixture's call log.
+        self.config_log = Path(self.scratch.name) / 'config.log'
+        docker = self.bindir / 'docker'
+        docker.write_text(docker.read_text().replace(
+            'printf \'docker %s\\n\' "$*" >> "$FAKE_LOG"\n',
+            'case "$*" in *" config --format json") printf \'%s\\n\' "$*" >> "$FAKE_CONFIG_LOG"; '
+            'printf \'%s\' "${FAKE_COMPOSE_CONFIG:-}"; exit "${FAKE_CONFIG_EXIT:-0}" ;; esac\n'
+            'printf \'docker %s\\n\' "$*" >> "$FAKE_LOG"\n', 1))
+        self.env['FAKE_CONFIG_LOG'] = str(self.config_log)
         self.enterprise = (self.root / '../../source/enterprise').resolve()
         (self.enterprise / 'ai').mkdir(parents=True)
         (self.enterprise / 'ai/__manifest__.py').write_text("{'name': 'AI', 'depends': ['mail']}\n")
@@ -95,6 +106,55 @@ class DoctorPgvectorTests(unittest.TestCase):
                 self.commands.unlink(missing_ok=True)
                 compose.write_text(f'name: {test_doctor.MARKER}\nservices:\n{services}')
                 self.assert_report(self.with_pgvector(self.missing_fix(major)))
+
+    def resolved(self, **images):
+        """What `docker compose config --format json` prints for services with those images."""
+        return json.dumps({'name': test_doctor.MARKER, 'services': {
+            name: {'command': None, 'image': image} for name, image in images.items()}}, indent=2)
+
+    def config_call(self):
+        return (f'compose --env-file {self.root / "dev/.env"} -f {self.root / "dev/compose.yml"} config '
+                '--format json\n')
+
+    def test_an_image_the_literal_read_cannot_resolve_is_read_from_the_resolved_compose_file(self):
+        # v0.29.0 S2: an image given through a YAML anchor, a merge key or a variable is read from what docker compose
+        # resolves (the same --env-file and -f as the compose_config check of doctor --environment), for the database
+        # service only.
+        self.env.update(FAKE_CONNECTION='ready', FAKE_EXTENSION='missing')
+        compose = self.root / 'dev/compose.yml'
+        for services, image, major in (
+                ('x-image: &pgimage postgres:15\nservices:\n  db:\n    image: *pgimage\n', 'postgres:15', '15'),
+                ('x-db: &db\n  image: pgvector/pgvector:pg17\nservices:\n  db:\n    <<: *db\n',
+                 'pgvector/pgvector:pg17', '17'),
+                ('services:\n  db:\n    image: ${POSTGRES_IMAGE:-postgres:16}\n', 'docker.io/library/postgres:16.4',
+                 '16')):
+            with self.subTest(services=services):
+                self.commands.unlink(missing_ok=True)
+                self.config_log.unlink(missing_ok=True)
+                compose.write_text(f'name: {test_doctor.MARKER}\n{services}')
+                self.env['FAKE_COMPOSE_CONFIG'] = self.resolved(other='postgres:13', db=image)
+                self.assert_report(self.with_pgvector(self.missing_fix(major)))
+                self.assertEqual(self.config_log.read_text(), self.config_call())
+
+    def test_the_resolved_compose_file_is_read_only_when_the_literal_read_finds_nothing(self):
+        self.env.update(FAKE_CONNECTION='ready', FAKE_EXTENSION='missing',
+                        FAKE_COMPOSE_CONFIG=self.resolved(db='postgres:13'))
+        self.assert_report(self.with_pgvector(self.missing_fix('16')))
+        self.assertFalse(self.config_log.exists())
+
+    def test_a_resolved_compose_file_that_names_no_major_keeps_the_placeholder(self):
+        # docker compose failing, printing what is not JSON, no database service or an image that is not a postgres
+        # one: `<major>`, and nothing of its output is printed.
+        self.env.update(FAKE_CONNECTION='ready', FAKE_EXTENSION='missing')
+        compose = f'name: {test_doctor.MARKER}\nservices:\n  db:\n    image: ${{IMAGE}}\n'
+        (self.root / 'dev/compose.yml').write_text(compose)
+        for answer, status in ((self.resolved(db='postgres:17'), '1'), (f'{test_doctor.MARKER} not json', '0'),
+                               (self.resolved(other='postgres:17'), '0'), (self.resolved(db='mariadb:11'), '0'),
+                               (json.dumps({'services': {'db': {'image': 17}}}), '0'), ('[]', '0')):
+            with self.subTest(answer=answer, status=status):
+                self.commands.unlink(missing_ok=True)
+                self.env.update(FAKE_COMPOSE_CONFIG=answer, FAKE_CONFIG_EXIT=status)
+                self.assert_report(self.with_pgvector(self.missing_fix('<major>')))
 
     def test_a_service_that_cannot_be_asked_is_unchecked(self):
         # Nothing answered, the probe could not run, or the read gave another word: not checked, never a FAIL.
