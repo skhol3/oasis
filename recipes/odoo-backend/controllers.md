@@ -57,7 +57,11 @@ FORMULA_PREFIXES = ('=', '+', '-', '@', '\t', '\r')
 
 def bounded_limit(limit):
     """The caller's limit, at least 1 and at most BOOKS_LIMIT (0 or None would read every book)."""
-    return max(1, min(int(limit or BOOKS_LIMIT), BOOKS_LIMIT))
+    try:
+        limit = int(limit or BOOKS_LIMIT)
+    except (TypeError, ValueError, OverflowError):
+        limit = BOOKS_LIMIT
+    return max(1, min(limit, BOOKS_LIMIT))
 
 
 def csv_cell(value):
@@ -120,7 +124,11 @@ FORMULA_PREFIXES = ('=', '+', '-', '@', '\t', '\r')
 
 def bounded_limit(limit):
     """The caller's limit, at least 1 and at most BOOKS_LIMIT (0 or None would read every book)."""
-    return max(1, min(int(limit or BOOKS_LIMIT), BOOKS_LIMIT))
+    try:
+        limit = int(limit or BOOKS_LIMIT)
+    except (TypeError, ValueError, OverflowError):
+        limit = BOOKS_LIMIT
+    return max(1, min(limit, BOOKS_LIMIT))
 
 
 def csv_cell(value):
@@ -269,8 +277,11 @@ What each part does:
   request never loads the whole table: 80, the page a list view shows by default (the `limit` of a window
   action, `odoo/addons/base/models/ir_actions.py:247`). `bounded_limit` turns 0 and `None` into the bound
   because the query writes `LIMIT` only when the limit is set (`odoo/osv/query.py:171`), so they would read
-  every book. The model's `_order` (`name, id`) makes the cut the same at every call; a caller that needs more
-  pages adds an `offset` argument, which `search_read` takes (`odoo/models.py:5056`).
+  every book. A limit that is not a number (`'all'`, a list) takes the bound too: `int()` would raise
+  `ValueError` or `TypeError`, which the dispatcher logs with its traceback as "Exception during JSON request
+  handling." and answers as an "Odoo Server Error" (`odoo/http.py:667-671`). The model's `_order` (`name, id`)
+  makes the cut the same at every call; a caller that needs more pages adds an `offset` argument, which
+  `search_read` takes (`odoo/models.py:5056`).
 <!-- end -->
 
 <!-- since=19.0 id=record-limit -->
@@ -278,8 +289,11 @@ What each part does:
   request never loads the whole table: 80, the page a list view shows by default (the `limit` of a window
   action, `odoo/addons/base/models/ir_actions.py:328`). `bounded_limit` turns 0 and `None` into the bound
   because the query writes `LIMIT` only when the limit is set (`odoo/tools/query.py:192`), so they would read
-  every book. The model's `_order` (`name, id`) makes the cut the same at every call; a caller that needs more
-  pages adds an `offset` argument, which `search_read` takes (`odoo/orm/models.py:5769`).
+  every book. A limit that is not a number (`'all'`, a list) takes the bound too: `int()` would raise
+  `ValueError` or `TypeError`, which the server logs with its traceback as "Exception during request handling."
+  and answers as an "Odoo Server Error" (`odoo/http.py:2962-2963`, `:2689-2701`). The model's `_order`
+  (`name, id`) makes the cut the same at every call; a caller that needs more pages adds an `offset` argument,
+  which `search_read` takes (`odoo/orm/models.py:5769`).
 <!-- end -->
 
 - `csv_cell` puts a `'` before a text that starts with `=`, `+`, `-`, `@`, a tab or a carriage return, so a
@@ -300,19 +314,36 @@ What each part does:
   the lock the second write of the same row would fail the same way at the flush (`odoo/http.py:361-364`); the
   lock makes the refusal happen at the check, and keeps it when the check reads another row than the one the
   route writes (a loan record, a count of copies).
+- `state` may already be in the cache when the lock runs: with a record rule on books, `check_access_rule`
+  evaluates the rule's domain on the record (`odoo/models.py:3578`, `:3631-3633`), and reading one field
+  fetches the book's other columns with it (`odoo/models.py:3270-3280`). The example still needs no
+  `invalidate_cache()` after the lock: the cursor reads one snapshot for the whole transaction, so a read after
+  the lock returns the same value, and a lock on a row that another request changed and committed after that
+  snapshot fails with the serialization error above instead of succeeding (`odoo/sql_db.py:438-441`). A lock that
+  succeeds therefore means the cached `state` is the row's current one.
 <!-- end -->
 
 <!-- since=19.0 id=borrow-lock -->
 - Two requests may borrow the same book at once, both reading `available` before either writes. `borrow` locks
   the book's row with `lock_for_update()` before the check (`odoo/orm/models.py:5585-5610`): it selects the row
   `FOR UPDATE SKIP LOCKED`, so while the first request holds it the second raises `LockError` "Cannot grab a
-  lock on records", a `UserError` answered 409 (`odoo/exceptions.py:109-116`). When the first committed after
+  lock on records", a `UserError` whose `http_status` is 409 (`odoo/exceptions.py:109-116`). When the first committed after
   the second began, the lock fails with a serialization error instead, since the cursor is in repeatable read
   (`odoo/sql_db.py:373`); the dispatcher rolls back and runs the route again on it, up to five times
   (`odoo/http.py:2409`, `odoo/service/model.py:160-228`), and the new run reads `borrowed` and raises "is not
   available". Without the lock the second write of the same row would fail the same way at the flush
   (`odoo/service/model.py:189-190`); the lock makes the refusal happen at the check, and keeps it when the check
   reads another row than the one the route writes (a loan record, a count of copies).
+- The dispatcher does not run the route again on `LockError`: it retries only the database's concurrency errors
+  (`odoo/service/model.py:192`, `:216-221`). On this `jsonrpc` route the client gets no 409 either: the answer is
+  HTTP 200 with a JSON-RPC `error` whose `data.name` is `odoo.exceptions.LockError` (`odoo/http.py:2689-2701`,
+  `:468-474`), which the web client shows in its generic error dialog, since no dialog is registered for that
+  name (`addons/web/static/src/core/errors/error_handlers.js:48-67`,
+  `addons/web/static/src/core/errors/error_dialogs.js:228-240`); an `http` or `json2` route answers the 409
+  status itself (`odoo/http.py:2611`, `:2752`). A client that gets it calls the route again after a short random
+  wait, as the dispatcher waits between its own tries (`odoo/service/model.py:226-228`), a few times at most: the
+  lock lasts only until the first request commits, and the new call reads `borrowed` and gets "is not
+  available", a `UserError` it shows and does not retry.
 <!-- end -->
 
 <!-- since=15.0 id=model-converter -->
@@ -656,6 +687,7 @@ class TestLibraryController(HttpCase):
         self.authenticate('admin', 'admin')
         self.assertEqual(len(self.jsonrpc('/library/books', {'limit': 1000})), BOOKS_LIMIT)
         self.assertEqual(len(self.jsonrpc('/library/books', {'limit': 0})), BOOKS_LIMIT)
+        self.assertEqual(len(self.jsonrpc('/library/books', {'limit': 'all'})), BOOKS_LIMIT)
 
     def test_csv_keeps_formulas_as_text(self):
         self.env['library.book'].create([{'name': '=1+1'}, {'name': '@SUM(A1)'}, {'name': 'Emma'}])
@@ -690,6 +722,7 @@ class TestLibraryController(HttpCase):
         self.authenticate('admin', 'admin')
         self.assertEqual(len(self.make_jsonrpc_request('/library/books', {'limit': 1000})), BOOKS_LIMIT)
         self.assertEqual(len(self.make_jsonrpc_request('/library/books', {'limit': 0})), BOOKS_LIMIT)
+        self.assertEqual(len(self.make_jsonrpc_request('/library/books', {'limit': 'all'})), BOOKS_LIMIT)
 
     def test_csv_keeps_formulas_as_text(self):
         self.env['library.book'].create([{'name': '=1+1'}, {'name': '@SUM(A1)'}, {'name': 'Emma'}])

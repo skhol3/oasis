@@ -258,6 +258,13 @@ sets `create_uid` to the user of the environment that creates it (15.0 `odoo/tes
 `self.env['library.book'].with_user(self.user).create(...)`; on a record created by the superuser it matches
 no user, and the test proves only the denied path.
 
+That create runs everything the model does on a create, so the test gives the user data the model accepts: a
+loan's `_check_copies` counts the open loans against the book's `copies` (default 1), so a test that opens two
+loans of one book creates the book with `'copies': 2`, else the second create fails with "All 1 copies of ...
+are on loan.". The constraints run as the superuser here (`odoo/orm/models.py:1262-1270`), so the book needs no
+read access for them; the user still needs it for every value of the book the test reads through
+`with_user(self.user)`, which checks it (`odoo/orm/models.py:3807`).
+
 A creator rule added to a model that already has records (a later version of the module, or an add-on that
 adds the rule) leaves each of those records with the creator it had: the superuser for the records of data
 files and of code run at install, the admin or another user for the rest. No user of the group is their
@@ -270,6 +277,23 @@ install. Write it into `create_uid`, or into an owner field the rule filters on 
 the default returns while the module loads, as the superuser. `create_uid` keeps a written value only while
 the registry loads and the environment is the superuser's, as in those two places; any other create or write
 drops it.
+
+The `post_init_hook` of an add-on that adds a creator rule on install and gives the books the superuser created
+to the admin, archived books included (`'post_init_hook': 'post_init_hook'` in its manifest):
+
+```python
+from odoo import SUPERUSER_ID
+
+
+def post_init_hook(env):
+    books = env['library.book'].with_context(active_test=False).search([('create_uid', '=', SUPERUSER_ID)])
+    books.write({'create_uid': env.ref('base.user_admin').id})
+```
+
+The hook runs before the registry is ready (15.0 `odoo/modules/registry.py:103`; 19.0
+`odoo/orm/registry.py:239`), so the write keeps `create_uid`; the same write from a button or a cron drops it.
+To hand the books over to someone the users choose later, write the owner field instead (`user_id`), which any
+write keeps.
 
 The data files load as the superuser (`odoo/modules/loading.py:406`, `:219`); the `post-` scripts run after them
 (`odoo/modules/loading.py:232`, `odoo/modules/migration.py:151-152`, `:253`) and the hook after the data of an
@@ -719,6 +743,8 @@ Source: `odoo/tests/common.py:1080`, `odoo/addons/base/models/ir_rule.py:120-121
 - Example, `library/__manifest__.py`: adds `'version': '19.0.1.0.0'`; drops `'version': '15.0.1.0.0'`, `'web.assets_qweb'`
 - Example, `library/security/library_groups.xml`: adds `id="res_groups_privilege_library"`, `model="res.groups.privilege"`, `<field name="sequence">10</field>`, `name="privilege_id"`, `ref="res_groups_privilege_library"`, `<field name="sequence">20</field>`, `name="user_ids"`; drops `id="module_category_library"`, `model="ir.module.category"`, `name="parent_id"`, `ref="module_category_library"`, `name="users"`
 - Example, `library/tests/test_library_rules.py`: reworded; no name added or dropped
+- Example, "That create runs everything the...": adds `with_user(self.user)`; drops `AccessError`
+- Example, `from odoo import SUPERUSER_ID def...`: adds `from odoo import SUPERUSER_ID`; drops `from odoo import SUPERUSER_ID, api`, `api.Environment`
 - Example, "The data files load as...": adds `post_init_hook(env)`; drops `post_init_hook(cr, registry)`
 - Example, "In code, `records.check_access('write')` raises an...": adds `records.check_access('write')`, `records.has_access('write')`, `check_access_rights`, `check_access_rule`; drops `records.check_access_rights('write')`, `raise_exception=False`, `records.check_access_rule('write')`, `records`, `check_access`, `has_access`
 - Example, "`records._filtered_access('write')` keeps the allowed subset...": adds `records._filtered_access('write')`, `_filter_access_rules`; drops `records._filter_access_rules('write')`

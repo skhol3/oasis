@@ -235,6 +235,13 @@ class LibraryBook(models.Model):
     _isbn_lower_unique = models.UniqueIndex('(lower(isbn))', 'An ISBN is unique, whatever its case.')
 ```
 
+  Pick the normalization: store the value in lower case in `create` and `write` and keep the plain
+  `models.Constraint('UNIQUE (email)', ...)`, as `mail.blacklist` does for its unique email
+  (`addons/mail/models/mail_blacklist.py:19-20`, `:30`, `:53-55`). Both give their message on a duplicate
+  (`odoo/orm/models.py:3278-3292`), but only the normalized value is found by an `=` search written in another
+  case, and every reader sees one spelling. Take the `lower()` index only when the stored value must keep the
+  case it was typed in.
+
 - A search method gets normalized operators (`=` becomes `in`; a boolean condition arrives as `in` or
   `not in` with `[True]`), returns `NotImplemented` for an operator it does not handle, and builds a `Domain`
   (`odoo/orm/fields.py:145-170`, as `addons/lunch/models/lunch_supplier.py:324-335`).
@@ -652,7 +659,7 @@ Source: `odoo/orm/models.py:6374`, `odoo/tools/sql.py:46-60`, `addons/lunch/mode
 - Example, `library/models/library_book.py`: adds `from odoo import api, fields, models`, `_rec_names_search`, `index='btree_not_null'`, `aggregator='avg'`, `_name_unique`, `models.Constraint`, `book.display_name`, `self.env._`, `self.search_count`, `'ir.cron'`, `self.env`, `_commit_progress`; drops `import threading`, `from odoo import _, api, fields, models`, `from odoo.osv import expression`, `group_operator='avg'`, `_sql_constraints`, `'name_unique'`, `name_get`, `book.id`, `_name_search`, `args=None`, `operator='ilike'`, `limit=100`, `name_get_uid=None`, `'ilike'`, `'like'`, `expression.AND`, `self._search`, `_`, `'testing'`, `threading.current_thread`, `self.env.cr.commit`
 - Example, "A SQL constraint is a...": adds `models.Constraint(definition, message)`, `_`, `"Model attribute '_sql_constraints' is no longer supported"`; drops `(name, definition, message)`
 - Example, "An index on several columns...": adds `models.Index('(col_a, col_b)')`, `models.UniqueIndex(definition, message)`; drops `init()`, `tools.create_index`, `CREATE INDEX IF NOT EXISTS`
-- Example, "A value unique whatever its...": adds `models.UniqueIndex`, `from odoo import models`, `_isbn_lower_unique`; drops `UNIQUE`, `init()`, `tools.create_unique_index`, `from odoo import models, tools`, `init`, `'library_book_isbn_lower_uniq'`, `self.env.cr`, `self._table`
+- Example, "A value unique whatever its...": adds `models.UniqueIndex`, `models.Constraint('UNIQUE (email)', ...)`, `=`, `lower()`, `from odoo import models`, `_isbn_lower_unique`; drops `UNIQUE`, `init()`, `tools.create_unique_index`, `ValidationError`, `from odoo import models, tools`, `init`, `'library_book_isbn_lower_uniq'`, `self.env.cr`, `self._table`
 - Example, "A search method gets normalized...": adds `in`, `not in`, `[True]`, `NotImplemented`, `Domain`; drops `!=`, `UserError`
 - Example, "Domains are combined with `Domain`...": adds `Domain`, `from odoo.fields import Domain`, `&`, `|`, `~`, `odoo.osv.expression.AND`, `OR`, `"Since 19.0, use odoo.fields.Domain"`; drops `expression.AND([...])`, `expression.OR([...])`, `from odoo.osv import expression`
 - Example, "`@api.model` on `create` turns it...": adds `model_create_multi`; drops `model_create_single`, `@api.model_create_multi`

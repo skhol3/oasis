@@ -57,7 +57,11 @@ FORMULA_PREFIXES = ('=', '+', '-', '@', '\t', '\r')
 
 def bounded_limit(limit):
     """The caller's limit, at least 1 and at most BOOKS_LIMIT (0 or None would read every book)."""
-    return max(1, min(int(limit or BOOKS_LIMIT), BOOKS_LIMIT))
+    try:
+        limit = int(limit or BOOKS_LIMIT)
+    except (TypeError, ValueError, OverflowError):
+        limit = BOOKS_LIMIT
+    return max(1, min(limit, BOOKS_LIMIT))
 
 
 def csv_cell(value):
@@ -158,8 +162,11 @@ What each part does:
   request never loads the whole table: 80, the page a list view shows by default (the `limit` of a window
   action, `odoo/addons/base/models/ir_actions.py:247`). `bounded_limit` turns 0 and `None` into the bound
   because the query writes `LIMIT` only when the limit is set (`odoo/osv/query.py:171`), so they would read
-  every book. The model's `_order` (`name, id`) makes the cut the same at every call; a caller that needs more
-  pages adds an `offset` argument, which `search_read` takes (`odoo/models.py:5056`).
+  every book. A limit that is not a number (`'all'`, a list) takes the bound too: `int()` would raise
+  `ValueError` or `TypeError`, which the dispatcher logs with its traceback as "Exception during JSON request
+  handling." and answers as an "Odoo Server Error" (`odoo/http.py:667-671`). The model's `_order` (`name, id`)
+  makes the cut the same at every call; a caller that needs more pages adds an `offset` argument, which
+  `search_read` takes (`odoo/models.py:5056`).
 
 - `csv_cell` puts a `'` before a text that starts with `=`, `+`, `-`, `@`, a tab or a carriage return, so a
   spreadsheet that opens the file shows a title such as `=HYPERLINK(...)` as text instead of running it as a
@@ -178,6 +185,13 @@ What each part does:
   the lock the second write of the same row would fail the same way at the flush (`odoo/http.py:361-364`); the
   lock makes the refusal happen at the check, and keeps it when the check reads another row than the one the
   route writes (a loan record, a count of copies).
+- `state` may already be in the cache when the lock runs: with a record rule on books, `check_access_rule`
+  evaluates the rule's domain on the record (`odoo/models.py:3578`, `:3631-3633`), and reading one field
+  fetches the book's other columns with it (`odoo/models.py:3270-3280`). The example still needs no
+  `invalidate_cache()` after the lock: the cursor reads one snapshot for the whole transaction, so a read after
+  the lock returns the same value, and a lock on a row that another request changed and committed after that
+  snapshot fails with the serialization error above instead of succeeding (`odoo/sql_db.py:438-441`). A lock that
+  succeeds therefore means the cached `state` is the row's current one.
 
 - A route argument `<model("library.book"):book>` is browsed as the request's user with no check
   (`odoo/addons/base/models/ir_http.py:50-53`, `:255-260`): a missing or forbidden id fails only when a field is
@@ -403,6 +417,7 @@ class TestLibraryController(HttpCase):
         self.authenticate('admin', 'admin')
         self.assertEqual(len(self.jsonrpc('/library/books', {'limit': 1000})), BOOKS_LIMIT)
         self.assertEqual(len(self.jsonrpc('/library/books', {'limit': 0})), BOOKS_LIMIT)
+        self.assertEqual(len(self.jsonrpc('/library/books', {'limit': 'all'})), BOOKS_LIMIT)
 
     def test_csv_keeps_formulas_as_text(self):
         self.env['library.book'].create([{'name': '=1+1'}, {'name': '@SUM(A1)'}, {'name': 'Emma'}])

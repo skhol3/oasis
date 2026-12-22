@@ -329,6 +329,34 @@ Exceptions: none.
 
 Source: `addons/web/static/src/legacy/js/control_panel/control_panel_model_extension.js:164-168`, `:903-905`.
 
+### Let `active` hide archived records, not a domain
+
+Rule: a list that hides archived records adds no `[('active', '=', True)]` to its window action or its view; the
+`active` field hides them by itself.
+
+Why: the web client joins the action's domain to the search's with AND, so the `Archived` filter
+(`[('active', '=', False)]`) then finds nothing and archived books can no longer be found or restored.
+
+Exceptions: a list that must never show archived records, such as a selection for a new loan, keeps the domain
+and has no `Archived` filter.
+
+```xml
+<record id="library_book_action" model="ir.actions.act_window">
+    <field name="name">Books</field>
+    <field name="res_model">library.book</field>
+    <field name="domain">[('active', '=', True)]</field>
+</record>
+```
+
+```xml
+<record id="library_book_action" model="ir.actions.act_window">
+    <field name="name">Books</field>
+    <field name="res_model">library.book</field>
+</record>
+```
+
+Source: `odoo/models.py:4484-4489`, `addons/web/static/src/legacy/js/views/action_model.js:104`, `:162-166`.
+
 ## Verify
 
 - `oasis --project <root> model-info library.book --field <name>` for each field the views name.

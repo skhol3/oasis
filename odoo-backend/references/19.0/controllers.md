@@ -56,7 +56,11 @@ FORMULA_PREFIXES = ('=', '+', '-', '@', '\t', '\r')
 
 def bounded_limit(limit):
     """The caller's limit, at least 1 and at most BOOKS_LIMIT (0 or None would read every book)."""
-    return max(1, min(int(limit or BOOKS_LIMIT), BOOKS_LIMIT))
+    try:
+        limit = int(limit or BOOKS_LIMIT)
+    except (TypeError, ValueError, OverflowError):
+        limit = BOOKS_LIMIT
+    return max(1, min(limit, BOOKS_LIMIT))
 
 
 def csv_cell(value):
@@ -160,8 +164,11 @@ What each part does:
   request never loads the whole table: 80, the page a list view shows by default (the `limit` of a window
   action, `odoo/addons/base/models/ir_actions.py:328`). `bounded_limit` turns 0 and `None` into the bound
   because the query writes `LIMIT` only when the limit is set (`odoo/tools/query.py:192`), so they would read
-  every book. The model's `_order` (`name, id`) makes the cut the same at every call; a caller that needs more
-  pages adds an `offset` argument, which `search_read` takes (`odoo/orm/models.py:5769`).
+  every book. A limit that is not a number (`'all'`, a list) takes the bound too: `int()` would raise
+  `ValueError` or `TypeError`, which the server logs with its traceback as "Exception during request handling."
+  and answers as an "Odoo Server Error" (`odoo/http.py:2962-2963`, `:2689-2701`). The model's `_order`
+  (`name, id`) makes the cut the same at every call; a caller that needs more pages adds an `offset` argument,
+  which `search_read` takes (`odoo/orm/models.py:5769`).
 
 - `csv_cell` puts a `'` before a text that starts with `=`, `+`, `-`, `@`, a tab or a carriage return, so a
   spreadsheet that opens the file shows a title such as `=HYPERLINK(...)` as text instead of running it as a
@@ -173,13 +180,23 @@ What each part does:
 - Two requests may borrow the same book at once, both reading `available` before either writes. `borrow` locks
   the book's row with `lock_for_update()` before the check (`odoo/orm/models.py:5585-5610`): it selects the row
   `FOR UPDATE SKIP LOCKED`, so while the first request holds it the second raises `LockError` "Cannot grab a
-  lock on records", a `UserError` answered 409 (`odoo/exceptions.py:109-116`). When the first committed after
+  lock on records", a `UserError` whose `http_status` is 409 (`odoo/exceptions.py:109-116`). When the first committed after
   the second began, the lock fails with a serialization error instead, since the cursor is in repeatable read
   (`odoo/sql_db.py:373`); the dispatcher rolls back and runs the route again on it, up to five times
   (`odoo/http.py:2409`, `odoo/service/model.py:160-228`), and the new run reads `borrowed` and raises "is not
   available". Without the lock the second write of the same row would fail the same way at the flush
   (`odoo/service/model.py:189-190`); the lock makes the refusal happen at the check, and keeps it when the check
   reads another row than the one the route writes (a loan record, a count of copies).
+- The dispatcher does not run the route again on `LockError`: it retries only the database's concurrency errors
+  (`odoo/service/model.py:192`, `:216-221`). On this `jsonrpc` route the client gets no 409 either: the answer is
+  HTTP 200 with a JSON-RPC `error` whose `data.name` is `odoo.exceptions.LockError` (`odoo/http.py:2689-2701`,
+  `:468-474`), which the web client shows in its generic error dialog, since no dialog is registered for that
+  name (`addons/web/static/src/core/errors/error_handlers.js:48-67`,
+  `addons/web/static/src/core/errors/error_dialogs.js:228-240`); an `http` or `json2` route answers the 409
+  status itself (`odoo/http.py:2611`, `:2752`). A client that gets it calls the route again after a short random
+  wait, as the dispatcher waits between its own tries (`odoo/service/model.py:226-228`), a few times at most: the
+  lock lasts only until the first request commits, and the new call reads `borrowed` and gets "is not
+  available", a `UserError` it shows and does not retry.
 
 - A route argument `<model("library.book"):book>` is checked for read access before the method runs: a missing
   record, or a forbidden one for the public user, answers 404 (`odoo/addons/base/models/ir_http.py:330-344`).
@@ -396,6 +413,7 @@ class TestLibraryController(HttpCase):
         self.authenticate('admin', 'admin')
         self.assertEqual(len(self.make_jsonrpc_request('/library/books', {'limit': 1000})), BOOKS_LIMIT)
         self.assertEqual(len(self.make_jsonrpc_request('/library/books', {'limit': 0})), BOOKS_LIMIT)
+        self.assertEqual(len(self.make_jsonrpc_request('/library/books', {'limit': 'all'})), BOOKS_LIMIT)
 
     def test_csv_keeps_formulas_as_text(self):
         self.env['library.book'].create([{'name': '=1+1'}, {'name': '@SUM(A1)'}, {'name': 'Emma'}])
@@ -421,8 +439,8 @@ class TestLibraryController(HttpCase):
 - Example, "An `http` route returns a...": adds `None`, `TypeError`, `Response.load`, `request.make_json_response(data)`, `"returns an invalid value"`; drops `request.make_response(json.dumps(data), headers=[('Content-Type', 'application/json')])`, `make_json_response`, `"returns an invalid response type for an http request"`
 - Example, "`auth` (default `'user'`, `odoo/http.py:916`) is...": adds `'bearer'`, `Authorization: Bearer`, `readonly=True`, `auth='none'`
 - Example, "The check before `sudo()` is...": adds `check_access(operation)`, `has_access(operation)`; drops `check_access_rights(operation)`, `check_access_rule(operation)`
-- Example, "`books` keeps the caller's `limit`...": only its `path:line` sources change
-- Example, "Two requests may borrow the...": adds `lock_for_update()`, `FOR UPDATE SKIP LOCKED`, `LockError`, `UserError`, `"Cannot grab a lock on records"`; drops `SELECT ... FOR UPDATE NOWAIT`
+- Example, "`books` keeps the caller's `limit`...": adds `"Exception during request handling."`; drops `"Exception during JSON request handling."`
+- Example, "Two requests may borrow the...": adds `lock_for_update()`, `FOR UPDATE SKIP LOCKED`, `LockError`, `UserError`, `http_status`, `jsonrpc`, `error`, `data.name`, `odoo.exceptions.LockError`, `http`, `json2`, `"Cannot grab a lock on records"`; drops `SELECT ... FOR UPDATE NOWAIT`, `state`, `check_access_rule`, `invalidate_cache()`
 - Example, "A route argument `<model("library.book"):book>` is...": reworded; its `path:line` sources change
 - Example, "The routes of a controller...": adds `odoo.addons.web.controllers.home`, `"The endpoint ... changes the route type"`, `"is not decorated by @route(), decorating it myself"`; drops `"Subclass re-defines ... with different type than original"`
 - Conventions: only its `path:line` sources change
