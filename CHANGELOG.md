@@ -9,6 +9,8 @@ names) may still change in a minor release; every such change is listed here und
 
 ## [Unreleased]
 
+## [0.31.0] - 2026-12-22
+
 ### Fixed
 
 - The 19.0 source citations of the recipes and of the oasis tools' series notes point at Odoo 19.0 commit
@@ -2201,7 +2203,8 @@ First tagged release: one project checkout per Odoo project.
 - The bash guard is a guard rail, not a sandbox: piping into a shell, scripts and `ssh` are
   not detected.
 
-[Unreleased]: https://github.com/skhol3/oasis/compare/v0.30.0...HEAD
+[Unreleased]: https://github.com/skhol3/oasis/compare/v0.31.0...HEAD
+[0.31.0]: https://github.com/skhol3/oasis/releases/tag/v0.31.0
 [0.30.0]: https://github.com/skhol3/oasis/releases/tag/v0.30.0
 [0.29.0]: https://github.com/skhol3/oasis/releases/tag/v0.29.0
 [0.28.0]: https://github.com/skhol3/oasis/releases/tag/v0.28.0
