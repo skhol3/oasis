@@ -5,7 +5,7 @@ Checked against: 15.0.
 Official docs: [15.0](https://www.odoo.com/documentation/15.0/developer/reference/backend/actions.html)
 
 Part of the [backend skill](../../SKILL.md). A path in `path:line` is relative to the Odoo source root of the
-series written before it (15.0 at commit 3a28e5b0, 19.0 at commit 8a2481dfc), or of this series when none is
+series written before it (15.0 at commit 3a28e5b0, 19.0 at commit 892856083), or of this series when none is
 written; a bare `:<line>` is in `odoo/addons/base/models/ir_cron.py`. The example, a daily job of the `library`
 module the recipes build ([module.md](module.md)) that marks as lost the books borrowed and left untouched for
 90 days, follows `addons/account/data/service_cron.xml` and `_autopost_draft_entries` of
@@ -127,7 +127,7 @@ What each part does:
 - An `ir.cron` is a server action with a schedule: it `_inherits` `ir.actions.server` (15.0 `:56-58`; 19.0
   `:104-108`), so `model_id`, `state` and `code` are the action's fields. `code` runs through `safe_eval` with
   `model`, the model of `model_id`, and `env` (15.0 `odoo/addons/base/models/ir_actions.py:517-518`, `:583-584`;
-  19.0 `odoo/addons/base/models/ir_actions.py:1013-1017`, `:1139-1140`). `code` is the default `state` of a cron
+  19.0 `odoo/addons/base/models/ir_actions.py:1013-1017`, `odoo/addons/base/models/ir_actions.py:1139-1140`). `code` is the default `state` of a cron
   (15.0 `:81-86`; 19.0 `:142-148`); the example writes it anyway, as `service_cron.xml` does.
 - The job runs as `user_id`, in an environment built for that user (15.0 `:319`; 19.0 `:482`); without the
   field it is the user who created the record (15.0 `:60`; 19.0 `:110`). `base.user_root` is the superuser, so

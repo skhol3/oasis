@@ -5,14 +5,14 @@ Checked against: 19.0.
 Official docs: [19.0](https://www.odoo.com/documentation/19.0/developer/reference/backend/reports.html)
 
 Part of the [views and frontend skill](../../SKILL.md). A path in `path:line` is relative to the Odoo source
-root of the series written before it (15.0 at commit 3a28e5b0, 19.0 at commit 8a2481dfc), or of this series
+root of the series written before it (15.0 at commit 3a28e5b0, 19.0 at commit 892856083), or of this series
 when none is written; a bare `:<line>` is in `odoo/addons/base/models/ir_actions_report.py`. The example, a
 printable card of a book of the `library` module the recipes build (the `module` recipe of `odoo-backend`),
 follows the quotation of `addons/sale` (an `ir.actions.report` record bound to the model, a template that loops
 on `docs` and calls one document template per record with `t-lang`), which has the same shape in both series:
 15.0 `addons/sale/report/sale_report.xml:4-13` and `addons/sale/report/sale_report_templates.xml:3-5`,
 `:182-188`; 19.0 `addons/sale/report/ir_actions_report.xml:4-13` and
-`addons/sale/report/ir_actions_report_templates.xml:3-5`, `:390-396`.
+`addons/sale/report/ir_actions_report_templates.xml:3-5`, `addons/sale/report/ir_actions_report_templates.xml:390-396`.
 
 ## When to use
 
@@ -137,7 +137,7 @@ What each part does:
 
 - `web.html_container` wraps the whole output in the report page, whose `<main>` the PDF step looks for
   (15.0 `addons/web/views/report_templates.xml:104-109`, `:29`; 19.0
-  `addons/web/views/report_templates.xml:93-98`, `:31`). `web.external_layout`, called once per record, draws
+  `addons/web/views/report_templates.xml:93-98`, `addons/web/views/report_templates.xml:31`). `web.external_layout`, called once per record, draws
   the company header and footer around a `div` of class `article`, one per record; it takes the company from
   `o.company_id`, where `o` is `doc` (15.0 `addons/web/views/report_templates.xml:498-517`; 19.0
   `addons/web/views/report_templates.xml:820-839`). The content goes in `<div class="page">`.
@@ -146,7 +146,7 @@ What each part does:
 
 - `t-lang` on the node of a `t-call` renders the called template in that language; on a node without `t-call`
   the template fails to compile with `SyntaxError` "t-lang is an alias of t-options-lang but only available
-  on the same node of t-call" (`odoo/addons/base/models/ir_qweb.py:2647-2651`, documented at `:258-268`). The
+  on the same node of t-call" (`odoo/addons/base/models/ir_qweb.py:2647-2651`, documented at `odoo/addons/base/models/ir_qweb.py:258-268`). The
   static text of `report_book_document` and of the layout it calls is then the borrower's language, or the
   printing user's when the book has no borrower.
 
@@ -259,7 +259,7 @@ Exceptions: none.
 </odoo>
 ```
 
-Source: `odoo/tools/convert.py:598-602`, `:774-788`.
+Source: `odoo/tools/convert.py:598-602`, `odoo/tools/convert.py:774-788`.
 
 ### Wrap the report in `web.html_container` and each record in `web.external_layout`
 
@@ -295,7 +295,7 @@ instead of `web.external_layout`, still inside `web.html_container`.
 </template>
 ```
 
-Source: `odoo/addons/base/models/ir_actions_report.py:406`, `:420-440`, `addons/web/views/report_templates.xml:31`, `:93-98`, `:820-839`.
+Source: `odoo/addons/base/models/ir_actions_report.py:406`, `:420-440`, `addons/web/views/report_templates.xml:31`, `addons/web/views/report_templates.xml:93-98`, `addons/web/views/report_templates.xml:820-839`.
 
 ### Put `t-lang` on the node that has the `t-call`
 
@@ -385,7 +385,7 @@ Exceptions: none.
 <field name="group_ids" eval="[(4, ref('base.group_user'))]"/>
 ```
 
-Source: `odoo/addons/base/models/ir_actions_report.py:183`, `odoo/orm/models.py:4657-4660`.
+Source: `odoo/addons/base/models/ir_actions_report.py:183`, `odoo/orm/models.py:4659-4662`.
 
 ### Test the report's HTML, not a PDF
 

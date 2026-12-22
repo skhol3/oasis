@@ -5,7 +5,7 @@ Checked against: every series.
 Official docs: 15.0=https://www.odoo.com/documentation/15.0/developer/reference/backend/views.html#inheritance, 19.0=https://www.odoo.com/documentation/19.0/developer/reference/user_interface/view_records.html#inheritance
 
 Part of the [views and frontend skill](../../SKILL.md). A path in `path:line` is relative to the Odoo source
-root of the series written before it (15.0 at commit 3a28e5b0, 19.0 at commit 8a2481dfc), or of this series
+root of the series written before it (15.0 at commit 3a28e5b0, 19.0 at commit 892856083), or of this series
 when none is written.
 
 ## When to use

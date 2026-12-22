@@ -5,7 +5,7 @@ Checked against: 15.0.
 Official docs: [15.0](https://www.odoo.com/documentation/15.0/developer/reference/backend/security.html#record-rules)
 
 Part of the [security skill](../../SKILL.md). A path in `path:line` is relative to the Odoo source root of the
-series written before it (15.0 at commit 3a28e5b0, 19.0 at commit 8a2481dfc), or of this series when none is
+series written before it (15.0 at commit 3a28e5b0, 19.0 at commit 892856083), or of this series when none is
 written. The groups and the access rows a rule builds on are explained in [access.md](access.md); this recipe
 shows the same copies of their files, so it can be followed alone.
 
@@ -254,7 +254,7 @@ with that user's rules.
 
 A record created through the test's own environment (`cls.env`, `self.env`) belongs to the superuser: the ORM
 sets `create_uid` to the user of the environment that creates it (15.0 `odoo/tests/common.py:832`,
-`odoo/models.py:4038`; 19.0 `odoo/tests/common.py:1080`, `odoo/orm/models.py:4808`). A rule on `create_uid`
+`odoo/models.py:4038`; 19.0 `odoo/tests/common.py:1080`, `odoo/orm/models.py:4810`). A rule on `create_uid`
 (the creator rule below) is therefore exercised only by records the test creates
 `self.env['library.book'].with_user(self.user).create(...)`; on a record created by the superuser it matches
 no user, and the test proves only the denied path.

@@ -5,7 +5,7 @@ Checked against: 15.0.
 Official docs: [15.0](https://www.odoo.com/documentation/15.0/developer/reference/backend/orm.html)
 
 Part of the [backend skill](../../SKILL.md). A path in `path:line` is relative to the Odoo source root of the
-series written before it (15.0 at commit 3a28e5b0, 19.0 at commit 8a2481dfc), or of this series when none is
+series written before it (15.0 at commit 3a28e5b0, 19.0 at commit 892856083), or of this series when none is
 written. The example, the `library.loan` of the `library` module the recipes build ([module.md](module.md)),
 follows `addons/lunch/models/lunch_order.py`, `lunch_product.py` and `lunch_supplier.py`.
 
@@ -212,7 +212,7 @@ How the parts behave:
   (`addons/lunch/models/lunch_product.py`, 15.0 lines 41 and 86, 19.0 lines 38 and 82).
 - `@api.constrains` runs after `create`/`write` (and after a stored compute) on the records where one of
   the named fields changed, and raises `ValidationError` (15.0 `odoo/models.py:4282`; 19.0
-  `odoo/orm/models.py:4960-4966`). Only plain field names: dotted names are ignored, and a field neither
+  `odoo/orm/models.py:4962-4968`). Only plain field names: dotted names are ignored, and a field neither
   stored nor inversible logs "is not writeable" (15.0 `odoo/models.py:778-783`; 19.0
   `odoo/orm/models.py:537-541`).
 - A SQL constraint checks one row in the database, faster and race-free (the positive duration, the book's

@@ -5,7 +5,7 @@ Checked against: 19.0.
 Official docs: [19.0](https://www.odoo.com/documentation/19.0/developer/reference/backend/orm.html)
 
 Part of the [backend skill](../../SKILL.md). A path in `path:line` is relative to the Odoo source root of the
-series written before it (15.0 at commit 3a28e5b0, 19.0 at commit 8a2481dfc), or of this series when none is
+series written before it (15.0 at commit 3a28e5b0, 19.0 at commit 892856083), or of this series when none is
 written. The example, the `library.book` of the `library` module the recipes build ([module.md](module.md)),
 follows `addons/lunch/models/lunch_product.py` and `lunch_supplier.py` (fields, company and currency) and
 `addons/analytic/models/analytic_account.py` (display name and name search).
@@ -102,11 +102,11 @@ What each part does:
   [compute-constraint.md](compute-constraint.md) has no `name` and sets `_rec_name = 'book_id'`.
 
 - The label of a record is `display_name`, computed by `_compute_display_name` from `_rec_name`
-  (`odoo/orm/models.py:1437-1452`); override it, with `@api.depends` on the fields it reads, to build
+  (`odoo/orm/models.py:1439-1454`); override it, with `@api.depends` on the fields it reads, to build
   another label, as `addons/analytic/models/analytic_account.py:105` does. `name_get` no longer exists.
 
 - Name search looks in the fields of `_rec_names_search` (`odoo/orm/models.py:433`, read by
-  `_search_display_name` at `:1455-1468`); for anything else override `_search_display_name(operator, value)`
+  `_search_display_name` at `:1457-1470`); for anything else override `_search_display_name(operator, value)`
   and return a domain, as `addons/analytic/models/analytic_account.py:18` lists its fields. `_name_search` no
   longer exists.
 
@@ -129,7 +129,7 @@ What each part does:
   recipe; an author of [inheritance.md](inheritance.md) owns such a contact.
 - `active = fields.Boolean(default=True)` makes the book archivable: every search leaves out the records whose
   `active` is false unless its domain names `active` or the context sets `active_test=False` (15.0
-  `odoo/models.py:4484-4489`; 19.0 `odoo/orm/models.py:5375-5383`), so lists, many2one inputs and `search` in
+  `odoo/models.py:4484-4489`; 19.0 `odoo/orm/models.py:5377-5385`), so lists, many2one inputs and `search` in
   code skip archived books with no domain of their own.
 - `Selection` takes a list of `(value, label)` pairs; extend it from another module with `selection_add`
   ([inheritance.md](inheritance.md)).
@@ -148,8 +148,8 @@ What each part does:
 
 - Code that must check the current user's rights before acting (for example before a `sudo()`) calls
   `check_access(operation)`, which checks the access rows and the record rules of `self` and raises, or
-  `has_access(operation)`, which returns a boolean (`odoo/orm/models.py:4106`, `:4123`);
-  `check_access_rights` and `check_access_rule` are deprecated since 18.0 (`odoo/orm/models.py:4166-4183`).
+  `has_access(operation)`, which returns a boolean (`odoo/orm/models.py:4108`, `:4125`);
+  `check_access_rights` and `check_access_rule` are deprecated since 18.0 (`odoo/orm/models.py:4168-4185`).
 
 ## Conventions
 
@@ -223,7 +223,7 @@ class LibraryLoan(models.Model):
     book_id = fields.Many2one('library.book', required=True)
 ```
 
-Source: `odoo/orm/models.py:1450-1452`, `:1464-1468`.
+Source: `odoo/orm/models.py:1452-1454`, `:1466-1470`.
 
 ### Build the label with the method of the checkout's series
 
@@ -259,7 +259,7 @@ class LibraryBook(models.Model):
             book.display_name = f'[{book.isbn}] {book.name}' if book.isbn else book.name
 ```
 
-Source: `odoo/orm/models.py:1437-1452`, `:1454-1468`.
+Source: `odoo/orm/models.py:1439-1454`, `:1456-1470`.
 
 ### Depend on every field the label reads
 
@@ -296,7 +296,7 @@ class LibraryBook(models.Model):
             book.display_name = f'[{book.isbn}] {book.name}' if book.isbn else book.name
 ```
 
-Source: `odoo/orm/models.py:1437`, `odoo/orm/fields.py:584-596`.
+Source: `odoo/orm/models.py:1439`, `odoo/orm/fields.py:584-596`.
 
 ### Write the field attributes of the checkout's series
 
@@ -347,7 +347,7 @@ def action_mark_lost(self):
     self.sudo().write({'state': 'lost'})
 ```
 
-Source: `odoo/orm/models.py:4106`, `:4123`, `:4166-4183`.
+Source: `odoo/orm/models.py:4108`, `:4125`, `:4168-4185`.
 
 ### Point a `Monetary` field to a currency field of the model
 
@@ -450,7 +450,7 @@ class LibraryBook(models.Model):
     loan_ids = fields.One2many('library.loan', 'book_id')
 ```
 
-Source: `odoo/orm/fields_relational.py:884-891`.
+Source: `odoo/orm/fields_relational.py:888-895`.
 
 ### Give a new model a name of its own
 

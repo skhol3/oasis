@@ -5,7 +5,7 @@ Checked against: 15.0.
 Official docs: [15.0](https://www.odoo.com/documentation/15.0/developer/reference/backend/security.html#access-rights)
 
 Part of the [security skill](../../SKILL.md). A path in `path:line` is relative to the Odoo source root of the
-series written before it (15.0 at commit 3a28e5b0, 19.0 at commit 8a2481dfc), or of this series when none is
+series written before it (15.0 at commit 3a28e5b0, 19.0 at commit 892856083), or of this series when none is
 written. Record rules, which narrow an allowed operation to some records, are in [record-rules.md](record-rules.md).
 
 The example adds the groups of the `library` module the recipes build. It needs, from `odoo-backend`
@@ -139,7 +139,7 @@ The rows of a user's groups add up: an operation is allowed when an active row o
 grants it, and only when none does, a row without group (`odoo/addons/base/models/ir_model.py:1786-1820`).
 
 In code, test membership with `self.env.user.has_group('library.group_library_manager')`, the full XML id
-(15.0 `odoo/addons/base/models/res_users.py:895`; 19.0 `odoo/addons/base/models/res_users.py:1066`).
+(15.0 `odoo/addons/base/models/res_users.py:895`; 19.0 `odoo/addons/base/models/res_users.py:1089`).
 
 The names below differ between the series; `oasis --project <root> model-info res.groups` lists the ones of the
 checkout.

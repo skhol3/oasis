@@ -5,7 +5,7 @@ Checked against: every series.
 Official docs: 15.0=https://www.odoo.com/documentation/15.0/developer/reference/backend/testing.html, 19.0=https://www.odoo.com/documentation/19.0/developer/reference/backend/testing.html
 
 Part of the [testing skill](../../SKILL.md). A path in `path:line` is relative to the Odoo source root of the
-series written before it (15.0 at commit 3a28e5b0, 19.0 at commit 8a2481dfc), or of this series when none is
+series written before it (15.0 at commit 3a28e5b0, 19.0 at commit 892856083), or of this series when none is
 written.
 
 ## When to use
@@ -114,7 +114,7 @@ class TestLibraryBook(TransactionCase):
   access is only tested through `with_user`.
 - A record created through the test's own environment (`cls.env`, `self.env`) belongs to the superuser: the
   ORM sets `create_uid` to the user of the environment that creates it (15.0 `odoo/tests/common.py:832`,
-  `odoo/models.py:4038`; 19.0 `odoo/tests/common.py:1080`, `odoo/orm/models.py:4808`). A record rule on
+  `odoo/models.py:4038`; 19.0 `odoo/tests/common.py:1080`, `odoo/orm/models.py:4810`). A record rule on
   `create_uid` (the `record-rules` recipe of `odoo-security`) is exercised only by records created
   `self.env['library.book'].with_user(user).create(...)`.
 - `self.assertRaises` opens a savepoint and rolls it back when the exception is raised, so the test goes on
@@ -147,7 +147,7 @@ class TestLibraryBook(TransactionCase):
 - Tags: a test class gets `standard` and `at_install` by default. `at_install` runs right after the module is
   installed; `post_install` runs after every module of the run is installed, so overrides from other modules
   are present. Name one of the two: `tagged` warns when a class has both or neither (15.0
-  `odoo/tests/common.py:2834-2835`; 19.0 `odoo/tests/common.py:2767`).
+  `odoo/tests/common.py:2834-2835`; 19.0 `odoo/tests/common.py:2771`).
 
 <!-- since=15.0 id=subclass-tags -->
 - The default tags are set again on every class (`odoo/tests/common.py:295`), so a subclass does not inherit
@@ -294,7 +294,7 @@ Source: `odoo/tests/common.py:295`, `:2834-2835`.
 <!-- end -->
 
 <!-- since=19.0 id=tags-source -->
-Source: `odoo/tests/common.py:316-317`, `:2767`.
+Source: `odoo/tests/common.py:316-317`, `:2771`.
 <!-- end -->
 
 ### Call `super().setUpClass()` first
@@ -596,7 +596,7 @@ Source: `odoo/tests/__init__.py:10`, `odoo/tests/common.py:92-104`.
   tests. Report the `phase=tests database=<name> exit=<code>` line, the `stdout_log=` and `stderr_log=` paths
   and the failures; `tests=<K>` (since oasis 0.27.0) comes from the Odoo log's line
   `<N> failed, <M> error(s) of <K> tests when loading database ...` (15.0 `odoo/service/server.py:566-568`;
-  19.0 `odoo/service/server.py:722-725`), and `0 tests` there means none ran. Whenever the log has that
+  19.0 `odoo/service/server.py:725-728`), and `0 tests` there means none ran. Whenever the log has that
   summary, `failed=<n>` follows, `failed=0` included (since oasis 0.30.0), and `failed_tests=` only when n > 0.
 - `oasis --project <root> test-module --compact --only TestLibraryBook.test_name_is_unique library`: one
   class or method while iterating; add `--reuse` to keep the test database between runs, then run once

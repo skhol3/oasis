@@ -5,7 +5,7 @@ Checked against: 19.0.
 Official docs: [19.0](https://www.odoo.com/documentation/19.0/developer/reference/backend/actions.html)
 
 Part of the [backend skill](../../SKILL.md). A path in `path:line` is relative to the Odoo source root of the
-series written before it (15.0 at commit 3a28e5b0, 19.0 at commit 8a2481dfc), or of this series when none is
+series written before it (15.0 at commit 3a28e5b0, 19.0 at commit 892856083), or of this series when none is
 written. The example, a dialog of the `library` module the recipes build ([module.md](module.md)) that lends
 several selected books at once, follows `addons/mass_mailing/wizard/mailing_list_merge.py` and its
 `mailing_list_merge_views.xml` (a `TransientModel` filled from the selected records, a form in a dialog, an
@@ -155,17 +155,17 @@ What each part does:
   `Many2one` from a regular model to a wizard is refused (`odoo/orm/fields_relational.py:296-299`).
 
 - `default_get(fields)` returns the defaults of the fields the form asks for: a `default_<field>` key of the
-  context first, then the user defaults and the field's `default` (`odoo/orm/models.py:1271`, `:1290-1294`).
+  context first, then the user defaults and the field's `default` (`odoo/orm/models.py:1273`, `:1292-1296`).
   The override calls `super()` and fills only what is still missing, as
   `addons/mass_mailing/wizard/mailing_list_merge.py:12-29` does. `create` calls it for the fields it is not
-  given (`odoo/orm/models.py:4802`, `:1592`), so a test that creates the wizard with the same context gets the
+  given (`odoo/orm/models.py:4804`, `:1594`), so a test that creates the wizard with the same context gets the
   same books. The argument is named `fields` here; the override
   calls it `fields_list` so that it does not hide the `fields` module.
 
 - The web client puts the source records in the context: the Action menu of a list sets `active_id`,
   `active_ids` (the selection) and `active_model` (`addons/web/static/src/search/action_menus/action_menus.js:101-105`),
   and a `type="action"` button of a form sets them to its record
-  (`addons/web/static/src/webclient/actions/action_service.js:1554-1558`).
+  (`addons/web/static/src/webclient/actions/action_service.js:1586-1590`).
 
 - `target` `new` opens the action in a dialog (`odoo/addons/base/models/ir_actions.py:317`).
   `binding_model_id` lists it in the Action menu of that model, in the views `binding_view_types` names
@@ -174,12 +174,12 @@ What each part does:
 
 - A `type="object"` button calls the method on the wizard record; a returned dictionary is cleaned and run as
   an action (`addons/web/controllers/dataset.py:35-41`), and anything else closes the dialog, as an explicit
-  `{'type': 'ir.actions.act_window_close'}` does (`addons/web/static/src/webclient/actions/action_service.js:1546-1550`).
-  `special="cancel"` closes it without calling anything (`:1524-1525`).
+  `{'type': 'ir.actions.act_window_close'}` does (`addons/web/static/src/webclient/actions/action_service.js:1578-1582`).
+  `special="cancel"` closes it without calling anything (`:1556-1557`).
 
 - A returned window action without `views` gets them from `view_mode` (`addons/web/controllers/utils.py:23-26`,
   `:105-140`); the list mode is `list`, and a `tree` mode stops the client with "View types not defined tree
-  found in act_window action" (`addons/web/static/src/webclient/actions/action_service.js:1215-1233`).
+  found in act_window action" (`addons/web/static/src/webclient/actions/action_service.js:1219-1237`).
 
 A form opens the wizard with a button of type `action` whose `name` is the action's XML id inside `%(...)d`,
 which the loader replaces with the id (15.0 `odoo/tools/convert.py:122-138`; 19.0
@@ -259,7 +259,7 @@ def default_get(self, fields_list):
     return defaults
 ```
 
-Source: `addons/web/static/src/search/action_menus/action_menus.js:101-105`, `addons/web/static/src/webclient/actions/action_service.js:1554-1558`, `addons/mass_mailing/wizard/mailing_list_merge.py:18-19`.
+Source: `addons/web/static/src/search/action_menus/action_menus.js:101-105`, `addons/web/static/src/webclient/actions/action_service.js:1586-1590`, `addons/mass_mailing/wizard/mailing_list_merge.py:18-19`.
 
 ### Write the embedded list tag of the checkout's series
 
@@ -306,7 +306,7 @@ return {'type': 'ir.actions.act_window', 'res_model': 'library.book', 'view_mode
 return {'type': 'ir.actions.act_window', 'res_model': 'library.book', 'view_mode': 'list,form'}
 ```
 
-Source: `addons/web/controllers/utils.py:105-140`, `addons/web/static/src/webclient/actions/action_service.js:1215-1233`.
+Source: `addons/web/controllers/utils.py:105-140`, `addons/web/static/src/webclient/actions/action_service.js:1219-1237`.
 
 ### Keep the reference on the wizard, not on the model
 

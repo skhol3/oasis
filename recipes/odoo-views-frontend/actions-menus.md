@@ -5,7 +5,7 @@ Checked against: every series.
 Official docs: 15.0=https://www.odoo.com/documentation/15.0/developer/reference/backend/actions.html, 19.0=https://www.odoo.com/documentation/19.0/developer/reference/backend/actions.html
 
 Part of the [views and frontend skill](../../SKILL.md). A path in `path:line` is relative to the Odoo source
-root of the series written before it (15.0 at commit 3a28e5b0, 19.0 at commit 8a2481dfc), or of this series
+root of the series written before it (15.0 at commit 3a28e5b0, 19.0 at commit 892856083), or of this series
 when none is written. The example follows `addons/fleet/views/fleet_vehicle_model_views.xml` (menus) and
 `addons/point_of_sale/views/pos_payment_views.xml` (action), which have the same shape in both.
 
@@ -364,7 +364,7 @@ Exceptions: none.
 <field name="view_mode">list,form</field>
 ```
 
-Source: `addons/web/static/src/webclient/actions/action_service.js:1221-1233`, `addons/web/models/ir_ui_view.py:9-19`, `odoo/addons/base/models/ir_ui_view.py:149-156`.
+Source: `addons/web/static/src/webclient/actions/action_service.js:1225-1237`, `addons/web/models/ir_ui_view.py:9-19`, `odoo/addons/base/models/ir_ui_view.py:149-156`.
 <!-- end -->
 
 <!-- since=15.0 id=path-rule -->
@@ -457,7 +457,7 @@ Source: `odoo/addons/base/models/ir_actions.py:248`, `odoo/addons/base/models/ir
 <!-- end -->
 
 <!-- since=19.0 id=groups-source -->
-Source: `odoo/addons/base/models/ir_actions.py:329`, `odoo/addons/base/models/ir_ui_menu.py:29`, `odoo/orm/models.py:4658-4660`.
+Source: `odoo/addons/base/models/ir_actions.py:329`, `odoo/addons/base/models/ir_ui_menu.py:29`, `odoo/orm/models.py:4660-4662`.
 <!-- end -->
 
 ### Give the menu's group read access to the action's model

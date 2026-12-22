@@ -9,6 +9,13 @@ names) may still change in a minor release; every such change is listed here und
 
 ## [Unreleased]
 
+### Fixed
+
+- The 19.0 source citations of the recipes and of the oasis tools' series notes point at Odoo 19.0 commit
+  892856083 (was 8a2481dfc, 783 commits older): 113 line numbers moved with the code, and 11 bare `:<line>`
+  citations of `crons.md` and `qweb-reports.md` that meant another file than the recipe's default now name it.
+  15.0 citations are unchanged.
+
 ## [0.30.0] - 2026-12-21
 
 ### Changed

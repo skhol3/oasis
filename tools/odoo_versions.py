@@ -61,12 +61,12 @@ Keys:
 - dev_option: the option that turns on developer mode features (`<option>=<feature>,...`).
 - dev_features: every feature that option takes, in the order a selector offers them: the
   closed set a dev mode choice is built from (no free text). 19.0: odoo/tools/config.py:428-437
-  of the 19.0 source (commit 8a2481dfc); it has no debugger features (pdb, ipdb, wdb, pudb,
+  of the 19.0 source (commit 892856083); it has no debugger features (pdb, ipdb, wdb, pudb,
   werkzeug). 15.0: the debuggers (debugger.py:8), qweb, reload, werkzeug and xml (config.py:287-289).
 - dev_all: the features the word `all` turns on (19.0: ALL_DEV_MODE, config.py:29; not replica.
   15.0: config.py:529, in that order).
 - dev_reload_packages: the Python packages of which one must be importable for the `reload`
-  feature (19.0: odoo/service/server.py:1663-1675; 15.0: server.py:28-47); without any, Odoo logs a
+  feature (19.0: odoo/service/server.py:1666-1678; 15.0: server.py:28-47); without any, Odoo logs a
   warning and disables reload. Empty for a series without `reload`.
 - user_groups_field: the res.users field of a user's groups (create-database writes it).
 - runtime_requirements: what the series needs at run time that the requirements.txt of its source
@@ -79,7 +79,7 @@ Keys:
 - manifest_names: the manifest file names Odoo reads in a module directory, in its order; doctor
   --environment reads the external_dependencies of the first one a module of the checkout's
   addons_paths holds (v0.22.0 S6, tools/dependencies.py). 19.0: odoo/modules/module.py:53 (commit
-  8a2481dfc). 15.0: also __openerp__.py (module.py:22).
+  892856083). 15.0: also __openerp__.py (module.py:22).
 - manifest_python_markers: whether Odoo skips an external_dependencies python entry whose PEP 508
   environment marker does not match the Python it runs on. 19.0: true, check_python_external_dependency
   parses the entry as a packaging Requirement and returns on a marker that does not match
@@ -91,7 +91,7 @@ Keys:
   bin_path (19.0 :261-265 and odoo/tools/misc.py:142-146; 15.0 module.py:499-502 and misc.py:73-77).
 - translations_command: how Odoo exports and loads a module's translations (export-translations,
   load-translations, v0.24.0 S1, S2; tools/translations.sh builds the command lines). 19.0: `i18n`, the
-  i18n subcommand (odoo/cli/i18n.py of commit 8a2481dfc): `i18n export [-l <code>...] <module>` writes
+  i18n subcommand (odoo/cli/i18n.py of commit 892856083): `i18n export [-l <code>...] <module>` writes
   <module>/i18n/<module>.pot, or <iso code>.po for each language, into the module (:42-98, :176-200;
   it skips a module that is not installed), and `i18n import -w -l <code> <file>` overwrites the
   terms; it takes -c and -d alone, so --addons-path goes before `i18n` (odoo/cli/command.py, main)

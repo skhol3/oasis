@@ -5,7 +5,7 @@ Checked against: 15.0.
 Official docs: [15.0](https://www.odoo.com/documentation/15.0/developer/reference/backend/orm.html)
 
 Part of the [backend skill](../../SKILL.md). A path in `path:line` is relative to the Odoo source root of the
-series written before it (15.0 at commit 3a28e5b0, 19.0 at commit 8a2481dfc), or of this series when none is
+series written before it (15.0 at commit 3a28e5b0, 19.0 at commit 892856083), or of this series when none is
 written. The example, the `library.book` of the `library` module the recipes build ([module.md](module.md)),
 follows `addons/lunch/models/lunch_product.py` and `lunch_supplier.py` (fields, company and currency) and
 `addons/analytic/models/analytic_account.py` (display name and name search).
@@ -142,7 +142,7 @@ What each part does:
   recipe; an author of [inheritance.md](inheritance.md) owns such a contact.
 - `active = fields.Boolean(default=True)` makes the book archivable: every search leaves out the records whose
   `active` is false unless its domain names `active` or the context sets `active_test=False` (15.0
-  `odoo/models.py:4484-4489`; 19.0 `odoo/orm/models.py:5375-5383`), so lists, many2one inputs and `search` in
+  `odoo/models.py:4484-4489`; 19.0 `odoo/orm/models.py:5377-5385`), so lists, many2one inputs and `search` in
   code skip archived books with no domain of their own.
 - `Selection` takes a list of `(value, label)` pairs; extend it from another module with `selection_add`
   ([inheritance.md](inheritance.md)).

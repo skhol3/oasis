@@ -5,7 +5,7 @@ Checked against: every series.
 Official docs: 15.0=https://www.odoo.com/documentation/15.0/developer/reference/backend/orm.html, 19.0=https://www.odoo.com/documentation/19.0/developer/reference/backend/orm.html#constraints-and-indexes
 
 Part of the [backend skill](../../SKILL.md). A path in `path:line` is relative to the Odoo source root of the
-series written before it (15.0 at commit 3a28e5b0, 19.0 at commit 8a2481dfc), or of this series when none is
+series written before it (15.0 at commit 3a28e5b0, 19.0 at commit 892856083), or of this series when none is
 written. The example, the `library.loan` of the `library` module the recipes build ([module.md](module.md)),
 follows `addons/lunch/models/lunch_order.py`, `lunch_product.py` and `lunch_supplier.py`.
 
@@ -354,7 +354,7 @@ How the parts behave:
   (`addons/lunch/models/lunch_product.py`, 15.0 lines 41 and 86, 19.0 lines 38 and 82).
 - `@api.constrains` runs after `create`/`write` (and after a stored compute) on the records where one of
   the named fields changed, and raises `ValidationError` (15.0 `odoo/models.py:4282`; 19.0
-  `odoo/orm/models.py:4960-4966`). Only plain field names: dotted names are ignored, and a field neither
+  `odoo/orm/models.py:4962-4968`). Only plain field names: dotted names are ignored, and a field neither
   stored nor inversible logs "is not writeable" (15.0 `odoo/models.py:778-783`; 19.0
   `odoo/orm/models.py:537-541`).
 - A SQL constraint checks one row in the database, faster and race-free (the positive duration, the book's
@@ -473,9 +473,9 @@ class LibraryBook(models.Model):
 
 <!-- since=19.0 id=grouped-values -->
 - Grouped values in code: `_read_group(domain, groupby, aggregates)` returns tuples, for example
-  `_read_group([...], ['category_id'], ['__count'])` (`odoo/orm/models.py:1867`, as
+  `_read_group([...], ['category_id'], ['__count'])` (`odoo/orm/models.py:1869`, as
   `addons/lunch/models/lunch_product_category.py:30-31`); `read_group` is deprecated "Since 19.0"
-  (`odoo/orm/models.py:2754`).
+  (`odoo/orm/models.py:2756`).
 <!-- end -->
 
 <!-- since=15.0 id=cache-before-sql -->
@@ -488,7 +488,7 @@ class LibraryBook(models.Model):
 <!-- since=19.0 id=cache-before-sql -->
 - Before raw SQL, write the pending values with `flush_model(fnames)` or `flush_recordset(fnames)` and, after
   it, drop stale values with `invalidate_model(fnames)` or `invalidate_recordset(fnames)`
-  (`odoo/orm/models.py:6372`, `:6386`, `:6728`, `:6743`, as `addons/lunch/models/lunch_supplier.py:211`);
+  (`odoo/orm/models.py:6374`, `:6388`, `:6730`, `:6745`, as `addons/lunch/models/lunch_supplier.py:211`);
   the query is composed with `odoo.tools.SQL("... %s", value)` (`odoo/tools/sql.py:46`) and run with
   `self.env.cr.execute(sql)`.
 <!-- end -->
@@ -500,7 +500,7 @@ class LibraryBook(models.Model):
 
 <!-- since=19.0 id=env-attributes -->
 - `self.env.cr`, `self.env.uid` and `self.env.context` are the cursor, user and context; `self._cr`,
-  `self._uid` and `self._context` warn "Deprecated since 19.0" (`odoo/orm/models.py:5931`).
+  `self._uid` and `self._context` warn "Deprecated since 19.0" (`odoo/orm/models.py:5933`).
 <!-- end -->
 
 <!-- since=15.0 id=translation -->
@@ -519,7 +519,7 @@ class LibraryBook(models.Model):
 
 <!-- since=19.0 id=archive-hook -->
 - Side effects of archiving go in overrides of `action_archive` and `action_unarchive`; `toggle_active` is
-  "Deprecated since 19.0" (`odoo/orm/models.py:5808`, as `addons/lunch/models/lunch_product_category.py:41-47`).
+  "Deprecated since 19.0" (`odoo/orm/models.py:5810`, as `addons/lunch/models/lunch_product_category.py:41-47`).
 <!-- end -->
 
 ## Conventions
@@ -628,7 +628,7 @@ Source: `odoo/models.py:3732`, `:3933`.
 <!-- end -->
 
 <!-- since=19.0 id=write-source -->
-Source: `odoo/orm/models.py:4340`, `:4524`.
+Source: `odoo/orm/models.py:4342`, `:4526`.
 <!-- end -->
 
 ### Depend on every field the compute reads
@@ -1077,7 +1077,7 @@ Source: `odoo/models.py:5668`, `addons/lunch/models/lunch_supplier.py:201`.
 <!-- end -->
 
 <!-- since=19.0 id=raw-sql-source -->
-Source: `odoo/orm/models.py:6372`, `odoo/tools/sql.py:46-60`, `addons/lunch/models/lunch_supplier.py:211`.
+Source: `odoo/orm/models.py:6374`, `odoo/tools/sql.py:46-60`, `addons/lunch/models/lunch_supplier.py:211`.
 <!-- end -->
 
 ## Verify

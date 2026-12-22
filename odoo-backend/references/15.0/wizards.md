@@ -5,7 +5,7 @@ Checked against: 15.0.
 Official docs: [15.0](https://www.odoo.com/documentation/15.0/developer/reference/backend/actions.html)
 
 Part of the [backend skill](../../SKILL.md). A path in `path:line` is relative to the Odoo source root of the
-series written before it (15.0 at commit 3a28e5b0, 19.0 at commit 8a2481dfc), or of this series when none is
+series written before it (15.0 at commit 3a28e5b0, 19.0 at commit 892856083), or of this series when none is
 written. The example, a dialog of the `library` module the recipes build ([module.md](module.md)) that lends
 several selected books at once, follows `addons/mass_mailing/wizard/mailing_list_merge.py` and its
 `mailing_list_merge_views.xml` (a `TransientModel` filled from the selected records, a form in a dialog, an

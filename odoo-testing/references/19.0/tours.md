@@ -5,7 +5,7 @@ Checked against: 19.0.
 Official docs: [19.0](https://www.odoo.com/documentation/19.0/developer/reference/backend/testing.html#integration-testing)
 
 Part of the [testing skill](../../SKILL.md). A path in `path:line` is relative to the Odoo source root of the
-series written before it (15.0 at commit 3a28e5b0, 19.0 at commit 8a2481dfc), or of this series when none is
+series written before it (15.0 at commit 3a28e5b0, 19.0 at commit 892856083), or of this series when none is
 written.
 
 ## When to use
@@ -43,7 +43,7 @@ It follows `crm`'s `crm_rainbowman` tour (`addons/crm/static/tests/tours/crm_rai
    as their recipes, after the access CSV in `data`.
 6. The Python package `websocket-client` in the Odoo environment: without it every `HttpCase` browser test is
    skipped with "websocket-client module is not installed" (15.0 `odoo/tests/common.py:931-933`; 19.0
-   `odoo/tests/common.py:1272-1274`), the run still reports 0 failed and `test-module` exits 0. Neither
+   `odoo/tests/common.py:1273-1275`), the run still reports 0 failed and `test-module` exits 0. Neither
    series' `requirements.txt` lists it, so `oasis doctor --environment` does not report it missing, and oasis
    installs nothing: install it into the environment yourself, for example
    `uv pip install --python <environment>/bin/python websocket-client`; check the log for `skipped TestLibraryUi`.
@@ -281,7 +281,7 @@ class TestLibraryUi(HttpCase):
 ```
 
 - `start_tour(url, name, login=...)` opens the URL in a headless Chrome as that user, waits for the tour to be
-  ready and runs it (15.0 `odoo/tests/common.py:1767`; 19.0 `odoo/tests/common.py:2590`). The browser's
+  ready and runs it (15.0 `odoo/tests/common.py:1767`; 19.0 `odoo/tests/common.py:2594`). The browser's
   requests use the test's transaction, so the Python test sees what the tour created.
 - A step waits for its `trigger`, then performs its `run`. End the tour with a step that only checks the saved
   form, so it ends after the save, not before, and assert the record in Python.
@@ -344,9 +344,9 @@ class TestLibraryUi(HttpCase):
   `.o_data_cell[name="supplier_id"]:contains("Partner A")`.
 
 - Records the test creates in `setUpClass` or `setUp` with `cls.env` reach the browser: the server's requests
-  run on the test's cursor (15.0 `odoo/tests/common.py:1599-1603`; 19.0 `odoo/tests/common.py:2241-2244`), and
+  run on the test's cursor (15.0 `odoo/tests/common.py:1599-1603`; 19.0 `odoo/tests/common.py:2245-2248`), and
   the browser call flushes it before opening the URL (15.0 `odoo/tests/common.py:1724-1728`; 19.0
-  `odoo/tests/common.py:2542-2546`). They are rolled back with the test, like the records the tour creates.
+  `odoo/tests/common.py:2546-2550`). They are rolled back with the test, like the records the tour creates.
 
 - JavaScript unit tests are Hoot, bundled in `web.assets_unit_tests` (`addons/web/__manifest__.py:471`); a tour
   is not one.
@@ -533,7 +533,7 @@ class TestLibraryMemberUi(HttpCase):
 - Write `run` on every step that acts; give each step a `content` that says what it does.
 
 - Give a tour user a login of 8 characters or more: `start_tour` logs in with the login as the password, and
-  `new_test_user` pads a shorter one with `x` (`odoo/tests/common.py:226-228`, `:2541`).
+  `new_test_user` pads a shorter one with `x` (`odoo/tests/common.py:226-228`, `:2545`).
 
 ## Mistakes
 
@@ -574,7 +574,7 @@ self.start_tour(self.url, 'library_tour', login='admin')
 self.start_tour(self.url, 'library_book_tour', login='admin')
 ```
 
-Source: `odoo/tests/common.py:2602`, `addons/web_tour/static/src/js/tour_service.js:286`.
+Source: `odoo/tests/common.py:2606`, `addons/web_tour/static/src/js/tour_service.js:286`.
 
 ### Tag an `HttpCase` `post_install`
 
@@ -597,7 +597,7 @@ class TestLibraryUi(HttpCase):
     pass
 ```
 
-Source: `odoo/tests/common.py:2507-2508`.
+Source: `odoo/tests/common.py:2511-2512`.
 
 ### Register the tour in the form of the checkout's series
 
@@ -713,7 +713,7 @@ user = new_test_user(self.env, login='librarian', groups='library.group_library_
 self.start_tour(self.url, 'library_book_tour', login=user.login)
 ```
 
-Source: `odoo/tests/common.py:2541`, `odoo/addons/base/models/ir_model.py:2178`.
+Source: `odoo/tests/common.py:2545`, `odoo/addons/base/models/ir_model.py:2178`.
 
 ## Verify
 
@@ -723,13 +723,13 @@ Source: `odoo/tests/common.py:2541`, `odoo/addons/base/models/ir_model.py:2178`.
   disposable database. Report the `phase=tests database=<name> exit=<code>` line, the `stdout_log=` and
   `stderr_log=` paths and the failures; `tests=<K>` (since oasis 0.27.0) comes from the Odoo log's line
   `<N> failed, <M> error(s) of <K> tests when loading database ...` (15.0 `odoo/service/server.py:566-568`;
-  19.0 `odoo/service/server.py:722-725`). Whenever the log has that summary, `failed=<n>` follows, `failed=0`
+  19.0 `odoo/service/server.py:725-728`). Whenever the log has that summary, `failed=<n>` follows, `failed=0`
   included (since oasis 0.30.0), and `failed_tests=` only when n > 0. A log line `skipped TestLibraryUi` means
   the tour did not run (no `websocket-client`) even though the run exits 0.
 
 - The tour ran only when the Odoo log has the line `tour succeeded`: the tour logs it to the browser console
-  when the last step passes (`addons/web_tour/static/src/js/tour_automatic/tour_automatic.js:133-134`), the
-  test waits for it (`odoo/tests/common.py:2618`) and logs each console line (`odoo/tests/common.py:1750-1758`).
+  when the last step passes (`addons/web_tour/static/src/js/tour_automatic/tour_automatic.js:135-136`), the
+  test waits for it (`odoo/tests/common.py:2622`) and logs each console line (`odoo/tests/common.py:1754-1762`).
   Search for that line, not for `library`: every log line names its database (`odoo/netsvc.py:255`) and the
   test database is named after the module, so `library` matches every line.
 - `oasis --project <root> test-module --compact --only TestLibraryUi.test_create_book_tour library`: the tour
