@@ -39,7 +39,7 @@ SECTIONS = ('Activation Contract', 'Hard Rules', 'Decision Gates',
 # The per-checkout profile before v0.12.0: nothing reads it since v0.21.0 (S6); only the contract notes (README,
 # bash guard) and the upgrade section of the install guide name it.
 LEGACY_PROFILE = '.odoo19-agent.toml'
-LEGACY_MENTIONS = {'README.md', 'docs/bash-guard.md', 'docs/install.md'}
+LEGACY_MENTIONS = {'README.md', 'docs/install.md'}
 
 
 # v0.17.0 S3: the `odoo19` name is gone; v0.21.0 S6: so is its transition (install.sh, doctor and the bash guard
@@ -49,7 +49,7 @@ LEGACY_MENTIONS = {'README.md', 'docs/bash-guard.md', 'docs/install.md'}
 # Not counted: the legacy profile .odoo19-agent.toml, the default log directory before 0.17.0 dev/logs/odoo19 and the
 # runs before 0.8.0 under <logs>/odoo19/ (only named where their removal is explained).
 ODOO19_KEPT = re.compile(r'\.odoo19-agent|logs/odoo19|logs>/odoo19')
-ODOO19_MENTIONS = {'AGENTS.md', 'README.md', 'docs/bash-guard.md', 'docs/gentle-shell-layer.md', 'docs/install.md'}
+ODOO19_MENTIONS = {'AGENTS.md', 'README.md', 'docs/gentle-shell-layer.md', 'docs/install.md'}
 # Repository-only paths: install.sh does not install them, so no installed document may link to them.
 NOT_INSTALLED = ('AGENTS.md', '.gitignore', 'install.sh', 'odd', 'tests', 'pi/tests', '.github')
 
