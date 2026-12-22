@@ -75,14 +75,27 @@ links to the bundle's docs are the absolute path of the target. Without `--claud
 it; it cannot be the target's parent. Run `./install.sh --claude` again after each update, or the copies stay at the
 version they were copied from.
 
+When `--claude` copies to another directory than the one recorded (`OASIS_CLAUDE_SKILLS_DIR` changed, or set and
+then unset), the copies the record names in the previous directory are moved to
+`backups/oasis-claude-skills-<stamp>/` with `Claude Code skills directory changed: <dir> moved to <backup>`, and
+the record names only the new directory; anything else in the previous directory is left.
+
 ### Upgrade and uninstall
 
 Run `./install.sh` (with `--claude` when you use it) again to update. What it replaces is moved, never deleted, to
 the state directory's `backups/` (see below): the bundle to `backups/oasis-<stamp>` (`previous install kept in
 <dir>`), the skill directories it replaces to `backups/oasis-skills-<stamp>/` and the Claude Code copies to
 `backups/oasis-claude-skills-<stamp>/` (`previous skills kept in <dir>`). A skill the previous install recorded and
-this one no longer ships is moved there too, with `skill no longer shipped: <dir> moved to <backup>`. A directory the
-record does not name (a skill of yours, `~/.agents/skills/odoo19` of an install before 0.17.0) is never touched.
+this one no longer ships is moved there too, with `skill no longer shipped: <dir> moved to <backup>`. A directory
+with the name of a skill this install ships is replaced, moved to those backups, even when no record names it (a
+skill of yours called `odoo-backend`). Any other directory the record does not name (a skill of yours with another
+name, `~/.agents/skills/odoo19` of an install before 0.17.0) is never touched.
+
+An install is all or nothing: when a move fails after the bundle was replaced (a skill directory or a Claude Code
+copy that cannot be installed), every move is undone, the previous bundle and the skill directories put back from
+the backups, and it exits 1 with `install.sh: could not install the skill <dir>; previous install restored: <paths>`
+(`nothing to restore: the new install is taken back` when nothing was there before). Its other output is printed
+only once it has succeeded.
 
 Upgrading from v0.32.0 or earlier, whose skills were inside `~/.agents/skills/oasis`: the first install moves that
 whole directory to the backups as before and puts the skills beside it; project wrappers that call

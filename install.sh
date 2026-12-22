@@ -118,7 +118,7 @@ while IFS= read -r name; do
     skills+=("$name")
   fi
 done < <(git -C "$repo" ls-tree --name-only "$commit")
-for name in "${skills[@]}"; do
+for name in ${skills[@]+"${skills[@]}"}; do
   ! overlaps_repo "$parent/$name" || die "skill directory overlaps the repository: $parent/$name"
 done
 if [[ -n $create_parent ]]; then
@@ -161,7 +161,7 @@ PY
 # goes through the target's name (../oasis/docs/...), from the bundle to a skill one level up (../../odoo-*/... from
 # docs/); from a Claude Code copy to the bundle it is the target's absolute path. Links to repository-only or missing
 # files are left as written.
-python3 -I -B - "$staging" "$target" "$claude_dir" "${skills[@]}" <<'PY' || die 'could not lay out the skills'
+python3 -I -B - "$staging" "$target" "$claude_dir" ${skills[@]+"${skills[@]}"} <<'PY' || die 'could not lay out the skills'
 import os, re, shutil, sys
 staging, target, claude_dir, *skills = sys.argv[1:]
 tree = os.path.join(staging, 'bundle')
@@ -236,7 +236,8 @@ for name in skills:
 PY
 
 # The skill names the previous install recorded (odoo-* names only, never a path), in the target and in its Claude
-# Code record: those no longer shipped are moved out; a directory oasis did not record is never touched.
+# Code record: those no longer shipped are moved out (a directory with a shipped skill's name is replaced, recorded or
+# not; any other directory oasis did not record is never touched).
 skill_name='^odoo-[A-Za-z0-9_-]+$'
 previous=()
 previous_claude=()
@@ -280,9 +281,10 @@ fi
 # Without --claude the previous Claude Code record is carried over: those copies are still oasis's.
 if [[ -n $claude_dir ]]; then
   claude_record=$(python3 -I -B -c 'import json, sys; print(json.dumps({"dir": sys.argv[1], "skills": sys.argv[2:]}))' \
-    "$claude_dir" "${skills[@]}")
+    "$claude_dir" ${skills[@]+"${skills[@]}"})
 fi
-python3 -I -B - "$tree/.oasis-install.json" "$commit" "$version" "$stamp" "$repo" "$claude_record" "${skills[@]}" <<'PY'
+python3 -I -B - "$tree/.oasis-install.json" "$commit" "$version" "$stamp" "$repo" "$claude_record" \
+  ${skills[@]+"${skills[@]}"} <<'PY'
 import json, sys
 path, commit, version, stamp, source, claude, *skills = sys.argv[1:]
 record = {'commit': commit, 'version': version, 'installed_at': stamp, 'source': source, 'skills': skills}
@@ -294,54 +296,125 @@ with open(path, 'w', encoding='utf-8') as handle:
     handle.write('\n')
 PY
 
-backup=
-if [[ -e $target || -L $target ]]; then
-  backup=$(free_backup "$(basename "$target")")
-  mv "$target" "$backup"
-fi
-if ! mv "$tree" "$target"; then
-  [[ -n $backup ]] && mv "$backup" "$target"
-  die "could not install into $target; previous install restored"
-fi
+# v0.33.0 T2b: from here every move is journaled; when one fails the journal is undone in reverse (the new files go
+# back to the staging directory, the previous ones out of the backups), so the install is either the new one, whole,
+# or the previous one. The output is kept until it has succeeded.
+journal_from=()
+journal_to=()
+made_dirs=()
+out=()
+failure=
+kept=
+kept_name=
 
-echo "oasis $version (${commit:0:12}) installed in $target"
-[[ -z $backup ]] || echo "previous install kept in $backup"
+move() {
+  mv "$1" "$2" || return 1
+  journal_from+=("$1")
+  journal_to+=("$2")
+}
+
+# Move <root>/<name> into the current backup directory ($kept, named after $kept_name, created on first use).
+set_aside() {
+  local root=$1 name=$2
+  if [[ -z $kept ]]; then
+    kept=$(free_backup "$kept_name")
+    mkdir -p "$kept" || { failure="could not create the backup directory $kept"; return 1; }
+    made_dirs+=("$kept")
+  fi
+  move "$root/$name" "$kept/$name" || { failure="could not move $root/$name to $kept/$name"; return 1; }
+}
+
+shipped() {
+  local other
+  for other in ${skills[@]+"${skills[@]}"}; do [[ $other != "$1" ]] || return 0; done
+  return 1
+}
 
 # Install the staged skills into a root: <root> <staged dir> <backup name> <label> <previously recorded names...>.
 # The recorded ones no longer shipped and the ones replaced are moved into one backup directory of the state.
 install_skills() {
-  local root=$1 from=$2 backup_name=$3 label=$4 kept= name other shipped
+  local root=$1 from=$2 label=$4 name
+  kept=
+  kept_name=$3
   shift 4
   for name in "$@"; do
-    shipped=
-    for other in "${skills[@]}"; do [[ $other != "$name" ]] || shipped=1; done
-    [[ -z $shipped ]] && [[ -e $root/$name || -L $root/$name ]] || continue
-    [[ -n $kept ]] || { kept=$(free_backup "$backup_name"); mkdir -p "$kept"; }
-    mv "$root/$name" "$kept/$name" || die "could not move $root/$name to $kept/$name"
-    echo "skill no longer shipped: $root/$name moved to $kept/$name"
+    ! shipped "$name" && [[ -e $root/$name || -L $root/$name ]] || continue
+    set_aside "$root" "$name" || return 1
+    out+=("skill no longer shipped: $root/$name moved to $kept/$name")
   done
-  for name in "${skills[@]}"; do
+  for name in ${skills[@]+"${skills[@]}"}; do
     if [[ -e $root/$name || -L $root/$name ]]; then
-      [[ -n $kept ]] || { kept=$(free_backup "$backup_name"); mkdir -p "$kept"; }
-      mv "$root/$name" "$kept/$name" || die "could not move $root/$name to $kept/$name"
+      set_aside "$root" "$name" || return 1
     fi
-    mv "$from/$name" "$root/$name" || die "could not install the skill $root/$name"
+    move "$from/$name" "$root/$name" || { failure="could not install the skill $root/$name"; return 1; }
   done
-  echo "$label $root: ${skills[*]}"
-  [[ -z $kept ]] || echo "previous skills kept in $kept"
+  out+=("$label $root: ${skills[*]+${skills[*]}}")
+  [[ -z $kept ]] || out+=("previous skills kept in $kept")
 }
 
-if ((${#skills[@]})); then
-  install_skills "$parent" "$staging/skills" "$(basename "$target")-skills" 'skills installed in' \
-    ${previous[@]+"${previous[@]}"}
-fi
-if [[ -n $claude_dir ]] && ((${#skills[@]})); then
-  mkdir -p "$claude_dir" || die "could not create the Claude Code skills directory: $claude_dir"
-  stale=()
+# --claude with another directory than the recorded one: the copies recorded there are oasis's, moved to the backups.
+retire_claude_copies() {
+  local root=$previous_claude_dir name
+  kept=
+  kept_name="$(basename "$target")-claude-skills"
+  for name in ${previous_claude[@]+"${previous_claude[@]}"}; do
+    [[ -e $root/$name || -L $root/$name ]] || continue
+    set_aside "$root" "$name" || return 1
+    out+=("Claude Code skills directory changed: $root/$name moved to $kept/$name")
+  done
+}
+
+install_all() {
+  if [[ -e $target || -L $target ]]; then
+    backup=$(free_backup "$(basename "$target")")
+    move "$target" "$backup" || { failure="could not move $target to $backup"; return 1; }
+  fi
+  move "$tree" "$target" || { failure="could not install into $target"; return 1; }
+  out+=("oasis $version (${commit:0:12}) installed in $target")
+  [[ -z $backup ]] || out+=("previous install kept in $backup")
+  if ((${#skills[@]})); then
+    install_skills "$parent" "$staging/skills" "$(basename "$target")-skills" 'skills installed in' \
+      ${previous[@]+"${previous[@]}"} || return 1
+  fi
+  [[ -n $claude_dir ]] || return 0
+  if [[ -n $previous_claude_dir && $previous_claude_dir != "$claude_dir" && $previous_claude_dir != "$parent" ]] &&
+      ! overlaps_repo "$previous_claude_dir"; then
+    retire_claude_copies || return 1
+  fi
+  ((${#skills[@]})) || return 0
+  if [[ ! -d $claude_dir ]]; then
+    mkdir -p "$claude_dir" || { failure="could not create the Claude Code skills directory: $claude_dir"; return 1; }
+    made_dirs+=("$claude_dir")
+  fi
+  local stale=()
   [[ $previous_claude_dir != "$claude_dir" ]] || stale=(${previous_claude[@]+"${previous_claude[@]}"})
   install_skills "$claude_dir" "$staging/claude" "$(basename "$target")-claude-skills" 'skills copied to' \
-    ${stale[@]+"${stale[@]}"}
-fi
+    ${stale[@]+"${stale[@]}"} || return 1
+}
+
+# Undo the journal in reverse and exit, naming the previous paths put back.
+rollback() {
+  local i restored=() missed= path message
+  for ((i = ${#journal_to[@]} - 1; i >= 0; i--)); do
+    if mv "${journal_to[i]}" "${journal_from[i]}"; then
+      [[ ${journal_from[i]} == "$staging"/* ]] || restored=("${journal_from[i]}" ${restored[@]+"${restored[@]}"})
+    else
+      missed+=" ${journal_from[i]} (in ${journal_to[i]})"
+    fi
+  done
+  for path in ${made_dirs[@]+"${made_dirs[@]}"}; do rmdir "$path" 2>/dev/null || true; done
+  if ((${#restored[@]})); then
+    message="previous install restored: ${restored[*]+${restored[*]}}"
+  else
+    message='nothing to restore: the new install is taken back'
+  fi
+  [[ -z $missed ]] || message+="; could not restore:$missed"
+  die "${failure:-the install failed}; $message"
+}
+
+backup=
+install_all || rollback
+printf '%s\n' ${out[@]+"${out[@]}"}
 
 # The link is created only where nothing is (a link already pointing at the entry point is left); anything else
 # there is the user's and is left, named in a warning. The install above has succeeded whatever happens here.

@@ -7,6 +7,7 @@ import oasis_test_env  # noqa: F401  first: XDG_CONFIG_HOME is scratch (tests/oa
 import json
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -253,6 +254,125 @@ class InstallLayoutTest(unittest.TestCase):
         self.assertEqual((result.returncode, result.stderr), (0, ''))
         self.assertEqual(self.record()['claude'], {'dir': str(claude), 'skills': ['odoo-a']})
         self.assertNotIn('copied', result.stdout)
+
+    # -- T2b: atomic upgrades, unrecorded names, a changed Claude Code directory, no skills ---------------------
+
+    def failing_mv(self, pattern, env=None):
+        """An environment whose `mv` fails, silently, when its source matches a shell pattern (every other move runs)."""
+        bin_dir = self.scratch / 'bin'
+        bin_dir.mkdir(exist_ok=True)
+        (bin_dir / 'mv').write_text(f'#!/bin/sh\ncase "$1" in {pattern}) exit 1 ;; esac\n'
+                                    f'exec {shutil.which("mv")} "$@"\n')
+        (bin_dir / 'mv').chmod(0o755)
+        env = dict(env or self.env)
+        env['PATH'] = f'{bin_dir}{os.pathsep}{env["PATH"]}'
+        return env
+
+    def assert_no_backup_and_no_staging(self):
+        self.assertEqual(list((self.state / 'backups').iterdir()), [])
+        self.assertEqual(list((self.state / 'staging').iterdir()), [])
+
+    def test_a_failed_skill_move_restores_the_previous_install(self):
+        repo = self.fixture_repo(['odoo-a', 'odoo-b'])
+        failing = self.failing_mv('*/staging/*/skills/odoo-b')
+        # A first install that fails leaves nothing.
+        result = self.run_install('--target', str(self.target), repo=repo, env=failing)
+        self.assertEqual((result.returncode, result.stdout, result.stderr),
+                         (1, '', f'install.sh: could not install the skill {self.skills}/odoo-b; nothing to restore: '
+                                 'the new install is taken back\n'))
+        self.assertEqual(list(self.skills.iterdir()), [])
+        self.assert_no_backup_and_no_staging()
+        # An upgrade that fails puts the previous bundle and skills back.
+        self.assertEqual(self.run_install('--target', str(self.target), repo=repo).returncode, 0)
+        before = self.record()
+        for name in ('odoo-a', 'odoo-b'):
+            (repo / name / 'SKILL.md').write_text('# new\n')
+        self.commit(repo)
+        result = self.run_install('--target', str(self.target), repo=repo, env=failing)
+        self.assertEqual((result.returncode, result.stdout, result.stderr),
+                         (1, '', f'install.sh: could not install the skill {self.skills}/odoo-b; previous install '
+                                 f'restored: {self.target} {self.skills}/odoo-a {self.skills}/odoo-b\n'))
+        self.assertEqual(self.record(), before)
+        self.assertEqual(sorted(p.name for p in self.skills.iterdir()), ['oasis', 'odoo-a', 'odoo-b'])
+        for name in ('odoo-a', 'odoo-b'):
+            self.assertEqual((self.skills / name / 'SKILL.md').read_text(), f'# {name}\n')
+        self.assert_no_backup_and_no_staging()
+
+    def test_a_failed_claude_copy_restores_the_previous_install(self):
+        repo = self.fixture_repo(['odoo-a', 'odoo-b'])
+        claude = self.scratch / 'claude'
+        env = dict(self.env, OASIS_CLAUDE_SKILLS_DIR=str(claude))
+        self.assertEqual(self.run_install('--target', str(self.target), '--claude', repo=repo, env=env).returncode, 0)
+        before = self.record()
+        for name in ('odoo-a', 'odoo-b'):
+            (repo / name / 'SKILL.md').write_text('# new\n')
+        self.commit(repo)
+        result = self.run_install('--target', str(self.target), '--claude', repo=repo,
+                                  env=self.failing_mv('*/staging/*/claude/odoo-b', env))
+        self.assertEqual((result.returncode, result.stdout, result.stderr),
+                         (1, '', f'install.sh: could not install the skill {claude}/odoo-b; previous install '
+                                 f'restored: {self.target} {self.skills}/odoo-a {self.skills}/odoo-b '
+                                 f'{claude}/odoo-a {claude}/odoo-b\n'))
+        self.assertEqual(self.record(), before)
+        for root in (self.skills, claude):
+            for name in ('odoo-a', 'odoo-b'):
+                self.assertEqual((root / name / 'SKILL.md').read_text(), f'# {name}\n')
+        self.assertEqual(sorted(p.name for p in claude.iterdir()), ['odoo-a', 'odoo-b'])
+        self.assert_no_backup_and_no_staging()
+
+    def test_an_unrecorded_directory_with_a_shipped_name_is_moved_to_the_backups(self):
+        # docs/install.md: a directory with the name of a shipped skill is replaced even when no record names it.
+        repo = self.fixture_repo(['odoo-a'])
+        for name in ('odoo-a', 'odoo-mine'):
+            (self.skills / name).mkdir()
+            (self.skills / name / 'SKILL.md').write_text('mine\n')
+        result = self.run_install('--target', str(self.target), repo=repo)
+        self.assertEqual((result.returncode, result.stderr), (0, ''))
+        kept = Path(result.stdout.splitlines()[-1].removeprefix('previous skills kept in '))
+        self.assertEqual(result.stdout.splitlines()[-2:], [f'skills installed in {self.skills}: odoo-a',
+                                                            f'previous skills kept in {kept}'])
+        self.assertEqual((kept / 'odoo-a/SKILL.md').read_text(), 'mine\n')
+        self.assertEqual(sorted(p.name for p in kept.iterdir()), ['odoo-a'])
+        self.assertEqual((self.skills / 'odoo-a/SKILL.md').read_text(), '# odoo-a\n')
+        self.assertEqual((self.skills / 'odoo-mine/SKILL.md').read_text(), 'mine\n')
+
+    def test_another_claude_directory_moves_the_copies_of_the_recorded_one_to_the_backups(self):
+        repo = self.fixture_repo(['odoo-a'])
+        first, second = self.scratch / 'claude-a', self.scratch / 'claude-b'
+        result = self.run_install('--target', str(self.target), '--claude', repo=repo,
+                                  env=dict(self.env, OASIS_CLAUDE_SKILLS_DIR=str(first)))
+        self.assertEqual((result.returncode, result.stderr), (0, ''))
+        (first / 'own').mkdir()
+        result = self.run_install('--target', str(self.target), '--claude', repo=repo,
+                                  env=dict(self.env, OASIS_CLAUDE_SKILLS_DIR=str(second)))
+        self.assertEqual((result.returncode, result.stderr), (0, ''))
+        self.assertEqual(sorted(p.name for p in first.iterdir()), ['own'])
+        self.assertEqual(sorted(p.name for p in second.iterdir()), ['odoo-a'])
+        self.assertEqual(self.record()['claude'], {'dir': str(second), 'skills': ['odoo-a']})
+        moved = [line for line in result.stdout.splitlines() if line.startswith('Claude Code skills directory ')]
+        self.assertEqual(len(moved), 1, result.stdout)
+        kept = Path(moved[0].rpartition(' moved to ')[2]).parent
+        self.assertEqual(moved[0], f'Claude Code skills directory changed: {first}/odoo-a moved to {kept}/odoo-a')
+        self.assertEqual((kept / 'odoo-a/SKILL.md').read_text(), '# odoo-a\n')
+        self.assertEqual(kept.parent, self.state / 'backups')
+
+    def test_a_repository_without_skills_installs(self):
+        repo = self.fixture_repo([])
+        claude = self.scratch / 'claude'
+        env = dict(self.env, OASIS_CLAUDE_SKILLS_DIR=str(claude))
+        for args in ((), ('--claude',)):
+            with self.subTest(args=args):
+                result = self.run_install('--target', str(self.target), *args, repo=repo, env=env)
+                self.assertEqual((result.returncode, result.stderr), (0, ''))
+                self.assertEqual(self.record()['skills'], [])
+        self.assertEqual(self.record()['claude'], {'dir': str(claude), 'skills': []})
+
+    def test_every_array_expansion_is_empty_safe_for_bash_before_4_4(self):
+        # Under `set -u`, bash < 4.4 calls an empty array unbound: "${a[@]}" must be ${a[@]+"${a[@]}"}.
+        text = INSTALL.read_text(encoding='utf-8')
+        text = re.sub(r'\$\{(\w+)\[([@*])\]\+"?\$\{\1\[\2\]\}"?\}', '', text)
+        unsafe = sorted({name for name in re.findall(r'\$\{(\w+)\[[@*]\]\}', text) if name != 'repo_only'})
+        self.assertEqual(unsafe, [])
 
     def test_claude_defaults_to_home_claude_skills(self):
         repo = self.fixture_repo(['odoo-a'])
