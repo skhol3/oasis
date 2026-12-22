@@ -1,3 +1,4 @@
 #!/usr/bin/env bash
+# v0.32.0 S6: the old name of create-worktree, for one version.
 set -Eeuo pipefail
-exec python3 -I -B "$(dirname "$0")/worktree_init.py" "$@"
+OASIS_WORKTREE_COMMAND=worktree-init exec python3 -I -B "$(dirname "$0")/worktree_init.py" "$@"

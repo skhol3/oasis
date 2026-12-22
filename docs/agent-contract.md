@@ -15,6 +15,21 @@ for an action) and `confirm` (what `--confirm` takes, `null` when the command ta
 `commands`, an object from each command of the entry point to what it does in one line (the summary
 `oasis --help`, and `oasis help`, print after their command list).
 
+## Names
+
+Every surface names the command it runs, with the name of the CLI command (`oasis <name>`):
+
+| Surface | Name | Example |
+| --- | --- | --- |
+| CLI | `oasis <name>` | `oasis create-worktree` |
+| Gentle Shell command | `/oasis <name>` | `/oasis create-worktree` |
+| Gentle Shell tool | `oasis_<name with _>`, with its option when it runs one form | `oasis_doctor_environment` (`doctor --environment`) |
+| Menu entry | its label ends with the command in parentheses | *Check the environment (doctor --environment)* |
+
+A new surface (the TUI, another harness adapter) follows the same rule. A renamed command keeps its old name for one
+version as an alias with the same behaviour and exit codes, its help saying it is the old name, and a README contract
+note (v0.32.0: `worktree-init` and `/oasis worktree` for `create-worktree`).
+
 ## What enforces a tier
 
 A tier classifies an operation; a harness applies it to its agent (v0.25.0). The CLI enforces none:
@@ -53,7 +68,7 @@ Every Tier B oasis command runs only with `--confirm` naming exactly what it cha
 | --- | --- |
 | `drop-database <name> [--terminate]` | the database name |
 | `trash empty [--older-than <days>]` (since v0.25.0; before, `gc --apply --trash`) | the project root (`--project`); without `--confirm` it only lists the expired entries |
-| `worktree-init <feature> <branch> [--path <dir>]` | the worktree path the plan names (`worktree: <path>`) |
+| `create-worktree <feature> <branch> [--path <dir>]` | the worktree path the plan names (`worktree: <path>`) |
 | `recreate-postgres-volume` | the compose project (the top-level `name:` of the compose file, `compose_project=<name>` in the plan); see [The database account](setup.md#the-database-account) |
 | `stop --postgres` (since v0.25.0) | the compose project, as `recreate-postgres-volume` takes it |
 | `adopt-database <old> [<new name or suffix>] [--terminate]` (since v0.23.0) | the old database name |
@@ -74,12 +89,12 @@ ERROR: drop-database moves shop_dev_old and its filestore to the trash (Tier B: 
 What each line names: `drop-database` the database it moves to the trash, `adopt-database` the database it renames,
 `copy-database` the new database it creates, `create-database` the database it creates, `trash empty` the project
 whose expired trash entries empty drops, `stop --postgres` the compose project whose database service --postgres
-stops, `recreate-postgres-volume` the compose project whose volume it deletes, `worktree-init` the worktree it
+stops, `recreate-postgres-volume` the compose project whose volume it deletes, `create-worktree` the worktree it
 creates.
 
 `--confirm` records explicit intent: the agent relays the plan, the person agrees, then the command runs with
 `--confirm`. It is no guarantee against an agent that adds it by itself (see [What enforces a
-tier](#what-enforces-a-tier)). `worktree-init --dry-run` and resuming an existing worktree need none.
+tier](#what-enforces-a-tier)). `create-worktree --dry-run` and resuming an existing worktree need none.
 
 Decision (v0.25.0): `create-database` is Tier A, reversing the Tier B of v0.20.0: the agent creates a database by
 itself, with the name and kind of the user's intent, because a new database in the checkout's own namespace
@@ -151,8 +166,10 @@ guard enforced them.
 | `trash` | A | lists the trash; trash restore brings an entry back |  |
 | `trash empty` | A | lists the expired trash entries; changes nothing |  |
 | `trash empty --confirm` | B | drops the expired trash entries for good | project root |
-| `worktree-init --dry-run` | A | prints the worktree plan; changes nothing |  |
-| `worktree-init` | B | adds a git worktree and, when it does not exist, a new branch | worktree path |
+| `create-worktree --dry-run` | A | prints the worktree plan; changes nothing |  |
+| `create-worktree` | B | adds a git worktree and, when it does not exist, a new branch | worktree path |
+| `worktree-init --dry-run` | A | the old name of create-worktree --dry-run; changes nothing |  |
+| `worktree-init` | B | the old name of create-worktree: adds a git worktree and, when it does not exist, a new branch | worktree path |
 | `menu` | C | the interactive menu for a person at a terminal; agents run the commands it lists |  |
 | `odoo-bin` | C | in an Odoo project it bypasses the database prefix guards: use the oasis commands |  |
 | `dropdb` | C | in an Odoo project it bypasses the database prefix guards: use drop-database |  |

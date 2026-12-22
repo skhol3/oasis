@@ -8,15 +8,19 @@ import { readFileSync } from "node:fs";
 
 test("subcommandCompletions offers every /oasis subcommand for an empty prefix", () => {
   const items = subcommandCompletions("");
-  assert.deepEqual(items?.map((item) => item.value), ["setup", "doctor", "worktree ", "menu"]);
+  assert.deepEqual(items?.map((item) => item.value), ["setup", "doctor", "create-worktree ", "menu", "worktree "]);
   assert.ok(items?.every((item) => item.label && item.description));
-  assert.deepEqual(SUBCOMMANDS.map((item) => item.name), ["setup", "doctor", "worktree", "menu"]);
+  assert.deepEqual(SUBCOMMANDS.map((item) => item.name), ["setup", "doctor", "create-worktree", "menu", "worktree"]);
 });
 
 test("subcommandCompletions filters by prefix and stops after the first word", () => {
   assert.deepEqual(subcommandCompletions("m")?.map((item) => item.value), ["menu"]);
   assert.deepEqual(subcommandCompletions("me")?.map((item) => item.value), ["menu"]);
   assert.deepEqual(subcommandCompletions("  do")?.map((item) => item.value), ["doctor"]);
+  assert.deepEqual(subcommandCompletions("cr")?.map((item) => item.value), ["create-worktree "]);
+  // The old name says what it is.
+  assert.equal(subcommandCompletions("wo")?.[0].description,
+    "Old name of create-worktree (removed in the next version): worktree <feature> <branch>");
   assert.equal(subcommandCompletions("x"), null);
   assert.equal(subcommandCompletions("worktree shop"), null);
   assert.equal(subcommandCompletions("setup "), null);
@@ -29,16 +33,22 @@ test("parseCommand dispatches from the same table as completion and usage", () =
     assert.deepEqual(parseCommand(` ${name} `), { kind: "run", name, args: [] });
     assert.deepEqual(parseCommand(`${name} extra`), { kind: "usage" });
   }
+  // v0.32.0 S6: create-worktree is the subcommand; worktree, its old name for one version, runs the same.
+  assert.deepEqual(parseCommand("create-worktree shop feature/shop"), {
+    kind: "run", name: "create-worktree", args: ["shop", "feature/shop"],
+  });
   assert.deepEqual(parseCommand("worktree shop feature/shop"), {
     kind: "run", name: "worktree", args: ["shop", "feature/shop"],
   });
+  assert.deepEqual(parseCommand("create-worktree shop"), { kind: "usage" });
+  assert.deepEqual(parseCommand("create-worktree shop --force"), { kind: "usage" });
   assert.deepEqual(parseCommand("worktree shop"), { kind: "usage" });
   assert.deepEqual(parseCommand("worktree shop --force"), { kind: "usage" });
   assert.deepEqual(parseCommand("worktree a b c"), { kind: "usage" });
   assert.deepEqual(parseCommand("status"), { kind: "usage" });
   // v0.21.0 S6: migrate is gone (it only converted .odoo19-agent.toml).
   assert.deepEqual(parseCommand("migrate"), { kind: "usage" });
-  assert.equal(USAGE, "Usage: /oasis [setup | doctor | worktree <feature> <branch> | menu]");
+  assert.equal(USAGE, "Usage: /oasis [setup | doctor | create-worktree <feature> <branch> | menu]");
   for (const item of SUBCOMMANDS) assert.ok(SUBCOMMAND_SUMMARY.includes(`\`${item.name}`), item.name);
 });
 

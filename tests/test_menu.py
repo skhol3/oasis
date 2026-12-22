@@ -340,9 +340,19 @@ class CatalogTests(MenuFixture):
         self.assertEqual(actions['maintenance.drop_database']['argv'][-3:],
                          [{'input': 'database'}, {'input': 'terminate', 'flag': '--terminate'},
                           {'input': 'database', 'option': '--confirm'}])
+        # v0.32.0 S6: the entry runs create-worktree, the command's name (worktree-init is its old name).
         self.assertEqual(actions['maintenance.worktree']['argv'],
-                         [*prefix, 'worktree-init', {'input': 'feature'}, {'input': 'branch'},
+                         [*prefix, 'create-worktree', {'input': 'feature'}, {'input': 'branch'},
                           {'input': 'path', 'option': '--path'}, {'input': 'path', 'option': '--confirm'}])
+        # v0.32.0 S4: every menu entry label names the command it runs; S5: the environment check runs
+        # doctor --environment.
+        self.assertEqual((actions['maintenance.worktree']['label'], actions['maintenance.worktree']['command']),
+                         ('Create a linked worktree (create-worktree)', 'create-worktree'))
+        self.assertEqual(actions['maintenance.doctor'], {
+            'id': 'maintenance.doctor', 'group': 'maintenance', 'label': 'Check the environment (doctor --environment)',
+            'kind': 'command', 'command': 'doctor', 'argv': [*prefix, 'doctor', '--environment'], 'inputs': [],
+            'destructive': False, 'confirm': None, 'user_run': False, 'terminal_only': False, 'follow': False,
+            'superseded_by': None})
         self.assertEqual([field['id'] for field in actions['maintenance.worktree']['inputs']],
                          ['feature', 'branch', 'path'])
         # Read-only, from source: no database input, no confirmation.
@@ -677,9 +687,15 @@ class TerminalMenuTests(MenuFixture):
             'Not confirmed: nothing ran.\n'), result.stdout)
         self.assertEqual(self.log().count('RENAME TO'), 1)
 
+    def test_the_environment_check_entry_runs_doctor_environment(self):
+        # v0.32.0 S5: the label names the command it runs, and that command is doctor --environment.
+        result = self.terminal('4\n7\n')
+        self.assertIn('  7) Check the environment (doctor --environment)\n', result.stdout)
+        self.assertIn(self.command('doctor', '--environment'), result.stdout)
+
     def test_user_run_actions_are_not_remembered(self):
         result = self.terminal('4\n8\nshop\nshop\n/work/a-shop\n')
-        self.assertIn(self.command('worktree-init', 'shop', 'shop', '--path', '/work/a-shop', '--confirm', '/work/a-shop'),
+        self.assertIn(self.command('create-worktree', 'shop', 'shop', '--path', '/work/a-shop', '--confirm', '/work/a-shop'),
                       result.stdout)
         self.assertFalse(self.state_file().exists())
         result = self.terminal('q\n')

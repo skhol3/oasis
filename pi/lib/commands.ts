@@ -1,5 +1,7 @@
 // The /oasis subcommands: one table for completion (after /oasis and, v0.12.1, while its name is typed), usage,
-// description and dispatch. No Pi imports.
+// description and dispatch. No Pi imports. Each subcommand is the name of the oasis command it runs (v0.32.0 S4);
+// `worktree` is the old name of `create-worktree` for one version (S6): it runs the same, completion says so, and the
+// usage leaves it out.
 
 export const SUBCOMMANDS = [
   {
@@ -14,14 +16,19 @@ export const SUBCOMMANDS = [
     summary: "`doctor` checks the environment contract (read-only)",
   },
   {
-    name: "worktree", parameters: ["feature", "branch"],
-    description: "Create a worktree: worktree <feature> <branch>",
-    summary: "`worktree <feature> <branch>` creates a prepared linked worktree",
+    name: "create-worktree", parameters: ["feature", "branch"],
+    description: "Create a worktree: create-worktree <feature> <branch>",
+    summary: "`create-worktree <feature> <branch>` creates a prepared linked worktree",
   },
   {
     name: "menu", parameters: [],
     description: "Open the action panel (alt+o by default)",
     summary: "`menu` opens the action panel to run the checkout's everyday commands (alt+o by default)",
+  },
+  {
+    name: "worktree", parameters: ["feature", "branch"], oldNameOf: "create-worktree",
+    description: "Old name of create-worktree (removed in the next version): worktree <feature> <branch>",
+    summary: "`worktree` is the old name of `create-worktree`",
   },
 ] as const;
 
@@ -31,7 +38,7 @@ function signature(item: (typeof SUBCOMMANDS)[number]): string {
   return [item.name, ...item.parameters.map((parameter) => `<${parameter}>`)].join(" ");
 }
 
-export const USAGE = `Usage: /oasis [${SUBCOMMANDS.map(signature).join(" | ")}]`;
+export const USAGE = `Usage: /oasis [${SUBCOMMANDS.filter((item) => !("oldNameOf" in item)).map(signature).join(" | ")}]`;
 
 /** The subcommand part of the /oasis description. */
 export const SUBCOMMAND_SUMMARY = SUBCOMMANDS.map((item) => item.summary).join("; ");

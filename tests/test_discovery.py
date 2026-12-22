@@ -23,6 +23,8 @@ CONFIRM_HELP = (
     (('trash',), RULE + '<project root> (the project whose expired trash entries empty drops).'),
     (('stop',), RULE + '<compose project> (the compose project whose database service --postgres stops).'),
     (('recreate-postgres-volume',), RULE + '<compose project> (the compose project whose volume it deletes).'),
+    (('create-worktree',), RULE + '<worktree path> (the worktree create-worktree creates).'),
+    # v0.32.0 S6: worktree-init, the old name of create-worktree, prints its help as before.
     (('worktree-init',), RULE + '<worktree path> (the worktree it creates).'),
 )
 

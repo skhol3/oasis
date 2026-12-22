@@ -44,6 +44,7 @@ USAGES = (
     ('update-module', ('--help',)), ('update-module', ('coffee',)),
     ('verify-module', ('--help',)), ('verify-module', ()),
     ('view-info', ('--help',)), ('view-info', ()),
+    ('create-worktree', ('--help',)), ('create-worktree', ()),
     ('worktree-init', ('--help',)), ('worktree-init', ()),
     ('xmlid-info', ('--help',)), ('xmlid-info', ()),
 )

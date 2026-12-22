@@ -201,8 +201,8 @@ export default function oasisLayer(pi: ExtensionAPI) {
     };
   }
 
-  // The user's /oasis worktree: the dry-run plan, then `worktree-init --confirm <worktree path>` (Tier B)
-  // on yes, with the path the plan names (worktreeFlow).
+  // The user's /oasis create-worktree (and /oasis worktree, its old name): the dry-run plan, then `create-worktree
+  // --confirm <worktree path>` (Tier B) on yes, with the path the plan names (worktreeFlow).
   async function worktree(ctx: { cwd: string; ui: FlowUi }, feature: string, branch: string): Promise<void> {
     const root = await projectRoot(ctx.cwd);
     if (!root) {
@@ -317,8 +317,10 @@ export default function oasisLayer(pi: ExtensionAPI) {
   const subcommands: Record<SubcommandName, (ctx: CommandContext, args: string[]) => Promise<void>> = {
     setup: (ctx) => setup(ctx),
     doctor: (ctx) => doctor(ctx),
-    worktree: (ctx, args) => worktree(ctx, args[0], args[1]),
+    "create-worktree": (ctx, args) => worktree(ctx, args[0], args[1]),
     menu: (ctx) => menu(ctx),
+    // v0.32.0 S6: the old name of create-worktree for one version.
+    worktree: (ctx, args) => worktree(ctx, args[0], args[1]),
   };
 
   // `/oasis`: one handler for the status and every subcommand.
@@ -407,7 +409,7 @@ export default function oasisLayer(pi: ExtensionAPI) {
   // policy table (lib/policy.ts). Deny tier (C): direct odoo-bin/dropdb/psql bypass the core's database
   // guards (Odoo projects), and the user's interactive menu is denied in every session. Ask tier (B):
   // every Tier B row of the policy table (drop-database, adopt-database, copy-database,
-  // recreate-postgres-volume, stop --postgres, trash empty --confirm, worktree-init) runs after the user types the
+  // recreate-postgres-volume, stop --postgres, trash empty --confirm, create-worktree) runs after the user types the
   // name the row confirms or `yes` in a dialog, unless
   // [tooling].agent_destructive (read through config.py, never from a tool argument) says deny or
   // allow: the stricter of the session project's and the target project's (`--project`, or a tool

@@ -242,7 +242,7 @@ export function projectContext(
 }
 
 /**
- * The --confirm value of worktree-init from its dry-run plan (v0.16.0 S1): its `worktree: <path>`
+ * The --confirm value of create-worktree from its dry-run plan (v0.16.0 S1): its `worktree: <path>`
  * line; null when absent.
  */
 export function planConfirmation(plan: string): string | null {
@@ -253,7 +253,7 @@ export function planConfirmation(plan: string): string | null {
 }
 
 /**
- * What the user's /oasis worktree needs: `run` runs the oasis CLI in the project
+ * What the user's /oasis create-worktree needs: `run` runs the oasis CLI in the project
  * root with these arguments (after `--project <root>`), `ui` the session's dialogs.
  */
 export interface PlanFlow {
@@ -270,27 +270,27 @@ function shown(result: { code: number; stdout: string; stderr: string }): string
 }
 
 /**
- * The user's /oasis worktree: the dry-run plan in a dialog, then, on yes, `worktree-init <feature>
- * <branch> --confirm <the worktree path the plan names>` (Tier B, see planConfirmation). A plan
- * without that line runs unconfirmed, so the CLI's own refusal names the command.
+ * The user's /oasis create-worktree (and /oasis worktree, its old name): the dry-run plan in a dialog, then, on yes,
+ * `create-worktree <feature> <branch> --confirm <the worktree path the plan names>` (Tier B, see planConfirmation).
+ * A plan without that line runs unconfirmed, so the CLI's own refusal names the command.
  */
 export async function worktreeFlow(flow: PlanFlow, feature: string, branch: string): Promise<void> {
-  const args = ["worktree-init", feature, branch];
+  const args = ["create-worktree", feature, branch];
   try {
     const plan = await flow.run([...args, "--dry-run"]);
     if (plan.code !== 0) {
-      flow.ui.notify(`oasis worktree: ${plan.stderr.trim() || `exit ${plan.code}`}`, "error");
+      flow.ui.notify(`oasis create-worktree: ${plan.stderr.trim() || `exit ${plan.code}`}`, "error");
       return;
     }
     const steps = plan.stdout.trim().split("\n").filter((line) => line !== "dry run: nothing changed");
-    if (!(await flow.ui.confirm("oasis worktree", `${steps.join("\n")}\n\nCreate this worktree?`))) {
-      flow.ui.notify("oasis worktree: nothing changed.", "info");
+    if (!(await flow.ui.confirm("oasis create-worktree", `${steps.join("\n")}\n\nCreate this worktree?`))) {
+      flow.ui.notify("oasis create-worktree: nothing changed.", "info");
       return;
     }
     const path = planConfirmation(plan.stdout);
     const result = await flow.run(path === null ? args : [...args, "--confirm", path]);
-    flow.ui.notify(`oasis worktree:\n${shown(result)}`, result.code === 0 ? "info" : "error");
+    flow.ui.notify(`oasis create-worktree:\n${shown(result)}`, result.code === 0 ? "info" : "error");
   } catch (error) {
-    flow.ui.notify(`oasis worktree failed: ${error instanceof Error ? error.message : String(error)}`, "error");
+    flow.ui.notify(`oasis create-worktree failed: ${error instanceof Error ? error.message : String(error)}`, "error");
   }
 }

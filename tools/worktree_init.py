@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Create a linked git worktree next to the main checkout, or at --path, for the same workspace file.
 
+`oasis create-worktree` (tools/create-worktree); `oasis worktree-init` (tools/worktree-init) is its old name for one
+version (v0.32.0 S6): the same command, its messages under that name, and a help that says so. Each script names the
+command it runs in OASIS_WORKTREE_COMMAND.
+
 Tier B in the agent policy (tools/policy.py): it runs only with --confirm (a harness asks a person first); its
 --dry-run is Tier A. The new worktree reads the
 workspace file the main checkout reads (above it, or through git: tools/config.py
@@ -15,7 +19,12 @@ import shlex
 import subprocess
 import sys
 
-USAGE = 'worktree-init <feature> <branch> [--path <dir>] [--dry-run] [--resume] [--confirm <worktree path>]'
+NAME = 'create-worktree'
+OLD_NAME = 'worktree-init'
+ARGUMENTS = '<feature> <branch> [--path <dir>] [--dry-run] [--resume] [--confirm <worktree path>]'
+# The line the old name's help adds after its usage line (v0.32.0 S6).
+OLD_NAME_HELP = (f'\n{OLD_NAME} is the old name of {NAME}: it runs the same command. Run {NAME}; {OLD_NAME} is removed '
+                 'in the next version.')
 HELP = """
 
 Create a linked git worktree named <main folder>-<feature> next to the main checkout and
@@ -42,8 +51,8 @@ or with another path, it refuses (exit 2) naming the exact command; nothing chan
 and resuming an existing worktree need no confirmation.
 """
 # What --confirm repeats (v0.32.0 S7, tools/config.py confirm_rule): the help says it with the placeholder, a refusal
-# with the path.
-CONFIRMS = 'the worktree it creates'
+# with the path. It names create-worktree (S6); the old name keeps the words it printed before.
+CONFIRMS = {NAME: f'the worktree {NAME} creates', OLD_NAME: 'the worktree it creates'}
 QUERY_TIMEOUT_SECONDS = 30
 
 
@@ -232,14 +241,21 @@ def used_folder(new):
         return True
 
 
+def command_name() -> str:
+    """The command the user ran: the old name when its script says so, else create-worktree."""
+    return OLD_NAME if os.environ.get('OASIS_WORKTREE_COMMAND') == OLD_NAME else NAME
+
+
 def main():
+    name = command_name()
     arguments = sys.argv[1:]
     if arguments in (['--help'], ['-h']):
-        print(usage_line(USAGE) + HELP + load_config().confirm_rule('<worktree path>', CONFIRMS))
+        print(usage_line(f'{name} {ARGUMENTS}') + (OLD_NAME_HELP if name == OLD_NAME else '') + HELP
+              + load_config().confirm_rule('<worktree path>', CONFIRMS[name]))
         return 0
     parsed = parse_arguments(arguments)
     if parsed is None:
-        return fail(usage_line(USAGE))
+        return fail(usage_line(f'{name} {ARGUMENTS}'))
     feature_input, branch, dry_run, resume, path, confirm, kept = parsed
     config = load_config()
     root = config.selected_root()
@@ -252,7 +268,7 @@ def main():
     except OSError as exc:  # older Pythons: Path.is_file raises on a directory it cannot search
         return fail(f'Cannot read the configuration of {root}: {exc.strerror or exc}.')
     if values['CHECKOUT_KIND'] == 'none' or not values['CHECKOUT_MAIN_ROOT']:
-        return fail('worktree-init needs a git checkout.')
+        return fail(f'{name} needs a git checkout.')
     main_root = Path(values['CHECKOUT_MAIN_ROOT'])
 
     feature = re.sub(r'[^a-z0-9]+', '_', feature_input.lower()).strip('_')
@@ -295,7 +311,7 @@ def main():
     holder, prunable = ('', False) if resumed else checked_out_in(main_root, branch)
     if prunable:
         return fail(f'Branch {branch} is held by the prunable worktree entry {holder} (its folder is gone); '
-                    f'run git -C {main_root} worktree prune, then run worktree-init again.')
+                    f'run git -C {main_root} worktree prune, then run {name} again.')
     if holder:
         return fail(f'Branch {branch} is already checked out in {holder}.')
     local = '' if resumed else resolve_commit(main_root, f'refs/heads/{branch}')
@@ -335,11 +351,11 @@ def main():
     # Resuming adds nothing and needs no confirmation, but an explicit value must still name the worktree.
     if (add is not None or confirm is not None) and (confirm is None or chosen_path(confirm) != new):
         # Tier B (tools/policy.py): explicit intent, named exactly; the plan above decides nothing yet.
-        command = shlex.join([config.program_name(), '--project', str(root), 'worktree-init', *kept,
+        command = shlex.join([config.program_name(), '--project', str(root), name, *kept,
                               '--confirm', str(new)])
-        rule = config.confirm_rule(str(new), CONFIRMS)
+        rule = config.confirm_rule(str(new), CONFIRMS[name])
         if confirm is None:
-            return fail(f'worktree-init adds the git worktree {new} and its branch {branch} (Tier B: it needs '
+            return fail(f'{name} adds the git worktree {new} and its branch {branch} (Tier B: it needs '
                         f'explicit confirmation); nothing changed. Run: {command}\n{rule}')
         return fail(f'--confirm {confirm} does not name the worktree {new}; nothing changed. Run: {command}\n{rule}')
 
