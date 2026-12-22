@@ -489,9 +489,15 @@ An add-on that switches an existing field to a new widget: `library_member` show
   `addons/web/static/src/views/fields/field.js:122-142`).
 - A task that says "add a widget" follows the same rule: the words ask for what the field shows, and setting
   `widget` in the view adds that widget there. Reuse the key when a registered widget shows what the task
-  describes; write a new one only when none does or when the task names a key or a behaviour the existing one
-  lacks. A second registration of the same display is a second component to keep in step with the first, which
-  the view would reach under another key of the same registry.
+  describes and the view the task points to does not use it yet; write a new one when none does, when the task
+  names a key or a behaviour the existing one lacks, or when that view already uses it. A second registration of
+  the same display is a second component to keep in step with the first, which the view would reach under
+  another key of the same registry.
+- First read the view the add-on would change (`grep -n 'name="copies"' <addons path>/library/views/*.xml`).
+  When it already sets the widget that shows what the task asks (`library` puts `library_copies` on `copies` in
+  its list and its form), an inherited view that sets the same key changes nothing: its tests pass without the
+  module and no run fails before it, so the task is not done. "Add a widget" then asks for a display the field
+  does not have yet: register a new widget with one (the count as text, below) and say which display you chose.
 - When none does (the count as text, here), the add-on registers its own widget under a key no module registers,
   `library_member_copies` (search every addons path of the checkout for it:
   `grep -rnE "\.add\(['\"]library_member_copies['\"]" <addons path>/*/static/src`; the key rule below), and leaves
@@ -684,8 +690,9 @@ class TestLibraryMemberViews(TransactionCase):
 - Check that no core widget already gives the display or the input before writing one.
 - Keep a widget's JavaScript and its template side by side in `static/src/<widget>/`, named after the widget.
 - Name the template `<module>.<Component>`, as `library.CopiesField`.
-- Reuse the widget a dependency registers when it already shows what the task asks, even when the task says
-  "add a widget"; then only the view changes.
+- Reuse the widget a dependency registers when it already shows what the task asks and the view does not use it
+  yet, even when the task says "add a widget"; then only the view changes. When the view already uses it, an
+  add-on that sets the same key changes nothing: write a widget with a display the field lacks.
 - Inherit only the views the task names (when it names none, the one its words point to), one inherited record
   per view.
 
