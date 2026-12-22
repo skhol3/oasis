@@ -27,12 +27,17 @@ if (( $# != 0 )); then
 fi
 source "$(dirname "$0")/common.sh"
 require_runtime
-# The next command, read first as status --json reads it (tools/status_json.py --next), printed last: the last line it
-# prints; when it fails, the last line it wrote is the reason (`next: unknown (<reason>)`). Nothing of it reaches
-# stderr, so the warnings of the server reads below stay the only ones there.
+# The next command, read first as status --json reads it (tools/status_json.py --next), printed last: the last line of
+# its stdout. Its stderr is dropped after a successful read, so a warning is never taken for the command; when it
+# fails, the read runs again for its stderr, whose last line is the reason (`next: unknown (<reason>)`). Nothing of it
+# reaches stderr, so the warnings of the server reads below stay the only ones there.
 next_status=0
-next=$(python3 -I -B "$(dirname "$0")/status_json.py" --next 2>&1) || next_status=$?
-if (( next_status == 0 )); then next=${next##*$'\n'}; fi
+next=$(python3 -I -B "$(dirname "$0")/status_json.py" --next 2>/dev/null) || next_status=$?
+if (( next_status == 0 )); then
+  next=${next##*$'\n'}
+else
+  next=$(python3 -I -B "$(dirname "$0")/status_json.py" --next 2>&1 >/dev/null) || true
+fi
 # This checkout's server first, then, in a git checkout, the servers of every checkout of the
 # repository (runtime_state servers: main and linked worktrees, this one marked), then the shared
 # Compose services. A project outside git shows only its own line.

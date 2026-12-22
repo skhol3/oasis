@@ -819,6 +819,20 @@ class ServerLifecycleTests(unittest.TestCase):
         result = self.invoke(self.root, 'status')
         self.assert_status_with_unknown_next(result, 'server: unknown (broken state)\n', '')
 
+    def test_status_next_ignores_stderr_of_a_successful_read(self):
+        """A warning status_json.py --next writes on a successful read is neither the next command nor shown."""
+        for printed, expected in (('oasis start', 'next: oasis start\n'), ('', 'next: none\n')):
+            with self.subTest(printed=printed):
+                self.entry = lifecycle.staged_bundle(Path(self.scratch.name) / 'staged')
+                (self.entry.parent / 'tools/status_json.py').write_text(
+                    'import sys\n'
+                    'print("warning: something to note", file=sys.stderr)\n'
+                    f'print({printed!r})\n')
+                result = self.invoke(self.root, 'status')
+                self.assertEqual((result.returncode, result.stderr), (0, ''))
+                self.assertTrue(result.stdout.endswith(expected), result.stdout)
+                self.assertNotIn('something to note', result.stdout)
+
     @unittest.skipIf(os.geteuid() == 0, 'root can write a 0500 directory')
     def test_status_without_a_writable_temp_directory(self):
         process = self.serve(self.root)
