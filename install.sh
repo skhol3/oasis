@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
-# Install the committed oasis bundle as the agent skill directory.
+# Install the committed oasis bundle and its skills.
 #
-# Copies the files of HEAD (never uncommitted edits) into the target, removes
-# repository-only files, records the installed commit and keeps the previous
-# install as a backup outside any skill discovery directory.
+# Copies the files of HEAD (never uncommitted edits): the bundle (entry point, tools/, docs/, pi/ ...) into the
+# target and each odoo-* skill as a directory beside it (v0.33.0 S2), with --claude also into the Claude Code skills
+# directory (S3). Leaves out repository-only files, rewrites the links that cross between the bundle and the skills,
+# records the installed commit and skills and keeps what it replaces as a backup outside any skill discovery
+# directory.
 set -euo pipefail
 
 usage() {
-  echo 'usage: install.sh [--target /absolute/path]' >&2
-  echo 'default target: $HOME/.agents/skills/oasis' >&2
+  echo 'usage: install.sh [--target /absolute/path] [--claude]' >&2
+  echo 'default target: $HOME/.agents/skills/oasis; the odoo-* skills install beside the target' >&2
   echo 'the default target also links $HOME/.local/bin/oasis to its oasis entry point' >&2
+  echo '--claude also copies the skills to $HOME/.claude/skills (or $OASIS_CLAUDE_SKILLS_DIR)' >&2
 }
 
 die() {
@@ -28,10 +31,29 @@ physical() {
   printf '%s%s\n' "${path%/}" "$rest"
 }
 
+# Whether a path overlaps the repository (one inside the other).
+overlaps_repo() {
+  case "$1/" in "$repo"/*) return 0 ;; esac
+  case "$repo/" in "$1"/*) return 0 ;; esac
+  return 1
+}
+
+# A backup path not taken yet: <state>/backups/<name>-<stamp>, then -2, -3 ... (installs within one second).
+free_backup() {
+  local base="$state/backups/$1-$stamp" path n=1
+  path=$base
+  while [[ -e $path || -L $path ]]; do
+    n=$((n + 1))
+    path="$base-$n"
+  done
+  printf '%s\n' "$path"
+}
+
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 default_target="$HOME/.agents/skills/oasis"
 target=$default_target
 explicit_target=
+claude=
 # v0.22.1 S2: the default target puts `oasis` on the PATH through this link (never another target: tests and trial
 # installs use scratch targets and leave the user's ~/.local/bin alone).
 link_dir="$HOME/.local/bin"
@@ -46,6 +68,10 @@ while (($#)); do
       target=$2
       explicit_target=1
       shift 2
+      ;;
+    --claude)
+      claude=1
+      shift
       ;;
     -h|--help)
       usage
@@ -71,15 +97,30 @@ if [[ ! -d $parent ]]; then
 fi
 parent=$(physical "$parent")
 target="$parent/$(basename "$target")"
-case "$target/" in
-  "$repo"/*) die "target overlaps the repository: $target" ;;
-esac
-case "$repo/" in
-  "$target"/*) die "target overlaps the repository: $target" ;;
-esac
+overlaps_repo "$target" && die "target overlaps the repository: $target"
+# v0.33.0 S3: the Claude Code skills directory, only with --claude (OASIS_CLAUDE_SKILLS_DIR points it elsewhere).
+claude_dir=
+if [[ -n $claude ]]; then
+  claude_dir=${OASIS_CLAUDE_SKILLS_DIR:-$HOME/.claude/skills}
+  [[ $claude_dir == /* ]] || die "the Claude Code skills directory must be an absolute path: $claude_dir"
+  claude_dir=$(physical "${claude_dir%/}")
+  [[ $claude_dir != "$parent" ]] ||
+    die "the Claude Code skills directory is the skills directory of the target: $claude_dir"
+  ! overlaps_repo "$claude_dir" || die "the Claude Code skills directory overlaps the repository: $claude_dir"
+fi
 
 git -C "$repo" rev-parse --verify -q HEAD >/dev/null || die 'repository has no commit to install'
 commit=$(git -C "$repo" rev-parse HEAD)
+# v0.33.0 S2: the skills are the top-level odoo-* directories of HEAD that have a SKILL.md.
+skills=()
+while IFS= read -r name; do
+  if [[ $name == odoo-* ]] && git -C "$repo" cat-file -e "$commit:$name/SKILL.md" 2>/dev/null; then
+    skills+=("$name")
+  fi
+done < <(git -C "$repo" ls-tree --name-only "$commit")
+for name in "${skills[@]}"; do
+  ! overlaps_repo "$parent/$name" || die "skill directory overlaps the repository: $parent/$name"
+done
 if [[ -n $create_parent ]]; then
   mkdir -p "$create_parent" || die "could not create the target parent: $create_parent"
 fi
@@ -94,13 +135,15 @@ stamp=$(date -u +%Y%m%dT%H%M%SZ)
 mkdir -p "$state/staging" "$state/backups"
 staging=$(mktemp -d "$state/staging/$stamp-XXXXXX")
 trap 'rm -rf "$staging"' EXIT
+tree="$staging/bundle"
+mkdir "$tree" "$staging/skills" "$staging/claude"
 
-git -C "$repo" archive --format=tar "$commit" | tar -xf - -C "$staging"
+git -C "$repo" archive --format=tar "$commit" | tar -xf - -C "$tree"
 for name in "${repo_only[@]}"; do
-  rm -rf "${staging:?}/$name"
+  rm -rf "${tree:?}/$name"
 done
 # The installed version is the committed package.json version (SemVer).
-version=$(python3 -I -B - "$staging/package.json" <<'PY'
+version=$(python3 -I -B - "$tree/package.json" <<'PY'
 import json, re, sys
 try:
     version = json.load(open(sys.argv[1], encoding='utf-8'))['version']
@@ -111,27 +154,194 @@ if not isinstance(version, str) or not re.fullmatch(r'\d+\.\d+\.\d+(?:[-+][0-9A-
 print(version)
 PY
 ) || die 'package.json has no valid SemVer version'
-python3 -I -B - "$staging/.oasis-install.json" "$commit" "$version" "$stamp" "$repo" <<'PY'
+
+# v0.33.0 S2-S3: the skills leave the bundle for directories beside the target (and, with --claude, copies in the
+# Claude Code skills directory). Every relative Markdown link that resolves in the repository is rewritten to reach
+# the same file in the installed layout: between skills it stays as written (siblings), from a skill to the bundle it
+# goes through the target's name (../oasis/docs/...), from the bundle to a skill one level up (../../odoo-*/... from
+# docs/); from a Claude Code copy to the bundle it is the target's absolute path. Links to repository-only or missing
+# files are left as written.
+python3 -I -B - "$staging" "$target" "$claude_dir" "${skills[@]}" <<'PY' || die 'could not lay out the skills'
+import os, re, shutil, sys
+staging, target, claude_dir, *skills = sys.argv[1:]
+tree = os.path.join(staging, 'bundle')
+parent = os.path.dirname(target)
+names = set(skills)
+LINK = re.compile(r'(\]\()([^)\s]+)(\))')
+SCHEME = re.compile(r'[A-Za-z][A-Za-z0-9+.-]*:')
+for name in skills:
+    os.rename(os.path.join(tree, name), os.path.join(staging, 'skills', name))
+    if claude_dir:
+        shutil.copytree(os.path.join(staging, 'skills', name), os.path.join(staging, 'claude', name), symlinks=True)
+
+
+def in_skill(path):
+    return path.split('/')[0] in names
+
+
+def staged(path):
+    """Where a repository path is staged now."""
+    return os.path.join(staging, 'skills', path) if in_skill(path) else os.path.join(tree, path)
+
+
+def installed(path, skills_root):
+    return os.path.join(skills_root, path) if in_skill(path) else os.path.join(target, path)
+
+
+def rewrite(source, text, skills_root, absolute_bundle):
+    here = os.path.dirname(source) or '.'
+
+    def link(match):
+        written = match.group(2)
+        if SCHEME.match(written) or written.startswith(('#', '/', '<')):
+            return match.group(0)
+        name, mark, fragment = written.partition('#')
+        if not name:
+            return match.group(0)
+        resolved = os.path.normpath(os.path.join(here, name))
+        if resolved == '..' or resolved.startswith('../') or not os.path.lexists(staged(resolved)):
+            return match.group(0)
+        destination = installed(resolved, skills_root)
+        if absolute_bundle and not in_skill(resolved):
+            new = destination
+        else:
+            new = os.path.relpath(destination, installed(here, skills_root))
+        if name.endswith('/') and not new.endswith('/'):
+            new += '/'
+        return match.group(1) + new + mark + fragment + match.group(3)
+
+    return LINK.sub(link, text)
+
+
+def rewrite_tree(root, prefix, skills_root, absolute_bundle):
+    for directory, _, files in os.walk(root):
+        for file in files:
+            path = os.path.join(directory, file)
+            if not file.endswith('.md') or os.path.islink(path):
+                continue
+            source = os.path.normpath(os.path.join(prefix, os.path.relpath(path, root)))
+            with open(path, encoding='utf-8') as handle:
+                text = handle.read()
+            new = rewrite(source, text, skills_root, absolute_bundle)
+            if new != text:
+                with open(path, 'w', encoding='utf-8') as handle:
+                    handle.write(new)
+
+
+rewrite_tree(tree, '', parent, False)
+for name in skills:
+    rewrite_tree(os.path.join(staging, 'skills', name), name, parent, False)
+    if claude_dir:
+        rewrite_tree(os.path.join(staging, 'claude', name), name, claude_dir, True)
+PY
+
+# The skill names the previous install recorded (odoo-* names only, never a path), in the target and in its Claude
+# Code record: those no longer shipped are moved out; a directory oasis did not record is never touched.
+skill_name='^odoo-[A-Za-z0-9_-]+$'
+previous=()
+previous_claude=()
+previous_claude_dir=
+claude_record=null
+if [[ -f $target/.oasis-install.json && ! -L $target/.oasis-install.json ]]; then
+  while IFS=$'\t' read -r kind value; do
+    case $kind in
+      skill) previous+=("$value") ;;
+      claude-dir) previous_claude_dir=$value ;;
+      claude-skill) previous_claude+=("$value") ;;
+      claude-record) claude_record=$value ;;
+    esac
+  done < <(python3 -I -B - "$target/.oasis-install.json" "$skill_name" <<'PY'
+import json, re, sys
+try:
+    with open(sys.argv[1], encoding='utf-8') as handle:
+        record = json.load(handle)
+except (OSError, ValueError):
+    sys.exit(0)
+pattern = re.compile(sys.argv[2])
+
+
+def valid(values):
+    return [v for v in values if isinstance(v, str) and pattern.match(v)] if isinstance(values, list) else []
+
+
+if isinstance(record, dict):
+    for skill in valid(record.get('skills')):
+        print(f'skill\t{skill}')
+    claude = record.get('claude')
+    if isinstance(claude, dict) and isinstance(claude.get('dir'), str) and claude['dir'].startswith('/') \
+            and '\t' not in claude['dir'] and '\n' not in claude['dir']:
+        print(f'claude-dir\t{claude["dir"]}')
+        for skill in valid(claude.get('skills')):
+            print(f'claude-skill\t{skill}')
+        print('claude-record\t' + json.dumps({'dir': claude['dir'], 'skills': valid(claude.get('skills'))}))
+PY
+)
+fi
+# Without --claude the previous Claude Code record is carried over: those copies are still oasis's.
+if [[ -n $claude_dir ]]; then
+  claude_record=$(python3 -I -B -c 'import json, sys; print(json.dumps({"dir": sys.argv[1], "skills": sys.argv[2:]}))' \
+    "$claude_dir" "${skills[@]}")
+fi
+python3 -I -B - "$tree/.oasis-install.json" "$commit" "$version" "$stamp" "$repo" "$claude_record" "${skills[@]}" <<'PY'
 import json, sys
-path, commit, version, stamp, source = sys.argv[1:]
+path, commit, version, stamp, source, claude, *skills = sys.argv[1:]
+record = {'commit': commit, 'version': version, 'installed_at': stamp, 'source': source, 'skills': skills}
+claude = json.loads(claude)
+if claude is not None:
+    record['claude'] = claude
 with open(path, 'w', encoding='utf-8') as handle:
-    json.dump({'commit': commit, 'version': version, 'installed_at': stamp, 'source': source}, handle)
+    json.dump(record, handle)
     handle.write('\n')
 PY
 
 backup=
 if [[ -e $target || -L $target ]]; then
-  backup="$state/backups/$(basename "$target")-$stamp"
+  backup=$(free_backup "$(basename "$target")")
   mv "$target" "$backup"
 fi
-if ! mv "$staging" "$target"; then
+if ! mv "$tree" "$target"; then
   [[ -n $backup ]] && mv "$backup" "$target"
   die "could not install into $target; previous install restored"
 fi
-trap - EXIT
 
 echo "oasis $version (${commit:0:12}) installed in $target"
 [[ -z $backup ]] || echo "previous install kept in $backup"
+
+# Install the staged skills into a root: <root> <staged dir> <backup name> <label> <previously recorded names...>.
+# The recorded ones no longer shipped and the ones replaced are moved into one backup directory of the state.
+install_skills() {
+  local root=$1 from=$2 backup_name=$3 label=$4 kept= name other shipped
+  shift 4
+  for name in "$@"; do
+    shipped=
+    for other in "${skills[@]}"; do [[ $other != "$name" ]] || shipped=1; done
+    [[ -z $shipped ]] && [[ -e $root/$name || -L $root/$name ]] || continue
+    [[ -n $kept ]] || { kept=$(free_backup "$backup_name"); mkdir -p "$kept"; }
+    mv "$root/$name" "$kept/$name" || die "could not move $root/$name to $kept/$name"
+    echo "skill no longer shipped: $root/$name moved to $kept/$name"
+  done
+  for name in "${skills[@]}"; do
+    if [[ -e $root/$name || -L $root/$name ]]; then
+      [[ -n $kept ]] || { kept=$(free_backup "$backup_name"); mkdir -p "$kept"; }
+      mv "$root/$name" "$kept/$name" || die "could not move $root/$name to $kept/$name"
+    fi
+    mv "$from/$name" "$root/$name" || die "could not install the skill $root/$name"
+  done
+  echo "$label $root: ${skills[*]}"
+  [[ -z $kept ]] || echo "previous skills kept in $kept"
+}
+
+if ((${#skills[@]})); then
+  install_skills "$parent" "$staging/skills" "$(basename "$target")-skills" 'skills installed in' \
+    ${previous[@]+"${previous[@]}"}
+fi
+if [[ -n $claude_dir ]] && ((${#skills[@]})); then
+  mkdir -p "$claude_dir" || die "could not create the Claude Code skills directory: $claude_dir"
+  stale=()
+  [[ $previous_claude_dir != "$claude_dir" ]] || stale=(${previous_claude[@]+"${previous_claude[@]}"})
+  install_skills "$claude_dir" "$staging/claude" "$(basename "$target")-claude-skills" 'skills copied to' \
+    ${stale[@]+"${stale[@]}"}
+fi
 
 # The link is created only where nothing is (a link already pointing at the entry point is left); anything else
 # there is the user's and is left, named in a warning. The install above has succeeded whatever happens here.

@@ -290,11 +290,11 @@ test("projectContext names the configured Odoo series and its recipe directories
   const text = projectContext("/work/coffee", "/work/coffee/oasis-workspace.toml", undefined, "19.0");
   assert.match(text, /^Odoo 19\.0 project root: \/work\/coffee /);
   assert.ok(text.includes("load the odoo-* skill for series 19.0 first "
-    + "(recipes: ~/.agents/skills/oasis/odoo-*/references/19.0/)."), text);
+    + "(recipes: ~/.agents/skills/odoo-*/references/19.0/)."), text);
   const other = projectContext("/work/coffee", "/work/coffee/oasis-workspace.toml", undefined, "15.0");
   assert.match(other, /^Odoo 15\.0 project root: /);
   assert.ok(other.includes("load the odoo-* skill for series 15.0 first "
-    + "(recipes: ~/.agents/skills/oasis/odoo-*/references/15.0/)."), other);
+    + "(recipes: ~/.agents/skills/odoo-*/references/15.0/)."), other);
   assert.ok(!other.includes("references/19.0/"), other);
   for (const context of [text, other]) assert.ok(!/odoo\d+-\*/.test(context), context);
   // v0.27.0 S8: a supported series without recipes yet (20.0) is named, but no recipe directory is.
