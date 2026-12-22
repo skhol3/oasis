@@ -28,9 +28,9 @@ class PolicyTableTests(unittest.TestCase):
                           'start-postgres',
                           'install-module', 'update-module', 'doctor', 'doctor --environment', 'prune-test-databases',
                           'prune-test-databases --apply',
-                          'test-module', 'verify-module', 'worktree-init --dry-run'):
+                          'test-module', 'verify-module', 'create-worktree --dry-run', 'worktree-init --dry-run'):
             self.assertEqual(table[operation], 'A', operation)
-        for operation in ('worktree-init', 'drop-database', 'trash empty --confirm',
+        for operation in ('create-worktree', 'worktree-init', 'drop-database', 'trash empty --confirm',
                           'recreate-postgres-volume'):
             self.assertEqual(table[operation], 'B', operation)
 
@@ -155,6 +155,21 @@ class PolicyTableTests(unittest.TestCase):
         self.assertEqual(row['example'], 'oasis --project /p copy-database cc_dev_x cc_dev_y --confirm cc_dev_y')
         self.assertIn('`copy-database <source> <target> [--terminate]`',
                       (ROOT / 'docs/agent-contract.md').read_text(encoding='utf-8'))
+
+    def test_create_worktree_and_its_old_name_have_the_same_tiers_v0_32_0(self):
+        # v0.32.0 S6: create-worktree is the command; worktree-init, its old name for one version, keeps its rows,
+        # tiers and --confirm, and its summary says what it is.
+        rows = {row['operation']: row for row in policy.operations()}
+        for name in ('create-worktree', 'worktree-init'):
+            self.assertEqual((rows[name]['tier'], rows[name]['confirm']), ('B', 'worktree path'), name)
+            self.assertEqual((rows[f'{name} --dry-run']['tier'], rows[f'{name} --dry-run']['confirm']), ('A', None))
+        self.assertEqual(rows['create-worktree']['example'],
+                         'oasis --project /p create-worktree feat feature/x --confirm /p-feat')
+        self.assertEqual(rows['create-worktree --dry-run']['example'],
+                         'oasis --project /p create-worktree feat feature/x --dry-run')
+        self.assertEqual(policy.SUMMARIES['create-worktree'], 'add a linked git worktree with its branch for a feature')
+        self.assertEqual(policy.SUMMARIES['worktree-init'],
+                         'the old name of create-worktree, removed in the next version')
 
     def test_the_deprecated_aliases_have_no_row(self):
         # v0.21.0 S7: check-environment, start-database and recreate-database-volume are gone; the commands they

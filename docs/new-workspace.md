@@ -278,7 +278,7 @@ steps write [the example tree](#the-example-tree); any other folders work the sa
 
 1. Write `oasis-workspace.toml` as in [the example tree](#the-example-tree), at or above the
    checkouts (or in the main checkout: then list it in `.git/info/exclude`, as setup does, since
-   [worktree-init](checkouts-and-worktrees.md#worktree-init) refuses a tracked one). It is read only when
+   [create-worktree](checkouts-and-worktrees.md#create-worktree) refuses a tracked one). It is read only when
    it and its folder are yours and not writable by group or others.
 
    ```bash
@@ -440,17 +440,17 @@ only `odoo_version`, `checkout_slug` and `environment`; see
 
 ## Adding a worktree
 
-`worktree-init` only runs `git worktree add`: the new folder reads the same workspace file (above
+`create-worktree` only runs `git worktree add`: the new folder reads the same workspace file (above
 it, or through git), gets the slug `shop_feature` and its own databases, port and logs (see
 [Checkouts and worktrees](checkouts-and-worktrees.md)). By default the folder is
 `<main checkout>-<feature>` next to the main checkout; `--path <dir>` puts it anywhere else.
 `--dry-run` prints the plan first.
 
 ```bash
-~/.agents/skills/oasis/oasis worktree-init shop-feature shop-feature --dry-run
-~/.agents/skills/oasis/oasis worktree-init shop-feature shop-feature
+~/.agents/skills/oasis/oasis create-create-worktree shop-feature shop-feature --dry-run
+~/.agents/skills/oasis/oasis create-create-worktree shop-feature shop-feature
 ~/.agents/skills/oasis/oasis --project ~/src/acme-shop-feature doctor
 ```
 
-In Gentle Shell, `/oasis worktree shop-feature shop-feature` shows the same plan and asks before
+In Gentle Shell, `/oasis create-worktree shop-feature shop-feature` shows the same plan and asks before
 creating anything.

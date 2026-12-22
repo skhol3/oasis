@@ -16,7 +16,7 @@ follow-ups, not plans.
  person (terminal)        agent (skills odoo-*/SKILL.md)        Gentle Shell package (pi/)
         |                          |                       pi/extensions/oasis.ts
         |                          |                       ├─ oasis_* tools (11; Tier A commands only)
-        |                          |                       ├─ /oasis [setup|doctor|worktree|menu]
+        |                          |                       ├─ /oasis [setup|doctor|create-worktree|menu]
         |                          |                       ├─ panel alt+o: pi/lib/panel.ts, menu.ts,
         |                          |                       │  ui/menu-panel.ts (catalog = `oasis menu --catalog`)
         |                          | agent bash  ────────► └─ guard on tool_call: destructive.ts
@@ -73,7 +73,7 @@ From `COMMANDS` in the entry point. Every file is under `tools/`.
 | --- | --- | --- |
 | Setup and environment | `setup` | `setup`, `setup.py` |
 | | `doctor` | `doctor`, `doctor.py`; `--environment`: `environment_checks.sh`, `dependencies.py` (run by the environment's Python), `db_account.py` |
-| | `worktree-init` | `worktree-init`, `worktree_init.py` |
+| | `create-worktree` | `create-worktree`, `worktree_init.py`; `worktree-init`, its old name (v0.32.0), runs the same `worktree_init.py` |
 | Database | `start-postgres` | `start-postgres` (`compose up` of the service) |
 | | `recreate-postgres-volume` | `recreate-postgres-volume`, `db_account.py` |
 | | `create-database` | `create-database`; `--plan`: `database_plan.py`; creation: `dev_users.py`, `dev_users_runtime.py` (inside Odoo's Python) |
@@ -156,6 +156,9 @@ Who enforces it:
    `menu` is Tier C: agents run the commands it lists ([Action menu](action-menu.md)).
 
 ## How to add a command
+
+Every surface names the command it runs ([Names](agent-contract.md#names)): `oasis <name>`, `/oasis <name>`, the tool
+`oasis_<name with _>` and a menu label ending in `(<name>)`.
 
 On the current tree, one new command touches these places.
 

@@ -176,7 +176,7 @@ def action(id, label, command, template=(), inputs=(), *, confirm=None, user_run
 
 
 def worktree_hint(values: dict) -> str:
-    """Where worktree-init puts a worktree by default: next to the main checkout."""
+    """Where create-worktree puts a worktree by default: next to the main checkout."""
     main = Path(values.get('CHECKOUT_MAIN_ROOT') or values['PROJECT_ROOT'])
     return f'for example {main.parent / main.name}-<feature>'
 
@@ -281,8 +281,9 @@ def actions(values: dict, class_filter: bool, run: dict | None = None) -> list[d
         action('maintenance.gc', 'List leftover test databases', 'prune-test-databases'),
         action('maintenance.gc_apply', 'Drop leftover test databases', 'prune-test-databases', ['--apply'],
                confirm='yes'),
-        action('maintenance.doctor', 'Check the environment (doctor)', 'doctor'),
-        action('maintenance.worktree', 'Create a linked worktree', 'worktree-init',
+        # v0.32.0 S4: each label names the command it runs; S5: the environment check is doctor --environment.
+        action('maintenance.doctor', 'Check the environment (doctor --environment)', 'doctor', ['--environment']),
+        action('maintenance.worktree', 'Create a linked worktree (create-worktree)', 'create-worktree',
                [value('feature'), value('branch'), option('path', '--path'), option('path', '--confirm')],
                [field('feature', 'Feature name', 'text'), field('branch', 'Branch', 'text'),
                 field('path', 'Worktree folder (absolute; its name gives the slug)', 'text',

@@ -417,6 +417,42 @@ test("menu's script forms are blocked only in the installed bundle, not in unrel
   }
 });
 
+// v0.32.0 S6: create-worktree is the command and worktree-init its old name for one version: both are Tier B (the
+// dialog) through the entry points and their tool scripts, in any directory; their literal dry runs run.
+test("create-worktree and its old name worktree-init both ask; their literal dry runs run (v0.32.0 S6)", () => {
+  const cases: [string, string[]][] = [
+    ["oasis --project /p create-worktree feat feature/x", ["create-worktree"]],
+    ["oasis --project /p create-worktree feat feature/x --confirm /p-feat", ["create-worktree"]],
+    ["~/.agents/skills/oasis/oasis --project /p create-worktree feat x --path /w/p-feat", ["create-worktree"]],
+    ["oasis --project /p create-worktree f b --dry", ["create-worktree"]],
+    ["oasis --foo bar create-worktree feat feature/x", ["create-worktree"]],
+    ["./tools/create-worktree feat x", ["create-worktree"]],
+    ["bash /work/shop/create-worktree feat x", ["create-worktree"]],
+    ["oasis --project /p worktree-init feat feature/x", ["worktree-init"]],
+    ["./tools/worktree-init feat x", ["worktree-init"]],
+    ["oasis --project /p create-worktree feat feature/x --dry-run", []],
+    ["oasis --project /p worktree-init feat feature/x --dry-run", []],
+    ["oasis --project /p create-worktree --help", []],
+  ];
+  for (const [command, asks] of cases) {
+    assert.equal(classifyBash(command).program, null, command);
+    assert.deepEqual(asked(command), asks, command);
+  }
+  for (const cwd of ["/work/shop", "/home/u/.agents/skills/oasis"]) {
+    const context = { cwd, home: "/home/u", exists: () => false };
+    assert.deepEqual(asked("tools/create-worktree feat x", context), ["create-worktree"], cwd);
+    assert.deepEqual(asked("oasis --project /p create-worktree feat x", context), ["create-worktree"], cwd);
+  }
+  assert.deepEqual(classifyBash("oasis --project /p create-worktree feat x").asks,
+    [{ command: "create-worktree", project: "/p" }]);
+  // Whatever its arguments, create-worktree is classified as worktree-init is.
+  for (const args of ["f b", "f b --dry-run", "f b --dry", "f b --path --dry-run", "f b --confirm --dry-run",
+    "f b --dry-run $EXTRA", '"$f" b --dry-run', "f b --path=/w --dry-run", "--help", "f b --help"]) {
+    assert.deepEqual(asked(`oasis --project /p create-worktree ${args}`),
+      asked(`oasis --project /p worktree-init ${args}`).map(() => "create-worktree"), args);
+  }
+});
+
 test("worktree-init script forms count in any directory (unchanged), and ask", () => {
   const cases: [string, string[]][] = [
     ["./tools/worktree-init feat x", ["worktree-init"]],

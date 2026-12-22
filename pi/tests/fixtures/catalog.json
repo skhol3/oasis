@@ -1179,14 +1179,15 @@
     {
       "id": "maintenance.doctor",
       "group": "maintenance",
-      "label": "Check the environment (doctor)",
+      "label": "Check the environment (doctor --environment)",
       "kind": "command",
       "command": "doctor",
       "argv": [
         "/opt/oasis/oasis",
         "--project",
         "/work/a project",
-        "doctor"
+        "doctor",
+        "--environment"
       ],
       "inputs": [],
       "destructive": false,
@@ -1199,14 +1200,14 @@
     {
       "id": "maintenance.worktree",
       "group": "maintenance",
-      "label": "Create a linked worktree",
+      "label": "Create a linked worktree (create-worktree)",
       "kind": "command",
-      "command": "worktree-init",
+      "command": "create-worktree",
       "argv": [
         "/opt/oasis/oasis",
         "--project",
         "/work/a project",
-        "worktree-init",
+        "create-worktree",
         {
           "input": "feature"
         },

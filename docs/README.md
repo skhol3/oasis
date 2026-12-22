@@ -27,7 +27,7 @@ One topic per file. Start from the group that matches what you are doing; the
 | [Module translations](translations.md) | `export-translations` writes a module's `.pot` or `.po` files from a database; `load-translations` loads a `.po` file into one |
 | [Database trash](trash.md) | `drop-database` moves to the trash; `trash`, `trash restore` and `trash empty` |
 | [Fresh development database with role accounts](dev-database.md) | `create-database`, demo data and credentials; development users per series; `adopt-database` for a database made before oasis; `copy-database` copies a database with its filestore |
-| [Checkouts and worktrees](checkouts-and-worktrees.md) | Checkout identity, databases per checkout and `worktree-init` |
+| [Checkouts and worktrees](checkouts-and-worktrees.md) | Checkout identity, databases per checkout and `create-worktree` |
 | [Path-free odoo.conf](path-free-odoo-conf.md) | `--addons-path` and `--data-dir` on the command line |
 | [Troubleshooting](troubleshooting.md) | Tool-manager shims and known failures |
 

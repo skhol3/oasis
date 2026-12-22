@@ -23,7 +23,7 @@ PROGRAMS = ('oasis',)
 # v0.24.0 S1-S4: export-translations, load-translations, copy-database and scaffold.
 # v0.25.0 S9: module-state, prune-test-databases and start-postgres (were module-status, gc and setup-postgres).
 # v0.25.0 S11: find-module.
-PUBLIC = ('adopt-database', 'copy-database', 'create-database', 'doctor',
+PUBLIC = ('adopt-database', 'copy-database', 'create-database', 'create-worktree', 'doctor',
           'drop-database', 'export-translations', 'find-module', 'install-module', 'lint-module', 'list-databases',
           'load-translations', 'menu', 'model-info', 'module-info', 'module-state', 'odoo-shell', 'policy',
           'prune-test-databases', 'recreate-postgres-volume', 'restart', 'scaffold', 'setup', 'start', 'start-postgres',

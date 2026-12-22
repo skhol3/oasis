@@ -313,8 +313,8 @@ class BundleTests(unittest.TestCase):
         skill = (ROOT / 'odoo-environment/SKILL.md').read_text(encoding='utf-8')
         self.assertIn('assets/oasis-workspace.example.toml', skill)
         # v0.14.0 S4: a linked worktree outside the workspace reads its main checkout's file through
-        # git, and worktree-init takes --path.
-        for phrase in ('through git', '`git rev-parse --git-common-dir`', 'worktree-init <feature> <branch> [--path <dir>]'):
+        # git, and create-worktree (worktree-init before v0.32.0 S6) takes --path.
+        for phrase in ('through git', '`git rev-parse --git-common-dir`', 'create-worktree <feature> <branch> [--path <dir>]'):
             self.assertIn(phrase, contract)
         self.assertIn("its main checkout's through git", skill)
 

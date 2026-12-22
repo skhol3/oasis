@@ -23,7 +23,7 @@ under `$TMPDIR` because `OASIS_SCRATCH_ALLOW=1` covers only projects under the s
    `oasis doctor --environment` and install what it lists as missing with the command its `fix:` line names.
 3. Run the next steps setup printed: `oasis start-postgres`, `oasis doctor` (expect `doctor_failures=0`).
 4. `oasis test-module --compact <module>` (expect `exit=0`, the disposable database dropped).
-5. `oasis worktree-init <feature> <branch> --dry-run`, then the same with `--confirm <path>` (the one
+5. `oasis create-worktree <feature> <branch> --dry-run`, then the same with `--confirm <path>` (the one
    genuine decision: Tier B).
 6. In the worktree: `oasis setup --plan --json`, answer what it asks, `--apply`, `oasis doctor`, and
    `oasis test-module --compact <module>`.

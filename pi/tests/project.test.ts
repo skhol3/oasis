@@ -489,31 +489,31 @@ function flow(outputs: { code: number; stdout?: string; stderr?: string }[], ans
   return { value, calls, notices, dialogs };
 }
 
-test("/oasis worktree shows the dry run, then runs worktree-init --confirm <the path the plan names> on yes", async () => {
+test("/oasis create-worktree shows the dry run, then runs create-worktree --confirm <the path the plan names> on yes", async () => {
   const yes = flow([{ code: 0, stdout: WORKTREE_PLAN }, { code: 0, stdout: "created /work/shop feat\n" }], true);
   await worktreeFlow(yes.value, "feat", "feature/x");
   assert.deepEqual(yes.calls, [
-    ["worktree-init", "feat", "feature/x", "--dry-run"],
-    ["worktree-init", "feat", "feature/x", "--confirm", "/work/shop feat"],
+    ["create-worktree", "feat", "feature/x", "--dry-run"],
+    ["create-worktree", "feat", "feature/x", "--confirm", "/work/shop feat"],
   ]);
-  assert.deepEqual(yes.dialogs, [["oasis worktree", "worktree: /work/shop feat\nbranch: feature/x (new, from HEAD)\n" +
+  assert.deepEqual(yes.dialogs, [["oasis create-worktree", "worktree: /work/shop feat\nbranch: feature/x (new, from HEAD)\n" +
     "slug: feat\nworkspace: /work\n\nCreate this worktree?"]]);
-  assert.deepEqual(yes.notices, [["oasis worktree:\ncreated /work/shop feat", "info"]]);
+  assert.deepEqual(yes.notices, [["oasis create-worktree:\ncreated /work/shop feat", "info"]]);
   // No: nothing else runs.
   const no = flow([{ code: 0, stdout: WORKTREE_PLAN }], false);
   await worktreeFlow(no.value, "feat", "feature/x");
-  assert.deepEqual(no.calls, [["worktree-init", "feat", "feature/x", "--dry-run"]]);
-  assert.deepEqual(no.notices, [["oasis worktree: nothing changed.", "info"]]);
+  assert.deepEqual(no.calls, [["create-worktree", "feat", "feature/x", "--dry-run"]]);
+  assert.deepEqual(no.notices, [["oasis create-worktree: nothing changed.", "info"]]);
   // A refused plan is shown; nothing is asked.
   const refused = flow([{ code: 2, stderr: "ERROR: Invalid feature name.\n" }], true);
   await worktreeFlow(refused.value, "-x", "b");
   assert.deepEqual(refused.dialogs, []);
-  assert.deepEqual(refused.notices, [["oasis worktree: ERROR: Invalid feature name.", "error"]]);
+  assert.deepEqual(refused.notices, [["oasis create-worktree: ERROR: Invalid feature name.", "error"]]);
   // A plan without its worktree line: run unconfirmed, so the CLI's own refusal names the command.
   const unnamed = flow([{ code: 0, stdout: "dry run: nothing changed\n" }, { code: 2, stderr: "ERROR: Run: x\n" }], true);
   await worktreeFlow(unnamed.value, "feat", "b");
-  assert.deepEqual(unnamed.calls[1], ["worktree-init", "feat", "b"]);
-  assert.deepEqual(unnamed.notices, [["oasis worktree:\nERROR: Run: x", "error"]]);
+  assert.deepEqual(unnamed.calls[1], ["create-worktree", "feat", "b"]);
+  assert.deepEqual(unnamed.notices, [["oasis create-worktree:\nERROR: Run: x", "error"]]);
 });
 
 test("the extension's /oasis worktree is this flow over the CLI in the project root", () => {
@@ -521,6 +521,9 @@ test("the extension's /oasis worktree is this flow over the CLI in the project r
   for (const part of [
     "await worktreeFlow(planFlow(root, ctx.ui), feature, branch);",
     "run: (args) => run(root, args, undefined, TOOL_TIMEOUT_MS),",
+    // v0.32.0 S6: /oasis worktree, the old name of /oasis create-worktree, runs the same flow.
+    "\"create-worktree\": (ctx, args) => worktree(ctx, args[0], args[1]),",
+    "worktree: (ctx, args) => worktree(ctx, args[0], args[1]),",
   ]) {
     assert.ok(flat.includes(part), part);
   }

@@ -9,9 +9,12 @@ import { COMMANDS, findEntry, operationOf, policyEntry, type PolicyEntry, PROGRA
 // The tiers come from the core policy table (tools/policy.py, see lib/policy.ts): a Tier C program or
 // oasis command is denied, a Tier B one asks, a Tier A one runs.
 const BLOCKED = new Set([...PROGRAMS].filter((program) => tierOf(program) !== "A"));
-// worktree-init's scripts count in any directory (unchanged).
-const WORKTREE_INIT = "worktree-init";
-const WORKTREE_INIT_SCRIPTS = new Set([WORKTREE_INIT, "worktree_init.py"]);
+// The worktree command's scripts count in any directory (unchanged): create-worktree's, and worktree-init's, its old
+// name for one version (v0.32.0 S6); each is the command it names, both Tier B. worktree_init.py, the Python both run,
+// counts as worktree-init, as before.
+const WORKTREE_SCRIPTS = new Map([
+  ["create-worktree", "create-worktree"], ["worktree-init", "worktree-init"], ["worktree_init.py", "worktree-init"],
+]);
 // create-database's Python scripts create the database themselves (v0.20.0 L19): in any directory, with any
 // arguments, they ask as create-database's Tier B row did before v0.25.0. S17 made the create-database row Tier A
 // (the command runs); a direct call of its scripts still asks, under the create-database name, as before.
@@ -41,12 +44,13 @@ const CHANGE_DIRECTORY = new Set(["cd", "pushd"]);
 // of a command that has a Tier B row (v0.24.0 S8 F4, see quietSelectors): each tool's own parser consumes the next
 // word whatever it is. create-database: its own options and its plan's (tools/create-database,
 // tools/database_plan.py); trash (tools/trash): empty's options, and `restore`, whose next word is the trash name
-// whatever it is (v0.25.0 S8: `trash restore "$name"` never selects `empty`); worktree-init
-// (tools/worktree_init.py). stop takes none. A selector word such an option may take (`--answer --dry-run`) is its
+// whatever it is (v0.25.0 S8: `trash restore "$name"` never selects `empty`); create-worktree and worktree-init, its
+// old name (tools/worktree_init.py). stop takes none. A selector word such an option may take (`--answer --dry-run`) is its
 // value, not a selector (review R3-001).
 const VALUE_OPTIONS: Record<string, Set<string>> = {
   "create-database": new Set(["--lang", "--country", "--confirm", "--answer", "--answers"]),
   trash: new Set(["restore", "--older-than", "--confirm"]),
+  "create-worktree": new Set(["--path", "--confirm"]),
   "worktree-init": new Set(["--path", "--confirm"]),
 };
 // Selector words a tool reads only as its first argument: create-database runs its plan only with `--plan` first
@@ -702,13 +706,14 @@ function quietSelectors(tool: string, args: string[], raws: string[]): string[] 
 }
 
 /**
- * The oasis command a script word runs, or null: worktree-init's scripts anywhere, the menu's and
+ * The oasis command a script word runs, or null: the worktree command's scripts anywhere, the menu's and
  * every other tool script's only when they are an oasis tree's or
  * spelled like the installed bundle (see oasisScript), since the names are common.
  */
 function scriptCommand(word: string, where: Where | undefined): string | null {
   const name = basename(word);
-  if (WORKTREE_INIT_SCRIPTS.has(name)) return WORKTREE_INIT;
+  const worktree = WORKTREE_SCRIPTS.get(name);
+  if (worktree) return worktree;
   if (CREATE_DATABASE_SCRIPTS.has(name)) return CREATE_DATABASE;
   if (menuScript(word, where)) return MENU;
   if (oasisScript(word, SCRIPT_NAMES, where)) return name === "setup.py" ? "setup" : name;
@@ -717,7 +722,7 @@ function scriptCommand(word: string, where: Where | undefined): string | null {
 
 /**
  * An ask-tier command, a Tier B operation of the policy table (drop-database, trash empty --confirm,
- * worktree-init, ...; `command` is the operation): the user confirms it before it
+ * create-worktree, ...; `command` is the operation): the user confirms it before it
  * runs (the extension's dialog), unless the project's `[tooling].agent_destructive` says otherwise.
  * `database` is drop-database's first argument when it is a literal database name, else null (the
  * user could not confirm it).

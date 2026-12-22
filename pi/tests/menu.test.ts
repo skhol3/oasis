@@ -315,7 +315,7 @@ test("confirmRun: typed database or yes for destructive actions, a plain confirm
   }
   run = scripted([true]);
   assert.equal(await confirmRun(action("maintenance.worktree"), {}, "c w b", run.prompter), true);
-  assert.deepEqual(run.calls, ["confirm Create a linked worktree: c w b\n\nRun this command?"]);
+  assert.deepEqual(run.calls, ["confirm Create a linked worktree (create-worktree): c w b\n\nRun this command?"]);
   run = scripted([false]);
   assert.equal(await confirmRun(action("maintenance.worktree"), {}, "c w b", run.prompter), false);
   // v0.12.0 (S5): every other action shows its filled command and runs only after Yes.
