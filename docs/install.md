@@ -133,7 +133,7 @@ What a project configured with an older version still runs, once:
   with `.agents/skills/oasis/` in each, or call `oasis --project <checkout> <command>` and delete them. An install
   before 0.17.0 still in `~/.agents/skills/odoo19` is never read: move it out of `~/.agents/skills` yourself.
 - Scripts that use the command names before v0.25.0: `module-status` is `module-state`, `setup-postgres` is
-  `start-postgres`, `gc` is `prune-test-databases`, `stop --database` is `stop --postgres`, and `gc --trash` is
+  `start-postgres`, `gc` is `prune-test-databases`, `stop --database` is `stop --postgres`, and the removed `gc --trash` is
   `trash empty`; an overlay or allowlist naming `oasis_module_status` or `oasis_check_environment` needs
   `oasis_module_state` and `oasis_doctor_environment` (`/oasis setup` updates an outdated oasis overlay).
 
