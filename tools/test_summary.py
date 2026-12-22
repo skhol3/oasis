@@ -16,9 +16,10 @@ wrote since that test started (its `Starting <test> ...` line); `not logged` whe
 characters (`…` marks a cut). Nothing is printed without skipped tests, and a log that cannot be read counts as
 empty: the summary never changes the run's result.
 
-`failed` prints one line when tests failed:
+`failed` prints one line when the log says whether tests failed (v0.30.0 S1: `failed=0` included):
 
   failed=<n> failed_tests=<Class.method>...
+  failed=0
 
 <n> counts the failing tests, each named once, space-separated, in the order of the log: Odoo logs each failure or
 error at ERROR as `FAIL: <description>` or `ERROR: <description>` (logError of odoo/tests/result.py, or
@@ -28,8 +29,10 @@ Only these lines count (v0.27.0 S1): the logger is a test module's (`odoo.addons
 error before the class's tests ran (`setUpClass (<module>.Class)`, named `Class.setUpClass`; odoo.tests.suite in the
 newer series, unittest.suite in the older ones), or the test result's (TEST_RESULT_LOGGERS). A description of
 another shape is named as written, its whitespace runs replaced by `_`, so failed_tests stays a space-separated list.
-Nothing is printed without such lines; a run that failed before any test (a module that does not load) has none.
-Like `skipped`, it never changes the run's result.
+failed_tests follows only when <n> is not 0. Without such lines it prints `failed=0` when the log has Odoo's summary
+(see `tests`) and every summary counts 0 failed and 0 errors; nothing when it has no summary (a run that failed
+before any test, a module that does not load), or when a summary counts failures no line names, so `failed=0` never
+claims a result the log does not give. Like `skipped`, it never changes the run's result.
 
 `tests` prints how many tests ran (v0.27.0 S2):
 
@@ -63,7 +66,7 @@ TEST_LOGGER = re.compile(r'^odoo\.addons\.\w+\.tests(?:\.\w+)*$')
 ERROR_HOLDER_LOGGERS = ('odoo.tests.suite', 'unittest.suite')
 TEST_RESULT_LOGGERS = ('odoo.tests.result', 'odoo.tests.runner')
 # Odoo's summary of a database's tests (the test result's __str__): `<f> failed, <e> error(s) of <n> tests`.
-SUMMARY = re.compile(r'^\d+ failed, \d+ error\(s\) of (\d+) tests\b')
+SUMMARY = re.compile(r'^(\d+) failed, (\d+) error\(s\) of (\d+) tests\b')
 REASON_CHARS = 200
 
 
@@ -113,16 +116,22 @@ def runner_logger(logger: str) -> bool:
     return bool(TEST_LOGGER.match(logger)) or logger in ERROR_HOLDER_LOGGERS or logger in TEST_RESULT_LOGGERS
 
 
-def tests(paths: list[str]) -> str | None:
-    """The number of tests of Odoo's last summary line, or None without one."""
-    count = None
+def summaries(paths: list[str]) -> list[tuple[int, int, str]]:
+    """Odoo's summary lines, in the order of the log: (failed, errors, number of tests)."""
+    found = []
     for line in lines(paths):
         match = LOG_LINE.match(line.rstrip('\n'))
         if match and match.group(2) in TEST_RESULT_LOGGERS:
             summary = SUMMARY.match(match.group(3))
             if summary:
-                count = summary.group(1)
-    return count
+                found.append((int(summary.group(1)), int(summary.group(2)), summary.group(3)))
+    return found
+
+
+def tests(paths: list[str]) -> str | None:
+    """The number of tests of Odoo's last summary line, or None without one."""
+    found = summaries(paths)
+    return found[-1][2] if found else None
 
 
 def failed(paths: list[str]) -> list[str]:
@@ -162,6 +171,10 @@ def main(arguments: list[str]) -> int:
         names = failed(arguments[1:])
         if names:
             print(f'failed={len(names)} failed_tests={" ".join(names)}')
+        else:
+            found = summaries(arguments[1:])
+            if found and all(failures == errors == 0 for failures, errors, _count in found):
+                print('failed=0')
         return 0
     count, reason = skipped(arguments[1:])
     if count:

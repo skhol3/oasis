@@ -66,3 +66,18 @@ test("formatTestRun keeps its other reports unchanged", () => {
       "no test matched only=TestNope: check the class and method names\nlogs: /l/out /l/err",
   );
 });
+
+test("formatTestRun reads failed=0 as no failure (v0.30.0 S1)", () => {
+  // test-module --compact prints `tests=<n>` and `failed=0` when Odoo's summary says no test failed: the report is
+  // the one without these lines, and says no test failed.
+  const stdout = (lines: string) => `phase=tests database=db exit=0\n${LOGS}${lines}`;
+  const run = (lines: string) => formatTestRun("coffee", { code: 0, stdout: stdout(lines), stderr: "" },
+    (path) => (path === "/l/out" ? resultLine(3) : ""), OPTIONS);
+  const passed = run("tests=3\nfailed=0\n");
+  assert.equal(passed, run(""));
+  assert.equal(passed, "module=coffee database=db exit=0\nresult: 0 failed, 0 error(s) of 3 tests when loading " +
+    "database 'db'\nproblems: 0\nlog: 1 lines, 0 errors, 0 warnings\nlogs: /l/out /l/err");
+  // With a skipped line after it, only the skip is added.
+  assert.equal(run("tests=3\nfailed=0\nskipped=1 skip_reason=not logged\n"),
+    passed.replace("\nlogs:", "\nskipped: 1 (not logged)\nlogs:"));
+});
