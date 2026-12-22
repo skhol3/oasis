@@ -379,6 +379,35 @@ sets `create_uid` to the user of the environment that creates it (15.0 `odoo/tes
 `self.env['library.book'].with_user(self.user).create(...)`; on a record created by the superuser it matches
 no user, and the test proves only the denied path.
 
+A creator rule added to a model that already has records (a later version of the module, or an add-on that
+adds the rule) leaves each of those records with the creator it had: the superuser for the records of data
+files and of code run at install, the admin or another user for the rest. No user of the group is their
+creator, so the rule lets none of them edit those records; only a rule that matches them, as the manager
+rule, does. When users must edit them, decide who owns each one and write it while the module loads: in a
+`post-` migration script of the version that adds the rule (`library/migrations/<version>/post-<name>.py`
+with `migrate(cr, version)`, run on an update only), or in the `post_init_hook` of an add-on that adds it on
+install. Write it into `create_uid`, or into an owner field the rule filters on instead (as the librarian
+`user_id` of the example). A `default` on a new owner field does not do it: the existing rows get the value
+the default returns while the module loads, as the superuser. `create_uid` keeps a written value only while
+the registry loads and the environment is the superuser's, as in those two places; any other create or write
+drops it.
+
+<!-- since=15.0 id=existing-creator-source -->
+The data files load as the superuser (`odoo/tools/convert.py:716`, `:785`); the `post-` scripts run after them
+(`odoo/modules/loading.py:227`, `odoo/modules/migration.py:105-106`, `:186`) and the hook after the data of an
+install, `post_init_hook(cr, registry)` (`odoo/modules/loading.py:237-240`); a new column takes its default for
+the existing rows (`odoo/models.py:2760`, `:2766-2767`); and the ORM drops a `create_uid` value unless
+`env.uid == SUPERUSER_ID and not self.pool.ready` (`odoo/models.py:3795-3797`, `:4020-4024`).
+<!-- end -->
+
+<!-- since=19.0 id=existing-creator-source -->
+The data files load as the superuser (`odoo/modules/loading.py:406`, `:219`); the `post-` scripts run after them
+(`odoo/modules/loading.py:232`, `odoo/modules/migration.py:151-152`, `:253`) and the hook after the data of an
+install, `post_init_hook(env)` (`odoo/modules/loading.py:242-245`); a new column takes its default for the
+existing rows (`odoo/orm/models.py:3145`, `:3150-3151`); and the ORM drops a `create_uid` value unless
+`env.uid == SUPERUSER_ID and not self.pool.ready` (`odoo/orm/models.py:4396-4398`, `:4790-4792`).
+<!-- end -->
+
 <!-- since=15.0 id=access-methods -->
 In code, `records.check_access_rights('write')` checks the access rows (with `raise_exception=False` it returns
 a boolean) and `records.check_access_rule('write')` the record rules of `records`, raising an `AccessError`

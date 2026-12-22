@@ -9,8 +9,18 @@ names) may still change in a minor release; every such change is listed here und
 
 ## [Unreleased]
 
+## [0.30.0] - 2026-12-21
+
 ### Changed
 
+- Recipes: the controllers example caps `/library/books` and the public catalog at 80 records, quotes CSV cells that
+  start with `=`, `+`, `-`, `@`, tab or CR, and locks the book before the borrow check (`FOR UPDATE NOWAIT` on 15.0,
+  `lock_for_update()` on 19.0), with Verify tests for the limit and the CSV; the wizards Verify adds a refused borrow
+  that leaves the books unchanged.
+- Recipes: owl-component puts a widget where the task's words point when it names no view; tours (and owl-component's
+  tour check) find a read-only list cell by `.o_data_cell[name=<field>]`; record-rules says records created before a
+  creator rule keep their creator and how to reassign them; model-tests and tours say `test-module --compact` prints
+  `failed=<n>`, `failed=0` included.
 - `test-module --compact` prints `failed=0` (after `tests=<n>`, before `skipped=`) when the log has Odoo's summary
   and no test failed; `failed_tests=` follows only when tests failed, and a run that stopped before any test still has
   no `failed=` line. Output only: names, options and exit codes are unchanged.
@@ -2184,7 +2194,8 @@ First tagged release: one project checkout per Odoo project.
 - The bash guard is a guard rail, not a sandbox: piping into a shell, scripts and `ssh` are
   not detected.
 
-[Unreleased]: https://github.com/skhol3/oasis/compare/v0.29.0...HEAD
+[Unreleased]: https://github.com/skhol3/oasis/compare/v0.30.0...HEAD
+[0.30.0]: https://github.com/skhol3/oasis/releases/tag/v0.30.0
 [0.29.0]: https://github.com/skhol3/oasis/releases/tag/v0.29.0
 [0.28.0]: https://github.com/skhol3/oasis/releases/tag/v0.28.0
 [0.27.0]: https://github.com/skhol3/oasis/releases/tag/v0.27.0

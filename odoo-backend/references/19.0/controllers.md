@@ -50,12 +50,28 @@ from odoo import http
 from odoo.exceptions import UserError
 from odoo.http import content_disposition, request
 
+BOOKS_LIMIT = 80
+FORMULA_PREFIXES = ('=', '+', '-', '@', '\t', '\r')
+
+
+def bounded_limit(limit):
+    """The caller's limit, at least 1 and at most BOOKS_LIMIT (0 or None would read every book)."""
+    return max(1, min(int(limit or BOOKS_LIMIT), BOOKS_LIMIT))
+
+
+def csv_cell(value):
+    """A text a spreadsheet would read as a formula, prefixed with a quote so it stays text."""
+    if isinstance(value, str) and value.startswith(FORMULA_PREFIXES):
+        return "'" + value
+    return value
+
 
 class LibraryController(http.Controller):
 
     @http.route('/library/books', type='jsonrpc', auth='user')
-    def books(self, limit=80):
-        return request.env['library.book'].search_read([], ['name', 'isbn', 'copies', 'state'], limit=limit)
+    def books(self, limit=BOOKS_LIMIT):
+        return request.env['library.book'].search_read(
+            [], ['name', 'isbn', 'copies', 'state'], limit=bounded_limit(limit))
 
     @http.route('/library/book/<int:book_id>/borrow', type='jsonrpc', auth='user')
     def borrow(self, book_id):
@@ -63,6 +79,7 @@ class LibraryController(http.Controller):
         if not book:
             raise request.not_found()
         book.check_access('read')
+        book.lock_for_update()
         if book.state != 'available':
             raise UserError(request.env._("%(book)s is not available.", book=book.name))
         book.sudo().write({'state': 'borrowed', 'borrower_id': request.env.user.partner_id.id})
@@ -74,7 +91,7 @@ class LibraryController(http.Controller):
         writer = csv.writer(output)
         writer.writerow(['Title', 'ISBN', 'Copies'])
         for book in request.env['library.book'].search([]):
-            writer.writerow([book.name, book.isbn or '', book.copies])
+            writer.writerow([csv_cell(book.name), csv_cell(book.isbn or ''), book.copies])
         return request.make_response(output.getvalue(), headers=[
             ('Content-Type', 'text/csv; charset=utf-8'),
             ('Content-Disposition', content_disposition('books.csv')),
@@ -82,7 +99,8 @@ class LibraryController(http.Controller):
 
     @http.route('/library/catalog', type='http', auth='public', methods=['GET'])
     def catalog(self):
-        books = request.env['library.book'].sudo().search_read([('state', '=', 'available')], ['name', 'isbn'])
+        books = request.env['library.book'].sudo().search_read(
+            [('state', '=', 'available')], ['name', 'isbn'], limit=BOOKS_LIMIT)
         return request.make_json_response(books)
 ```
 
@@ -138,6 +156,31 @@ What each part does:
   returns a boolean; both cover the access rows and the record rules (`odoo/orm/models.py:4106`, `:4123`), as in
   [model.md](model.md).
 
+- `books` keeps the caller's `limit` between 1 and `BOOKS_LIMIT` and the catalog reads `BOOKS_LIMIT` books, so a
+  request never loads the whole table: 80, the page a list view shows by default (the `limit` of a window
+  action, `odoo/addons/base/models/ir_actions.py:328`). `bounded_limit` turns 0 and `None` into the bound
+  because the query writes `LIMIT` only when the limit is set (`odoo/tools/query.py:192`), so they would read
+  every book. The model's `_order` (`name, id`) makes the cut the same at every call; a caller that needs more
+  pages adds an `offset` argument, which `search_read` takes (`odoo/orm/models.py:5767`).
+
+- `csv_cell` puts a `'` before a text that starts with `=`, `+`, `-`, `@`, a tab or a carriage return, so a
+  spreadsheet that opens the file shows a title such as `=HYPERLINK(...)` as text instead of running it as a
+  formula. Odoo's own CSV export quotes `=`, `-` and `+` the same way (15.0
+  `addons/web/controllers/main.py:1862-1864`; 19.0 `addons/web/controllers/export.py:681-683`); `@`, tab and
+  carriage return are the other characters that spreadsheets start a formula on (OWASP, "CSV Injection"). The
+  CSV route has no record limit: it is the logged-in user's download of the books they may read.
+
+- Two requests may borrow the same book at once, both reading `available` before either writes. `borrow` locks
+  the book's row with `lock_for_update()` before the check (`odoo/orm/models.py:5583-5608`): it selects the row
+  `FOR UPDATE SKIP LOCKED`, so while the first request holds it the second raises `LockError` "Cannot grab a
+  lock on records", a `UserError` answered 409 (`odoo/exceptions.py:109-116`). When the first committed after
+  the second began, the lock fails with a serialization error instead, since the cursor is in repeatable read
+  (`odoo/sql_db.py:373`); the dispatcher rolls back and runs the route again on it, up to five times
+  (`odoo/http.py:2409`, `odoo/service/model.py:160-228`), and the new run reads `borrowed` and raises "is not
+  available". Without the lock the second write of the same row would fail the same way at the flush
+  (`odoo/service/model.py:189-190`); the lock makes the refusal happen at the check, and keeps it when the check
+  reads another row than the one the route writes (a loan record, a count of copies).
+
 - A route argument `<model("library.book"):book>` is checked for read access before the method runs: a missing
   record, or a forbidden one for the public user, answers 404 (`odoo/addons/base/models/ir_http.py:330-344`).
   The example takes `<int:book_id>` and checks with `exists()`, which behaves the same in both series.
@@ -183,6 +226,8 @@ The route type itself is a rule of [module.md](module.md) ("Write the route type
 - Give `methods=['GET']` to a route that only reads.
 - Take a record id as `<int:book_id>`, browse it with `exists()` and raise `request.not_found()` when it is empty.
 - An override keeps the parent's `type`; a route of another type is a new method with its own URL.
+- Bound every search a route answers with a `limit` the caller cannot raise (`bounded_limit`).
+- Pass every text cell of a CSV download through `csv_cell`.
 - Name a download with `content_disposition(filename)` from `odoo.http` (`odoo/http.py:352`).
 
 ## Mistakes
@@ -328,7 +373,12 @@ Source: `odoo/http.py:1618-1647`, `:2150-2167`.
   imported by `library/tests/__init__.py` (the `model-tests` recipe of `odoo-testing`), for example:
 
 ```python
+import csv
+import io
+
 from odoo.tests import HttpCase, tagged
+
+from odoo.addons.library.controllers.main import BOOKS_LIMIT
 
 
 @tagged('post_install', '-at_install')
@@ -339,6 +389,21 @@ class TestLibraryController(HttpCase):
         self.authenticate('admin', 'admin')
         books = self.make_jsonrpc_request('/library/books', {})
         self.assertIn('Dune', [book['name'] for book in books])
+
+    def test_books_and_catalog_stop_at_the_limit(self):
+        self.env['library.book'].create([{'name': f'Limit {n:03}'} for n in range(BOOKS_LIMIT + 1)])
+        self.assertEqual(len(self.url_open('/library/catalog').json()), BOOKS_LIMIT)
+        self.authenticate('admin', 'admin')
+        self.assertEqual(len(self.make_jsonrpc_request('/library/books', {'limit': 1000})), BOOKS_LIMIT)
+        self.assertEqual(len(self.make_jsonrpc_request('/library/books', {'limit': 0})), BOOKS_LIMIT)
+
+    def test_csv_keeps_formulas_as_text(self):
+        self.env['library.book'].create([{'name': '=1+1'}, {'name': '@SUM(A1)'}, {'name': 'Emma'}])
+        self.authenticate('admin', 'admin')
+        rows = list(csv.reader(io.StringIO(self.url_open('/library/books.csv').text)))
+        self.assertIn(["'=1+1", '', '1'], rows)
+        self.assertIn(["'@SUM(A1)", '', '1'], rows)
+        self.assertIn(['Emma', '', '1'], rows)
 ```
 
   `make_jsonrpc_request` (`odoo/tests/common.py:2643`) wraps the parameters, posts them and returns the `result`
@@ -350,12 +415,14 @@ class TestLibraryController(HttpCase):
 
 ## Changed from 15.0
 
-- Example, `library/controllers/main.py`: adds `from odoo import http`, `type='jsonrpc'`, `book.check_access`, `request.env._`, `request.make_json_response`; drops `import json`, `from odoo import _, http`, `type='json'`, `book.check_access_rights`, `book.check_access_rule`, `_`, `'application/json'`, `json.dumps`
+- Example, `library/controllers/main.py`: adds `from odoo import http`, `type='jsonrpc'`, `book.check_access`, `book.lock_for_update`, `request.env._`, `request.make_json_response`; drops `import json`, `from odoo import _, http`, `type='json'`, `book.check_access_rights`, `book.check_access_rule`, `request.env.cr.execute`, `book.id`, `_`, `'application/json'`, `json.dumps`
 - Example, "`type` is `'http'` (the default,...": adds `'jsonrpc'`, `'json2'`, `addons/rpc/controllers/json2.py`, `"Since 19.0, @route(type='json') is a deprecated alias to @route(type='jsonrpc')"`; drops `application/json-rpc`
 - Example, "A `context` member of `params`...": adds `request.update_context(**context)`, `"called ignoring args"`
 - Example, "An `http` route returns a...": adds `None`, `TypeError`, `Response.load`, `request.make_json_response(data)`, `"returns an invalid value"`; drops `request.make_response(json.dumps(data), headers=[('Content-Type', 'application/json')])`, `make_json_response`, `"returns an invalid response type for an http request"`
 - Example, "`auth` (default `'user'`, `odoo/http.py:916`) is...": adds `'bearer'`, `Authorization: Bearer`, `readonly=True`, `auth='none'`
 - Example, "The check before `sudo()` is...": adds `check_access(operation)`, `has_access(operation)`; drops `check_access_rights(operation)`, `check_access_rule(operation)`
+- Example, "`books` keeps the caller's `limit`...": only its `path:line` sources change
+- Example, "Two requests may borrow the...": adds `lock_for_update()`, `FOR UPDATE SKIP LOCKED`, `LockError`, `UserError`, `"Cannot grab a lock on records"`; drops `SELECT ... FOR UPDATE NOWAIT`
 - Example, "A route argument `<model("library.book"):book>` is...": reworded; its `path:line` sources change
 - Example, "The routes of a controller...": adds `odoo.addons.web.controllers.home`, `"The endpoint ... changes the route type"`, `"is not decorated by @route(), decorating it myself"`; drops `"Subclass re-defines ... with different type than original"`
 - Conventions: only its `path:line` sources change
@@ -365,5 +432,5 @@ class TestLibraryController(HttpCase):
 - Rule "Name the records and fields a public route publishes": only its `path:line` sources change
 - Rule "Keep CSRF on routes a browser posts to": only its `path:line` sources change
 - Rule "Return a response from an `http` route": good form adds `request.make_json_response`; drops `'Content-Type'`, `'application/json'`, `request.make_response`, `json.dumps`
-- Verify, `from odoo.tests import HttpCase, tagged...`: adds `self.make_jsonrpc_request`; drops `import json`, `self.url_open`, `'jsonrpc': '2.0'`, `'method': 'call'`, `'params'`, `'Content-Type': 'application/json'`, `'result'`, `response.json`
+- Verify, `import csv import io from...`: adds `self.make_jsonrpc_request`; drops `import json`, `jsonrpc`, `'jsonrpc': '2.0'`, `'method': 'call'`, `'params'`, `'Content-Type': 'application/json'`, `'result'`, `response.json`, `self.jsonrpc`
 - Verify, "`make_jsonrpc_request` (`odoo/tests/common.py:2643`) wraps the parameters,...": adds `make_jsonrpc_request`, `result`, `error`; drops `url_open`

@@ -345,6 +345,7 @@ Source: `odoo/orm/fields_relational.py:296-299`.
   `odoo-testing`), for example:
 
 ```python
+from odoo.exceptions import UserError
 from odoo.tests import TransactionCase, tagged
 
 
@@ -360,7 +361,23 @@ class TestBorrowWizard(TransactionCase):
         self.assertEqual(wizard.book_ids, books)
         self.assertEqual(wizard.action_borrow(), {'type': 'ir.actions.act_window_close'})
         self.assertEqual(set(books.mapped('state')), {'borrowed'})
+
+    def test_borrow_refuses_a_book_already_lent(self):
+        lender = self.env['res.partner'].create({'name': 'Lender'})
+        dune = self.env['library.book'].create({'name': 'Dune', 'state': 'borrowed', 'borrower_id': lender.id})
+        emma = self.env['library.book'].create({'name': 'Emma'})
+        reader = self.env['res.partner'].create({'name': 'Reader'})
+        wizard = self.env['library.book.borrow.wizard'].with_context(
+            active_model='library.book', active_ids=(dune | emma).ids,
+        ).create({'borrower_id': reader.id})
+        with self.assertRaisesRegex(UserError, 'Not available: Dune'):
+            wizard.action_borrow()
+        self.assertEqual((dune.state, dune.borrower_id), ('borrowed', lender))
+        self.assertEqual((emma.state, emma.borrower_id), ('available', self.env['res.partner']))
 ```
+
+  The second test is the refused case: one book of the selection is already lent, so `_borrow` raises its
+  `UserError` before it writes, and neither book changes.
 
 - On a running server, select books in the Library list and run Action > Borrow as a library user, then as an
   employee, who has no row: Odoo must refuse the second with an access error.
