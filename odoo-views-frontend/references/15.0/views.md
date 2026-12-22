@@ -5,7 +5,7 @@ Checked against: 15.0.
 Official docs: [15.0](https://www.odoo.com/documentation/15.0/developer/reference/backend/views.html)
 
 Part of the [views and frontend skill](../../SKILL.md). A path in `path:line` is relative to the Odoo source
-root of the series written before it (15.0 at commit 3a28e5b0, 19.0 at commit 8a2481dfc), or of this series
+root of the series written before it (15.0 at commit 3a28e5b0, 19.0 at commit 892856083), or of this series
 when none is written. The example follows `addons/website/views/website_rewrite.xml` and
 `addons/point_of_sale/views/pos_payment_views.xml`, which have the same shape in both.
 
@@ -190,7 +190,7 @@ How it behaves:
 
 - A model with an `active` field hides its archived records from every search, so from the list, the kanban and
   the many2one inputs, unless the domain names `active` or the context sets `active_test=False` (15.0
-  `odoo/models.py:4484-4489`; 19.0 `odoo/orm/models.py:5375-5383`): a list that hides inactive records needs no
+  `odoo/models.py:4484-4489`; 19.0 `odoo/orm/models.py:5377-5385`): a list that hides inactive records needs no
   domain, and the `Archived` filter shows them because its domain names `active`.
 
 - The ribbon of an archived record is the `web_ribbon` widget, first inside `<sheet>`, hidden through `attrs`
@@ -200,7 +200,7 @@ How it behaves:
 
 - `<separator/>` splits the filters into blocks: the active filters of one block are OR-ed, the blocks AND-ed
   (15.0 `addons/web/static/src/legacy/js/control_panel/control_panel_model_extension.js:1075`, `:1140`; 19.0
-  `addons/web/static/src/search/search_model.js:1620-1630`). A `group_by` filter has `domain="[]"` and the
+  `addons/web/static/src/search/search_model.js:1627-1637`). A `group_by` filter has `domain="[]"` and the
   field in its `context`. A window action turns a filter on with
   `{'search_default_<filter name>': 1}` in its `context`, as `addons/point_of_sale/views/pos_payment_views.xml`
   does (15.0 line 62, 19.0 line 67).

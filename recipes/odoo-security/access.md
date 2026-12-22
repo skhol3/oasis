@@ -5,7 +5,7 @@ Checked against: every series.
 Official docs: 15.0=https://www.odoo.com/documentation/15.0/developer/reference/backend/security.html#access-rights, 19.0=https://www.odoo.com/documentation/19.0/developer/reference/backend/security.html#access-rights
 
 Part of the [security skill](../../SKILL.md). A path in `path:line` is relative to the Odoo source root of the
-series written before it (15.0 at commit 3a28e5b0, 19.0 at commit 8a2481dfc), or of this series when none is
+series written before it (15.0 at commit 3a28e5b0, 19.0 at commit 892856083), or of this series when none is
 written. Record rules, which narrow an allowed operation to some records, are in [record-rules.md](record-rules.md).
 
 The example adds the groups of the `library` module the recipes build. It needs, from `odoo-backend`
@@ -214,7 +214,7 @@ or a row without group, grants it (`odoo/addons/base/models/ir_model.py:2157-217
 <!-- end -->
 
 In code, test membership with `self.env.user.has_group('library.group_library_manager')`, the full XML id
-(15.0 `odoo/addons/base/models/res_users.py:895`; 19.0 `odoo/addons/base/models/res_users.py:1066`).
+(15.0 `odoo/addons/base/models/res_users.py:895`; 19.0 `odoo/addons/base/models/res_users.py:1089`).
 
 The names below differ between the series; `oasis --project <root> model-info res.groups` lists the ones of the
 checkout.
@@ -226,7 +226,7 @@ checkout.
 
 <!-- since=19.0 id=group-spec -->
 - A group specification such as `'library.group_library_user,!library.group_library_manager'` is checked with
-  `self.env.user.has_groups(spec)` (`odoo/addons/base/models/res_users.py:1034`); `user_has_groups` no longer
+  `self.env.user.has_groups(spec)` (`odoo/addons/base/models/res_users.py:1057`); `user_has_groups` no longer
   exists.
 <!-- end -->
 
@@ -256,7 +256,7 @@ checkout.
 
 <!-- since=19.0 id=user-groups -->
 - A user's groups are `group_ids`, the ones given explicitly (write this one in data and tests), and
-  `all_group_ids`, which adds the implied ones (`odoo/addons/base/models/res_users.py:257-258`); `groups_id` no
+  `all_group_ids`, which adds the implied ones (`odoo/addons/base/models/res_users.py:267-268`); `groups_id` no
   longer exists.
 <!-- end -->
 
@@ -343,7 +343,7 @@ Source: `odoo/modules/loading.py:64`, `odoo/addons/base/models/ir_fields.py:391-
 <!-- end -->
 
 <!-- since=19.0 id=data-order-source -->
-Source: `odoo/modules/loading.py:55`, `odoo/addons/base/models/ir_fields.py:541-550`, `:591`, `addons/fleet/__manifest__.py:32-33`.
+Source: `odoo/modules/loading.py:55`, `odoo/addons/base/models/ir_fields.py:542-551`, `:592`, `addons/fleet/__manifest__.py:32-33`.
 <!-- end -->
 
 ### Write the model XML id in `model_id:id`
@@ -373,7 +373,7 @@ Source: `odoo/addons/base/models/ir_model.py:48-50`, `odoo/addons/base/models/ir
 <!-- end -->
 
 <!-- since=19.0 id=model-xmlid-source -->
-Source: `odoo/addons/base/models/ir_model.py:63-65`, `odoo/addons/base/models/ir_fields.py:545-548`.
+Source: `odoo/addons/base/models/ir_model.py:63-65`, `odoo/addons/base/models/ir_fields.py:546-549`.
 <!-- end -->
 
 ### Write the group fields of the checkout's series
@@ -444,7 +444,7 @@ Source: `odoo/addons/base/models/res_users.py:197`, `:201`, `:208`, `odoo/models
 <!-- end -->
 
 <!-- since=19.0 id=group-fields-source -->
-Source: `odoo/addons/base/models/res_groups.py:14-17`, `:35-36`, `odoo/orm/models.py:4659-4660`.
+Source: `odoo/addons/base/models/res_groups.py:14-17`, `:35-36`, `odoo/orm/models.py:4661-4662`.
 <!-- end -->
 
 ### Write the user groups field of the checkout's series
@@ -504,7 +504,7 @@ Source: `odoo/addons/base/models/res_users.py:367`, `odoo/models.py:4052`, `odoo
 <!-- end -->
 
 <!-- since=19.0 id=user-groups-source -->
-Source: `odoo/addons/base/models/res_users.py:257-258`, `odoo/orm/models.py:4659-4660`, `:4410-4411`, `odoo/tests/common.py:221-222`.
+Source: `odoo/addons/base/models/res_users.py:267-268`, `odoo/orm/models.py:4661-4662`, `:4412-4413`, `odoo/tests/common.py:221-222`.
 <!-- end -->
 
 ### Give every row a group
@@ -575,7 +575,7 @@ Source: `odoo/addons/base/models/res_users.py:1129-1130`, `:1203-1208`, `:1400-1
 <!-- end -->
 
 <!-- since=19.0 id=implied-source -->
-Source: `odoo/addons/base/models/res_groups.py:69-73`, `:354`, `odoo/addons/base/models/res_users.py:258`, `odoo/addons/base/models/ir_rule.py:158`.
+Source: `odoo/addons/base/models/res_groups.py:69-73`, `:354`, `odoo/addons/base/models/res_users.py:268`, `odoo/addons/base/models/ir_rule.py:158`.
 <!-- end -->
 
 ### Grant each group only the operations of its matrix
@@ -671,7 +671,7 @@ Source: `odoo/addons/base/models/res_users.py:914`.
 <!-- end -->
 
 <!-- since=19.0 id=has-group-source -->
-Source: `odoo/addons/base/models/res_users.py:1094-1096`, `odoo/tools/set_expression.py:146-151`.
+Source: `odoo/addons/base/models/res_users.py:1117-1119`, `odoo/tools/set_expression.py:146-151`.
 <!-- end -->
 
 ## Verify

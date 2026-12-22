@@ -5,7 +5,7 @@ Checked against: 15.0.
 Official docs: [15.0](https://www.odoo.com/documentation/15.0/developer/reference/frontend/owl_components.html)
 
 Part of the [views and frontend skill](../../SKILL.md). A path in `path:line` is relative to the Odoo source
-root of the series written before it (15.0 at commit 3a28e5b0, 19.0 at commit 8a2481dfc), or of this series
+root of the series written before it (15.0 at commit 3a28e5b0, 19.0 at commit 892856083), or of this series
 when none is written.
 
 The example follows `addons/account/static/src/js/account_resequence_field.js` and its template

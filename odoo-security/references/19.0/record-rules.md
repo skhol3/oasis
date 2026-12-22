@@ -5,7 +5,7 @@ Checked against: 19.0.
 Official docs: [19.0](https://www.odoo.com/documentation/19.0/developer/reference/backend/security.html#record-rules)
 
 Part of the [security skill](../../SKILL.md). A path in `path:line` is relative to the Odoo source root of the
-series written before it (15.0 at commit 3a28e5b0, 19.0 at commit 8a2481dfc), or of this series when none is
+series written before it (15.0 at commit 3a28e5b0, 19.0 at commit 892856083), or of this series when none is
 written. The groups and the access rows a rule builds on are explained in [access.md](access.md); this recipe
 shows the same copies of their files, so it can be followed alone.
 
@@ -253,7 +253,7 @@ with that user's rules.
 
 A record created through the test's own environment (`cls.env`, `self.env`) belongs to the superuser: the ORM
 sets `create_uid` to the user of the environment that creates it (15.0 `odoo/tests/common.py:832`,
-`odoo/models.py:4038`; 19.0 `odoo/tests/common.py:1080`, `odoo/orm/models.py:4808`). A rule on `create_uid`
+`odoo/models.py:4038`; 19.0 `odoo/tests/common.py:1080`, `odoo/orm/models.py:4810`). A rule on `create_uid`
 (the creator rule below) is therefore exercised only by records the test creates
 `self.env['library.book'].with_user(self.user).create(...)`; on a record created by the superuser it matches
 no user, and the test proves only the denied path.
@@ -274,19 +274,19 @@ drops it.
 The data files load as the superuser (`odoo/modules/loading.py:406`, `:219`); the `post-` scripts run after them
 (`odoo/modules/loading.py:232`, `odoo/modules/migration.py:151-152`, `:253`) and the hook after the data of an
 install, `post_init_hook(env)` (`odoo/modules/loading.py:242-245`); a new column takes its default for the
-existing rows (`odoo/orm/models.py:3145`, `:3150-3151`); and the ORM drops a `create_uid` value unless
-`env.uid == SUPERUSER_ID and not self.pool.ready` (`odoo/orm/models.py:4396-4398`, `:4790-4792`).
+existing rows (`odoo/orm/models.py:3147`, `:3152-3153`); and the ORM drops a `create_uid` value unless
+`env.uid == SUPERUSER_ID and not self.pool.ready` (`odoo/orm/models.py:4398-4400`, `:4792-4794`).
 
 In code, `records.check_access('write')` raises an `AccessError` and `records.has_access('write')` returns a
-boolean; both cover the access rows and the rules (`odoo/orm/models.py:4106`, `:4123`).
-`check_access_rights` and `check_access_rule` are deprecated since 18.0 (`odoo/orm/models.py:4166-4189`).
+boolean; both cover the access rows and the rules (`odoo/orm/models.py:4108`, `:4125`).
+`check_access_rights` and `check_access_rule` are deprecated since 18.0 (`odoo/orm/models.py:4168-4191`).
 
-`records._filtered_access('write')` keeps the allowed subset (`odoo/orm/models.py:4130`);
-`_filter_access_rules` and `_filter_access_rules_python` are deprecated aliases (`:4191-4198`).
+`records._filtered_access('write')` keeps the allowed subset (`odoo/orm/models.py:4132`);
+`_filter_access_rules` and `_filter_access_rules_python` are deprecated aliases (`:4193-4200`).
 
 `sudo()` keeps the user but skips both checks; its docstring warns it can cross record rules and mix companies
-(`odoo/orm/models.py:5973-5997`). It takes only a boolean: `sudo(user)` fails `assert isinstance(flag, bool)`
-(`:5994`).
+(`odoo/orm/models.py:5975-5999`). It takes only a boolean: `sudo(user)` fails `assert isinstance(flag, bool)`
+(`:5996`).
 
 So read or write only the fields needed, on records already checked, and never return sudo records to the
 caller unfiltered. `with_user(user)` runs as that user with its rules: use it in tests.
@@ -460,7 +460,7 @@ librarian `user_id` of the example, is a field of its own.
 </odoo>
 ```
 
-Source: `odoo/orm/models.py:4392-4399`, `:4786-4790`, `:4808`, `:4957`, `addons/base_import/security/base_import_security.xml:6`, `odoo/addons/base/models/ir_rule.py:29`, `:126`, `:171-173`.
+Source: `odoo/orm/models.py:4394-4401`, `:4788-4792`, `:4810`, `:4959`, `addons/base_import/security/base_import_security.xml:6`, `odoo/addons/base/models/ir_rule.py:29`, `:126`, `:171-173`.
 
 ### Create the records of a creator rule's test as the user
 
@@ -487,7 +487,7 @@ def test_user_changes_the_books_they_created(self):
     self.assertEqual(book.create_uid, self.user)
 ```
 
-Source: `odoo/tests/common.py:1080`, `odoo/orm/models.py:4808`.
+Source: `odoo/tests/common.py:1080`, `odoo/orm/models.py:4810`.
 
 ### Narrow a group's access in its existing rule, not with another group rule
 
@@ -604,7 +604,7 @@ def action_mark_lost(self):
     return True
 ```
 
-Source: `odoo/orm/models.py:4106`, `:4123`, `:4166-4189`.
+Source: `odoo/orm/models.py:4108`, `:4125`, `:4168-4191`.
 
 ### Keep `time` out of `domain_force`
 
@@ -654,7 +654,7 @@ book.sudo(self.user).write({'name': 'Taken'})
 book.with_user(self.user).write({'name': 'Taken'})
 ```
 
-Source: `odoo/orm/models.py:5994`.
+Source: `odoo/orm/models.py:5996`.
 
 ### Fix the rule, not the caller, after an access error
 
@@ -677,7 +677,7 @@ def action_borrow(self):
     self.write({'state': 'borrowed', 'borrower_id': self.env.user.partner_id.id})
 ```
 
-Source: `odoo/orm/models.py:5976-5983`.
+Source: `odoo/orm/models.py:5978-5985`.
 
 ### Test rules as a user of each group
 

@@ -5,7 +5,7 @@ Checked against: 19.0.
 Official docs: [19.0](https://www.odoo.com/documentation/19.0/developer/reference/backend/orm.html#inheritance-and-extension)
 
 Part of the [backend skill](../../SKILL.md). A path in `path:line` is relative to the Odoo source root of the
-series written before it (15.0 at commit 3a28e5b0, 19.0 at commit 8a2481dfc), or of this series when none is
+series written before it (15.0 at commit 3a28e5b0, 19.0 at commit 892856083), or of this series when none is
 written. The example follows `addons/lunch/models/res_users.py` (extension),
 `addons/lunch/models/lunch_supplier.py` (mixins), `addons/product/models/product_product.py` and
 `odoo/addons/base/models/res_users.py` (delegation).
@@ -164,7 +164,7 @@ How it behaves:
   locally win over the parent's (15.0 `odoo/models.py:2934`; 19.0 `odoo/orm/model_classes.py:492-494`);
   deleting the partner deletes the author (`ondelete='cascade'`), deleting the author leaves the partner.
 - `tracking=True` is accepted only on models that inherit `mail.thread` (15.0
-  `addons/mail/models/mail_thread.py:448-450`; 19.0 `addons/mail/models/mail_thread.py:502-504`).
+  `addons/mail/models/mail_thread.py:448-450`; 19.0 `addons/mail/models/mail_thread.py:505-507`).
 
 - The chatter of a `mail.thread` form is `<chatter/>` after `</sheet>`
   (`addons/lunch/views/lunch_supplier_views.xml:109`); the form compiler builds it only from that tag.
@@ -179,7 +179,7 @@ How it behaves:
 
 - A delegation field gets `bypass_search_access=True` by itself (`odoo/orm/fields_relational.py:256-259`); on
   another `Many2one` that attribute replaces `auto_join` (`odoo/orm/fields_relational.py:39`; as
-  `odoo/addons/base/models/res_users.py:214` declares on `partner_id`).
+  `odoo/addons/base/models/res_users.py:223` declares on `partner_id`).
 
 ## Conventions
 
@@ -435,7 +435,7 @@ class LibraryShelf(models.Model):
     name = fields.Char(tracking=True)
 ```
 
-Source: `odoo/orm/fields.py:530-533`, `addons/mail/models/mail_thread.py:502-504`.
+Source: `odoo/orm/fields.py:530-533`, `addons/mail/models/mail_thread.py:505-507`.
 
 ### Write the chatter of the checkout's series
 

@@ -5,7 +5,7 @@ Checked against: 15.0.
 Official docs: [15.0](https://www.odoo.com/documentation/15.0/developer/reference/backend/http.html)
 
 Part of the [backend skill](../../SKILL.md). A path in `path:line` is relative to the Odoo source root of the
-series written before it (15.0 at commit 3a28e5b0, 19.0 at commit 8a2481dfc), or of this series when none is
+series written before it (15.0 at commit 3a28e5b0, 19.0 at commit 892856083), or of this series when none is
 written. The example, the routes of the `library` module the recipes build ([module.md](module.md)), follows
 `addons/lunch/controllers/main.py` (JSON-RPC routes for the web client, a check before `sudo()`) and
 `addons/auth_signup/controllers/main.py` (an extension of another module's controller).
@@ -164,7 +164,7 @@ What each part does:
 - `csv_cell` puts a `'` before a text that starts with `=`, `+`, `-`, `@`, a tab or a carriage return, so a
   spreadsheet that opens the file shows a title such as `=HYPERLINK(...)` as text instead of running it as a
   formula. Odoo's own CSV export quotes `=`, `-` and `+` the same way (15.0
-  `addons/web/controllers/main.py:1862-1864`; 19.0 `addons/web/controllers/export.py:681-683`); `@`, tab and
+  `addons/web/controllers/main.py:1862-1864`; 19.0 `addons/web/controllers/export.py:685-687`); `@`, tab and
   carriage return are the other characters that spreadsheets start a formula on (OWASP, "CSV Injection"). The
   CSV route has no record limit: it is the logged-in user's download of the books they may read.
 

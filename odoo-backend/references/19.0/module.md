@@ -5,7 +5,7 @@ Checked against: 19.0.
 Official docs: [19.0](https://www.odoo.com/documentation/19.0/developer/reference/backend/module.html)
 
 Part of the [backend skill](../../SKILL.md). A path in `path:line` is relative to the Odoo source root of the
-series written before it (15.0 at commit 3a28e5b0, 19.0 at commit 8a2481dfc). The layout follows
+series written before it (15.0 at commit 3a28e5b0, 19.0 at commit 892856083). The layout follows
 `addons/lunch` (`__manifest__.py`, `__init__.py`, `models/__init__.py`), which has the same shape in both.
 
 The recipes of the code skills build one module, `library`: this one, then [model.md](model.md),
@@ -322,7 +322,7 @@ Exceptions: files that refer to no XML id of the module may go anywhere after th
 }
 ```
 
-Source: `odoo/modules/loading.py:55`, `odoo/addons/base/models/ir_model.py:2306`, `odoo/addons/base/models/ir_fields.py:542`, `:591`.
+Source: `odoo/modules/loading.py:55`, `odoo/addons/base/models/ir_model.py:2306`, `odoo/addons/base/models/ir_fields.py:543`, `:592`.
 
 ### Import every model file
 

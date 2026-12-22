@@ -5,7 +5,7 @@ Checked against: every series.
 Official docs: 15.0=https://www.odoo.com/documentation/15.0/developer/reference/backend/actions.html, 19.0=https://www.odoo.com/documentation/19.0/developer/reference/backend/actions.html
 
 Part of the [backend skill](../../SKILL.md). A path in `path:line` is relative to the Odoo source root of the
-series written before it (15.0 at commit 3a28e5b0, 19.0 at commit 8a2481dfc), or of this series when none is
+series written before it (15.0 at commit 3a28e5b0, 19.0 at commit 892856083), or of this series when none is
 written; a bare `:<line>` is in `odoo/addons/base/models/ir_cron.py`. The example, a daily job of the `library`
 module the recipes build ([module.md](module.md)) that marks as lost the books borrowed and left untouched for
 90 days, follows `addons/account/data/service_cron.xml` and `_autopost_draft_entries` of
@@ -198,7 +198,7 @@ What each part does:
 - An `ir.cron` is a server action with a schedule: it `_inherits` `ir.actions.server` (15.0 `:56-58`; 19.0
   `:104-108`), so `model_id`, `state` and `code` are the action's fields. `code` runs through `safe_eval` with
   `model`, the model of `model_id`, and `env` (15.0 `odoo/addons/base/models/ir_actions.py:517-518`, `:583-584`;
-  19.0 `odoo/addons/base/models/ir_actions.py:1013-1017`, `:1139-1140`). `code` is the default `state` of a cron
+  19.0 `odoo/addons/base/models/ir_actions.py:1013-1017`, `odoo/addons/base/models/ir_actions.py:1139-1140`). `code` is the default `state` of a cron
   (15.0 `:81-86`; 19.0 `:142-148`); the example writes it anyway, as `service_cron.xml` does.
 - The job runs as `user_id`, in an environment built for that user (15.0 `:319`; 19.0 `:482`); without the
   field it is the user who created the record (15.0 `:60`; 19.0 `:110`). `base.user_root` is the superuser, so
@@ -232,7 +232,7 @@ What each part does:
 <!-- since=19.0 id=call-count -->
 - `numbercall` and `doall` do not exist: a job runs until it is deactivated, and after a downtime it runs once,
   however many runs were missed (`_reschedule_later`, `:634-657`). A data file that still sets them fails with
-  "Invalid field 'numbercall' in 'ir.cron'" (`odoo/orm/models.py:4657-4660`).
+  "Invalid field 'numbercall' in 'ir.cron'" (`odoo/orm/models.py:4659-4662`).
 <!-- end -->
 
 - `active` false keeps the job from running, and a trigger in the past is then dropped (15.0 `:507-509`; 19.0
@@ -268,7 +268,7 @@ What each part does:
 
 <!-- since=19.0 id=timeout -->
 - With workers, a cron worker that runs longer than `limit_time_real_cron` (by default `limit_time_real`, 120 s)
-  is killed (`odoo/service/server.py:899-901`, `:1018-1027`, `:1416`). Each call records a timeout in advance and
+  is killed (`odoo/service/server.py:902-904`, `odoo/service/server.py:1021-1030`, `odoo/service/server.py:1419`). Each call records a timeout in advance and
   clears it when it returns (`:499-500`, `:555-557`, `:813-821`); after 3 consecutive timeouts with no progress
   the job is not run but counted as failed (`:430-444`).
 <!-- end -->
@@ -284,7 +284,7 @@ What each part does:
 - `_cron_mark_lost` handles one batch of `batch_size` books per call and reports it to the scheduler with
   `self.env['ir.cron']._commit_progress(processed, remaining=...)`, which commits and returns the seconds left
   (`:845-888`); the scheduler calls it again while books remain, as it does for `_autopost_draft_entries`
-  (`addons/account/models/account_move.py:6513-6529`). Outside a cron run `_commit_progress` only commits
+  (`addons/account/models/account_move.py:6526-6542`). Outside a cron run `_commit_progress` only commits
   (`:870-873`).
 <!-- end -->
 
@@ -368,7 +368,7 @@ Exceptions: none.
 </record>
 ```
 
-Source: `odoo/addons/base/models/ir_cron.py:111-122`, `odoo/orm/models.py:4657-4660`.
+Source: `odoo/addons/base/models/ir_cron.py:111-122`, `odoo/orm/models.py:4659-4662`.
 <!-- end -->
 
 ### Call one model method from `code`
@@ -393,7 +393,7 @@ Source: `odoo/addons/base/models/ir_actions.py:517-518`, `:583-584`.
 <!-- end -->
 
 <!-- since=19.0 id=code-source -->
-Source: `odoo/addons/base/models/ir_actions.py:1013-1017`, `:1139-1140`.
+Source: `odoo/addons/base/models/ir_actions.py:1013-1017`, `odoo/addons/base/models/ir_actions.py:1139-1140`.
 <!-- end -->
 
 ### Select only the records still to process
@@ -539,7 +539,7 @@ with self.enter_registry_test_mode():
     self.env.ref('library.ir_cron_library_book_mark_lost').method_direct_trigger()
 ```
 
-Source: `odoo/addons/base/models/ir_cron.py:150-184`, `:870-873`, `odoo/tests/common.py:1069-1073`, `:1146-1161`, `addons/account/tests/test_account_to_check.py:54-55`.
+Source: `odoo/addons/base/models/ir_cron.py:150-184`, `:870-873`, `odoo/tests/common.py:1069-1073`, `odoo/tests/common.py:1146-1161`, `addons/account/tests/test_account_to_check.py:54-55`.
 <!-- end -->
 
 ## Verify

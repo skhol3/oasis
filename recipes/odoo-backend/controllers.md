@@ -5,7 +5,7 @@ Checked against: every series.
 Official docs: 15.0=https://www.odoo.com/documentation/15.0/developer/reference/backend/http.html, 19.0=https://www.odoo.com/documentation/19.0/developer/reference/backend/http.html
 
 Part of the [backend skill](../../SKILL.md). A path in `path:line` is relative to the Odoo source root of the
-series written before it (15.0 at commit 3a28e5b0, 19.0 at commit 8a2481dfc), or of this series when none is
+series written before it (15.0 at commit 3a28e5b0, 19.0 at commit 892856083), or of this series when none is
 written. The example, the routes of the `library` module the recipes build ([module.md](module.md)), follows
 `addons/lunch/controllers/main.py` (JSON-RPC routes for the web client, a check before `sudo()`) and
 `addons/auth_signup/controllers/main.py` (an extension of another module's controller).
@@ -260,7 +260,7 @@ What each part does:
 
 <!-- since=19.0 id=access-check -->
 - The check before `sudo()` is `check_access(operation)`, which raises, or `has_access(operation)`, which
-  returns a boolean; both cover the access rows and the record rules (`odoo/orm/models.py:4106`, `:4123`), as in
+  returns a boolean; both cover the access rows and the record rules (`odoo/orm/models.py:4108`, `:4125`), as in
   [model.md](model.md).
 <!-- end -->
 
@@ -279,13 +279,13 @@ What each part does:
   action, `odoo/addons/base/models/ir_actions.py:328`). `bounded_limit` turns 0 and `None` into the bound
   because the query writes `LIMIT` only when the limit is set (`odoo/tools/query.py:192`), so they would read
   every book. The model's `_order` (`name, id`) makes the cut the same at every call; a caller that needs more
-  pages adds an `offset` argument, which `search_read` takes (`odoo/orm/models.py:5767`).
+  pages adds an `offset` argument, which `search_read` takes (`odoo/orm/models.py:5769`).
 <!-- end -->
 
 - `csv_cell` puts a `'` before a text that starts with `=`, `+`, `-`, `@`, a tab or a carriage return, so a
   spreadsheet that opens the file shows a title such as `=HYPERLINK(...)` as text instead of running it as a
   formula. Odoo's own CSV export quotes `=`, `-` and `+` the same way (15.0
-  `addons/web/controllers/main.py:1862-1864`; 19.0 `addons/web/controllers/export.py:681-683`); `@`, tab and
+  `addons/web/controllers/main.py:1862-1864`; 19.0 `addons/web/controllers/export.py:685-687`); `@`, tab and
   carriage return are the other characters that spreadsheets start a formula on (OWASP, "CSV Injection"). The
   CSV route has no record limit: it is the logged-in user's download of the books they may read.
 
@@ -304,7 +304,7 @@ What each part does:
 
 <!-- since=19.0 id=borrow-lock -->
 - Two requests may borrow the same book at once, both reading `available` before either writes. `borrow` locks
-  the book's row with `lock_for_update()` before the check (`odoo/orm/models.py:5583-5608`): it selects the row
+  the book's row with `lock_for_update()` before the check (`odoo/orm/models.py:5585-5610`): it selects the row
   `FOR UPDATE SKIP LOCKED`, so while the first request holds it the second raises `LockError` "Cannot grab a
   lock on records", a `UserError` answered 409 (`odoo/exceptions.py:109-116`). When the first committed after
   the second began, the lock fails with a serialization error instead, since the cursor is in repeatable read
@@ -514,7 +514,7 @@ Source: `odoo/models.py:5264-5269`, `:3559`, `:3565`.
 <!-- end -->
 
 <!-- since=19.0 id=sudo-source -->
-Source: `odoo/orm/models.py:5976-5981`, `:4106`.
+Source: `odoo/orm/models.py:5978-5983`, `:4108`.
 <!-- end -->
 
 ### Name the records and fields a public route publishes
@@ -540,7 +540,7 @@ Source: `odoo/addons/base/models/ir_http.py:98-112`, `odoo/models.py:5264-5269`.
 <!-- end -->
 
 <!-- since=19.0 id=public-source -->
-Source: `odoo/addons/base/models/ir_http.py:212-268`, `odoo/orm/models.py:5976-5981`.
+Source: `odoo/addons/base/models/ir_http.py:212-268`, `odoo/orm/models.py:5978-5983`.
 <!-- end -->
 
 ### Keep CSRF on routes a browser posts to
@@ -706,7 +706,7 @@ class TestLibraryController(HttpCase):
 <!-- end -->
 
 <!-- since=19.0 id=route-test-helper -->
-  `make_jsonrpc_request` (`odoo/tests/common.py:2643`) wraps the parameters, posts them and returns the `result`
+  `make_jsonrpc_request` (`odoo/tests/common.py:2647`) wraps the parameters, posts them and returns the `result`
   or raises on an `error`.
 <!-- end -->
 
