@@ -1,5 +1,10 @@
 # How oasis is built
 
+oasis is a deterministic toolkit for coding agents, not a harness: the harness (Pi with Gentle Shell, Claude Code,
+Codex) owns the agent loop (model calls, tool execution, context, permissions, sessions, UI); oasis owns the guarded
+commands, the skills and the [agent contract](agent-contract.md), and the Gentle Shell layer (`pi/`) is an adapter of
+oasis into one harness.
+
 oasis has one door: `oasis <command>`. The skills tell the agent to run it, the Gentle Shell package
 (`pi/`: the `oasis_*` tools, `/oasis` and the action panel) runs it, and a person types it. The entry point
 checks the command and the project, then runs `tools/<command>`. The bash guard exists only in an oasis adapter, today

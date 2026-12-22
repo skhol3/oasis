@@ -1,8 +1,10 @@
-# oasis — Odoo development harness
+# oasis — Odoo development toolkit for coding agents
 
-oasis is an Odoo development harness for agents and the terminal: the guarded `oasis` CLI, six
-agent skills, and a thin Gentle Shell layer that wraps the CLI with compact, token-saving
-output. It runs tests, databases and servers per checkout behind database prefix guards that hold for an
+oasis is a deterministic Odoo development toolkit for coding agents and the terminal, not a harness: a harness is
+the agent loop (model calls, tool execution, context, permissions, sessions, UI), such as Pi with Gentle Shell,
+Claude Code or Codex. oasis gives an agent in any of them the guarded `oasis` CLI, six agent skills and an
+[agent contract](docs/agent-contract.md); the Gentle Shell layer (`pi/`) is an adapter of oasis into one harness
+that wraps the CLI with compact, token-saving output. It runs tests, databases and servers per checkout behind database prefix guards that hold for an
 agent that runs `oasis`; only the Gentle Shell layer, an oasis adapter, also stops an agent from running `odoo-bin`,
 `psql` or `dropdb` around them ([Guarantee levels](docs/agent-contract.md#guarantee-levels)).
 

@@ -1,6 +1,6 @@
 # Gentle Shell layer
 
-A thin Pi package (`package.json`, `pi/`) layered over Gentle Shell. It changes nothing in Gentle Shell or Pi; its goal is fewer tokens in Odoo work by wrapping the guarded `oasis` core with compact output.
+A thin Pi package (`package.json`, `pi/`) layered over Gentle Shell: an adapter of the oasis toolkit into one harness (Pi with Gentle Shell runs the agent loop; oasis supplies the guarded commands, skills and agent contract). It changes nothing in Gentle Shell or Pi; its goal is fewer tokens in Odoo work by wrapping the guarded `oasis` core with compact output.
 
 ## Installing the package
 

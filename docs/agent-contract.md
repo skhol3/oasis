@@ -1,6 +1,9 @@
 # Agent contract
 
-oasis is for any agent; what it guarantees depends on the harness ([Guarantee levels](#guarantee-levels)). One policy table in the core, `tools/policy.py`, lists every operation, its
+oasis is a deterministic toolkit for any coding agent, not a harness: a harness is the agent loop (model calls, tool
+execution, context, permissions, sessions, UI), such as Pi with Gentle Shell, Claude Code or Codex. oasis gives the
+agent guarded commands, skills and this contract; an adapter (today the Gentle Shell layer, `pi/`) brings oasis into
+one harness. What oasis guarantees depends on the harness ([Guarantee levels](#guarantee-levels)). One policy table in the core, `tools/policy.py`, lists every operation, its
 tier and the reason; docs, skills, messages and any harness guard follow it. Read it as JSON:
 
 ```bash

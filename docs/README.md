@@ -1,5 +1,10 @@
 # oasis documentation
 
+oasis is a deterministic toolkit for coding agents, not a harness: the harness (Pi with Gentle Shell, Claude Code,
+Codex) runs the agent loop, and oasis gives its agent guarded commands, skills and an
+[agent contract](agent-contract.md); the [Gentle Shell layer](gentle-shell-layer.md) is an adapter of oasis into
+one harness.
+
 One topic per file. Start from the group that matches what you are doing; the
 [project README](../README.md) gives the overview.
 
