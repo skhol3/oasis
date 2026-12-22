@@ -9,6 +9,37 @@ names) may still change in a minor release; every such change is listed here und
 
 ## [Unreleased]
 
+## [0.32.0] - 2026-12-22
+
+### Added
+
+- `oasis help` prints what `oasis --help` prints. `status`, `drop-database`, `list-databases` and `module-state`
+  answer `--help`, and plain `status` ends with `next: <command>` (`next: none` when everything is ready), the next
+  command `status --json` gives.
+- Every command that takes `--confirm` says, in its help and in its refusal, what `--confirm` repeats ("--confirm
+  repeats what is deleted or created"), with the value it asks for.
+
+### Changed
+
+- **Contract:** `worktree-init` is renamed `create-worktree` (`oasis create-worktree`, `/oasis create-worktree`, the
+  menu entry). `oasis worktree-init` and `/oasis worktree` still work in this version and are removed in the next;
+  README "Contract changes" says what to update. `status` refuses any argument but `--json`.
+- The menu's environment check runs `doctor --environment`, and every menu entry names the command it runs
+  (`docs/agent-contract.md` "Names": every surface names the command it runs).
+- Recipes close the gaps the 0.30.0 and 0.31.0 evals found: the 15.0 lock needs no cache invalidation and why; what
+  a client does on 19.0's `LockError`; `bounded_limit` falls back to the default on a non-numeric limit; a
+  `post_init_hook` that hands earlier records to an owner; a creator-rule test user's read access and copies; a
+  unique email stored in lower case; a `required=True` test; tour data and a one-row selector; an add-on's menus
+  file and widget key; `active` hides archived records, not a domain. An add-on widget must change what the view
+  shows: it reuses a registered widget only when the view does not use it yet.
+- A `vX.Y.Z S#` (or `L#`) citation names the plan at tag `vX.Y.Z`; main keeps only the plan of the release in
+  progress (AGENTS.md), so the released plans v0.25.0 to v0.31.0 left main. Docs and skill references drop version
+  history beyond the README "Contract changes" table.
+
+### Fixed
+
+- Plain `status` no longer takes a warning the next-command read prints on stderr for the next command.
+
 ## [0.31.0] - 2026-12-22
 
 ### Fixed
@@ -2203,7 +2234,8 @@ First tagged release: one project checkout per Odoo project.
 - The bash guard is a guard rail, not a sandbox: piping into a shell, scripts and `ssh` are
   not detected.
 
-[Unreleased]: https://github.com/skhol3/oasis/compare/v0.31.0...HEAD
+[Unreleased]: https://github.com/skhol3/oasis/compare/v0.32.0...HEAD
+[0.32.0]: https://github.com/skhol3/oasis/releases/tag/v0.32.0
 [0.31.0]: https://github.com/skhol3/oasis/releases/tag/v0.31.0
 [0.30.0]: https://github.com/skhol3/oasis/releases/tag/v0.30.0
 [0.29.0]: https://github.com/skhol3/oasis/releases/tag/v0.29.0
