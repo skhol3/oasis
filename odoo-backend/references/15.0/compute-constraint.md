@@ -232,7 +232,13 @@ How the parts behave:
   `odoo/fields.py:1741-1743`; 19.0 `odoo/orm/fields_textual.py:89-90`, `:107-109`), and PostgreSQL never counts
   two NULLs as equal, so `UNIQUE (email)` lets any number of records without an email through. A value that must
   be unique and present is also `required=True`, which makes the column `NOT NULL` (15.0
-  `odoo/fields.py:980-986`; 19.0 `odoo/orm/fields.py:1161-1167`), as the book's title is (a rule below).
+  `odoo/fields.py:980-986`; 19.0 `odoo/orm/fields.py:1161-1167`), as the book's title is and a member's unique
+  `email` must be (a rule below).
+- An archived record keeps its value under a `UNIQUE` constraint: the constraint is on the table, archived rows
+  included (15.0 `odoo/models.py:2906`, `odoo/tools/sql.py:148`; 19.0 `odoo/orm/table_objects.py:122`,
+  `odoo/tools/sql.py:486-488`), while only searches leave archived records out (15.0 `odoo/models.py:4484-4489`;
+  19.0 `odoo/orm/models.py:5377-5384`). A new member with the email of an archived one is refused although no
+  list shows that member: unarchive the record, or change its value before archiving it.
 
 - An index on several columns is raw SQL in `init()`, which runs at every install and update:
   `tools.create_index` creates it unless it exists (`odoo/tools/sql.py:223-229`), as
@@ -536,8 +542,8 @@ Source: `odoo/models.py:497`, `odoo/tools/sql.py:223-229`.
 
 ### Make a unique value that must be present `required=True`
 
-Rule: a field whose `UNIQUE` constraint stands for "every record has its own value" is also `required=True`;
-the constraint alone never refuses an empty value.
+Rule: a field whose `UNIQUE` constraint stands for "every record has its own value" (a title, a member's email,
+a card number) is also `required=True`; the constraint alone never refuses an empty value.
 
 Why: the ORM stores an empty value (`False` or `None`) as NULL, and PostgreSQL's `UNIQUE` treats NULLs as
 distinct, so any number of records without the value pass the constraint; `required=True` makes the column

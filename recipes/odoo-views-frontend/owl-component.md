@@ -767,12 +767,15 @@ Source: `addons/web/static/src/views/fields/field.js:65-66`, `:122-142`, `:231`,
 
 Rule: a widget key starts with the name of the module that registers it (`library_copies` in `library`,
 `library_member_copies` in the add-on `library_member`), never a core key such as `integer` nor a key under the
-name of a module it depends on (`library_copies_text` in `library_member`).
+name of a module it depends on (`library_copies_text` in `library_member`), and no module of the checkout registers
+it yet: search every addons path for the key before writing it.
 
 <!-- since=15.0 id=key-rule -->
 Why: the legacy registry replaces an existing key without a word, so a key such as `integer` swaps the core
 widget for every view, and a key under `library_` from `library_member` swaps the widget `library` adds under it
-in a later version.
+in a later version. The registry is one for the whole web client, so a module of the checkout that does not depend
+on the add-on but registers the same key (an earlier attempt, a sibling add-on) swaps one widget for the other in
+every view once both are installed, the one whose file loads last winning.
 
 Exceptions: replacing the core widget is the point.
 
@@ -790,7 +793,10 @@ Source: `addons/web/static/src/legacy/js/core/registry.js:52-58`.
 <!-- since=19.0 id=key-rule -->
 Why: `add` throws "Cannot add key ... it already exists" for a key such as a core widget's, unless
 `{ force: true }`, which replaces it for every view; a key under `library_` from `library_member` throws the same
-once `library` adds that key in a later version.
+once `library` adds that key in a later version. The registry is one for the whole web client, so a module of the
+checkout that does not depend on the add-on but registers the same key (an earlier attempt, a sibling add-on)
+throws the same once both are installed: the file that registers it second fails to load, so its widget is
+missing, and the web client logs "The following modules failed to load because of an error".
 
 Exceptions: replacing the core widget is the point, with `{ force: true }`.
 
@@ -802,7 +808,7 @@ registry.category("fields").add("integer", copiesField);
 registry.category("fields").add("library_copies", copiesField);
 ```
 
-Source: `addons/web/static/src/core/registry.js:103-107`.
+Source: `addons/web/static/src/core/registry.js:103-107`, `addons/web/static/src/module_loader.js:160`, `:227-228`.
 <!-- end -->
 
 ### Load the template where the series' Owl reads it

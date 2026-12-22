@@ -497,17 +497,8 @@ what is missing.`):
   pyvenv.cfg): answer an existing environment, or a path where none exists yet. Answer with --environment
   <path>.` On a terminal Enter takes the recommended path; a path that is refused is asked again.
 
-### A new environment and its Python
-
-Removed in v0.22.0: setup no longer creates an environment nor asks its Python (`--python`, the question
-`python` and the answer `environment=create` are refused). Create the environment with your own tool at the
-path you answer ([above](#an-existing-environment)).
-
-### The Python of the environment and the code
-
-Removed in v0.22.0: setup reads no Python, and `doctor` no longer compiles the code with the environment's Python
-(its `code_python` check is gone: [Removed in v0.22.0](checking-environment.md#removed-in-v0220)). Odoo itself
-refuses a Python it does not support when it starts.
+setup never creates an environment and reads no Python: `--python`, the question `python` and the answer
+`environment=create` are refused. Odoo itself refuses a Python it does not support when it starts.
 
 ## Converting to workspace_version 3
 

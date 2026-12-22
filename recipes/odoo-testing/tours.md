@@ -611,13 +611,22 @@ class TestLibraryUi(HttpCase):
 
 <!-- since=15.0 id=many2one-step -->
 - A many2one is typed in its input, then its suggestion is clicked by a step with `run: 'click'` on
-  `.ui-menu-item a:contains(Dune)`; `addons/account/static/tests/tours/tax_group_tests.js:34-41` leaves `run` out
-  there, which clicks too, but the rule above keeps `run` on every action step.
+  `.ui-menu-item:not(.o_m2o_dropdown_option) a:contains(Dune)`; `addons/account/static/tests/tours/tax_group_tests.js:34-41`
+  leaves `run` out there, which clicks too, but the rule above keeps `run` on every action step. The
+  `:not(...)` leaves out the entry `Create "Dune"`, which also contains the text: it is listed whenever no
+  suggestion is exactly the typed text (`addons/web/static/src/legacy/js/fields/relational_fields.js:683-696`),
+  so it is there for a book with an ISBN, which shows as `[isbn] name` (the label of `model.md`), and for a book
+  the user cannot find; `.ui-menu-item a:contains(Dune)` may then click it and create a book (the rule below).
 <!-- end -->
 
 <!-- since=19.0 id=many2one-step -->
 - A many2one is typed in its input with `edit`, then its suggestion is clicked with `run: "click"` on
-  `.ui-menu-item a:contains(Dune)`, as `addons/account/static/tests/tours/tax_group_tests.js:28-37` does.
+  `.ui-menu-item:not(.o_m2o_dropdown_option) a:contains(Dune)`; `addons/account/static/tests/tours/tax_group_tests.js:28-37`
+  writes `.ui-menu-item a:contains(...)`, which also matches the entry `Create "Dune"`, listed after the
+  suggestions whenever something is typed (`addons/web/static/src/views/fields/relational_utils.js:420-438`,
+  `:463-465`, `:488-492`). A book with an ISBN shows as `[isbn] name` there (the label of `model.md`), which
+  still contains the title; a book the user cannot find leaves only the create entry, and the step clicks it
+  and creates a book (the rule below).
 <!-- end -->
 
 <!-- since=15.0 id=list-cell -->
@@ -889,7 +898,7 @@ tour.register('library_member_loan_tour', {
     },
     {
         content: "pick the book",
-        trigger: ".ui-menu-item a:contains('Dune')",
+        trigger: ".ui-menu-item:not(.o_m2o_dropdown_option) a:contains('Dune')",
         run: "click",
     },
     {
@@ -899,7 +908,7 @@ tour.register('library_member_loan_tour', {
     },
     {
         content: "pick the borrower",
-        trigger: ".ui-menu-item a:contains('Paul Atreides')",
+        trigger: ".ui-menu-item:not(.o_m2o_dropdown_option) a:contains('Paul Atreides')",
         run: "click",
     },
     {
@@ -935,7 +944,7 @@ registry.category("web_tour.tours").add("library_member_loan_tour", {
         },
         {
             content: "pick the book",
-            trigger: ".ui-menu-item a:contains('Dune')",
+            trigger: ".ui-menu-item:not(.o_m2o_dropdown_option) a:contains('Dune')",
             run: "click",
         },
         {
@@ -945,7 +954,7 @@ registry.category("web_tour.tours").add("library_member_loan_tour", {
         },
         {
             content: "pick the borrower",
-            trigger: ".ui-menu-item a:contains('Paul Atreides')",
+            trigger: ".ui-menu-item:not(.o_m2o_dropdown_option) a:contains('Paul Atreides')",
             run: "click",
         },
         {
@@ -1207,6 +1216,35 @@ const step = { trigger: ".o_field_widget[name=name] :is(input, textarea)", run: 
 ```
 
 Source: `addons/web/static/src/views/fields/field.js:375`, `addons/web/static/src/views/fields/text/text_field.xml:10`, `addons/web_tour/static/src/js/tour_automatic/tour_helpers_hoot.js:130-133`, `addons/web_tour/static/src/js/tour_automatic/tour_step_automatic.js:112-116`.
+<!-- end -->
+
+### Click a many2one suggestion, never its create entry
+
+Rule: the step that picks a many2one value triggers on `.ui-menu-item:not(.o_m2o_dropdown_option) a:contains(<text>)`,
+never on `.ui-menu-item a:contains(<text>)`.
+
+Why: the entry `Create "<text>"` is a `.ui-menu-item` whose link contains the typed text, so when the record is
+missing (archived, of another company, not readable by the tour's user) the step clicks it, creates a record
+named like the one it wanted and goes on; the tour then fails later, or a unique constraint refuses the new
+record, far from the step that went wrong. Leaving the create entries out makes the step wait for the record
+itself and time out there.
+
+Exceptions: a step that means to create the record clicks `.o_m2o_dropdown_option a:contains(<text>)`.
+
+```javascript
+const step = { trigger: ".ui-menu-item a:contains('Dune')", run: "click" };
+```
+
+```javascript
+const step = { trigger: ".ui-menu-item:not(.o_m2o_dropdown_option) a:contains('Dune')", run: "click" };
+```
+
+<!-- since=15.0 id=m2o-create-source -->
+Source: `addons/web/static/src/legacy/js/fields/relational_fields.js:683-696`, `addons/web/static/src/legacy/js/libs/autocomplete.js:30-35`.
+<!-- end -->
+
+<!-- since=19.0 id=m2o-create-source -->
+Source: `addons/web/static/src/views/fields/relational_utils.js:420-438`, `:488-492`, `addons/web/static/src/core/autocomplete/autocomplete.xml:53-55`, `addons/web_tour/static/src/js/tour_automatic/tour_step_automatic.js:133`.
 <!-- end -->
 
 ### Find a read-only list cell by `.o_data_cell[name=<field>]`

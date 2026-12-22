@@ -480,6 +480,40 @@ Source: `odoo/modules/loading.py:64`, `odoo/addons/base/models/ir_model.py:1968`
 Source: `odoo/modules/loading.py:55`, `odoo/addons/base/models/ir_model.py:2306`, `odoo/addons/base/models/ir_fields.py:543`, `:592`.
 <!-- end -->
 
+### Create every file `data` lists before the first test run
+
+Rule: when the tests of a module or an add-on are written first, every file its manifest `data` lists already
+exists, an `<odoo/>` with no record for a view written later, or the entry waits until its file is written.
+
+Why: the install opens each `data` file in order and stops at a missing one with a `FileNotFoundError`, before
+any test runs, so the first run reports the missing file instead of the failing assertion the tests were
+written to show.
+
+Exceptions: none.
+
+```python
+{
+    'name': 'Library Lost Filter',
+    'depends': ['library'],
+    'data': ['views/library_book_views.xml'],
+}
+```
+
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- views/library_book_views.xml, until its view is written -->
+</odoo>
+```
+
+<!-- since=15.0 id=data-exists-source -->
+Source: `odoo/modules/loading.py:64-69`, `:222`, `:273`, `odoo/tools/convert.py:742`, `odoo/tools/misc.py:186`, `:207`, `odoo/import_xml.rng:315`.
+<!-- end -->
+
+<!-- since=19.0 id=data-exists-source -->
+Source: `odoo/modules/loading.py:61`, `:219`, `:284`, `odoo/tools/convert.py:690`, `odoo/tools/misc.py:272`, `:285`, `odoo/import_xml.rng:278`.
+<!-- end -->
+
 ### Import every model file
 
 Rule: `models/__init__.py` imports every model file of the module, and `library/__init__.py` imports `models`.

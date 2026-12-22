@@ -157,7 +157,15 @@ What each part does:
 
 - The unique `name` is also `required=True`: PostgreSQL's `UNIQUE` treats empty values (NULL) as distinct, so
   the constraint alone lets any number of books without a title through ([compute-constraint.md](compute-constraint.md)
-  cites where the ORM stores an empty value as NULL and `required=True` makes the column `NOT NULL`).
+  cites where the ORM stores an empty value as NULL and `required=True` makes the column `NOT NULL`). Any value
+  that must be present and unique takes `required=True` beside its constraint the same way, such as a member's
+  `email` under `UNIQUE (email)`; only a value some records may lack, unique when set (an ISBN), stays
+  optional.
+- An archived record keeps its unique value: the constraint is on the table, archived rows included (15.0
+  `odoo/models.py:2906`, `odoo/tools/sql.py:148`; 19.0 `odoo/orm/table_objects.py:122`,
+  `odoo/tools/sql.py:486-488`), and only searches leave archived records out. A new book with the title of an
+  archived one is refused by the constraint although no list shows that book; unarchive it, or change its
+  title, instead.
 
 - Code that must check the current user's rights before acting (for example before a `sudo()`) calls
   `check_access_rights(operation)` for the access rows and `check_access_rule(operation)` for the record
