@@ -1,6 +1,6 @@
 # Module translations
 
-Since v0.24.0 two commands move a module's translations between a database and the module in your checkout:
+Two commands move a module's translations between a database and the module in your checkout:
 `export-translations` writes the `.pot` template or the `.po` files from a database, `load-translations` loads a
 `.po` file into a database. Both are Tier A ([Agent contract](agent-contract.md)): the files they write are in your
 repository, where git restores them, and loading terms changes a database the way `update-module` does.
@@ -13,7 +13,7 @@ oasis load-translations <module> <database> -l <lang>
 ## Export
 
 `oasis export-translations coffee cc_dev_coffee` writes the template, `coffee/i18n/coffee.pot`. With `-l <lang>`
-(repeatable; `--lang <lang>` is the same option since v0.25.0) it writes `coffee/i18n/<lang>.po` for each language instead: `-l es -l es_AR` writes `es.po` and
+(repeatable; `--lang <lang>` is the same option) it writes `coffee/i18n/<lang>.po` for each language instead: `-l es -l es_AR` writes `es.po` and
 `es_AR.po`. The files go into the module in this checkout (the first of the checkout's addon roots that holds it),
 replacing the files that are there; the command prints `exported=<path>` for each one.
 

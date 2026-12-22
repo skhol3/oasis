@@ -6,17 +6,15 @@ output. It runs tests, databases and servers per checkout without letting an age
 database prefix guards.
 
 Odoo 19.0, 15.0 and 20.0 are supported; [`tools/odoo_versions.py`](tools/odoo_versions.py) is the one
-table of what differs between them for the tools. 20.0 (since 0.27.0) has the CLI and the environment and
+table of what differs between them for the tools. 20.0 has the CLI and the environment and
 module lifecycle skills only: it has no recipes yet, and `recipe_module.py` and `recipe_evals.py` say
 `Odoo 20.0 has no recipe yet` (exit 2). The skills are named `odoo-<topic>` and each SKILL.md
 is common to every series. The code skills (backend, views and frontend, security, testing) send the agent
 to task recipes, such as a new model, a view, an access rule or a tour, written for each series in
-`references/<series>/` (since 0.19.0): on a 15.0 checkout the agent follows the 15.0 recipe, whose example
+`references/<series>/`: on a 15.0 checkout the agent follows the 15.0 recipe, whose example
 works as written there. Each recipe ends with what changed from the previous series and links the official
 Odoo page of its series. The recipes are rendered from one source per recipe in `recipes/`
 ([format](recipes/README.md)). The environment and module lifecycle skills keep a `references/<series>.md`.
-Contract change in 0.19.0: the 0.18.0 files `references/<recipe>.md` of the code skills moved to
-`references/<series>/<recipe>.md`.
 
 *Odoo Agent Skills & Infrastructure Scripts.* This repository is the source of the reusable global package installed at `~/.agents/skills/oasis`, **not a seventh skill** and not a project staging directory. Contributor rules are in `AGENTS.md` in the source repository (not installed).
 
@@ -37,7 +35,7 @@ to Gentle Shell.
 ```bash
 # Skills and CLI: from this repository, after the test suite passes
 python3 -B -m unittest discover -s tests
-./install.sh    # also links ~/.local/bin/oasis, so `oasis` is on the PATH (since v0.22.1)
+./install.sh    # also links ~/.local/bin/oasis, so `oasis` is on the PATH
 
 # Gentle Shell package: <tag> is a release from the changelog, for example v0.14.0
 gentle-shell install git:github.com/skhol3/oasis@<tag>
@@ -119,13 +117,13 @@ deliberate step and is no guarantee, the Gentle Shell guard is what asks a perso
 that passes `--confirm` runs a Tier B command. [Docs →](docs/agent-contract.md)
 
 The Tier B commands that take `--confirm <exact name>` are the ones in `CONFIRM` of `tools/policy.py`:
-`drop-database` (the database name), `trash empty` (the project root), `worktree-init` (the worktree path),
+`drop-database` (the database name), `trash empty` (the project root), `create-worktree` (the worktree path),
 `recreate-postgres-volume` and `stop --postgres` (the compose project), `adopt-database` (the old database name)
 and `copy-database` (the target database name); without it they exit 2, change nothing and name the exact command
 (`trash empty` without `--confirm` only lists the expired entries). The Gentle Shell guard asks before every Tier B
-command, with or without its `--confirm`. `create-database` is Tier A since v0.25.0: an agent creates a database of
+command, with or without its `--confirm`. `create-database` is Tier A: an agent creates a database of
 its checkout's namespace by itself, and `--confirm <database>` is optional (when given, it must name the database).
-New Tier B command: `recreate-postgres-volume --confirm <compose project>` runs
+`recreate-postgres-volume --confirm <compose project>` runs
 `docker compose -p <compose project> down -v` (the project's containers and networks, every named volume of its compose file and every anonymous
 volume of its containers: every database of its PostgreSQL) and starts the service again with the
 account of the env file; it replaces a raw `docker compose down -v`.
@@ -144,7 +142,7 @@ inferred and from where, the changes, the questions with their options, the reco
 flag that answers each), and `--answer <id>=<value>` or `--answers <file.json>` answers them; every path of
 a series is a question whose id is its key (`config`, `env_file`, `compose`, `addons_paths`, `logs`,
 `data_dir`, `environment`, `community`, `enterprise`). Without a terminal the paths and the environment take
-their recommended answers (v0.25.0), and any other unanswered question (the Odoo sources) is listed in the plan
+their recommended answers, and any other unanswered question (the Odoo sources) is listed in the plan
 and `--apply` refuses, naming its flag. `create-database --plan --json` asks only the name and the kind (and the
 module when the checkout has several) and applies the recommended answers of the rest.
 `oasis status --json` says what is ready, what is missing and the next oasis command to run
@@ -156,7 +154,7 @@ module when the checkout has several) and applies the recommended answers of the
 ### Checkouts and worktrees
 
 The main checkout and every linked worktree get their own database namespace, server, port and
-logs; `worktree-init` prepares a new worktree. [Docs →](docs/checkouts-and-worktrees.md)
+logs; `create-worktree` prepares a new worktree. [Docs →](docs/checkouts-and-worktrees.md)
 
 ### Tests and databases
 
@@ -164,12 +162,12 @@ Disposable test databases dropped after each run, a reusable destination when yo
 `--only` and `--reuse` while fixing a test, `prune-test-databases` for what interrupted runs leave, and
 [development databases with role accounts](docs/dev-database.md). [Docs →](docs/testing.md)
 
-- Development users per series (v0.23.0): a `[series."<x.y>".development]` table replaces `[development]` whole for
+- Development users per series: a `[series."<x.y>".development]` table replaces `[development]` whole for
   that series in `create-database`. [Docs →](docs/dev-database.md#development-users-per-series)
-- `adopt-database <old> [<new name or suffix>] [--terminate] --confirm <old>` (v0.23.0, Tier B) renames a database
+- `adopt-database <old> [<new name or suffix>] [--terminate] --confirm <old>` (Tier B) renames a database
   made before oasis, with its filestore, into this checkout's namespace; without `--confirm` it prints the plan.
   [Docs →](docs/dev-database.md#adopting-a-database-made-before-oasis)
-- `scaffold <name> [--path <addons path>]` (v0.24.0) creates a module with Odoo's own `odoo-bin scaffold` template
+- `scaffold <name> [--path <addons path>]` creates a module with Odoo's own `odoo-bin scaffold` template
   in an addons path of the checkout and sets its version to `<series>.1.0.0`. [Docs →](docs/scaffold.md)
 
 ### Servers, debugging and the Odoo shell
@@ -177,10 +175,10 @@ Disposable test databases dropped after each run, a reusable destination when yo
 One Odoo server per checkout with its own ports (`start`, `restart`, `stop`, `status`).
 [Docs →](docs/servers-and-ports.md)
 
-- `start --debug[=<port>]` (v0.23.0) runs Odoo under debugpy on `127.0.0.1` (5678 by default), waiting for VS Code
+- `start --debug[=<port>]` runs Odoo under debugpy on `127.0.0.1` (5678 by default), waiting for VS Code
   or Zed to attach; `restart` keeps it. debugpy is yours to install; `doctor --environment` says whether it is there.
   [Docs →](docs/debugging.md)
-- `odoo-shell <database> --script <file.py>` (v0.23.0) runs a file in Odoo's shell and exits with its result;
+- `odoo-shell <database> --script <file.py>` runs a file in Odoo's shell and exits with its result;
   nothing is committed unless it calls `env.cr.commit()`. [Docs →](docs/servers-and-ports.md#the-odoo-shell)
 
 ### Static inspection
@@ -218,6 +216,7 @@ The [changelog](CHANGELOG.md) has each change in full, and
 | v0.22.0 | The workspace file is `workspace_version = 3` (setup converts 1 and 2), oasis no longer manages the Python environment (`bootstrap`, `audit-dependencies` and `code_python` are gone), and `start --help`, `restart`, setup's ports and the messages naming the series keys changed. |
 | v0.21.0 | The transition from earlier versions is gone: `.odoo19-agent.toml` and `oasis migrate`, the deprecated aliases (`start-database`, `recreate-database-volume`, `check-environment`) and the project wrapper templates (`project-wrappers/`). |
 | v0.20.0 | `create-database` (was `init-dev-database`) is the one command that creates a database, `start-database` and `recreate-database-volume` became `setup-postgres` and `recreate-postgres-volume`, `bootstrap --apply`'s exit code reports its own work, and setup no longer chooses the environment without a terminal. |
+| v0.19.0 | The 0.18.0 files `references/<recipe>.md` of the code skills moved to `references/<series>/<recipe>.md`. |
 | v0.17.0 | The `odoo19` name is gone, with no transition ([below](#the-odoo19-name)). |
 | v0.16.0 | The Gentle Shell guard takes its tiers from the policy table, Tier B commands need `--confirm` in the CLI, and `check-environment` became `doctor --environment`. |
 | v0.12.0 | The legacy per-checkout profile `.odoo19-agent.toml` is no longer read. |
@@ -249,7 +248,7 @@ the `oasis_*` name; `/oasis setup` updates an outdated overlay.
 | [Checking the environment](docs/checking-environment.md) | `doctor` and `doctor --environment`: the environment and the dependencies it is missing, by name |
 | [Workspace file](docs/workspace-file.md) | One `oasis-workspace.toml` for every checkout |
 | [Path-free odoo.conf](docs/path-free-odoo-conf.md) | What oasis passes on the Odoo command line |
-| [Checkouts and worktrees](docs/checkouts-and-worktrees.md) | Checkout identity, databases per checkout, `worktree-init` |
+| [Checkouts and worktrees](docs/checkouts-and-worktrees.md) | Checkout identity, databases per checkout, `create-worktree` |
 | [Servers and ports](docs/servers-and-ports.md) | `start`, `stop`, `status` and ports per checkout; `odoo-shell` and `--script` |
 | [Debugging Odoo with an editor](docs/debugging.md) | `start --debug[=port]` runs Odoo under debugpy; attaching from VS Code and Zed |
 | [Tests and test databases](docs/testing.md) | `test-module`, `verify-module`, `--only`, `--reuse` |

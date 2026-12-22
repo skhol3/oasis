@@ -1,6 +1,6 @@
 # Creating a module with Odoo's scaffold
 
-`oasis scaffold` (since v0.24.0) creates a new module with Odoo's own template, inside one of the checkout's
+`oasis scaffold` creates a new module with Odoo's own template, inside one of the checkout's
 addons paths:
 
 ```bash
