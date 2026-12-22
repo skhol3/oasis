@@ -2,8 +2,9 @@
 
 oasis is an Odoo development harness for agents and the terminal: the guarded `oasis` CLI, six
 agent skills, and a thin Gentle Shell layer that wraps the CLI with compact, token-saving
-output. It runs tests, databases and servers per checkout without letting an agent bypass the
-database prefix guards.
+output. It runs tests, databases and servers per checkout behind database prefix guards that hold for an
+agent that runs `oasis`; only the Gentle Shell layer, an oasis adapter, also stops an agent from running `odoo-bin`,
+`psql` or `dropdb` around them ([Guarantee levels](docs/agent-contract.md#guarantee-levels)).
 
 Odoo 19.0, 15.0 and 20.0 are supported; [`tools/odoo_versions.py`](tools/odoo_versions.py) is the one
 table of what differs between them for the tools. 20.0 has the CLI and the environment and
@@ -26,8 +27,8 @@ Two installs, each with its own job. Install both to get everything.
 
 | Install | What you get | Where it works |
 | --- | --- | --- |
-| `./install.sh` from this repository | The six `odoo-<topic>` skills and the `oasis` CLI in `~/.agents/skills/oasis` | Any agent (Claude Code, Codex, Gentle Shell) and the terminal |
-| The package from a release tag | The `oasis_*` agent tools, `/oasis`, the `alt+o` panel and the bash guard | Gentle Shell |
+| `./install.sh` from this repository | The six `odoo-<topic>` skills and the `oasis` CLI in `~/.agents/skills/oasis` | Any agent (Claude Code, Codex, Gentle Shell) and the terminal, at [level 1](docs/agent-contract.md#guarantee-levels) |
+| The package from a release tag | The `oasis_*` agent tools, `/oasis`, the `alt+o` panel and the bash guard (the oasis adapter, level 2) | Gentle Shell |
 
 The package does not bring the skills; `install.sh` does not add the tools, `/oasis` or the panel
 to Gentle Shell.
@@ -110,11 +111,11 @@ the agent away from direct `odoo-bin`, `dropdb`, `psql` and asks the user before
 ### Agent contract
 
 One policy table in the core (`tools/policy.py`, `oasis policy --json`) lists every
-operation, its tier and why; docs, skills and the bash guard follow it. A tier is a classification a harness applies
+operation, its tier and why; docs, skills and the bash guard follow it. A tier is a classification an adapter applies
 (A: the agent runs it; B: a person confirms it first; C: only a person does it): the CLI's `--confirm` marks a
-deliberate step and is no guarantee, the Gentle Shell guard is what asks a person, with `[tooling].agent_destructive`
-(`ask`, `deny`, `allow`) as its one switch, and in another harness, or a mode that skips permission prompts, an agent
-that passes `--confirm` runs a Tier B command. [Docs →](docs/agent-contract.md)
+deliberate step and is no guarantee, the Gentle Shell guard (the one adapter today) is what asks a person, with
+`[tooling].agent_destructive` (`ask`, `deny`, `allow`) as its one switch, and in a harness without an adapter, or a
+mode that skips permission prompts, an agent that passes `--confirm` runs a Tier B command. [Docs →](docs/agent-contract.md)
 
 The Tier B commands that take `--confirm <exact name>` are the ones in `CONFIRM` of `tools/policy.py`:
 `drop-database` (the database name), `trash empty` (the project root), `create-worktree` (the worktree path),
