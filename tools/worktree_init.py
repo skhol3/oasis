@@ -41,6 +41,9 @@ runs only with --confirm <worktree path>, the path the plan names after `worktre
 or with another path, it refuses (exit 2) naming the exact command; nothing changes. --dry-run
 and resuming an existing worktree need no confirmation.
 """
+# What --confirm repeats (v0.32.0 S7, tools/config.py confirm_rule): the help says it with the placeholder, a refusal
+# with the path.
+CONFIRMS = 'the worktree it creates'
 QUERY_TIMEOUT_SECONDS = 30
 
 
@@ -232,7 +235,7 @@ def used_folder(new):
 def main():
     arguments = sys.argv[1:]
     if arguments in (['--help'], ['-h']):
-        print(usage_line(USAGE) + HELP, end='')
+        print(usage_line(USAGE) + HELP + load_config().confirm_rule('<worktree path>', CONFIRMS))
         return 0
     parsed = parse_arguments(arguments)
     if parsed is None:
@@ -334,10 +337,11 @@ def main():
         # Tier B (tools/policy.py): explicit intent, named exactly; the plan above decides nothing yet.
         command = shlex.join([config.program_name(), '--project', str(root), 'worktree-init', *kept,
                               '--confirm', str(new)])
+        rule = config.confirm_rule(str(new), CONFIRMS)
         if confirm is None:
             return fail(f'worktree-init adds the git worktree {new} and its branch {branch} (Tier B: it needs '
-                        f'explicit confirmation); nothing changed. Run: {command}')
-        return fail(f'--confirm {confirm} does not name the worktree {new}; nothing changed. Run: {command}')
+                        f'explicit confirmation); nothing changed. Run: {command}\n{rule}')
+        return fail(f'--confirm {confirm} does not name the worktree {new}; nothing changed. Run: {command}\n{rule}')
 
     if add is not None:
         added = git(main_root, *add, timeout=None)

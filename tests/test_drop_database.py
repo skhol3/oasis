@@ -6,6 +6,7 @@ import unittest
 
 import test_trash as trash
 
+RULE = '--confirm repeats what is deleted or created: cc_dev_coffee (the database it moves to the trash).\n'
 PLAN = (r'\Adatabase=cc_dev_coffee\nsize=7\.6MB\nsessions={}\nfilestore=\S+/filestore/cc_dev_coffee\n'
         r'trash=cc_dev_coffee_trash_\d{{8}}_\d{{6}}\n\Z')
 
@@ -27,10 +28,10 @@ class DropDatabaseConfirmTests(trash.TrashFixture):
             command = command.replace(f"'{self.root}'", str(self.root))
         self.assert_refused(('cc_dev_coffee',),
                             'ERROR: drop-database moves cc_dev_coffee and its filestore to the trash (Tier B: it '
-                            f'needs explicit confirmation); nothing changed. Run: {command}\n')
+                            f'needs explicit confirmation); nothing changed. Run: {command}\n' + RULE)
         self.assert_refused(('cc_dev_coffee', '--confirm', 'cc_dev_other'),
                             'ERROR: --confirm cc_dev_other does not name the database cc_dev_coffee; nothing '
-                            f'changed. Run: {command}\n')
+                            f'changed. Run: {command}\n' + RULE)
         result = self.cli('drop-database', 'cc_dev_coffee', '--confirm=cc_dev_coffee')
         self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
         self.assertIn('Database moved to trash: cc_dev_coffee -> cc_dev_coffee_trash_', result.stdout)
@@ -43,7 +44,7 @@ class DropDatabaseConfirmTests(trash.TrashFixture):
         self.assert_refused(('cc_dev_coffee', '--terminate'),
                             'ERROR: drop-database moves cc_dev_coffee and its filestore to the trash (Tier B: it '
                             f'needs explicit confirmation); nothing changed. Run: oasis --project {root} '
-                            'drop-database cc_dev_coffee --terminate --confirm cc_dev_coffee\n', sessions=2)
+                            'drop-database cc_dev_coffee --terminate --confirm cc_dev_coffee\n' + RULE, sessions=2)
 
     def test_usage_names_the_confirmation(self):
         usage = 'Usage: {} drop-database <cc_dev_*|cc_test_*> [--terminate] [--confirm <database>]\n'.format(trash.ENTRY)

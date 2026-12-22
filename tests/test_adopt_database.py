@@ -65,6 +65,9 @@ USAGE = 'Usage: {} adopt-database <old database> [<new name or suffix>] [--termi
 SIGNALS = (('INT', 130), ('TERM', 143), ('HUP', 129))
 
 
+# v0.32.0 S7: each refusal says which value --confirm repeats.
+ADOPT_RULE = '--confirm repeats what is deleted or created: cc15_dev_facturacion (the database it renames).\n'
+
 class AdoptFixture(trash.TrashFixture):
     def setUp(self):
         super().setUp()
@@ -109,11 +112,11 @@ class FieldCaseTests(AdoptFixture):
         command = self.command('cc15_dev_facturacion', new, '--confirm', 'cc15_dev_facturacion')
         self.assert_refused(('cc15_dev_facturacion',),
                             'ERROR: adopt-database renames cc15_dev_facturacion and its filestore to '
-                            f'{new} (Tier B: it needs explicit confirmation); nothing changed. Run: {command}\n',
+                            f'{new} (Tier B: it needs explicit confirmation); nothing changed. Run: {command}\n' + ADOPT_RULE,
                             stdout=self.plan('cc15_dev_facturacion', new, filestore=store))
         self.assert_refused(('cc15_dev_facturacion', '--confirm', new),
                             f'ERROR: --confirm {new} does not name the database cc15_dev_facturacion; nothing '
-                            f'changed. Run: {command}\n',
+                            f'changed. Run: {command}\n' + ADOPT_RULE,
                             stdout=self.plan('cc15_dev_facturacion', new, filestore=store))
 
     def test_confirmed_it_renames_the_database_and_moves_its_filestore(self):
@@ -212,7 +215,7 @@ class FieldCaseTests(AdoptFixture):
         command = self.command('cc15_dev_facturacion', new, '--terminate', '--confirm', 'cc15_dev_facturacion')
         self.assert_refused(('cc15_dev_facturacion', '--terminate'),
                             'ERROR: adopt-database renames cc15_dev_facturacion and its filestore to '
-                            f'{new} (Tier B: it needs explicit confirmation); nothing changed. Run: {command}\n',
+                            f'{new} (Tier B: it needs explicit confirmation); nothing changed. Run: {command}\n' + ADOPT_RULE,
                             stdout=self.plan('cc15_dev_facturacion', new, sessions=2))
         result = self.cli('adopt-database', 'cc15_dev_facturacion', '--terminate', '--confirm', 'cc15_dev_facturacion')
         self.assertEqual((result.returncode, result.stderr), (0, ''))

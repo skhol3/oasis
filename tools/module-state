@@ -1,11 +1,21 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 source "$(dirname "$0")/common.sh"
+usage() {
+  printf 'Usage: %s module-state <module> <%s*|%s*>\n' "$(usage_name)" "$DEV_PREFIX" "$TEST_PREFIX"
+}
+if [[ $# == 1 && $1 == --help ]]; then
+  usage
+  printf '%s\n' "Prints a module's state in a managed database of this checkout, one key=value per line: database," \
+    'module, database_state (missing, uninitialized or ready), module_state (unknown, not_found or the state' \
+    "Odoo records, such as installed) and, when the database is ready, installed_version. It only reads."
+  exit 0
+fi
 module=${1:-}
 database=${2:-}
 require_runtime
 if [[ -z "$module" || -z "$database" || $# -ne 2 ]]; then
-  printf 'Usage: %s module-state <module> <%s*|%s*>\n' "$(usage_name)" "$DEV_PREFIX" "$TEST_PREFIX" >&2
+  usage >&2
   exit 2
 fi
 require_module "$module"

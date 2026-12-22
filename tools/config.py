@@ -67,6 +67,13 @@ def usage_name() -> str:
     return variable('ENTRYPOINT') or 'oasis'
 
 
+def confirm_rule(value: str, what: str) -> str:
+    """The line a Tier B command's --help and refusal print (v0.32.0 S7): the rule `--confirm repeats what is deleted
+    or created` with the value --confirm asks for (`<worktree path>` in a help, the exact path in a refusal) and what
+    it names. tools/oasis_env.sh confirm_rule prints the same line for the shell tools."""
+    return f'--confirm repeats what is deleted or created: {value} ({what}).'
+
+
 def usage(line: str) -> str:
     """The usage line of a command (v0.26.0 S5, shared by the Python tools since v0.27.0 S3): `Usage: `, the entry point
     that ran the tool (usage_name), then line, the command and its arguments."""

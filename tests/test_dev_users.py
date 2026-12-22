@@ -208,7 +208,8 @@ class DevelopmentUsersTests(unittest.TestCase):
         result = self.invoke('coffee', 'cc_dev_coffee', '--confirm', 'cc_dev_other', confirm=False)
         self.assertEqual((result.returncode, result.stdout, result.stderr), (2, '', (
             'ERROR: --confirm cc_dev_other does not name the database cc_dev_coffee; nothing changed. Run: '
-            + self.confirmation('coffee', 'cc_dev_coffee', '--confirm', 'cc_dev_coffee') + '\n')))
+            + self.confirmation('coffee', 'cc_dev_coffee', '--confirm', 'cc_dev_coffee') + '\n'
+            + '--confirm repeats what is deleted or created: cc_dev_coffee (the database it creates).\n')))
         self.assertFalse(self.state.exists())
         # An invalid configuration is still reported first.
         self.profile.write_text(test_lifecycle.WORKSPACE + PROFILE + "password = 'not-a-real-secret'\n")
@@ -494,7 +495,8 @@ class DevelopmentUsersTests(unittest.TestCase):
         result = self.invoke('coffee', 'cc_dev_coffee', '--confirm', 'cc_dev_other', confirm=False)
         self.assertEqual((result.returncode, result.stdout, result.stderr), (2, '', (
             'ERROR: --confirm cc_dev_other does not name the database cc_dev_coffee; nothing changed. Run: '
-            + self.confirmation('coffee', 'cc_dev_coffee', '--confirm', 'cc_dev_coffee') + '\n')))
+            + self.confirmation('coffee', 'cc_dev_coffee', '--confirm', 'cc_dev_coffee') + '\n'
+            + '--confirm repeats what is deleted or created: cc_dev_coffee (the database it creates).\n')))
         self.assertFalse(self.state.exists())
         self.assertFalse(self.commands.exists())
         result = self.invoke('coffee', 'cc_dev_coffee', '--confirm', 'cc_dev_coffee', confirm=False)

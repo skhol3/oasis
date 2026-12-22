@@ -130,6 +130,13 @@ def main() -> int:
     tools = Path(__file__).resolve().parent / 'tools'
     parser = build_parser(tools)
     args = parser.parse_args()
+    # v0.32.0 S1: `oasis help` is `oasis --help`, also where no workspace file is.
+    if args.command == 'help':
+        if args.arguments:
+            print(f'Usage: {PROGRAM} help', file=sys.stderr)
+            return 2
+        parser.print_help()
+        return 0
     if args.command not in COMMANDS:
         print(f'ERROR: Unsupported oasis command: {args.command}', file=sys.stderr)
         return 2

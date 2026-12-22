@@ -3,8 +3,8 @@
 (docs/servers-and-ports.md#status-as-json), also when a step cannot be read (its detail is `unknown (<reason>)`,
 exit 0). It only reads: the configuration (tools/config.py), the environment's pyvenv.cfg and Python, `docker
 compose ps` of the database service, this checkout's databases when the service runs (the query list-databases runs,
-inside the service), and the server record (tools/runtime_state.py). It never starts the service: `oasis status`
-without --json is unchanged. No locks (v0.22.0 S5: oasis never manages the Python environment).
+inside the service), and the server record (tools/runtime_state.py). It never starts the service. `oasis status`
+without --json prints the same next command last (`--next` prints it alone, v0.32.0 S3). No locks (v0.22.0 S5: oasis never manages the Python environment).
 
 The checks, in order, each {"ready": bool, "detail": ...}: workspace, environment, database_service, databases,
 server; `next` is the command of the first one that is not ready (null when all are), shell-quoted:
@@ -160,10 +160,12 @@ def report(root: Path) -> dict:
 
 def main(arguments: list[str]) -> int:
     root = config.selected_root()
-    if arguments != ['--json'] or root is None:
+    # --next: the next command alone (an empty line when none), the last line of plain `oasis status` (v0.32.0 S3).
+    if arguments not in (['--json'], ['--next']) or root is None:
         print(f'Usage: {config.usage_name()} status [--json]', file=sys.stderr)
         return 2
-    print(json.dumps(report(root)))
+    status = report(root)
+    print(json.dumps(status) if arguments == ['--json'] else status['next'] or '')
     return 0
 
 
