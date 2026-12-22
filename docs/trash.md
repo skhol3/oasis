@@ -125,7 +125,7 @@ run ends with `dropped=<n>` and `failed=<m>` and exits 1 when `m` is not 0. An `
 value that is not a whole number up to 36500, a second `--confirm` and any other option print the
 usage (exit 2) before any database query.
 
-Since v0.25.0 the trash is emptied under `trash` only: `gc --trash` and `gc --apply --trash` are gone, with
+The trash is emptied under `trash` only: `gc --trash` and `gc --apply --trash` are gone, with
 no alias, and so is the name `gc` (exit 2 like any unknown command). `prune-test-databases` and
 `prune-test-databases --apply` (`gc` and `gc --apply` before v0.25.0) never touch the trash: they handle only
 orphaned disposable test databases, and refuse `--trash` like any unknown option (exit 2 with their usage; see

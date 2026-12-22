@@ -73,13 +73,13 @@ From `COMMANDS` in the entry point. Every file is under `tools/`.
 | --- | --- | --- |
 | Setup and environment | `setup` | `setup`, `setup.py` |
 | | `doctor` | `doctor`, `doctor.py`; `--environment`: `environment_checks.sh`, `dependencies.py` (run by the environment's Python), `db_account.py` |
-| | `create-worktree` | `create-worktree`, `worktree_init.py`; `worktree-init`, its old name (v0.32.0), runs the same `worktree_init.py` |
+| | `create-worktree` | `create-worktree`, `worktree_init.py`; `worktree-init`, its old name, runs the same `worktree_init.py` |
 | Database | `start-postgres` | `start-postgres` (`compose up` of the service) |
 | | `recreate-postgres-volume` | `recreate-postgres-volume`, `db_account.py` |
 | | `create-database` | `create-database`; `--plan`: `database_plan.py`; creation: `dev_users.py`, `dev_users_runtime.py` (inside Odoo's Python) |
 | | `drop-database` | `drop-database`, `trash.py` |
-| | `adopt-database` (v0.23.0) | `adopt-database`, `adopt_database.py` (the new name; loads `trash.py`, `gc.py`, `config.py`), `trash.py` (the filestore move) |
-| | `copy-database` (v0.24.0) | `copy-database`, `copy_database.py` (the ownership check and the filestore copy; loads `adopt_database.py`, `trash.py`), `common.sh` (`CREATE DATABASE ... TEMPLATE`) |
+| | `adopt-database` | `adopt-database`, `adopt_database.py` (the new name; loads `trash.py`, `gc.py`, `config.py`), `trash.py` (the filestore move) |
+| | `copy-database` | `copy-database`, `copy_database.py` (the ownership check and the filestore copy; loads `adopt_database.py`, `trash.py`), `common.sh` (`CREATE DATABASE ... TEMPLATE`) |
 | | `list-databases` | `list-databases` (`common.sh` queries) |
 | Server | `start` | `start`, `server_args.sh`, `compact.sh`, `runtime_state.py` |
 | | `restart` | `restart`, `server_args.sh`, `runtime_state.py`, then `start --detach` |
@@ -89,17 +89,17 @@ From `COMMANDS` in the entry point. Every file is under `tools/`.
 | Modules and tests | `install-module` | `install-module`, `odoo_versions.py` |
 | | `update-module` | `update-module`, `compact.sh` |
 | | `module-state` | `module-state` |
-| | `export-translations`, `load-translations` (v0.24.0) | `export-translations`, `load-translations`, `translations.sh` (the series' form: `odoo_versions.py`) |
+| | `export-translations`, `load-translations` | `export-translations`, `load-translations`, `translations.sh` (the series' form: `odoo_versions.py`) |
 | | `test-module` | `test-module`, `test_temp.py`, `compact.sh`, `odoo_versions.py` |
 | | `verify-module` | `verify-module`, `test_temp.py`; runs `test-module`, `install-module`, `update-module`, `module-state` |
 | | `lint-module` | `lint-module`, `lint_module.py` |
-| | `scaffold` (v0.24.0) | `scaffold` (odoo-bin scaffold), `scaffold.py` (the checks and the manifest version) |
-| Inspection (no Odoo started) | `find-module` (v0.25.0) | `find-module`, `find_module.py` (loads `xml_info.py` for the configuration) |
+| | `scaffold` | `scaffold` (odoo-bin scaffold), `scaffold.py` (the checks and the manifest version) |
+| Inspection (no Odoo started) | `find-module` | `find-module`, `find_module.py` (loads `xml_info.py` for the configuration) |
 | | `model-info` | `model-info`, `model_info.py` |
 | | `module-info` | `module-info`, `module_info.py` (loads `model_info.py`, `xml_info.py`) |
 | | `view-info`, `xmlid-info` | `view-info`, `xmlid-info`, `xml_info.py` |
 | Maintenance and interface | `prune-test-databases` | `prune-test-databases`, `gc.py`, `test_temp.py` |
-| | `trash` (`trash empty` since v0.25.0) | `trash`, `trash.py` |
+| | `trash` (`trash empty`) | `trash`, `trash.py` |
 | | `policy` | `policy`, `policy.py` |
 | | `menu` | `menu`, `actions.py` |
 
@@ -121,7 +121,7 @@ grep on the v0.21.0 tree, then corrected for the files v0.22.0 removed and added
 | `trash.py` | Moving databases and filestores to the trash and back (and an adopted database's filestore) | 7: `drop-database`, `adopt-database`, `adopt_database.py`, `copy-database`, `trash`, `common.sh`, `status_json.py` |
 | `test_temp.py` | Disposable test databases and their cleanup | 4: `test-module`, `verify-module`, `gc.py`, `trash.py` |
 | `odoo_versions.py` | What each Odoo series supports (options, Python, capabilities) | 8 direct: `config.py`, `install-module`, `test-module`, `server_args.sh`, `translations.sh`, `environment_checks.sh`, `recipe_evals.py`, `render_recipes.py` (the rest through `config.versions()`) |
-| `siblings.py` | Loading a helper next to it by path (for `python3 -I`) | 14 Python tools (`find_module.py` since v0.25.0) |
+| `siblings.py` | Loading a helper next to it by path (for `python3 -I`) | 14 Python tools (`find_module.py`) |
 | `server_args.sh` | Server arguments, ports, the databases a server may open | 2: `start`, `restart` |
 | `compact.sh` | Run log directories and `server.log` (through `log_dirs.py`) | 5: `start`, `test-module`, `update-module`, `verify-module`, `test_temp.py` |
 | `oasis_env.sh` | `OASIS_*` variables, `usage_name`, `program_name` | 14: `common.sh` and 13 command scripts (every bash tool through `common.sh`; `start` sources it first for its `--help`) |
@@ -149,7 +149,7 @@ Who enforces it:
    nothing and prints the exact command to run. `common.sh` `confirm_command` builds that line. The
    check is in `drop-database`, `adopt-database`, `copy-database`, `recreate-postgres-volume`,
    `stop` (`--postgres`, v0.25.0; `common.sh` `confirmed_compose_project` reads the compose project for both),
-   `trash` (`empty --confirm`) and `worktree_init.py`. `create-database` (Tier A since v0.25.0) takes it optionally and
+   `trash` (`empty --confirm`) and `worktree_init.py`. `create-database` (Tier A) takes it optionally and
    checks it when given; `dev_users.py` requires it for direct calls. It marks a
    deliberate step; it does not tell who passed it.
 3. **The menu.** `tools/actions.py` asks the person to type the name or `yes` and then adds `--confirm`.

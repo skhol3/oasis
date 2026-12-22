@@ -13,7 +13,7 @@ the other does.
   `~/.agents/skills/oasis/oasis` path that the skills and docs name comes from `install.sh`.
 - `install.sh` copies the package files too, but does not add the tools, `/oasis` or the panel to
   Gentle Shell; only the package install does.
-- Since 0.17.0 one name serves every Odoo series: the install directory is `~/.agents/skills/oasis`
+- One name serves every Odoo series: the install directory is `~/.agents/skills/oasis`
   and `oasis` is the one entry point (see [From an earlier version](#from-an-earlier-version)).
 
 ## Released versions
@@ -31,13 +31,13 @@ python3 -B -m unittest discover -s tests
 ./install.sh --target /absolute/scratch/oasis # try it somewhere else first
 ```
 
-The installer copies the committed HEAD only (uncommitted edits are never installed), drops repository-only files (`AGENTS.md`, `.gitignore`, `install.sh`, and since v0.21.0 the plans in `odd/` and the test suites in `tests/` and `pi/tests/`), records the installed version (from `package.json`) and commit in `.oasis-install.json`, and moves the previous install to `${XDG_STATE_HOME:-~/.local/state}/oasis/backups/`, outside any skill discovery directory. `OASIS_STATE_DIR` overrides that state directory (backups then go to `$OASIS_STATE_DIR/backups/`). The copy is staged in the `staging/` directory of the same state directory. Both follow `XDG_STATE_HOME`, not `HOME`: an install with a scratch `HOME` (to try it) still keeps its backups in the real `$XDG_STATE_HOME/oasis` when that variable is set, so set `OASIS_STATE_DIR` too. Run it again to update.
+The installer copies the committed HEAD only (uncommitted edits are never installed), drops repository-only files (`AGENTS.md`, `.gitignore`, `install.sh`, the plans in `odd/` and the test suites in `tests/` and `pi/tests/`), records the installed version (from `package.json`) and commit in `.oasis-install.json`, and moves the previous install to `${XDG_STATE_HOME:-~/.local/state}/oasis/backups/`, outside any skill discovery directory. `OASIS_STATE_DIR` overrides that state directory (backups then go to `$OASIS_STATE_DIR/backups/`). The copy is staged in the `staging/` directory of the same state directory. Both follow `XDG_STATE_HOME`, not `HOME`: an install with a scratch `HOME` (to try it) still keeps its backups in the real `$XDG_STATE_HOME/oasis` when that variable is set, so set `OASIS_STATE_DIR` too. Run it again to update.
 
-Since v0.22.2 the default target creates its parent `~/.agents/skills` when it is missing (a new machine). `--target <dir>` still needs its parent: `install.sh: target parent does not exist: <parent>`.
+The default target creates its parent `~/.agents/skills` when it is missing (a new machine). `--target <dir>` still needs its parent: `install.sh: target parent does not exist: <parent>`.
 
 ### The oasis link on the PATH
 
-Since v0.22.1 the default target also gets a link, so `oasis` runs from the PATH: `./install.sh` creates
+The default target also gets a link, so `oasis` runs from the PATH: `./install.sh` creates
 `~/.local/bin/oasis`, a symbolic link to `~/.agents/skills/oasis/oasis` (and `~/.local/bin` when it is missing),
 and prints `linked <link> -> <entry point>`. It never replaces anything there:
 
@@ -53,7 +53,7 @@ installed one. Without the link (an install before v0.22.1, or a file of yours a
 
 ### From an earlier version
 
-Since v0.21.0 nothing of an install before 0.17.0 (`~/.agents/skills/odoo19`) is moved, read or reported. Only the
+Nothing of an install before 0.17.0 (`~/.agents/skills/odoo19`) is moved, read or reported. Only the
 `OASIS_*` variables are read; the entry point sets no `ODOO19_*` one (v0.21.0 removed the project wrapper templates).
 What a project from an earlier version runs:
 
@@ -63,7 +63,7 @@ What a project from an earlier version runs:
   old file.
 - Project wrappers in `dev/scripts/` that call `~/.agents/skills/odoo19/tools`: replace `.agents/skills/odoo19/`
   with `.agents/skills/oasis/` in each (`grep -l .agents/skills/odoo19/ dev/scripts/*` lists them), or call
-  `oasis --project <checkout> <command>` instead and delete them (the templates are gone too since v0.21.0).
+  `oasis --project <checkout> <command>` instead and delete them (the templates are gone too).
 - An install before 0.17.0 still in `~/.agents/skills/odoo19`: move it out of `~/.agents/skills` yourself.
 - A `lock.sha256` relative to the checkout: in the requirements directory run `sha256sum runtime.in runtime.txt
   dev.in dev.txt > lock.sha256` (`overrides.txt` last when it exists), which writes the same digests relative to
@@ -122,7 +122,7 @@ run without a workspace file: [`setup`](setup.md) creates one, and `doctor` repo
 ## Where the Odoo source is declared
 
 Each series section of the workspace file declares its Odoo source: `community`, and `enterprise` when the
-project uses it (v0.22.0). `oasis setup` asks both when it writes the section, recommending a source it finds
+project uses it. `oasis setup` asks both when it writes the section, recommending a source it finds
 near the checkout; projects of one series may point at the same folder. The machine file of earlier
 releases (`~/.config/oasis/config.toml`) is read only by setup's conversion of a `workspace_version` 1 or 2
 file, which copies its sources into each section; remove it once no old workspace file is left to convert
@@ -161,4 +161,4 @@ directory holds, including a branch under development; use it only to try change
 
 ## What gets installed
 
-The `install.sh` target contains the six `odoo-<topic>` skill directories, `tools/`, `docs/`, the `oasis` entry point, the Gentle Shell layer (`package.json` and `pi/` without its tests), and the [README](../README.md). Restart the agent session or use `/reload` where supported, then check that exactly six skills are discovered. The skill entrypoints are [backend](../odoo-backend/SKILL.md), [security](../odoo-security/SKILL.md), [views/frontend](../odoo-views-frontend/SKILL.md), [testing](../odoo-testing/SKILL.md), [environment](../odoo-environment/SKILL.md), and [module lifecycle](../odoo-module-lifecycle/SKILL.md). Each SKILL.md is common to every series. The backend, security, views/frontend and testing skills send the agent to the task recipes of its series in `references/<series>/` (since 0.19.0; one recipe per task and series, rendered from `recipes/`); the environment and module lifecycle skills send it to their `references/<series>.md`. The series is the one `oasis doctor` prints (`series=`, else `odoo_release=`). Since 0.17.0 the skills are named `odoo-<topic>`; the `odoo19-*` skills of earlier versions are gone: installing replaces the whole target (since v0.21.0 it leaves a previous `~/.agents/skills/odoo19` install where it is: see [From an earlier version](#from-an-earlier-version)). See the [project capability contract](../odoo-environment/references/project-contract.md).
+The `install.sh` target contains the six `odoo-<topic>` skill directories, `tools/`, `docs/`, the `oasis` entry point, the Gentle Shell layer (`package.json` and `pi/` without its tests), and the [README](../README.md). Restart the agent session or use `/reload` where supported, then check that exactly six skills are discovered. The skill entrypoints are [backend](../odoo-backend/SKILL.md), [security](../odoo-security/SKILL.md), [views/frontend](../odoo-views-frontend/SKILL.md), [testing](../odoo-testing/SKILL.md), [environment](../odoo-environment/SKILL.md), and [module lifecycle](../odoo-module-lifecycle/SKILL.md). Each SKILL.md is common to every series. The backend, security, views/frontend and testing skills send the agent to the task recipes of its series in `references/<series>/` (since 0.19.0; one recipe per task and series, rendered from `recipes/`); the environment and module lifecycle skills send it to their `references/<series>.md`. The series is the one `oasis doctor` prints (`series=`, else `odoo_release=`). The skills are named `odoo-<topic>`; the `odoo19-*` skills of earlier versions are gone: installing replaces the whole target (since v0.21.0 it leaves a previous `~/.agents/skills/odoo19` install where it is: see [From an earlier version](#from-an-earlier-version)). See the [project capability contract](../odoo-environment/references/project-contract.md).

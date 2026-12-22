@@ -3,7 +3,7 @@
 19.0, 15.0 and 20.0 are listed, each read from its source; values for other series stay out of the
 table until they are verified (see odd/tasks/location-independence.md, L6). No series is a
 default: no tool picks a row by its place, and the order only lists the series in messages (v0.27.0 S8,
-L3 of odd/tasks/v0.27.0.md); 20.0 was added after the existing rows. config.py emits the Odoo
+v0.27.0 L3); 20.0 was added after the existing rows. config.py emits the Odoo
 options of the configured series (ODOO_SECOND_PORT_OPTION, ODOO_DEMO_OFF_ARGS) for the shell tools.
 
 20.0 (v0.27.0 S8) was read from the 20.0 source (commit ddc89c84, odoo/release.py:15 20.0 FINAL) and compared with
@@ -31,7 +31,7 @@ Keys:
   official Debian package Odoo builds for the series (v0.15.0 S9), from the base image of its
   setup/package.dfdebian: 19.0 `FROM ubuntu:noble` (Python 3.12), 15.0 `FROM debian:bullseye`
   (Python 3.9). 20.0: 3.12, the minimum of its range and of the 20.0 documentation ("Odoo requires
-  Python 3.12 or later to run", L3 of odd/tasks/v0.27.0.md); its setup/docker/package.dfdebian is
+  Python 3.12 or later to run", v0.27.0 L3); its setup/docker/package.dfdebian is
   `FROM ubuntu:resolute`, whose Python was not checked.
 - postgres_min: lowest supported PostgreSQL major version.
 - postgres_default: the PostgreSQL major version of the compose file `oasis setup` writes (the image
@@ -39,7 +39,7 @@ Keys:
   left, while 13 (the minimum) reached its end of life in November 2025. A choice within the
   supported range, not a value read from the 19.0 source (v0.14.0 L13). 20.0: 16, the minimum
   (release.py:41) and what the 20.0 documentation names ("Changed in version 20: Minimum requirement
-  updated from PostgreSQL 13 to PostgreSQL 16", L3 of odd/tasks/v0.27.0.md).
+  updated from PostgreSQL 13 to PostgreSQL 16", v0.27.0 L3).
 - second_port_option: the option of the second (gevent/longpolling) server port.
 - second_port_conf_option: the odoo.conf option of that port (a linked worktree's second port
   starts after it): gevent_port on 19.0, longpolling_port on 15.0 (config.py:136, dest).

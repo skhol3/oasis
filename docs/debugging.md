@@ -2,7 +2,7 @@
 
 `oasis start --debug` runs this checkout's Odoo server under [debugpy](https://github.com/microsoft/debugpy), so an
 editor (VS Code, Zed or any other client of the Debug Adapter Protocol) can attach to it, stop at breakpoints and step
-through the checkout's modules and Odoo itself (v0.23.0).
+through the checkout's modules and Odoo itself.
 
 ## Start Odoo under debugpy
 

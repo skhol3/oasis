@@ -28,11 +28,11 @@ Every surface names the command it runs, with the name of the CLI command (`oasi
 
 A new surface (the TUI, another harness adapter) follows the same rule. A renamed command keeps its old name for one
 version as an alias with the same behaviour and exit codes, its help saying it is the old name, and a README contract
-note (v0.32.0: `worktree-init` and `/oasis worktree` for `create-worktree`).
+note (`worktree-init` and `/oasis worktree` for `create-worktree`).
 
 ## What enforces a tier
 
-A tier classifies an operation; a harness applies it to its agent (v0.25.0). The CLI enforces none:
+A tier classifies an operation; a harness applies it to its agent. The CLI enforces none:
 
 | Tier | What the CLI does | What a harness does (`harness`) |
 | --- | --- | --- |
@@ -70,11 +70,11 @@ Every Tier B oasis command runs only with `--confirm` naming exactly what it cha
 | `trash empty [--older-than <days>]` (since v0.25.0; before, `gc --apply --trash`) | the project root (`--project`); without `--confirm` it only lists the expired entries |
 | `create-worktree <feature> <branch> [--path <dir>]` | the worktree path the plan names (`worktree: <path>`) |
 | `recreate-postgres-volume` | the compose project (the top-level `name:` of the compose file, `compose_project=<name>` in the plan); see [The database account](setup.md#the-database-account) |
-| `stop --postgres` (since v0.25.0) | the compose project, as `recreate-postgres-volume` takes it |
-| `adopt-database <old> [<new name or suffix>] [--terminate]` (since v0.23.0) | the old database name |
-| `copy-database <source> <target> [--terminate]` (since v0.24.0) | the target database name (the new copy) |
+| `stop --postgres` | the compose project, as `recreate-postgres-volume` takes it |
+| `adopt-database <old> [<new name or suffix>] [--terminate]` | the old database name |
+| `copy-database <source> <target> [--terminate]` | the target database name (the new copy) |
 
-The rule (v0.32.0): `--confirm` repeats what is deleted or created. Each `--help` of a command that takes `--confirm`
+The rule: `--confirm` repeats what is deleted or created. Each `--help` of a command that takes `--confirm`
 (the commands above and `create-database`) says which value with its placeholder, and each refusal with the exact
 value, on the line `--confirm repeats what is deleted or created: <value> (<what it names>).`
 

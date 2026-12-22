@@ -29,9 +29,9 @@ oasis [--project <checkout>] setup [--series <x.y>] [--community <dir>] [--enter
 - [What it creates and what it keeps](#what-it-creates-and-what-it-keeps): every file and directory.
 - [Another Odoo series](#another-odoo-series): a checkout of a series the workspace file has no section for.
 - [Converting to workspace_version 3](#converting-to-workspace_version-3): a version 1 or 2 file rewritten, nothing
-  moved: the only plan setup offers for one (v0.22.0).
+  moved: the only plan setup offers for one.
 - [Writing workspace_version 3](#writing-workspace_version-3): a new workspace or series with every path asked, the
-  only format setup writes (v0.22.0).
+  only format setup writes.
 - [The database account](#the-database-account): the generated account, one file, read by the service and Odoo.
 - [Next steps](#next-steps): what is left for you, the environment included (setup never creates it).
 - [oasis setup and /oasis setup](#oasis-setup-and-oasis-setup): two different commands.
@@ -46,7 +46,7 @@ oasis [--project <checkout>] setup [--series <x.y>] [--community <dir>] [--enter
   (`from the module manifests`, `from --community`, `from --answer community`, `answered`), then one
   line per piece: `create <path>` for a missing one, `kept <path>` for an existing one. The new
   workspace file, the section added to one, or the converted file is shown in full, indented; the other files
-  by a summary line. Since v0.22.0 setup writes no machine file (`~/.config/oasis/config.toml`) and reads one only to
+  by a summary line. Setup writes no machine file (`~/.config/oasis/config.toml`) and reads one only to
   [convert](#converting-to-workspace_version-3) a version 1 or 2 file: the Odoo source is a path of the section. No password is ever printed: the plan names the generated account by its user name
   (`ODOO_DB_USER oasis_<name> and a generated ODOO_DB_PASSWORD, unless <env file> is created first with
   ODOO_DB_USER and ODOO_DB_PASSWORD set (setup then keeps them)`; [The database account](#the-database-account)).
@@ -55,8 +55,8 @@ oasis [--project <checkout>] setup [--series <x.y>] [--community <dir>] [--enter
   (`verified: <checkout> loads its configuration from <workspace file>`) and prints the
   [next steps](#next-steps). When the configuration does not load, every file it wrote is removed again
   and it exits 1 with `ERROR: Verification failed (...); every change was undone.`
-- It never creates, syncs or changes the Python environment, never chooses a Python and compiles no lock
-  (v0.22.0): the environment is the user's ([The environment](#an-existing-environment)).
+- It never creates, syncs or changes the Python environment, never chooses a Python and compiles no lock:
+  the environment is the user's ([The environment](#an-existing-environment)).
 - When nothing is missing it prints the `kept` lines and `nothing to set up: run oasis --project
   <checkout> doctor` (exit 0). Refusals exit 2 with `ERROR: <reason>` and change nothing.
 - `setup` and `setup --apply` are Tier A in the [agent contract](agent-contract.md): an agent runs
@@ -89,7 +89,7 @@ oasis [--project <checkout>] setup [--series <x.y>] [--community <dir>] [--enter
   ([The environment](#an-existing-environment)). Without a terminal and without an answer the recommended
   path is written, as for `workspace` and `development` (v0.25.0; from v0.20.0 to v0.24.0 it stayed an open
   question); setup never creates the environment.
-- The `[development]` table of a new workspace (v0.16.0), which `create-database` needs: the question
+- The `[development]` table of a new workspace, which `create-database` needs: the question
   `development`, `create-database needs a [development] table in <workspace file>: add one with
   administrator_login = 'admin' (its password: Odoo's default, or ODOO_ADMIN_PASSWORD of the env file)?`,
   answered `add` (recommended) or `none` with `--answer development=<add|none>` or on a terminal (Enter:
@@ -107,7 +107,7 @@ oasis [--project <checkout>] setup [--series <x.y>] [--community <dir>] [--enter
 
 ## Questions and answers
 
-No command needs a terminal (v0.16.0): every question setup asks on one has a flag, and every
+No command needs a terminal: every question setup asks on one has a flag, and every
 question has an id that `--answer <id>=<value>` (repeatable) or `--answers <file.json>` answers:
 
 | Id | Answer | Same as |
@@ -115,13 +115,13 @@ question has an id that `--answer <id>=<value>` (repeatable) or `--answers <file
 | `series` | `<x.y>` | `--series <x.y>` |
 | `community` | an absolute directory | `--community <dir>` |
 | `enterprise` | an absolute directory, or `none` | `--enterprise <dir>`, `--no-enterprise` |
-| `environment` | a path, relative to the workspace directory or absolute: an existing environment, or where you will create one | `--environment <path>` ([The environment](#an-existing-environment)); without a terminal, the recommended path (v0.25.0) |
+| `environment` | a path, relative to the workspace directory or absolute: an existing environment, or where you will create one | `--environment <path>` ([The environment](#an-existing-environment)); without a terminal, the recommended path |
 | `workspace` | the project folder or the clone (the options it lists) | `--workspace <dir>` ([Where the files go](#where-the-files-go)) |
 | `series_exceptions` | `add` or `no` | [Modules of another series](#modules-of-another-series) |
 | `development` | `add` or `none` | [What it infers and what it asks](#what-it-infers-and-what-it-asks) (a new workspace) |
 | `workspace_version` | `3` | Taken and changes nothing since v0.22.0 for a new workspace, a new section or a version 1 or 2 file: version 3 is the only format setup writes ([Writing workspace_version 3](#writing-workspace_version-3)) and the conversion the only plan of a version 1 or 2 file ([Converting to workspace_version 3](#converting-to-workspace_version-3)); on a version 3 file with no section to add, the answer is refused: `<file> is already workspace_version 3: setup converts only versions 1 and 2.`; any other answer is refused |
-| `config`, `env_file`, `compose`, `logs`, `data_dir` | a path, relative to the workspace directory or absolute | [Writing workspace_version 3](#writing-workspace_version-3); without a terminal, the recommended path (v0.25.0) |
-| `addons_paths` | paths relative to each checkout, separated by commas | [Writing workspace_version 3](#writing-workspace_version-3); without a terminal, the checkout's addon roots (v0.25.0) |
+| `config`, `env_file`, `compose`, `logs`, `data_dir` | a path, relative to the workspace directory or absolute | [Writing workspace_version 3](#writing-workspace_version-3); without a terminal, the recommended path |
+| `addons_paths` | paths relative to each checkout, separated by commas | [Writing workspace_version 3](#writing-workspace_version-3); without a terminal, the checkout's addon roots |
 | `db_port` | a port number (1 to 65535) no other series of the workspace uses | Asked only when docker could not be checked ([One port for odoo.conf and the compose file](#one-port-for-odooconf-and-the-compose-file)); answered otherwise, it is refused as not asked |
 
 ```json
@@ -133,9 +133,8 @@ question has an id that `--answer <id>=<value>` (repeatable) or `--answers <file
   does not arise is not used.
 - Without a terminal and without an answer, each question is one of three kinds:
   - Applied: setup takes the recommended answer, and it never blocks `--apply`. These are `workspace`,
-    `development` (a new workspace gets its `[development]` table, v0.16.0) and, since v0.25.0, the paths of a
-    new section (`config`, `env_file`, `compose`, `addons_paths`, `logs`, `data_dir`) and `environment` (from
-    v0.20.0 to v0.24.0 those seven stayed open). The plan shows each value (the section it writes) and
+    `development` (a new workspace gets its `[development]` table) and the paths of a
+    new section (`config`, `env_file`, `compose`, `addons_paths`, `logs`, `data_dir`) and `environment`. The plan shows each value (the section it writes) and
     `--plan --json` gives the origin `recommended (no terminal)`; `--answer <id>=<value>`, `--answers` or the
     flag changes one.
   - Open: the plan goes on (it shows what the recommended answer would create, or no Enterprise source for
@@ -156,7 +155,7 @@ question has an id that `--answer <id>=<value>` (repeatable) or `--answers <file
   `requirement:<name>` and `requirements` (setup neither asks nor writes the requirements key), and the flag
   `--config-dir` (it adopted a series folder of a version 1 or 2 file, which setup now converts first): an unknown
   question, `--python` or `--config-dir` is refused (exit 2), and `environment=create`
-  gets `Invalid answer create for environment: setup never creates an environment (v0.22.0); answer the path
+  gets `Invalid answer create for environment: setup never creates an environment; answer the path
   of an existing environment, or of the one you will create with your own tool.`
 - `create-database` needs no terminal either: on one it asks each password with the echo off (Enter
   generates one), otherwise it generates them ([Development database](dev-database.md)).
@@ -199,7 +198,7 @@ An example, formatted:
 | `checkout` | The checkout setup plans for. |
 | `complete` | `false` when the plan stopped at a question it cannot go on without; `changes` is then empty. |
 | `ready_to_apply` | `complete` and no open question: `--apply` with the same flags and answers would run. |
-| `inferred` | Each value setup found, with its `origin`: `checkout` (`main`, `linked`, `outside git`), `workspace` (its directory; `new` or `existing`), `series`, `community`, `enterprise` (`null`: none), `name` (a new workspace), `db_port` (`a free port`, `from <odoo.conf>`, `from <compose file>`; when docker could not be checked, the question `db_port`: `from --answer db_port`, `answered`, `open`) and `environment` (a new workspace or series section: `from --environment`, `from --answer environment`, `from --answers environment`, `answered`, `recommended (no terminal)` (`open` before v0.25.0); an existing configuration: `existing` or `missing`); `python` is no longer listed (v0.22.0). A plan that stopped lists what it found before. |
+| `inferred` | Each value setup found, with its `origin`: `checkout` (`main`, `linked`, `outside git`), `workspace` (its directory; `new` or `existing`), `series`, `community`, `enterprise` (`null`: none), `name` (a new workspace), `db_port` (`a free port`, `from <odoo.conf>`, `from <compose file>`; when docker could not be checked, the question `db_port`: `from --answer db_port`, `answered`, `open`) and `environment` (a new workspace or series section: `from --environment`, `from --answer environment`, `from --answers environment`, `answered`, `recommended (no terminal)` (`open` before v0.25.0); an existing configuration: `existing` or `missing`); `python` is no longer listed. A plan that stopped lists what it found before. |
 | `changes` | Every change `--apply` would make, in order: `kind` (`mkdir`, `create`, `extend` (appended), `fill` (account variables filled in), `edit` (lines removed), `convert` (the workspace file rewritten as version 3); since v0.22.0 never `compile` nor `environment`), `path`, and `summary` (its plan line). Never a value of the account. |
 | `questions` | Every question the plan met: `id`, `text`, `options` (`value`, `label`), `recommended` (or `null`), `flag` (what answers it), and `answer` with its `origin` (`from --answer`, `from --answers`, `from --environment` or `from --answer environment` for the environment, `answered` on a terminal, `recommended (no terminal)` for `workspace`, `development`, the paths of a new section and `environment`), both `null` while it is open. |
 | `open` | The ids of the open questions. |
@@ -209,13 +208,13 @@ An example, formatted:
 
 | Piece | When it is missing, setup creates |
 | --- | --- |
-| `oasis-workspace.toml` | `workspace_version = 3`, then `[development]` with `administrator_login = 'admin'` (unless the question `development` is answered `none`), then one `[series."<x.y>"]` section with every path answered ([Writing workspace_version 3](#writing-workspace_version-3)): `community` (and `enterprise`), the environment, `config`, `env_file`, `compose`, `addons_paths`, `db_service = 'db'`, the prefixes, `logs` and `data_dir`. Mode 0600. No machine file is written (v0.22.0). |
+| `oasis-workspace.toml` | `workspace_version = 3`, then `[development]` with `administrator_login = 'admin'` (unless the question `development` is answered `none`), then one `[series."<x.y>"]` section with every path answered ([Writing workspace_version 3](#writing-workspace_version-3)): `community` (and `enterprise`), the environment, `config`, `env_file`, `compose`, `addons_paths`, `db_service = 'db'`, the prefixes, `logs` and `data_dir`. Mode 0600. No machine file is written. |
 | `odoo.conf` | Path-free (no `addons_path`, no `data_dir`; see [Path-free odoo.conf](path-free-odoo-conf.md)): `db_host = 127.0.0.1`, the `db_port` of the compose file, `db_user` and `db_password` empty: Odoo gets the [database account](#the-database-account) of the environment file. Mode 0600. |
 | Compose file | `name: oasis-<name>-<6 hex of the workspace directory>` and the PostgreSQL service (`postgres:<postgres_default>` of the series in `tools/odoo_versions.py`: `postgres:17` on 19.0, `postgres:16` on 20.0) with the variables oasis uses, published on `127.0.0.1` on the [port](#one-port-for-odooconf-and-the-compose-file) `odoo.conf` connects to. |
 | Environment file | The [database account](#the-database-account): `ODOO_DB_USER=oasis_<name>` and a random `ODOO_DB_PASSWORD`, or the `db_user` and `db_password` a kept `odoo.conf` sets; mode 0600. The password is never printed. A kept environment file gets the account in the variables it leaves empty, every other byte kept; a kept `odoo.conf` whose account it holds loses those two lines ([The database account](#the-database-account)). |
-| Requirements directory | Nothing (v0.22.0): setup neither asks nor writes the `requirements` key and creates no directory nor file for it; the ones that exist are left as they are, with no plan line. A section may set `requirements` yourself: `doctor --environment` then reads its `runtime.in` and `dev.in` ([Workspace file](workspace-file.md#one-section-per-series-workspace_version-3)). |
-| Locks | Nothing (v0.22.0): setup compiles no lock. |
-| Environment | Nothing (v0.22.0): the configuration names the [environment you give](#an-existing-environment), which you create with your own tool when it does not exist; setup never creates, syncs or changes it. |
+| Requirements directory | Nothing: setup neither asks nor writes the `requirements` key and creates no directory nor file for it; the ones that exist are left as they are, with no plan line. A section may set `requirements` yourself: `doctor --environment` then reads its `runtime.in` and `dev.in` ([Workspace file](workspace-file.md#one-section-per-series-workspace_version-3)). |
+| Locks | Nothing: setup compiles no lock. |
+| Environment | Nothing: the configuration names the [environment you give](#an-existing-environment), which you create with your own tool when it does not exist; setup never creates, syncs or changes it. |
 | `logs`, `data_dir` | The directories (mode 0700). |
 
 ### One port for odoo.conf and the compose file
@@ -223,7 +222,7 @@ An example, formatted:
 `odoo.conf`'s `db_port` and the port the compose file publishes to PostgreSQL's 5432 must be the same:
 
 - Both missing: the first port from 5432 that is free on `127.0.0.1` and that no container docker knows
-  publishes, running or not (v0.22.0: a stopped container, or one docker restarts later, keeps its port;
+  publishes, running or not (a stopped container, or one docker restarts later, keeps its port;
   `docker ps -aq` and `docker inspect` of their port bindings only). setup never starts docker: when its
   systemd socket would start it on demand while `docker.service` is down, or docker does not answer (or is
   not on PATH), the plan says `unchecked: PostgreSQL port <port> is free on 127.0.0.1, but <why>: a stopped
@@ -232,7 +231,7 @@ An example, formatted:
   `db_port`, recommended at that free port: open without a terminal (`--apply` refuses until it is
   answered), asked on one.
 
-  Nor a port another workspace of this machine was given before its database service exists (v0.24.0: two
+  Nor a port another workspace of this machine was given before its database service exists (two
   workspaces set up one after the other, before either `setup-postgres` (now `start-postgres`), both got 5434 and
   the second service failed with `port is already allocated`). `setup --apply` records the port of each compose file it creates in
   `ports.json` of the machine's oasis state directory (the one of [install.sh](install.md): `$OASIS_STATE_DIR`,
@@ -294,20 +293,20 @@ An example, formatted:
   `--exception` applies only to a new section, and
   without a workspace file it is refused (`--exception: <checkout> has no workspace file; it only applies when
   setup adds a [series."<x.y>"] section to one.`). A version 1 or 2 file gets its
-  [conversion](#converting-to-workspace_version-3), the only plan setup offers for it (v0.22.0).
+  [conversion](#converting-to-workspace_version-3), the only plan setup offers for it.
 
 ## Modules of another series
 
 In a new workspace or a new series section, modules whose manifest declares another series than the
-checkout's are the question `series_exceptions` (v0.16.0): `The modules <module> (Odoo <x.y>), ... of
+checkout's are the question `series_exceptions`: `The modules <module> (Odoo <x.y>), ... of
 <checkout> declare another Odoo series than <series>: list them in series_exceptions under
 [series."<series>"] in <workspace file>?`, answered `add` (recommended) or `no` with `--answer
 series_exceptions=<add|no>` or on a terminal. Without an answer it is an open question: the plan shows what
 `add` writes and `--apply` refuses. `add` writes `series_exceptions = [...]` in the new section; `no` refuses
 with the series guard's message.
 
-An existing section is never edited (v0.22.0): in a configured checkout such a module is refused by the
-configuration, whose message names the `series_exceptions` to extend yourself. Since v0.22.0 neither that
+An existing section is never edited: in a configured checkout such a module is refused by the
+configuration, whose message names the `series_exceptions` to extend yourself. Neither that
 refusal nor doctor's `module_series` fix names `setup --answer series_exceptions=add --apply` any more.
 
 ## The checkout slug of a long worktree name
@@ -432,18 +431,18 @@ The 19.0 checkouts keep `config/odoo.conf`, `cc_dev_` and their environment; `do
   (`setup/package.dfdebian` of the 15.0 source: `FROM debian:bullseye`; 19.0's is `ubuntu:noble`, Python
   3.12), and the series' `python_default` in `tools/odoo_versions.py`. Older Odoo 15 pins, such as `reportlab`
   3.5.59 and `gevent` 21.8.0, have no wheels for later Pythons and their sources may not build with a current
-  compiler. You choose the Python when you create the environment; oasis never does (v0.22.0).
+  compiler. You choose the Python when you create the environment; oasis never does.
 - uv 0.13 and later refuse some old source archives (V7 tar headers, such as `PyPDF2==1.26.0` of Odoo 15.0)
   with `invalid tar identity`. Set `UV_LEGACY_TAR_BACKEND=1` for the uv command that installs them, or install a
-  version of that package that has a wheel. Since v0.22.0 oasis runs no uv command, so it no longer sets the
+  version of that package that has a wheel. oasis runs no uv command, so it no longer sets the
   variable itself.
 - Odoo 15 imports `pkg_resources` without listing `setuptools`, which provides it: an environment uv
   creates has no `setuptools`, so Odoo stops with `No module named 'pkg_resources'`. Install
   `setuptools<81` in the environment yourself (setuptools advises `<81` to keep `pkg_resources`); setup
-  writes no `runtime.in` for it since v0.22.0.
+  writes no `runtime.in` for it.
 - On a machine with OpenLDAP 2.6, the `python-ldap==3.4.0` that Odoo 15 pins does not build from source:
   it links `-lldap_r`, a library OpenLDAP 2.6 no longer has. Install `python-ldap==3.4.4` in the
-  environment instead (setup asks nothing about it since v0.22.0).
+  environment instead (setup asks nothing about it).
 
 ### Odoo 20.0 requirements
 
@@ -466,7 +465,7 @@ modules' `external_dependencies` ([Checking the environment](checking-environmen
 ### An existing environment
 
 The environment of a new workspace or a new [series section](#another-odoo-series) is the question
-`environment` (v0.22.0): setup only asks which one the series uses. You create and manage it with your own
+`environment`: setup only asks which one the series uses. You create and manage it with your own
 tool (uv or pip); oasis never creates, syncs, changes or runs it and never chooses its Python.
 `--environment <path>` or `--answer environment=<path>` answers it (an existing configuration refuses the
 flag, like the other options: `--environment: <checkout> is already configured by <file>; setup only fills
@@ -512,7 +511,7 @@ refuses a Python it does not support when it starts.
 
 ## Converting to workspace_version 3
 
-`oasis setup` (v0.22.0) plans the conversion of a `workspace_version` 1 or 2 file to
+`oasis setup` plans the conversion of a `workspace_version` 1 or 2 file to
 [version 3](workspace-file.md#one-section-per-series-workspace_version-3), one section per series, and
 `setup --apply` writes it: it is the only plan setup offers for such a file, from any of its checkouts
 (`--answer workspace_version=3`, which asked for it before, is taken and changes nothing there; on a version 3
@@ -527,7 +526,7 @@ the folder and no git work tree of its own) setup stops (exit 2, nothing changed
 workspace directory of <file>, not a checkout of it: run setup from a checkout of that workspace: cd <checkout> &&
 oasis setup --plan; checkouts found below it: <up to three> [and more].` (or
 `... cd /path/to/a/checkout && oasis setup --plan; no checkout found below it.`); see
-[The checkout's series](workspace-file.md#the-checkouts-series). Since v0.22.2 every other command run there
+[The checkout's series](workspace-file.md#the-checkouts-series). Every other command run there
 (`doctor`, `status --json`, the tools) names that checkout too, instead of the folder: `<dir> is the workspace
 directory of <file>, not a checkout of it, and <file> is workspace_version <v> (oasis reads only
 workspace_version 3): run setup from a checkout of that workspace to see its conversion (then setup --apply
@@ -576,7 +575,7 @@ conversion, then setup --apply.`
 
 ## Writing workspace_version 3
 
-Version 3 is the only format setup writes (v0.22.0): a checkout without a workspace file gets a new
+Version 3 is the only format setup writes: a checkout without a workspace file gets a new
 [version 3](workspace-file.md#one-section-per-series-workspace_version-3) file, and a checkout of a series a version
 3 file has no section for gets that section appended, every other section unchanged
 ([Another Odoo series](#another-odoo-series)). `--answer workspace_version=3`, which asked for it before, is taken
@@ -615,7 +614,7 @@ series in `config/`, `logs/` and `data/`:
   accepted, and setup does not check again the paths of an existing configuration.
 - No machine file is read or written. The environment is the question
   [above](#an-existing-environment), recommended at `venv/<x.y>` (`.oasis/venv/<x.y>`).
-- No `requirements` key is asked or written (v0.22.0): a section may set one yourself, and `doctor --environment`
+- No `requirements` key is asked or written: a section may set one yourself, and `doctor --environment`
   then reads the `runtime.in` and `dev.in` in that directory ([The project's requirement
   files](#the-projects-requirement-files)).
 - Every file is created as [below](#what-it-creates-and-what-it-keeps) at the answered paths; an env file that
@@ -628,7 +627,7 @@ series in `config/`, `logs/` and `data/`:
 
 The PostgreSQL account of a workspace (one per series) is kept in one file, the environment file
 (the section's `env_file`, recommended at `config/<x.y>/.env`; mode 0600). The user sets it by editing that file, or else
-oasis generates it (v0.22.0). No oasis workflow requires reading, copying or typing a password: setup never
+oasis generates it. No oasis workflow requires reading, copying or typing a password: setup never
 asks for one, and no command takes one as an argument or prints one (output, logs, errors).
 
 The plan says which, without a value and without a question:
@@ -697,7 +696,7 @@ report](checking-environment.md#the-doctor-report)).
   interpolation ($) or a double-quoted escape (\), which oasis does not read: write the value literally in
   single quotes.`, and `doctor` and `doctor --environment` fail `env_file=unsupported_value <names>`, naming
   the variables, never the value.
-- pgvector (v0.28.0): the compose file setup writes uses `postgres:<major>`, which lacks the PostgreSQL
+- pgvector: the compose file setup writes uses `postgres:<major>`, which lacks the PostgreSQL
   extension `vector` that Odoo's enterprise `ai` module needs. When the enterprise source has `ai`, `doctor`
   reports it (`WARN pgvector=missing`) with the fix: set the database service's `image:` to
   `pgvector/pgvector:pg<major>` yourself, then run `oasis --project <checkout> start-postgres`. setup never
@@ -711,7 +710,7 @@ report](checking-environment.md#the-doctor-report)).
   only when `odoo.conf` points at the compose service: `db_host` `127.0.0.1` or `localhost` and the
   `db_port` the compose file publishes to 5432 (5432 without a `db_port`). Another server refusing the
   account gets `correct that account on that server, or set db_host = 127.0.0.1 and the db_port <compose
-  file> publishes in <odoo.conf>` instead: recreating the local volume would not change it. Since v0.22.0 the
+  file> publishes in <odoo.conf>` instead: recreating the local volume would not change it. The
   recreate also needs a running container of the compose file's project (`COMPOSE_PROJECT_NAME` of the env
   file, else its top-level `name`) to publish that port, as docker reports it: when another container
   publishes it (the service itself then cannot start), or none does (another process listens there), the fix
@@ -739,7 +738,7 @@ report](checking-environment.md#the-doctor-report)).
   it, the command exits 1, says the volume may already be gone (or is), and names the command that starts
   the service again: `oasis --project <checkout> start-postgres` (v0.16.0; it runs the same compose project,
   since a `COMPOSE_PROJECT_NAME` that selects another one was refused first, and names no environment file).
-- Names (v0.20.0): `setup-postgres` was `start-database` and `recreate-postgres-volume` was
+- Names: `setup-postgres` was `start-database` and `recreate-postgres-volume` was
   `recreate-database-volume`, since "database" names an Odoo database (`create-database`, `drop-database`,
   `list-databases`). The old names were deprecated aliases until v0.21.0, which removed them: each exits 2 with
   `ERROR: Unsupported oasis command: <old>`, like any unknown command. Run the new names (`recreate-postgres-volume`
@@ -766,7 +765,7 @@ Nothing asks for an account: setup generated it, unless you set it in the enviro
 agent harness that refuses a command naming one runs it. A workspace without a `[development]` table (an
 existing one, or the answer `none`) gets a step before `create-database` that names the exact lines. The
 last step is the plan of a new development database, never a name chosen for you: creating a database is
-Tier B (v0.20.0), and the plan asks its name, module and demo data, then prints the exact `--confirm`
+Tier B, and the plan asks its name, module and demo data, then prints the exact `--confirm`
 command ([The plan of a new database](dev-database.md#the-plan-of-a-new-database)):
 
 ```text

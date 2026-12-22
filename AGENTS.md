@@ -8,6 +8,9 @@
 - Agents never read this repository directly. `install.sh` copies the committed HEAD to
   `~/.agents/skills/oasis`; uncommitted edits are never installed.
 - Code, comments, commit messages and documentation are in English.
+- Plans: a `vX.Y.Z S#` (or `L#`) citation in code, tests or docs names `odd/tasks/vX.Y.Z.md` as it is at tag `vX.Y.Z`
+  (`git show vX.Y.Z:odd/tasks/vX.Y.Z.md`). Main keeps only the plan of the release in progress: the release
+  commit's cleanup removes the previous released plans, which stay in their tags.
 
 ## Boundaries
 

@@ -59,14 +59,14 @@ literal (`$ARGS`, a glob, a substitution) may expand to anything, so the command
 applies: `oasis create-worktree f b --dry-run $EXTRA` asks, `oasis setup $ARGS` runs. Any command's `--help` or
 `-h` alone runs.
 
-A brace expansion is not literal either (v0.24.0): bash expands an unquoted `{a,b}`, `{1..3}` or `x{,}` into several
+A brace expansion is not literal either: bash expands an unquoted `{a,b}`, `{1..3}` or `x{,}` into several
 words, so `oasis trash empty {--confirm,/p}` and `oasis trash empty{,} --confirm /p` (both run `trash empty
 --confirm /p`) and `oasis stop {--postgres,}` ask. Only a `{` that is a word of its own (followed by a
 blank) and a `}` where a command starts (after `;`, a line break, `)` or `done`) are a group: `{ oasis --project /p
 status; }` runs and `{ oasis --project /p stop --postgres; }` asks, as before. Quoted or escaped braces are text
 (`'{a,b}'`), and a command word with a brace expansion (`{cd,/x}`) is not known, as `$CD` is.
 
-Except for quoted variables the command cannot read as options (v0.24.0): when every argument that is not literal is
+Except for quoted variables the command cannot read as options: when every argument that is not literal is
 such a word, the command is judged by its words as for a literal line and by the selectors its parser reads, and when
 both give a Tier A row (`create-worktree --dry-run`, `prune-test-databases`, `prune-test-databases --apply`, `trash`
 (`restore` included), `trash empty`, `stop`) it runs; a Tier B row still asks, as before. Every `create-database` row
@@ -96,7 +96,7 @@ reads (an unquoted heredoc expands its variables into code), `watch` (it runs it
 `for x in a b; do oasis --project /p create-worktree "feat_$x" "feature/$x" --dry-run; done` runs, while the same loop
 with `feat_$x` unquoted, or without `--dry-run`, asks.
 
-A redirection is not an argument (v0.22.2): the guard judges a command by the words bash passes it, as bash
+A redirection is not an argument: the guard judges a command by the words bash passes it, as bash
 splits them, without its redirections and their targets: `>`, `>>`, `2>`, `&>`, `&>>`, `>|`, `2>&1`, `>&2`, `<`,
 `<<<` and heredocs, with or without a space before the target, quoted or not, also attached to a word
 (`--json>out`), before the command word or between its options. So `oasis --project /p create-database --plan
@@ -218,7 +218,7 @@ agent_destructive = 'ask'    # default: the dialog; 'deny' blocks them; 'allow' 
 
 ## Scratch projects
 
-`OASIS_SCRATCH_ALLOW=1` in the environment Gentle Shell starts with (v0.24.0) lets the agent run an ask command on
+`OASIS_SCRATCH_ALLOW=1` in the environment Gentle Shell starts with lets the agent run an ask command on
 throwaway projects without a dialog, such as the temporary clones of a field run while developing oasis. The layer
 reads it, with the temporary directory (`os.tmpdir()`: `TMPDIR`, else `/tmp`), when it starts and on `/reload`, like
 `OASIS_MENU_KEY`; no tool or command argument sets it, and an agent's `export` does not reach it. Example:
@@ -285,7 +285,7 @@ the database namespace, and the environment)`. An `oasis-checkout.toml` below a 
 (`addons/x/oasis-checkout.toml`) or outside any Odoo project is never read and does not ask; a bash
 write whose target the text does not tell (`> "$ROOT"/oasis-checkout.toml`) counts by its name.
 
-The [machine file](workspace-file.md#machine-file) is in the same tier. Since v0.22.0 no command reads
+The [machine file](workspace-file.md#machine-file) is in the same tier. No command reads
 it but `oasis setup`, whose conversion of a `workspace_version` 1 or 2 file copies its Odoo source paths
 into the new workspace file: an edit the user did not ask for would steer the source every converted
 project then uses, so it stays a setting file while an old workspace file may still be converted.
@@ -387,7 +387,7 @@ alias (`alias o=oasis`, then `o drop-database ...`), arguments that arrive on st
 --postgres`, `... | xargs oasis ...`: xargs adds words the text does not show), a tool's Python file called directly
 (`python3 ~/.agents/skills/oasis/tools/trash.py purge ...`; only `worktree_init.py`, `dev_users.py` and
 `dev_users_runtime.py` are classified), a copy of oasis's tools outside an oasis tree or a link to a tool under
-another name (`./stop-link`), `ssh`, `su -c` or `python3 -m odoo` are not caught, and neither are a project's own copies of the earlier project wrappers in `dev/scripts/` (`dev/scripts/drop-database`, `dev/scripts/stop`; oasis ships no templates since v0.21.0): to the guard they are plain programs. Writes to a setting file by other programs (a Python or Node one-liner, `dd`, `install`, `ln`), by a target held in a variable (`> "$f"`), or moving or removing the file (`mv oasis-workspace.toml x`, `rm`) are not caught either. To bypass it, run the command yourself or disable the package.
+another name (`./stop-link`), `ssh`, `su -c` or `python3 -m odoo` are not caught, and neither are a project's own copies of the earlier project wrappers in `dev/scripts/` (`dev/scripts/drop-database`, `dev/scripts/stop`; oasis ships no templates): to the guard they are plain programs. Writes to a setting file by other programs (a Python or Node one-liner, `dd`, `install`, `ln`), by a target held in a variable (`> "$f"`), or moving or removing the file (`mv oasis-workspace.toml x`, `rm`) are not caught either. To bypass it, run the command yourself or disable the package.
 
 ## Text that bash would not run
 

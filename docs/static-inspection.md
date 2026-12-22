@@ -18,7 +18,7 @@ To lint a module without starting Odoo, see [Lint one module](lint-module.md).
 ~/.agents/skills/oasis/oasis --project /absolute/project find-module --limit 3 sale margin
 ```
 
-`find-module [--limit <n>] [--] <word>...` (v0.25.0) maps a functional name to technical module names, so an agent needs no `ls` or `grep` over the addons paths. It reads only the series section's `addons_paths`, in their order: a module is a directory with a `__manifest__.py` directly under one of them, and a name found in two paths is the first path's. Each word (lowercase letters and digits; any other character separates words) is looked for among the words of the technical name (split on `_`) and of the manifest's `name`, `summary` and `category` strings; a word of 3 or more characters also matches the start of a word (`prod` matches `production`). The manifest is read as text, never evaluated: the first string value of each of those keys.
+`find-module [--limit <n>] [--] <word>...` maps a functional name to technical module names, so an agent needs no `ls` or `grep` over the addons paths. It reads only the series section's `addons_paths`, in their order: a module is a directory with a `__manifest__.py` directly under one of them, and a name found in two paths is the first path's. Each word (lowercase letters and digits; any other character separates words) is looked for among the words of the technical name (split on `_`) and of the manifest's `name`, `summary` and `category` strings; a word of 3 or more characters also matches the start of a word (`prod` matches `production`). The manifest is read as text, never evaluated: the first string value of each of those keys.
 
 ```text
 matches: 2/3
