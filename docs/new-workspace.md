@@ -447,8 +447,8 @@ it, or through git), gets the slug `shop_feature` and its own databases, port an
 `--dry-run` prints the plan first.
 
 ```bash
-~/.agents/skills/oasis/oasis create-create-worktree shop-feature shop-feature --dry-run
-~/.agents/skills/oasis/oasis create-create-worktree shop-feature shop-feature
+~/.agents/skills/oasis/oasis create-worktree shop-feature shop-feature --dry-run
+~/.agents/skills/oasis/oasis create-worktree shop-feature shop-feature
 ~/.agents/skills/oasis/oasis --project ~/src/acme-shop-feature doctor
 ```
 
