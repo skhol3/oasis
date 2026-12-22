@@ -259,6 +259,13 @@ sets `create_uid` to the user of the environment that creates it (15.0 `odoo/tes
 `self.env['library.book'].with_user(self.user).create(...)`; on a record created by the superuser it matches
 no user, and the test proves only the denied path.
 
+That create runs everything the model does on a create as the user, so the test gives the user what it needs
+and data the model accepts. The constraints run as the user (`odoo/models.py:1378`): a loan's `_check_copies`
+reads its book, which needs a read access row and a rule that shows the book to the user
+(`odoo/models.py:3306`, `:3339`, `:3410-3412`), else the create fails with an `AccessError`. And it counts the
+open loans against the book's `copies` (default 1), so a test that opens two loans of one book creates the book
+with `'copies': 2`, else the second create fails with "All 1 copies of ... are on loan.".
+
 A creator rule added to a model that already has records (a later version of the module, or an add-on that
 adds the rule) leaves each of those records with the creator it had: the superuser for the records of data
 files and of code run at install, the admin or another user for the rest. No user of the group is their
@@ -271,6 +278,24 @@ install. Write it into `create_uid`, or into an owner field the rule filters on 
 the default returns while the module loads, as the superuser. `create_uid` keeps a written value only while
 the registry loads and the environment is the superuser's, as in those two places; any other create or write
 drops it.
+
+The `post_init_hook` of an add-on that adds a creator rule on install and gives the books the superuser created
+to the admin, archived books included (`'post_init_hook': 'post_init_hook'` in its manifest):
+
+```python
+from odoo import SUPERUSER_ID, api
+
+
+def post_init_hook(cr, registry):
+    env = api.Environment(cr, SUPERUSER_ID, {})
+    books = env['library.book'].with_context(active_test=False).search([('create_uid', '=', SUPERUSER_ID)])
+    books.write({'create_uid': env.ref('base.user_admin').id})
+```
+
+The hook runs before the registry is ready (15.0 `odoo/modules/registry.py:103`; 19.0
+`odoo/orm/registry.py:239`), so the write keeps `create_uid`; the same write from a button or a cron drops it.
+To hand the books over to someone the users choose later, write the owner field instead (`user_id`), which any
+write keeps.
 
 The data files load as the superuser (`odoo/tools/convert.py:716`, `:785`); the `post-` scripts run after them
 (`odoo/modules/loading.py:227`, `odoo/modules/migration.py:105-106`, `:186`) and the hook after the data of an

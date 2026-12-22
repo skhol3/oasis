@@ -6,6 +6,8 @@
 # first while another checkout's Odoo server runs.
 set -Eeuo pipefail
 source "$(dirname "$0")/oasis_env.sh"
+# What --confirm repeats (v0.32.0 S7): the help says it with the placeholder, a refusal with the value.
+confirms='the compose project whose database service --postgres stops'
 usage() {
   printf 'Usage: %s stop [--postgres --confirm <compose project> | --force]\n' "$(usage_name)"
 }
@@ -19,6 +21,7 @@ if [[ $# == 1 && $1 == --help ]]; then
   printf 'checkout has a running Odoo server. It never stops another checkout'\''s Odoo. Tier B: the compose\n'
   printf 'project is the top-level name: of the compose file; without --confirm naming it, it changes nothing\n'
   printf 'and names the exact command.\n'
+  confirm_rule '<compose project>' "$confirms"
   exit 0
 fi
 mode=server
@@ -78,6 +81,7 @@ if [[ "$confirm" != "$project" ]]; then
     printf 'ERROR: stop --postgres stops the database service %s of compose project %s, which every checkout shares (Tier B: it needs explicit confirmation); nothing changed. Run: %s\n' \
       "$DB_SERVICE" "$project" "$command" >&2
   fi
+  confirm_rule "$project" "$confirms" >&2
   exit 2
 fi
 compose stop "$DB_SERVICE"

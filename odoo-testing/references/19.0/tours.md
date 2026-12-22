@@ -342,11 +342,28 @@ class TestLibraryUi(HttpCase):
   a field with a `widget` or a row in edition (`list_renderer.xml:300`), as
   `addons/purchase_stock/static/tests/tours/product_replenishment.js:152` finds a cell by
   `.o_data_cell[name="supplier_id"]:contains("Partner A")`.
+- One row is found by a cell of it with `:has`, then the cell inside it:
+  `.o_data_row:has(.o_data_cell[name=name]:contains(Dune)) .o_data_cell[name=isbn]` waits for the ISBN of the
+  row of Dune; hoot reads `:has` with a `:contains` inside (`addons/web/static/lib/hoot-dom/helpers/dom.js:1236`),
+  as `addons/mrp/static/tests/tours/mrp_sm_sml_synchronization.js:10` writes it. `run: "click"` on
+  `.o_data_row .o_data_cell[name=name]:contains(Dune)` opens that book.
 
 - Records the test creates in `setUpClass` or `setUp` with `cls.env` reach the browser: the server's requests
   run on the test's cursor (15.0 `odoo/tests/common.py:1599-1603`; 19.0 `odoo/tests/common.py:2245-2248`), and
   the browser call flushes it before opening the URL (15.0 `odoo/tests/common.py:1724-1728`; 19.0
   `odoo/tests/common.py:2546-2550`). They are rolled back with the test, like the records the tour creates.
+- `library.library_book_action` opens with the `Available` filter on (`{'search_default_available': 1}` of
+  `library_menus.xml`), so its list shows only the books whose `state` is `available` (15.0
+  `addons/web/static/src/legacy/js/control_panel/control_panel_model_extension.js:164-168`; 19.0
+  `addons/web/static/src/search/search_model.js:1416-1419`). A book the test creates for the tour to find in the
+  list keeps the default `state`; a `borrowed` or `lost` one never shows, and the step that waits for it fails
+  when the tour times out.
+- Each book the test or the tour creates takes a title no other book has: the unique title of `model.md` refuses
+  a second one, with an `IntegrityError` at the test's create, or at the tour's save, where the server turns it
+  into the dialog "A book with this title already exists." (15.0 `odoo/service/model.py:108-110`; 19.0
+  `odoo/service/model.py:207-214`) and the next step waits until the tour times out. The tour's `Dune` is
+  therefore not also a book of the test's setup or of a data file of the module. Pick titles that do not contain
+  each other as well, since `:contains(Dune)` also matches `Dune Messiah`.
 
 - JavaScript unit tests are Hoot, bundled in `web.assets_unit_tests` (`addons/web/__manifest__.py:471`); a tour
   is not one.
@@ -763,7 +780,7 @@ Source: `odoo/tests/common.py:2545`, `odoo/addons/base/models/ir_model.py:2178`.
 - Example, "A saved record without changes...": adds `.o_form_saved`; drops `.o_form_readonly`
 - Example, "The step schema has no...": adds `trigger`
 - Example, "A many2one is typed in...": adds `edit`, `run: "click"`; drops `run: 'click'`, `run`
-- Example, "A list is checked on...": adds `.o_data_cell[name="supplier_id"]:contains("Partner A")`; drops `<td>`, `name`, `.o_data_cell .o_field_widget[name=<field>]`
+- Example, "A list is checked on...": adds `.o_data_cell[name="supplier_id"]:contains("Partner A")`; drops `<td>`, `name`, `.o_data_cell .o_field_widget[name=<field>]`, `tr:has(.td-product_name:contains(...))`
 - Example, "JavaScript unit tests are Hoot,...": adds `web.assets_unit_tests`; drops `web.qunit_suite_tests`
 - Example, "The official 19.0 testing page...": new; adds `import tour from 'web_tour.tour'; tour.register(...)`, `registry.category("web_tour.tours").add(...)`
 - Example, "The start URL names the...": adds `/odoo/action-library_member.library_loan_action`, `path`, `"The action “library_loan_action” does not exist."`; drops `/web#action=library_member.library_loan_action`

@@ -861,10 +861,10 @@ class RecreateVolumeTests(unittest.TestCase):
         self.assertEqual((result.returncode, result.stdout, result.stderr), (2, self.plan(), (
             'ERROR: recreate-postgres-volume deletes the PostgreSQL volume of compose project cc-shop and every '
             f'database in it, then starts the service again with the account of {self.root / "dev/.env"} (Tier B: it '
-            f'needs explicit confirmation); nothing changed. Run: {command}\n')))
+            f'needs explicit confirmation); nothing changed. Run: {command}\n' + '--confirm repeats what is deleted or created: cc-shop (the compose project whose volume it deletes).\n')))
         result = self.cli('--confirm', 'other')
         self.assertEqual((result.returncode, result.stdout, result.stderr), (2, self.plan(), (
-            f'ERROR: --confirm other does not name the compose project cc-shop; nothing changed. Run: {command}\n')))
+            f'ERROR: --confirm other does not name the compose project cc-shop; nothing changed. Run: {command}\n' + '--confirm repeats what is deleted or created: cc-shop (the compose project whose volume it deletes).\n')))
         self.assertEqual(self.calls(), [])
 
     def test_with_the_compose_project_it_removes_the_volume_and_starts_the_service(self):

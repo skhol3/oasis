@@ -255,6 +255,13 @@ class LibraryBook(models.Model):
         tools.create_unique_index(self.env.cr, 'library_book_isbn_lower_uniq', self._table, ['lower(isbn)'])
 ```
 
+  Pick the normalization: store the value in lower case in `create` and `write` and keep the plain `UNIQUE`
+  constraint, as `mail.blacklist` does for its unique email (`addons/mail/models/mail_blacklist.py:19-20`, `:29`,
+  `:49-51`). A duplicate then gets the constraint's message, because the server turns only a declared constraint
+  into a `ValidationError` (`odoo/service/model.py:108-110`); the index of `init()` is not one, so a duplicate
+  of it fails with the database's own error. Take the index only when the stored value must keep the case it was
+  typed in, and accept that error.
+
 - A search method gets the operator as written (`=`, `!=`, ...) and must handle each one itself, returning a
   domain list (`addons/lunch/models/lunch_supplier.py:286-303`); for a condition it cannot handle it raises,
   as `addons/fleet/models/fleet_vehicle.py:206` asserts and `addons/account/models/account_account.py:283-285`

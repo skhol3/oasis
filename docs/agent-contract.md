@@ -13,7 +13,7 @@ each tier means), `harness` (what a harness does with each tier for its agent: `
 `program` outside oasis, or `action`), `reason`, `example` (a command line of that operation, `null`
 for an action) and `confirm` (what `--confirm` takes, `null` when the command takes none), and
 `commands`, an object from each command of the entry point to what it does in one line (the summary
-`oasis --help` prints after its command list).
+`oasis --help`, and `oasis help`, print after their command list).
 
 ## What enforces a tier
 
@@ -59,12 +59,23 @@ Every Tier B oasis command runs only with `--confirm` naming exactly what it cha
 | `adopt-database <old> [<new name or suffix>] [--terminate]` (since v0.23.0) | the old database name |
 | `copy-database <source> <target> [--terminate]` (since v0.24.0) | the target database name (the new copy) |
 
+The rule (v0.32.0): `--confirm` repeats what is deleted or created. Each `--help` of a command that takes `--confirm`
+(the commands above and `create-database`) says which value with its placeholder, and each refusal with the exact
+value, on the line `--confirm repeats what is deleted or created: <value> (<what it names>).`
+
 Without it, or with another value, the command changes nothing, exits 2 and names the exact
-command to run, for example:
+command to run, then says what `--confirm` repeats, for example:
 
 ```text
 ERROR: drop-database moves shop_dev_old and its filestore to the trash (Tier B: it needs explicit confirmation); nothing changed. Run: oasis --project /work/shop drop-database shop_dev_old --confirm shop_dev_old
+--confirm repeats what is deleted or created: shop_dev_old (the database it moves to the trash).
 ```
+
+What each line names: `drop-database` the database it moves to the trash, `adopt-database` the database it renames,
+`copy-database` the new database it creates, `create-database` the database it creates, `trash empty` the project
+whose expired trash entries empty drops, `stop --postgres` the compose project whose database service --postgres
+stops, `recreate-postgres-volume` the compose project whose volume it deletes, `worktree-init` the worktree it
+creates.
 
 `--confirm` records explicit intent: the agent relays the plan, the person agrees, then the command runs with
 `--confirm`. It is no guarantee against an agent that adds it by itself (see [What enforces a

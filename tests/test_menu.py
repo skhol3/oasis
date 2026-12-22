@@ -1198,7 +1198,9 @@ class DetachTests(MenuFixture):
         self.assertEqual((result.returncode, result.stderr), (0, ''))
         self.assertEqual(result.stdout, (
             f'server: running pid {pid} port {other}\nrepository servers: 1\n'
-            f'  {self.root.resolve()}: pid {pid}, port {other}, database cc_dev_coffee (this checkout)\n'))
+            f'  {self.root.resolve()}: pid {pid}, port {other}, database cc_dev_coffee (this checkout)\n'
+            # v0.32.0 S3: then the next command (the fake docker reports no database service).
+            + 'next: ' + shlex.join(['oasis', '--project', str(self.root.resolve()), 'start-postgres']) + '\n'))
 
     def test_restart_keeps_the_dev_features_of_the_running_server(self):
         # v0.22.0 S7 (v0.21.0 L13): with or without -d, restart keeps the --dev features the server runs with (read
@@ -1237,7 +1239,9 @@ class DetachTests(MenuFixture):
         self.assertEqual((result.returncode, result.stderr), (0, ''))
         self.assertEqual(result.stdout, (
             f'server: running pid {pid} port {self.port}\nrepository servers: 1\n'
-            f'  {self.root.resolve()}: pid {pid}, port {self.port}, database cc_dev_coffee (this checkout)\n'))
+            f'  {self.root.resolve()}: pid {pid}, port {self.port}, database cc_dev_coffee (this checkout)\n'
+            # v0.32.0 S3: then the next command (the fake docker reports no database service).
+            + 'next: ' + shlex.join(['oasis', '--project', str(self.root.resolve()), 'start-postgres']) + '\n'))
 
     def test_restart_refuses_cleanly_when_stop_fails(self):
         self.env.update(FAKE_SERVE='1', FAKE_TERM='ignore', OASIS_STOP_TIMEOUT='0.5')

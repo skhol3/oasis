@@ -1,6 +1,13 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 source "$(dirname "$0")/common.sh"
+if [[ $# == 1 && $1 == --help ]]; then
+  printf 'Usage: %s list-databases\n' "$(usage_name)"
+  printf '%s\n' "Lists this checkout's databases, one name per line: the names under its dev and test prefixes in its" \
+    'namespace (with its slug in a linked worktree), trash names included. It starts the database service' \
+    'first when it is not running; it changes no database.'
+  exit 0
+fi
 require_runtime
 if (( $# != 0 )); then
   printf 'Usage: %s list-databases\n' "$(usage_name)" >&2

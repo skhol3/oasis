@@ -6,6 +6,21 @@
 # naming the exact command and changes nothing.
 set -Eeuo pipefail
 source "$(dirname "$0")/common.sh"
+usage() {
+  printf 'Usage: %s drop-database <%s*|%s*> [--terminate] [--confirm <database>]\n' "$(usage_name)" "$DEV_PREFIX" "$TEST_PREFIX"
+}
+# What --confirm repeats (v0.32.0 S7): the help says it with the placeholder, a refusal with the database.
+confirms='the database it moves to the trash'
+if [[ $# == 1 && $1 == --help ]]; then
+  usage
+  printf '%s\n' 'Moves a managed database of this checkout and its filestore to the trash: prints the plan (database,' \
+    'size, sessions, filestore, trash), then renames the database to its trash name and its filestore with it.' \
+    "$(program_name) trash restore <trash name> brings it back; trash empty --confirm drops what has been there long" \
+    'enough. Open sessions refuse it (exit 3) unless --terminate, which closes them. Tier B: without' \
+    '--confirm <database>, or with another name, it refuses (exit 2) naming the exact command; nothing changes.'
+  confirm_rule '<database>' "$confirms"
+  exit 0
+fi
 database=${1:-}
 terminate=false
 confirm=
@@ -32,7 +47,7 @@ for (( index = 0; index < ${#arguments[@]}; index++ )); do
 done
 require_runtime
 if "$usage_error"; then
-  printf 'Usage: %s drop-database <%s*|%s*> [--terminate] [--confirm <database>]\n' "$(usage_name)" "$DEV_PREFIX" "$TEST_PREFIX" >&2
+  usage >&2
   exit 2
 fi
 require_managed_database_name "$database"
@@ -69,6 +84,7 @@ if [[ "$confirm" != "$database" ]]; then
     printf 'ERROR: drop-database moves %s and its filestore to the trash (Tier B: it needs explicit confirmation); nothing changed. Run: %s\n' \
       "$database" "$command" >&2
   fi
+  confirm_rule "$database" "$confirms" >&2
   exit 2
 fi
 if (( session_count > 0 )); then

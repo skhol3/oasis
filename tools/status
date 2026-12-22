@@ -2,12 +2,42 @@
 set -Eeuo pipefail
 # --json (v0.16.0 S3): what is ready, what is missing and the next command, as one JSON object; it reads
 # only, also in a checkout without a workspace file (tools/status_json.py), run as tools/doctor runs doctor.py
-# (python3 -I: no PYTHON* variable, user site or current directory reaches it). Without it, unchanged.
+# (python3 -I: no PYTHON* variable, user site or current directory reaches it). Without it, the lines below, then
+# `next: <command>`, the same next command (v0.32.0 S3; `next: none` when everything is ready). --help prints the
+# usage; any other argument is refused with it before anything is read (v0.32.0 S2).
 if [[ ${1:-} == --json ]]; then
   exec python3 -I -B "$(dirname "$0")/status_json.py" "$@"
 fi
+source "$(dirname "$0")/oasis_env.sh"
+usage() {
+  printf 'Usage: %s status [--json]\n' "$(usage_name)"
+}
+if [[ $# == 1 && $1 == --help ]]; then
+  usage
+  printf '%s\n' "Prints this checkout's Odoo server (server: running pid <pid> port <port>, server: stopped or" \
+    'server: unknown (<reason>)), in a git checkout the servers of every checkout of the repository, then' \
+    'docker compose ps, and last next: <command>, the next oasis command (next: none when everything is' \
+    'ready). --json prints what is ready, what is missing and the next command as one JSON object, also in a' \
+    'checkout without a workspace file. It only reads.'
+  exit 0
+fi
+if (( $# != 0 )); then
+  usage >&2
+  exit 2
+fi
 source "$(dirname "$0")/common.sh"
 require_runtime
+# The next command, read first as status --json reads it (tools/status_json.py --next), printed last: the last line of
+# its stdout. Its stderr is dropped after a successful read, so a warning is never taken for the command; when it
+# fails, the read runs again for its stderr, whose last line is the reason (`next: unknown (<reason>)`). Nothing of it
+# reaches stderr, so the warnings of the server reads below stay the only ones there.
+next_status=0
+next=$(python3 -I -B "$(dirname "$0")/status_json.py" --next 2>/dev/null) || next_status=$?
+if (( next_status == 0 )); then
+  next=${next##*$'\n'}
+else
+  next=$(python3 -I -B "$(dirname "$0")/status_json.py" --next 2>&1 >/dev/null) || true
+fi
 # This checkout's server first, then, in a git checkout, the servers of every checkout of the
 # repository (runtime_state servers: main and linked worktrees, this one marked), then the shared
 # Compose services. A project outside git shows only its own line.
@@ -76,3 +106,10 @@ if [[ "${CHECKOUT_KIND:-}" == main || "${CHECKOUT_KIND:-}" == linked ]]; then
   fi
 fi
 compose ps
+if (( next_status != 0 )); then
+  reason=$(printf '%s\n' "$next" | sed '/^[[:space:]]*$/d' | tail -n 1)
+  reason=${reason#ERROR: }
+  printf 'next: unknown (%s)\n' "${reason:-status_json.py exited with $next_status}"
+else
+  printf 'next: %s\n' "${next:-none}"
+fi

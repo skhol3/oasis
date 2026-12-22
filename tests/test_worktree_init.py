@@ -384,15 +384,16 @@ class WorktreeInitTests(unittest.TestCase):
         command = f'oasis --project {main} worktree-init \'Feat X\' feature/x --confirm {new}'
         self.assert_refused(main, ('Feat X', 'feature/x'),
                             f'ERROR: worktree-init adds the git worktree {new} and its branch feature/x '
-                            f'(Tier B: it needs explicit confirmation); nothing changed. Run: {command}\n')
+                            f'(Tier B: it needs explicit confirmation); nothing changed. Run: {command}\n' + f'--confirm repeats what is deleted or created: {new} (the worktree it creates).\n')
         self.assert_refused(main, ('Feat X', 'feature/x', '--confirm', str(self.scratch / 'proj-other')),
                             f'ERROR: --confirm {self.scratch / "proj-other"} does not name the worktree {new}; '
-                            f'nothing changed. Run: {command}\n')
+                            f'nothing changed. Run: {command}\n' + f'--confirm repeats what is deleted or created: {new} (the worktree it creates).\n')
         other = self.elsewhere()
         target = other / 'proj-feat'
         self.assert_refused(main, ('feat', 'feat', f'--path={target}', '--confirm=relative'),
                             f'ERROR: --confirm relative does not name the worktree {target}; nothing changed. '
-                            f'Run: oasis --project {main} worktree-init feat feat --path={target} --confirm {target}\n')
+                            f'Run: oasis --project {main} worktree-init feat feat --path={target} --confirm {target}\n'
+                            f'--confirm repeats what is deleted or created: {target} (the worktree it creates).\n')
         result = self.invoke(main, 'Feat X', 'feature/x', f'--confirm={new}')
         self.assertEqual((result.returncode, result.stderr), (0, ''))
         self.assert_prepared(new)

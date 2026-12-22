@@ -21,3 +21,10 @@ usage_name() {
 program_name() {
   printf 'oasis'
 }
+
+# confirm_rule <value> <what it names>: the line a Tier B command's --help and refusal print (v0.32.0 S7), the rule
+# `--confirm repeats what is deleted or created` with the value --confirm asks for: `<database>` in a help, the exact
+# name in a refusal. tools/config.py confirm_rule prints the same line for the Python tools.
+confirm_rule() {
+  printf -- '--confirm repeats what is deleted or created: %s (%s).\n' "$1" "$2"
+}

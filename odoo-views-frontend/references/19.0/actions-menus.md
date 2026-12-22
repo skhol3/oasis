@@ -152,7 +152,8 @@ How it behaves:
   sets it.
 
 - `{'search_default_available': 1}` turns on the filter named `available` of the search view (the
-  [views recipe](views.md)); a key that names no filter turns nothing on.
+  [views recipe](views.md)); a key that names no filter turns nothing on. The list then opens on the available
+  books only, until the user removes the filter: a borrowed or lost book is not in it at first.
 - The `groups` attribute of `<menuitem>` takes comma-separated XML ids, and `-<id>` removes a group (15.0
   `odoo/tools/convert.py:469-478`; 19.0 `odoo/tools/convert.py:318-327`). A `<menuitem>` may also hold its
   sub-menus as children instead of naming a `parent` (15.0 `odoo/tools/convert.py:487-488`; 19.0
@@ -184,9 +185,17 @@ users (`view_mode` left to the series' default):
 </odoo>
 ```
 
+The add-on keeps that file as `library_member/views/library_member_menus.xml`: `views/<module>_menus.xml` names
+the module that holds the file, not the one it extends, so `library_menus.xml` stays the name of the `library`
+file. Core add-ons do the same: `website_mail_group`, which depends on `mail_group`, lists
+`views/website_mail_group_menus.xml` (15.0 `addons/website_mail_group/__manifest__.py:9`, `:15`), and
+`account_payment`, which depends on `account`, `views/account_payment_menus.xml` (19.0
+`addons/account_payment/__manifest__.py:8`, `:16`).
+
 ## Conventions
 
-- Put a model's window action and the menus that reach it in `views/<module>_menus.xml`, the action first.
+- Put a model's window action and the menus that reach it in `views/<module>_menus.xml`, the action first;
+  in an add-on, `<module>` is the add-on's name (`library_member_menus.xml`).
 - List the menus file last in `data`, after the security files and the views.
 - Write an XML id of another module with its module prefix (`library.library_menu_root`), and your own ids
   without one.

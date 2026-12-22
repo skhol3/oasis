@@ -794,7 +794,9 @@ exit 0
         self.assertEqual((result.returncode, result.stdout), (0, ''))
         self.assertRegex(result.stderr, rf'^oasis start: http://localhost:{port} \(pid \d+\)\n$')
         for command, args, output in (
-                ('status', (), 'server: stopped\n'),
+                # v0.32.0 S3: then the next command (the fake docker reports no database service).
+                ('status', (), 'server: stopped\nnext: '
+                 + shlex.join(['oasis', '--project', str(self.root), 'start-postgres']) + '\n'),
                 ('stop', (), 'No Odoo server running for this checkout.\n'),
                 ('list-databases', (), ''),
                 ('module-state', ('coffee', 'cc_dev_coffee'),

@@ -27,6 +27,7 @@ from unittest import mock
 
 import test_lifecycle as lifecycle
 from shlex import quote as shlex_quote
+import shlex
 import test_shared_conf as shared
 
 STATE = lifecycle.STAGE / 'tools' / 'runtime_state.py'
@@ -119,6 +120,12 @@ def privileged_port_is_refused():
     """Port 1 is refused with EACCES for an unprivileged user (not root, default sysctl)."""
     return os.geteuid() != 0 and not bindable(1)
 
+
+
+def status_next(root):
+    """The last line of plain `oasis status` in these fixtures (v0.32.0 S3): the environment is ready and the fake
+    docker reports no database service, so the next command starts it, as `status --json` names it."""
+    return f"next: {shlex.join(['oasis', '--project', str(root)])} start-postgres\n"
 
 class RuntimeStateHelperTests(unittest.TestCase):
     """tools/runtime_state.py on its own."""
@@ -699,12 +706,13 @@ class ServerLifecycleTests(unittest.TestCase):
 
     def test_status_shows_this_checkout_server(self):
         result = self.invoke(self.root, 'status')
-        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, 'server: stopped\n', ''))
+        self.assertEqual((result.returncode, result.stdout, result.stderr),
+                         (0, 'server: stopped\n' + status_next(self.root), ''))
         self.assertTrue(self.commands.read_text().endswith(' ps\n'))
         process = self.serve(self.root)
         result = self.invoke(self.root, 'status')
         self.assertEqual((result.returncode, result.stdout, result.stderr),
-                         (0, f'server: running pid {process.pid} port {self.port}\n', ''))
+                         (0, f'server: running pid {process.pid} port {self.port}\n' + status_next(self.root), ''))
         self.assertTrue(self.commands.read_text().endswith(' ps\n'))
         result = subprocess.run([sys.executable, '-B', str(STATE), 'show', str(self.root)],
                                 capture_output=True, text=True, env=self.env)
@@ -787,6 +795,13 @@ class ServerLifecycleTests(unittest.TestCase):
         self.entry = lifecycle.staged_bundle(Path(self.scratch.name) / 'staged')
         (self.entry.parent / 'tools/runtime_state.py').write_text(source)
 
+    def assert_status_with_unknown_next(self, result, stdout, stderr):
+        """Plain status with a stand-in runtime_state.py: the server line as before, then `next: unknown (<reason>)`,
+        since status_json.py (which imports that module) cannot read the next command; nothing of it reaches stderr."""
+        self.assertEqual((result.returncode, result.stderr), (0, stderr))
+        self.assertTrue(result.stdout.startswith(stdout), result.stdout)
+        self.assertRegex(result.stdout[len(stdout):], r'\Anext: unknown \(.+\)\n\Z')
+
     def test_status_ignores_stderr_of_a_successful_state_read(self):
         for stdout, expected in (('pid=4242 port=8070', 'server: running pid 4242 port 8070\n'),
                                  ('', 'server: stopped\n')):
@@ -796,15 +811,27 @@ class ServerLifecycleTests(unittest.TestCase):
                     'print("warning: something to note", file=sys.stderr)\n'
                     f'print({stdout!r}) if {stdout!r} else None\n')
                 result = self.invoke(self.root, 'status')
-                self.assertEqual((result.returncode, result.stdout, result.stderr),
-                                 (0, expected, 'warning: something to note\n'))
+                self.assert_status_with_unknown_next(result, expected, 'warning: something to note\n')
                 self.assertTrue(self.commands.read_text().endswith(' ps\n'))
         # On failure stderr is the reason, and stdout is not mistaken for it.
         self.staged_tools_with_state_helper(
             'import sys\nprint("pid=1 port=2")\nprint("ERROR: broken state", file=sys.stderr)\nsys.exit(2)\n')
         result = self.invoke(self.root, 'status')
-        self.assertEqual((result.returncode, result.stdout, result.stderr),
-                         (0, 'server: unknown (broken state)\n', ''))
+        self.assert_status_with_unknown_next(result, 'server: unknown (broken state)\n', '')
+
+    def test_status_next_ignores_stderr_of_a_successful_read(self):
+        """A warning status_json.py --next writes on a successful read is neither the next command nor shown."""
+        for printed, expected in (('oasis start', 'next: oasis start\n'), ('', 'next: none\n')):
+            with self.subTest(printed=printed):
+                self.entry = lifecycle.staged_bundle(Path(self.scratch.name) / 'staged')
+                (self.entry.parent / 'tools/status_json.py').write_text(
+                    'import sys\n'
+                    'print("warning: something to note", file=sys.stderr)\n'
+                    f'print({printed!r})\n')
+                result = self.invoke(self.root, 'status')
+                self.assertEqual((result.returncode, result.stderr), (0, ''))
+                self.assertTrue(result.stdout.endswith(expected), result.stdout)
+                self.assertNotIn('something to note', result.stdout)
 
     @unittest.skipIf(os.geteuid() == 0, 'root can write a 0500 directory')
     def test_status_without_a_writable_temp_directory(self):
@@ -815,7 +842,7 @@ class ServerLifecycleTests(unittest.TestCase):
         self.env['TMPDIR'] = str(blocked)
         result = self.invoke(self.root, 'status')
         self.assertEqual((result.returncode, result.stdout, result.stderr),
-                         (0, f'server: running pid {process.pid} port {self.port}\n', ''))
+                         (0, f'server: running pid {process.pid} port {self.port}\n' + status_next(self.root), ''))
         self.assertTrue(self.commands.read_text().endswith(' ps\n'))
         self.commands.unlink()
         # A failing read still gives its reason, and a successful read's warnings stay on stderr.
@@ -827,7 +854,7 @@ class ServerLifecycleTests(unittest.TestCase):
             with self.subTest(stdout=stdout):
                 self.staged_tools_with_state_helper(source)
                 result = self.invoke(self.root, 'status')
-                self.assertEqual((result.returncode, result.stdout, result.stderr), (0, stdout, stderr))
+                self.assert_status_with_unknown_next(result, stdout, stderr)
                 self.assertTrue(self.commands.read_text().endswith(' ps\n'))
                 self.commands.unlink()
 
@@ -838,7 +865,8 @@ class ServerLifecycleTests(unittest.TestCase):
         user_root.symlink_to(target, target_is_directory=True)
         result = self.invoke(self.root, 'status')
         self.assertEqual((result.returncode, result.stdout, result.stderr),
-                         (0, f'server: unknown (Runtime state directory is a symlink: {user_root})\n', ''))
+                         (0, f'server: unknown (Runtime state directory is a symlink: {user_root})\n'
+                          + status_next(self.root), ''))
         self.assertTrue(self.commands.read_text().endswith(' ps\n'))
         self.assertEqual(list(target.iterdir()), [])
 
@@ -985,14 +1013,14 @@ class ServerLifecycleTests(unittest.TestCase):
         result = self.invoke(self.root, 'stop', '--postgres')
         self.assertEqual((result.returncode, result.stdout, result.stderr), (2, '', (
             'ERROR: stop --postgres stops the database service db of compose project cc-shop, which every checkout '
-            f'shares (Tier B: it needs explicit confirmation); nothing changed. Run: {command}\n')))
+            f'shares (Tier B: it needs explicit confirmation); nothing changed. Run: {command}\n' + '--confirm repeats what is deleted or created: cc-shop (the compose project whose database service --postgres stops).\n')))
         self.assertNotIn(' stop db', log())
         for args in (('--confirm', 'other'), ('--confirm=other',)):
             with self.subTest(args=args):
                 result = self.invoke(self.root, 'stop', '--postgres', *args)
                 self.assertEqual((result.returncode, result.stdout, result.stderr), (2, '', (
                     'ERROR: --confirm other does not name the compose project cc-shop; nothing changed. Run: '
-                    f'{command}\n')))
+                    f'{command}\n' + '--confirm repeats what is deleted or created: cc-shop (the compose project whose database service --postgres stops).\n')))
                 self.assertNotIn(' stop db', log())
         # Usage errors change nothing either: --confirm without --postgres, with --force, without a value, twice.
         for args in (('--confirm', 'cc-shop'), ('--force', '--confirm', 'cc-shop'), ('--postgres', '--confirm'),
@@ -1084,7 +1112,8 @@ class ServerLifecycleTests(unittest.TestCase):
             time.sleep(0.05)
         self.assertIsNone(self.record(self.root))
         result = self.invoke(self.root, 'status')
-        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, 'server: stopped\n', ''))
+        self.assertEqual((result.returncode, result.stdout, result.stderr),
+                         (0, 'server: stopped\n' + status_next(self.root), ''))
 
     def test_stop_force_kills_session_members_that_outlive_the_server(self):
         process, child = self.stubborn('exit')
@@ -1134,17 +1163,18 @@ class ServerLifecycleTests(unittest.TestCase):
                           lines[self.linked] + (' (this checkout)' if root == self.linked else '')]
                 self.assertEqual((result.returncode, result.stdout, result.stderr), (0, (
                     f'server: running pid {process.pid} port {port}\nrepository servers: 2\n'
-                    + ''.join(line + '\n' for line in listed)), ''))
+                    + ''.join(line + '\n' for line in listed) + status_next(root)), ''))
                 self.assertTrue(self.commands.read_text().endswith(' ps\n'))
         # A stopped checkout lists the servers of the others.
         self.assertEqual(self.invoke(self.linked, 'stop').returncode, 0)
         result = self.invoke(self.linked, 'status')
         self.assertEqual((result.returncode, result.stdout, result.stderr),
-                         (0, f'server: stopped\nrepository servers: 1\n{lines[self.main]}\n', ''))
+                         (0, f'server: stopped\nrepository servers: 1\n{lines[self.main]}\n' + status_next(self.linked),
+                          ''))
         self.assertEqual(self.invoke(self.main, 'stop').returncode, 0)
         result = self.invoke(self.main, 'status')
         self.assertEqual((result.returncode, result.stdout, result.stderr),
-                         (0, 'server: stopped\nrepository servers: 0\n', ''))
+                         (0, 'server: stopped\nrepository servers: 0\n' + status_next(self.main), ''))
 
     def test_stop_force_kills_the_master_first_and_the_workers_it_starts_meanwhile(self):
         (self.source / 'odoo-bin').write_text(PREFORK)
@@ -1184,7 +1214,8 @@ class ServerLifecycleTests(unittest.TestCase):
         self.env['PATH'] = f'{wrapper}:{self.env["PATH"]}'
         result = self.invoke(self.root, 'status')
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, (
-            'server: stopped\nrepository servers: unknown (git worktree list failed: fatal: boom)\n'), ''))
+            'server: stopped\nrepository servers: unknown (git worktree list failed: fatal: boom)\n'
+            + status_next(self.root)), ''))
         self.assertTrue(self.commands.read_text().endswith(' ps\n'))
 
     def test_status_counts_only_the_servers_on_stdout(self):
@@ -1195,9 +1226,9 @@ class ServerLifecycleTests(unittest.TestCase):
             '    print("/elsewhere: pid 4242, port 8070")\n'
             '    print("warning: something to note", file=sys.stderr)\n')
         result = self.invoke(self.root, 'status')
-        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, (
-            'server: stopped\nrepository servers: 1\n  /elsewhere: pid 4242, port 8070\n'),
-            'warning: something to note\n'))
+        self.assert_status_with_unknown_next(
+            result, 'server: stopped\nrepository servers: 1\n  /elsewhere: pid 4242, port 8070\n',
+            'warning: something to note\n')
         self.assertTrue(self.commands.read_text().endswith(' ps\n'))
         # On failure the last stderr line is the reason, and stdout is not listed.
         self.staged_tools_with_state_helper(
@@ -1207,8 +1238,8 @@ class ServerLifecycleTests(unittest.TestCase):
             '    print("ERROR: broken servers", file=sys.stderr)\n'
             '    sys.exit(2)\n')
         result = self.invoke(self.root, 'status')
-        self.assertEqual((result.returncode, result.stdout, result.stderr),
-                         (0, 'server: stopped\nrepository servers: unknown (broken servers)\n', ''))
+        self.assert_status_with_unknown_next(result, 'server: stopped\nrepository servers: unknown (broken servers)\n',
+                                             '')
 
 
 class TestRunPortTests(unittest.TestCase):

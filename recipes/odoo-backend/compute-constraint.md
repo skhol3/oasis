@@ -413,6 +413,13 @@ class LibraryBook(models.Model):
     def init(self):
         tools.create_unique_index(self.env.cr, 'library_book_isbn_lower_uniq', self._table, ['lower(isbn)'])
 ```
+
+  Pick the normalization: store the value in lower case in `create` and `write` and keep the plain `UNIQUE`
+  constraint, as `mail.blacklist` does for its unique email (`addons/mail/models/mail_blacklist.py:19-20`, `:29`,
+  `:49-51`). A duplicate then gets the constraint's message, because the server turns only a declared constraint
+  into a `ValidationError` (`odoo/service/model.py:108-110`); the index of `init()` is not one, so a duplicate
+  of it fails with the database's own error. Take the index only when the stored value must keep the case it was
+  typed in, and accept that error.
 <!-- end -->
 
 <!-- since=19.0 id=unique-any-case -->
@@ -430,6 +437,13 @@ class LibraryBook(models.Model):
 
     _isbn_lower_unique = models.UniqueIndex('(lower(isbn))', 'An ISBN is unique, whatever its case.')
 ```
+
+  Pick the normalization: store the value in lower case in `create` and `write` and keep the plain
+  `models.Constraint('UNIQUE (email)', ...)`, as `mail.blacklist` does for its unique email
+  (`addons/mail/models/mail_blacklist.py:19-20`, `:30`, `:53-55`). Both give their message on a duplicate
+  (`odoo/orm/models.py:3278-3292`), but only the normalized value is found by an `=` search written in another
+  case, and every reader sees one spelling. Take the `lower()` index only when the stored value must keep the
+  case it was typed in.
 <!-- end -->
 
 <!-- since=15.0 id=search-operators -->

@@ -2,6 +2,8 @@
 # The database trash of this checkout (tools/trash.py): list it, restore one entry, or empty what expired.
 set -Eeuo pipefail
 source "$(dirname "$0")/oasis_env.sh"
+# What --confirm repeats (v0.32.0 S7): the help says it with the placeholder, a refusal with the value.
+confirms='the project whose expired trash entries empty drops'
 usage() {
   printf 'Usage: %s trash [restore <trash name> | empty [--older-than <days>] [--confirm <project root>]]\n' \
     "$(usage_name)"
@@ -23,6 +25,7 @@ help() {
   printf 'whose filestore cannot be removed counts as failed: stderr names the filestore path to remove by hand.\n'
   printf 'empty --confirm is Tier B in the agent policy (oasis policy --json): with a --confirm that has no value\n'
   printf 'or does not name the project root, it refuses before any query naming the exact command.\n'
+  confirm_rule '<project root>' "$confirms"
 }
 if [[ "${1:-}" == --help && $# -eq 1 ]]; then
   help
@@ -81,6 +84,7 @@ if "$confirmed" && [[ -z "$confirm" || "${confirm%/}" != "$PROJECT_ROOT" ]]; the
     printf 'ERROR: trash empty --confirm drops the expired trash entries for good (Tier B: it needs explicit confirmation); nothing changed. List them with %s, then run: %s\n' \
       "$(confirm_command trash empty "${days[@]}")" "$command" >&2
   fi
+  confirm_rule "$PROJECT_ROOT" "$confirms" >&2
   exit 2
 fi
 require_runtime

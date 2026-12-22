@@ -5,6 +5,8 @@
 # --confirm <old database>; without it, after the plan, it refuses naming the exact command and changes nothing.
 set -Eeuo pipefail
 source "$(dirname "$0")/oasis_env.sh"
+# What --confirm repeats (v0.32.0 S7): the help says it with the placeholder, a refusal with the value.
+confirms='the database it renames'
 usage() {
   printf 'Usage: %s adopt-database <old database> [<new name or suffix>] [--terminate] [--confirm <old database>]\n' \
     "$(usage_name)"
@@ -23,6 +25,7 @@ if [[ "${1:-}" == --help && $# -eq 1 ]]; then
   printf '(exit 3) unless --terminate, which closes the sessions open right before the rename, also those\n'
   printf 'the plan did not count. An interruption before the rename moves the filestore back.\n'
   printf 'Without --confirm <old database> it prints the plan and the exact command, and changes nothing.\n'
+  confirm_rule '<old database>' "$confirms"
   exit 0
 fi
 source "$(dirname "$0")/common.sh"
@@ -110,6 +113,7 @@ if [[ "$confirm" != "$database" ]]; then
     printf 'ERROR: adopt-database renames %s and its filestore to %s (Tier B: it needs explicit confirmation); %s\n' \
       "$database" "$new" "nothing changed. Run: $command" >&2
   fi
+  confirm_rule "$database" "$confirms" >&2
   exit 2
 fi
 closed=0

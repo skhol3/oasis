@@ -266,6 +266,11 @@ An add-on that switches an existing field to a new widget: `library_member` show
   widget. The field registry is one for the whole web client, so a key of `library` is found from a view of
   `library_member` (15.0 `addons/web/static/src/legacy/js/views/basic/basic_view.js:87-88`; 19.0
   `addons/web/static/src/views/fields/field.js:122-142`).
+- A task that says "add a widget" follows the same rule: the words ask for what the field shows, and setting
+  `widget` in the view adds that widget there. Reuse the key when a registered widget shows what the task
+  describes; write a new one only when none does or when the task names a key or a behaviour the existing one
+  lacks. A second registration of the same display is a second component to keep in step with the first, which
+  the view would reach under another key of the same registry.
 - When none does (the count as text, here), the add-on registers its own widget under a key no module registers,
   `library_member_copies` (search every addons path of the checkout for it:
   `grep -rnE "\.add\(['\"]library_member_copies['\"]" <addons path>/*/static/src`; the key rule below), and leaves
@@ -377,7 +382,8 @@ class TestLibraryMemberViews(TransactionCase):
 - Check that no core widget already gives the display or the input before writing one.
 - Keep a widget's JavaScript and its template side by side in `static/src/<widget>/`, named after the widget.
 - Name the template `<module>.<Component>`, as `library.CopiesField`.
-- Reuse the widget a dependency registers when it already shows what the task asks; then only the view changes.
+- Reuse the widget a dependency registers when it already shows what the task asks, even when the task says
+  "add a widget"; then only the view changes.
 - Inherit only the views the task names (when it names none, the one its words point to), one inherited record
   per view.
 
@@ -423,10 +429,13 @@ Source: `addons/web/static/src/legacy/js/views/basic/basic_view.js:86-99`.
 
 ### Prefix the widget key with the module name
 
-Rule: a widget key starts with the module name (`library_copies`), never a core key such as `integer`.
+Rule: a widget key starts with the name of the module that registers it (`library_copies` in `library`,
+`library_member_copies` in the add-on `library_member`), never a core key such as `integer` nor a key under the
+name of a module it depends on (`library_copies_text` in `library_member`).
 
 Why: the legacy registry replaces an existing key without a word, so a key such as `integer` swaps the core
-widget for every view.
+widget for every view, and a key under `library_` from `library_member` swaps the widget `library` adds under it
+in a later version.
 
 Exceptions: replacing the core widget is the point.
 

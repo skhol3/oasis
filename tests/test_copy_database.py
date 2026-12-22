@@ -169,6 +169,9 @@ CANCEL = ("SELECT count(pg_cancel_backend(pid)) FROM pg_stat_activity WHERE appl
 OTHER = {'query': 'CREATE DATABASE "cc_dev_tea" TEMPLATE "cc_dev_milk"', 'application': 'oasis-copy-1-0badc0de'}
 
 
+# v0.32.0 S7: each refusal says which value --confirm repeats.
+COPY_RULE = '--confirm repeats what is deleted or created: cc_dev_tea (the new database it creates).\n'
+
 class CopyFixture(trash.TrashFixture):
     def setUp(self):
         super().setUp()
@@ -249,12 +252,12 @@ class CopyDatabaseTests(CopyFixture):
         self.assert_refused(('cc_dev_coffee', 'cc_dev_tea'),
                             'ERROR: copy-database copies cc_dev_coffee and its filestore into the new database '
                             'cc_dev_tea (Tier B: it needs explicit confirmation); nothing changed. '
-                            f'Run: {command}\n', stdout=plan)
+                            f'Run: {command}\n' + COPY_RULE, stdout=plan)
         for wrong in ('cc_dev_coffee', 'cc_dev_other'):
             with self.subTest(confirm=wrong):
                 self.assert_refused(('cc_dev_coffee', 'cc_dev_tea', '--confirm', wrong),
                                     f'ERROR: --confirm {wrong} does not name the new database cc_dev_tea; nothing '
-                                    f'changed. Run: {command}\n', stdout=plan)
+                                    f'changed. Run: {command}\n' + COPY_RULE, stdout=plan)
 
     def test_confirmed_it_copies_the_database_and_its_filestore_and_leaves_the_source_as_it_was(self):
         for confirm in (('--confirm', 'cc_dev_tea'), ('--confirm=cc_dev_tea',)):
@@ -362,7 +365,7 @@ class CopyDatabaseTests(CopyFixture):
         self.assert_refused(('cc_dev_coffee', 'cc_dev_tea', '--terminate'),
                             'ERROR: copy-database copies cc_dev_coffee and its filestore into the new database '
                             'cc_dev_tea (Tier B: it needs explicit confirmation); nothing changed. '
-                            f'Run: {command}\n', stdout=plan)
+                            f'Run: {command}\n' + COPY_RULE, stdout=plan)
         result = self.cli('copy-database', 'cc_dev_coffee', 'cc_dev_tea', '--terminate', '--confirm', 'cc_dev_tea')
         self.assertEqual((result.returncode, result.stderr), (0, ''))
         self.assertEqual(result.stdout, plan + 'Database copied: cc_dev_coffee -> cc_dev_tea\n')

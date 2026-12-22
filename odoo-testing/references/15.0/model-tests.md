@@ -69,6 +69,11 @@ class TestLibraryBook(TransactionCase):
             other.name = 'Dune'
             other.flush()
 
+    def test_name_is_required(self):
+        with self.assertRaises(IntegrityError), mute_logger('odoo.sql_db'):
+            self.book.name = False
+            self.book.flush()
+
     def test_reader_reads_but_cannot_create(self):
         self.assertEqual(self.book.with_user(self.reader).read(['name'])[0]['name'], 'Dune')
         with self.assertRaises(AccessError):
@@ -89,6 +94,10 @@ class TestLibraryBook(TransactionCase):
 - A Python constraint raises on `create` or `write`; an SQL constraint raises `IntegrityError` only when the
   write reaches the database, hence the flush inside the block, and `mute_logger('odoo.sql_db')` silences the
   `bad query` error it logs (15.0 `odoo/sql_db.py:314`; 19.0 `odoo/sql_db.py:443`).
+- `required=True` is tested the same way: it is the column's `NOT NULL` (15.0 `odoo/fields.py:980-986`; 19.0
+  `odoo/orm/fields.py:1161-1167`), and the ORM checks nothing in Python, so a write of `False` raises
+  `IntegrityError` only at the flush (`test_name_is_required`), while a create without the value raises it in
+  the create, which inserts the row at once (15.0 `odoo/models.py:4187`; 19.0 `odoo/orm/models.py:4897`).
 
 - The flush is `records.flush()`: without field names it writes every pending update of every model
   (`odoo/models.py:5668`, `:5690-5694`); `self.env['base'].flush()` is the same call. `flush_all` does not

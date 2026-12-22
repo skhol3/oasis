@@ -12,6 +12,8 @@
 # the exact command and changes nothing.
 set -Eeuo pipefail
 source "$(dirname "$0")/oasis_env.sh"
+# What --confirm repeats (v0.32.0 S7): the help says it with the placeholder, a refusal with the value.
+confirms='the new database it creates'
 usage() {
   printf 'Usage: %s copy-database <source> <target> [--terminate] [--confirm <target>]\n' "$(usage_name)"
 }
@@ -27,6 +29,7 @@ if [[ "${1:-}" == --help && $# -eq 1 ]]; then
   printf "directory, or the target's filestore path taken). Open sessions on the source refuse the copy\n"
   printf '(exit 3) unless --terminate, which closes them right before the copy.\n'
   printf 'Without --confirm <target> it prints the plan and the exact command, and changes nothing.\n'
+  confirm_rule '<target>' "$confirms"
   printf 'A failed database copy leaves no target filestore; a failed filestore copy drops the new database\n'
   printf '(exit 1 both), and so does an interruption (Ctrl-C, TERM or HUP: exit 130, 143 or 129) after\n'
   printf "the database copy. When the database copy fails or is interrupted, this run's copy still\n"
@@ -137,6 +140,7 @@ if [[ "$confirm" != "$target" ]]; then
     printf 'ERROR: copy-database copies %s and its filestore into the new database %s (Tier B: it needs explicit confirmation); nothing changed. Run: %s\n' \
       "$source_database" "$target" "$command" >&2
   fi
+  confirm_rule "$target" "$confirms" >&2
   exit 2
 fi
 if "$terminate"; then
