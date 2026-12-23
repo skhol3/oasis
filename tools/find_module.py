@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Find modules of the checkout's addons paths from words of their name, without starting Odoo (v0.25.0 S11).
 
-The answer of the Gentle Shell tool oasis_find_module, for any agent: the rules are pi/lib/modules.ts's (loadModules,
-findModules, formatModules), which the tool ran itself before v0.25.0 and which pi/tests/modules.test.ts compares with
-this command byte for byte; the tool now runs this command. Manifests are read as text with the same patterns (the
-whitespace, `.` and ordering of JavaScript), never evaluated; no environment, service or database is used.
+The rule is this command's, for any agent: an adapter's tool runs this command, and an adapter that keeps a copy of
+the rule pins it with a test that compares its answer with this command's. Manifests are read as text, never
+evaluated, with the whitespace, `.` and ordering of JavaScript (the rule as v0.25.0 S11 fixed it); no environment,
+service or database is used.
 """
 import importlib.util
 import os
@@ -31,12 +31,11 @@ Prints matches: <shown>/<total>, then one `<technical> — <manifest name>` line
 default {DEFAULT_LIMIT}). No match prints matches: 0/0 and exits 0; a usage error exits 2. After --
 every argument is a word, also one that starts with -.
 The manifest is read as text, never evaluated: the first string value of each of those keys.
-The Gentle Shell tool oasis_find_module runs this command.
 '''
 KEYS = ('name', 'summary', 'category')
 # Short words must match a word exactly; longer ones may match the start of a word ("prod" -> "production").
 PREFIX_MIN = 3
-# JavaScript's \s and String.prototype.trim (WhiteSpace and LineTerminator), as pi/lib/modules.ts reads a manifest.
+# JavaScript's \s and String.prototype.trim (WhiteSpace and LineTerminator), the whitespace of the rule.
 SPACE = ('\t\n\v\f\r \u00a0\u1680' + ''.join(map(chr, range(0x2000, 0x200b)))
          + '\u2028\u2029\u202f\u205f\u3000\ufeff')
 SPACES = f'[{SPACE}]'

@@ -197,7 +197,9 @@ class ServerDatabaseTests(ServerBase):
                 self.assertEqual(self.odoo_lines(), [self.odoo_line('--stop-after-init', *self.PORTS, '-u', 'coffee')])
                 self.assertNotIn('pg_database', self.log())
                 self.commands.unlink()
-        # --print-command and Odoo's informational options never touch the service.
+        # --print-command and Odoo's informational options never touch the service. A free http_port: start's port
+        # check comes first, and the default 8069 may be another process's on this machine (v0.33.0 S6).
+        (self.root / 'dev/odoo.conf').write_text(lifecycle.conf_text(f'http_port = {lifecycle.free_port()}\n'))
         self.env.pop('FAKE_EXISTS', None)
         result = self.invoke('start', '--print-command', '-d', 'cc_dev_x')
         self.assertEqual((result.returncode, result.stderr), (0, ''))
@@ -294,6 +296,8 @@ class EnvironmentDatabaseTests(ServerBase):
         self.assertNotIn('pg_database', self.log())
 
     def test_print_command_and_informational_options_never_check_pgdatabase(self):
+        # A free http_port: start's port check comes first, and the default 8069 may be another process's here.
+        (self.root / 'dev/odoo.conf').write_text(lifecycle.conf_text(f'http_port = {lifecycle.free_port()}\n'))
         self.env['PGDATABASE'] = 'cc_dev_x'
         result = self.invoke('start', '--print-command')
         self.assertEqual((result.returncode, result.stderr), (0, ''))

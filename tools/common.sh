@@ -731,3 +731,17 @@ reset_test_database() {
     createdb -U "$ODOO_DB_USER" "$1"
   ' sh "$database"
 }
+
+# report_cap <option> <value>: test-module's and update-module's --max-failures and --trace-lines (v0.33.0 S4); exits
+# 2 with `<option> takes a number from 0 to 999.` unless tools/test_summary.py cap, which owns the range, accepts it.
+report_cap() {
+  python3 -I -B "$(dirname "${BASH_SOURCE[0]}")/test_summary.py" cap "$1" "$2" || exit 2
+}
+
+# require_compact_caps <compact> <number of cap words>: the caps shape only the compact report.
+require_compact_caps() {
+  if (( $2 )) && ! "$1"; then
+    printf -- '--max-failures and --trace-lines need --compact.\n' >&2
+    exit 2
+  fi
+}

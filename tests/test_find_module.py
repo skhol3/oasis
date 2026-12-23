@@ -1,4 +1,4 @@
-"""`oasis find-module` (v0.25.0 S11): the answer of the Gentle Shell tool oasis_find_module (pi/lib/modules.ts) for
+"""`oasis find-module` (v0.25.0 S11): the core owns the rule (v0.33.0 S5); an adapter's tool runs this command, for
 any agent, through the public entry point, on a scratch project with two addons paths. No runtime, service or
 database: external programs are traps that fail the test when called, and the scanned tree must stay unchanged.
 """

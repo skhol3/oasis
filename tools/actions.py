@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The oasis action catalog and the terminal menu (`oasis menu`): one table for both.
 
-`oasis menu --catalog` prints the catalog as JSON for the Gentle Shell panel and runs nothing;
+`oasis menu --catalog` prints the catalog as JSON for a harness adapter's panel and runs nothing;
 no other place lists the actions. `oasis menu` shows the same actions as numbered menus, asks the
 inputs, shows the exact command, asks for confirmation of destructive actions and runs it. It
 refuses to run without a terminal on stdin, so an agent cannot drive it.
@@ -98,7 +98,7 @@ actions run only after you type the database name or yes, start / restart after 
 run in this checkout is offered first (r). One action per run; the exit status is
 the command's (following the server log runs until Ctrl+C, then exits 0). It needs a terminal on
 stdin and exits 2 without one.
---catalog prints the actions as JSON (for the Gentle Shell panel) and runs nothing.
+--catalog prints the actions as JSON (for a harness adapter's panel) and runs nothing.
 '''
 
 

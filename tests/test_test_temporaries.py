@@ -100,8 +100,12 @@ exit "$FAKE_EXIT"
         lines = result.stdout.splitlines()
         self.assertRegex(lines[0], r'^phase=tests database=cc_test_coffee_r[0-9a-f]{6} exit=7$')
         self.assertEqual(lines[1], 'database_lifecycle=disposable dropped=yes')
-        logs = dict(line.split('=', 1) for line in lines[2:])
+        logs = dict(line.split('=', 1) for line in lines[2:4])
         self.assertEqual(set(logs), {'stdout_log', 'stderr_log'})
+        # v0.33.0 S4: the report of the logs follows.
+        self.assertEqual(lines[4:], ['result: not reported', 'problems: 0', 'log: 2 lines, 0 errors, 0 warnings',
+                                     f"logs: {logs['stdout_log']} {logs['stderr_log']}"])
+        self.assertTrue(result.stdout.endswith('\n'))
         for key, stream in (('stdout_log', 'test stdout\n'), ('stderr_log', 'test stderr\n')):
             path = Path(logs[key])
             self.assertTrue(path.is_relative_to(self.root / 'logs/main'))

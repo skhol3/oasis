@@ -287,9 +287,13 @@ class DisposableTestModuleTests(DisposableFixture):
                 self.assertEqual((result.returncode, result.stderr), (exit_code, ''))
                 database = self.run_database()
                 lines = result.stdout.splitlines()
-                self.assertEqual(lines[:2], [f'phase=tests database={database} exit={exit_code}',
-                                             'database_lifecycle=disposable dropped=yes'])
-                self.assertEqual([line.split('=', 1)[0] for line in lines[2:]], ['stdout_log', 'stderr_log'])
+                out, err = (line.split('=', 1)[1] for line in lines[2:4])
+                # v0.33.0 S4: the report of the logs follows.
+                self.assertEqual(result.stdout, (
+                    f'phase=tests database={database} exit={exit_code}\ndatabase_lifecycle=disposable dropped=yes\n'
+                    f'stdout_log={out}\nstderr_log={err}\n'
+                    'result: not reported\nproblems: 0\nlog: 0 lines, 0 errors, 0 warnings\n'
+                    f'logs: {out} {err}\n'))
                 self.assert_disposable_cycle(database)
 
     def test_a_failed_drop_is_reported_and_keeps_the_lock_for_gc(self):

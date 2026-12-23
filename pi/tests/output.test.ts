@@ -4,7 +4,29 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { limitLines, summarizeTestLog } from "../lib/output.ts";
+import { fileURLToPath } from "node:url";
+import { limitLines, splitReport } from "../lib/output.ts";
+
+// v0.33.0 S4: the core reads the Odoo log (tools/test_summary.py); these cases, which pinned the reader of this
+// layer before, now pin the core's report through the helper test-module --compact and oasis_test_summary run.
+const TEST_SUMMARY = fileURLToPath(new URL("../../tools/test_summary.py", import.meta.url));
+
+/** The lines of the core's report up to its control line, for these logs and caps (what summarizeTestLog gave). */
+function coreReport(stdout: string, stderr: string, options: { maxFailures: number; traceLines: number }): string {
+  const dir = mkdtempSync(join(tmpdir(), "oasis-report-"));
+  try {
+    const out = join(dir, "stdout.log");
+    const err = join(dir, "stderr.log");
+    writeFileSync(out, stdout);
+    writeFileSync(err, stderr);
+    const printed = execFileSync("python3", ["-I", "-B", TEST_SUMMARY, "test-report", "--max-failures",
+      String(options.maxFailures), "--trace-lines", String(options.traceLines), out, err], { encoding: "utf8" });
+    const { report } = splitReport(printed);
+    return report.slice(0, report.findIndex((line) => /^log: \d+ lines, /.test(line)) + 1).join("\n");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
 
 const STAMP = "2026-11-16 18:00:00,123 4242";
 const NO_ERRORS = { maxFailures: 3, traceLines: 2 };
@@ -63,10 +85,10 @@ const STATS_LOG = [
   `${STAMP} INFO db odoo.tests.result: 0 failed, 0 error(s) of 28 tests`,
 ].join("\n");
 
-test("summarizeTestLog keeps the result line and each failure with the tail of its traceback", () => {
+test("the core report keeps the result line and each failure with the tail of its traceback", () => {
   const log = FAILURES_LOG;
 
-  const summary = summarizeTestLog(log, "", { maxFailures: 5, traceLines: 4 });
+  const summary = coreReport(log, "", { maxFailures: 5, traceLines: 4 });
 
   assert.equal(
     summary,
@@ -87,30 +109,30 @@ test("summarizeTestLog keeps the result line and each failure with the tail of i
   );
 });
 
-test("summarizeTestLog caps the number of problems and reports when none are found", () => {
+test("the core report caps the number of problems and reports when none are found", () => {
   const many = CAPPED_LOG;
   assert.equal(
-    summarizeTestLog(many, "", { maxFailures: 2, traceLines: 0 }),
+    coreReport(many, "", { maxFailures: 2, traceLines: 0 }),
     ["result: not reported", "problems: 4 (showing 2)", "- FAIL: T.test_0 [odoo.addons.m.tests.t]", "- FAIL: T.test_1 [odoo.addons.m.tests.t]", "log: 3 lines, 4 errors, 0 warnings"].join("\n"),
   );
   assert.equal(
-    summarizeTestLog(`${STAMP} INFO db odoo.tests.result: 0 failed, 0 error(s) of 3 tests`, "", { maxFailures: 2, traceLines: 2 }),
+    coreReport(`${STAMP} INFO db odoo.tests.result: 0 failed, 0 error(s) of 3 tests`, "", { maxFailures: 2, traceLines: 2 }),
     "result: 0 failed, 0 error(s) of 3 tests\nproblems: 0\nlog: 0 lines, 0 errors, 0 warnings",
   );
 });
 
-test("summarizeTestLog reads CRITICAL lines from stderr too", () => {
+test("the core report reads CRITICAL lines from stderr too", () => {
   const stderr = CRITICAL_STDERR;
   assert.equal(
-    summarizeTestLog("", stderr, { maxFailures: 3, traceLines: 1 }),
+    coreReport("", stderr, { maxFailures: 3, traceLines: 1 }),
     "result: not reported\nproblems: 1 (showing 1)\n- Couldn't load module coffee [odoo.modules.module]\nlog: 0 lines, 1 errors, 0 warnings",
   );
 });
 
-test("summarizeTestLog groups the field case of translate warnings that differ only by frame", () => {
+test("the core report groups the field case of translate warnings that differ only by frame", () => {
   const log = TRANSLATE_LOG;
   assert.equal(
-    summarizeTestLog(log, "", NO_ERRORS),
+    coreReport(log, "", NO_ERRORS),
     [
       "result: 0 failed, 0 error(s) of 193 tests",
       "problems: 0",
@@ -120,10 +142,10 @@ test("summarizeTestLog groups the field case of translate warnings that differ o
   );
 });
 
-test("summarizeTestLog orders warning groups by count then first seen and skips odoo.tests loggers", () => {
+test("the core report orders warning groups by count then first seen and skips odoo.tests loggers", () => {
   const log = MIXED_WARNINGS_LOG;
   assert.equal(
-    summarizeTestLog(log, "", NO_ERRORS),
+    coreReport(log, "", NO_ERRORS),
     [
       "result: not reported",
       "problems: 0",
@@ -133,15 +155,15 @@ test("summarizeTestLog orders warning groups by count then first seen and skips 
     ].join("\n"),
   );
   assert.equal(
-    summarizeTestLog(`${STAMP} WARNING db odoo.http: ${"x".repeat(100)}`, "", NO_ERRORS),
+    coreReport(`${STAMP} WARNING db odoo.http: ${"x".repeat(100)}`, "", NO_ERRORS),
     `result: not reported\nproblems: 0\nwarnings: 1 (odoo.http ×1: ${"x".repeat(80)}…)\nlog: 0 lines, 0 errors, 1 warnings`,
   );
 });
 
-test("summarizeTestLog places warnings after the problems block", () => {
+test("the core report places warnings after the problems block", () => {
   const log = PROBLEMS_AND_WARNINGS_LOG;
   assert.equal(
-    summarizeTestLog(log, "", NO_ERRORS),
+    coreReport(log, "", NO_ERRORS),
     [
       "result: not reported",
       "problems: 1 (showing 1)",
@@ -153,10 +175,10 @@ test("summarizeTestLog places warnings after the problems block", () => {
   );
 });
 
-test("summarizeTestLog adds trimmed stats lines after the result, at most five", () => {
+test("the core report adds trimmed stats lines after the result, at most five", () => {
   const log = STATS_LOG;
   assert.equal(
-    summarizeTestLog(log, "", NO_ERRORS),
+    coreReport(log, "", NO_ERRORS),
     [
       "result: 0 failed, 0 error(s) of 28 tests",
       ...Array.from({ length: 5 }, (_, i) => `stats: oa_m${i}: ${i + 1} tests 0.5${i}s 70${i} queries`),
@@ -165,7 +187,7 @@ test("summarizeTestLog adds trimmed stats lines after the result, at most five",
     ].join("\n"),
   );
   assert.equal(
-    summarizeTestLog(
+    coreReport(
       `${STAMP} INFO cc_test_corpus_cafe odoo.tests.stats: oa_mrp_mass_production_order: 193 tests 90.62s 70974 queries `,
       "",
       NO_ERRORS,
@@ -189,7 +211,7 @@ function reportedTotals(summary: string) {
   };
 }
 
-test("summarizeTestLog control line counts agree with the problems and warnings totals", () => {
+test("the core report control line counts agree with the problems and warnings totals", () => {
   const fixtures: Array<[string, string]> = [
     [FAILURES_LOG, ""],
     [CAPPED_LOG, ""],
@@ -201,13 +223,13 @@ test("summarizeTestLog control line counts agree with the problems and warnings 
     [MIXED_WARNINGS_LOG, FAILURES_LOG],
   ];
   for (const [stdout, stderr] of fixtures) {
-    const totals = reportedTotals(summarizeTestLog(stdout, stderr, { maxFailures: 50, traceLines: 0 }));
+    const totals = reportedTotals(coreReport(stdout, stderr, { maxFailures: 50, traceLines: 0 }));
     assert.equal(totals.controlErrors, totals.problems);
     assert.equal(totals.controlWarnings, totals.warnings);
   }
 });
 
-test("summarizeTestLog control line reports every error when the problems shown are capped", () => {
+test("the core report control line reports every error when the problems shown are capped", () => {
   const stdout = [
     ...Array.from({ length: 12 }, (_, i) => `${STAMP} ERROR db odoo.addons.m.tests.t: FAIL: T.test_${i}`),
     `${STAMP} WARNING db odoo.models: slow compute`,
@@ -215,7 +237,7 @@ test("summarizeTestLog control line reports every error when the problems shown 
   ].join("\n") + "\n";
   const stderr = `${STAMP} CRITICAL db odoo.modules.module: Couldn't load module coffee\n`;
   assert.equal(
-    summarizeTestLog(stdout, stderr, { maxFailures: 0, traceLines: 6 }),
+    coreReport(stdout, stderr, { maxFailures: 0, traceLines: 6 }),
     [
       "result: 12 failed, 0 error(s) of 12 tests",
       "problems: 13 (showing 0)",
@@ -224,12 +246,12 @@ test("summarizeTestLog control line reports every error when the problems shown 
     ].join("\n"),
   );
   assert.equal(
-    summarizeTestLog(CAPPED_LOG, "", { maxFailures: 1, traceLines: 0 }).split("\n").slice(1).join("\n"),
+    coreReport(CAPPED_LOG, "", { maxFailures: 1, traceLines: 0 }).split("\n").slice(1).join("\n"),
     "problems: 4 (showing 1)\n- FAIL: T.test_0 [odoo.addons.m.tests.t]\nlog: 3 lines, 4 errors, 0 warnings",
   );
 });
 
-test("summarizeTestLog control line counts lines like cat stdout stderr | wc -l", () => {
+test("the core report control line counts lines like cat stdout stderr | wc -l", () => {
   const line = (level: string, logger: string) => `${STAMP} ${level} db ${logger}: message`;
   const cases: Array<[string, string]> = [
     ["", ""],
@@ -247,20 +269,20 @@ test("summarizeTestLog control line counts lines like cat stdout stderr | wc -l"
       writeFileSync(out, stdout);
       writeFileSync(err, stderr);
       const expected = Number(execFileSync("sh", ["-c", 'cat "$1" "$2" | wc -l', "sh", out, err], { encoding: "utf8" }).trim());
-      const control = summarizeTestLog(stdout, stderr, NO_ERRORS).split("\n").at(-1);
+      const control = coreReport(stdout, stderr, NO_ERRORS).split("\n").at(-1);
       assert.match(control ?? "", new RegExp(`^log: ${expected} lines, `), `case ${index}`);
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
   assert.equal(
-    summarizeTestLog("a\nb\n", "c\n", NO_ERRORS).split("\n").at(-1),
+    coreReport("a\nb\n", "c\n", NO_ERRORS).split("\n").at(-1),
     "log: 3 lines, 0 errors, 0 warnings",
   );
-  assert.equal(summarizeTestLog("a\nb", "c\n", NO_ERRORS).split("\n").at(-1), "log: 2 lines, 0 errors, 0 warnings");
+  assert.equal(coreReport("a\nb", "c\n", NO_ERRORS).split("\n").at(-1), "log: 2 lines, 0 errors, 0 warnings");
 });
 
-test("summarizeTestLog control line excludes odoo.tests.result errors and odoo.tests.* warnings", () => {
+test("the core report control line excludes odoo.tests.result errors and odoo.tests.* warnings", () => {
   const stdout = [
     `${STAMP} ERROR db odoo.tests.result: 1 failed, 0 error(s) of 2 tests`,
     `${STAMP} WARNING db odoo.tests.common: helper warning`,
@@ -270,7 +292,7 @@ test("summarizeTestLog control line excludes odoo.tests.result errors and odoo.t
     `${STAMP} INFO db odoo.modules: ERROR in an info message`,
   ].join("\n") + "\n";
   assert.equal(
-    summarizeTestLog(stdout, "", NO_ERRORS),
+    coreReport(stdout, "", NO_ERRORS),
     [
       "result: 1 failed, 0 error(s) of 2 tests",
       "stats: odd stats warning",
@@ -282,18 +304,31 @@ test("summarizeTestLog control line excludes odoo.tests.result errors and odoo.t
   );
 });
 
-test("summarizeTestLog reads the Odoo 15 result logger odoo.tests.runner like odoo.tests.result", () => {
+test("the core report reads the Odoo 15 result logger odoo.tests.runner like odoo.tests.result", () => {
   // Odoo 15 logs the result through odoo.tests.runner (odoo/service/server.py), 16+ through odoo.tests.result.
   const failed = `${STAMP} ERROR db odoo.tests.runner: 1 failed, 0 error(s) of 2 tests when loading database 'db'\n`;
   assert.equal(
-    summarizeTestLog(failed, "", NO_ERRORS),
+    coreReport(failed, "", NO_ERRORS),
     "result: 1 failed, 0 error(s) of 2 tests when loading database 'db'\nproblems: 0\nlog: 1 lines, 0 errors, 0 warnings",
   );
   const none = `${STAMP} WARNING db odoo.tests.runner: 0 failed, 0 error(s) of 0 tests when loading database 'db'\n`;
   assert.equal(
-    summarizeTestLog(none, "", NO_ERRORS),
+    coreReport(none, "", NO_ERRORS),
     "result: 0 failed, 0 error(s) of 0 tests when loading database 'db'\nproblems: 0\nlog: 1 lines, 0 errors, 0 warnings",
   );
+});
+
+test("splitReport parts a compact run's key=value lines from the report the core printed after them", () => {
+  const head = "phase=tests database=db exit=0\nstdout_log=/l/out\nstderr_log=/l/err\ntests=3\nfailed=0";
+  assert.deepEqual(splitReport(`${head}\nresult: 0 failed, 0 error(s) of 3 tests\nproblems: 0\nlogs: /l/out /l/err\n`), {
+    head, report: ["result: 0 failed, 0 error(s) of 3 tests", "problems: 0", "logs: /l/out /l/err"],
+  });
+  // update-module's report starts with its problems line.
+  assert.deepEqual(splitReport("phase=update exit=0\nproblems: 1 (showing 1)\n- x database=other [odoo.models]\n"), {
+    head: "phase=update exit=0", report: ["problems: 1 (showing 1)", "- x database=other [odoo.models]"],
+  });
+  // A core output without a report (a refusal) stays whole.
+  assert.deepEqual(splitReport("exit=2\n"), { head: "exit=2\n", report: [] });
 });
 
 test("limitLines keeps head and tail and says how much it dropped", () => {

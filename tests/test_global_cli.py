@@ -505,7 +505,7 @@ class GlobalCliTests(unittest.TestCase):
         workspace = self.project / 'oasis-workspace.toml'
         for text, error in (
                 ('workspace_version = 3\n[series."18.0"]\n',
-                 f'ERROR: Unknown series "18.0" in {workspace}; supported: 19.0, 15.0, 20.0.\n'),
+                 f'ERROR: Unknown series "18.0" in {workspace}; supported: {oasis_test_env.SUPPORTED_TEXT}.\n'),
                 # v0.22.0 T8: a version 1 or 2 file is refused, naming its conversion.
                 ('workspace_version = 1\nodoo_version = "19.0"\n[tooling]\n'
                  'dev_prefix = "unsafe"\ntest_prefix = "unsafe"\n',

@@ -3,7 +3,7 @@
 // Gentle Shell and keeps every guard inside the core tools.
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import {
@@ -23,7 +23,7 @@ import { actionPanel, type ExecPurpose } from "../lib/panel.ts";
 import { readTail } from "../lib/log-tail.ts";
 import { LogPanel, MENU_ENTRY, MenuPanel, renderMenuEntry, RunFormPanel } from "../ui/menu-panel.ts";
 import {
-  exportTranslationsArgs, findModuleArgs, findModuleResult, formatBackgroundRun, formatPlain, formatTestRun, formatUpdateRun,
+  exportTranslationsArgs, findModuleArgs, findModuleResult, formatBackgroundRun, formatPlain, formatTestReport, formatUpdateReport,
   moduleInfoArgs, testModuleArgs, updateModuleArgs, viewInfoArgs,
 } from "../lib/tools.ts";
 
@@ -31,6 +31,8 @@ const OASIS = fileURLToPath(new URL("../../oasis", import.meta.url));
 const CONFIG_PY = fileURLToPath(new URL("../../tools/config.py", import.meta.url));
 const RUNTIME_STATE_PY = fileURLToPath(new URL("../../tools/runtime_state.py", import.meta.url));
 const ODOO_VERSIONS_PY = fileURLToPath(new URL("../../tools/odoo_versions.py", import.meta.url));
+// The core's reader of the Odoo log (v0.33.0 S4): oasis_test_summary asks it for a background run's report.
+const TEST_SUMMARY_PY = fileURLToPath(new URL("../../tools/test_summary.py", import.meta.url));
 const OVERLAY_TEMPLATE = fileURLToPath(new URL("../agent-overlays/oasis.json", import.meta.url));
 const STATUS_TIMEOUT_MS = 15000;
 const MAX_LINES = 60;
@@ -49,14 +51,6 @@ type Result = { content: { type: "text"; text: string }[]; details: Record<strin
 
 function text(body: string, details: Record<string, unknown> = {}): Result {
   return { content: [{ type: "text", text: body }], details };
-}
-
-function readLog(path: string): string {
-  try {
-    return readFileSync(path, "utf8");
-  } catch {
-    return "";
-  }
 }
 
 export default function oasisLayer(pi: ExtensionAPI) {
@@ -247,7 +241,6 @@ export default function oasisLayer(pi: ExtensionAPI) {
     catalogArgv: (root) => ["python3", "-B", OASIS, "--project", root, "menu", "--catalog"],
     exec: (argv, cwd, purpose) => pi.exec(argv[0], argv.slice(1), { cwd, timeout: EXEC_TIMEOUTS[purpose] }),
     exists: existsSync,
-    readLog,
     home: homedir(),
     appendEntry: (entry) => pi.appendEntry(MENU_ENTRY, entry),
     serverState: (root) => serverState(root),
@@ -485,8 +478,8 @@ export default function oasisLayer(pi: ExtensionAPI) {
         }),
         HEARTBEAT_MS,
       );
-      const options = { maxFailures: params.maxFailures ?? 10, traceLines: params.traceLines ?? 6 };
-      return text(formatTestRun(params.module, result, readLog, options, MAX_LINES, params.only), { exit: result.code });
+      // The core printed the report (with the caps given to it); this only puts a header above it.
+      return text(formatTestReport(params.module, result, MAX_LINES), { exit: result.code });
     },
   });
 
@@ -511,9 +504,12 @@ export default function oasisLayer(pi: ExtensionAPI) {
       const { config, error } = await projectConfig(root);
       if (!config) throw new Error(`Cannot read the project configuration: ${error}`);
       const options = { maxFailures: params.maxFailures ?? 10, traceLines: params.traceLines ?? 6 };
-      // lib/tools.ts decides: the named logs' real paths in the real log locations (symlinks followed).
-      return text(formatBackgroundRun(params.module, params.output, config, { realpath: realpathSync, readLog }, options,
-        MAX_LINES));
+      // lib/tools.ts decides: the named logs' real paths in the real log locations (symlinks followed); the core's
+      // tools/test_summary.py reads them.
+      const summarize = (args: string[]) => pi.exec("python3", ["-I", "-B", TEST_SUMMARY_PY, ...args],
+        { cwd: root, timeout: TOOL_TIMEOUT_MS });
+      return text(await formatBackgroundRun(params.module, params.output, config, { realpath: realpathSync, summarize },
+        options, MAX_LINES));
     },
   });
 
@@ -543,8 +539,7 @@ export default function oasisLayer(pi: ExtensionAPI) {
         }),
         HEARTBEAT_MS,
       );
-      const options = { maxFailures: params.maxFailures ?? 10, traceLines: params.traceLines ?? 6 };
-      return text(formatUpdateRun(params.module, result, readLog, options, MAX_LINES), { exit: result.code });
+      return text(formatUpdateReport(params.module, result, MAX_LINES), { exit: result.code });
     },
   });
 

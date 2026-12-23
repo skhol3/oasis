@@ -679,15 +679,7 @@ class DoctorTests(unittest.TestCase):
 
 
 class DoctorSurfaceTests(unittest.TestCase):
-    def test_gentle_shell_command_runs_doctor(self):
-        source = (ROOT / 'pi/extensions/oasis.ts').read_text()
-        # The subcommand table (usage pinned in pi/tests/commands.test.ts) and its dispatch.
-        self.assertIn('name: "doctor"', (ROOT / 'pi/lib/commands.ts').read_text())
-        self.assertIn('doctor: (ctx) => doctor(ctx),', source)
-        self.assertIn('run(root, ["doctor"]', source)
-        # No agent tool runs doctor's report; oasis_doctor_environment (v0.25.0 S14) runs doctor --environment.
-        self.assertNotIn('name: "oasis_doctor"', source)
-
+    # The adapter's /oasis doctor dispatch is checked by its own tests (pi/tests/commands.test.ts, v0.33.0 S5).
     def test_readme_explains_doctor_and_doctor_environment(self):
         # The section moved from the README to its own topic file, linked from the README.
         self.assertIn('](docs/checking-environment.md)', (ROOT / 'README.md').read_text())

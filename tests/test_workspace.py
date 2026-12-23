@@ -363,7 +363,7 @@ class WorkspaceTests(unittest.TestCase):
                               ('[series."19"]', '"19"')):
             with self.subTest(shown=shown):
                 self.workspace.write_text(WORKSPACE.replace('[series."19.0"]', header))
-                self.assert_rejected(main, f'Unknown series {shown} in {self.workspace}; supported: 19.0, 15.0, 20.0.')
+                self.assert_rejected(main, f'Unknown series {shown} in {self.workspace}; supported: {oasis_test_env.SUPPORTED_TEXT}.')
 
     def test_derived_and_checkout_keys_are_refused_in_the_workspace(self):
         # A section sets no derived key (the series' version and Python) nor a checkout's slug.

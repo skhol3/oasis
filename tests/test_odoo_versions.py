@@ -57,20 +57,31 @@ class CapabilityTableTests(unittest.TestCase):
     # Python 3.12-3.14 and PostgreSQL 16 (release.py:39-41), with no recipes yet.
     ODOO_20 = {**ODOO_19, 'python': ('3.12', '3.14'), 'python_default': '3.12', 'postgres_min': 16,
                'postgres_default': 16, 'recipes': False}
+    # The rows, in table order: the one place these tests name the series (v0.33.0 S6).
+    TABLE = {'19.0': ODOO_19, '15.0': ODOO_15, '20.0': ODOO_20}
 
     def test_odoo_19_15_and_20_are_supported_with_their_capabilities(self):
-        self.assertEqual(odoo_versions.CAPABILITIES, {'19.0': self.ODOO_19, '15.0': self.ODOO_15, '20.0': self.ODOO_20})
+        self.assertEqual(odoo_versions.CAPABILITIES, self.TABLE)
         # 19.0 stays first: the series a tool takes when it has to pick one (setup's machine file check); 20.0 is
         # added after the existing rows (v0.27.0 S8, L3: no series is made a default).
-        self.assertEqual(odoo_versions.supported(), ['19.0', '15.0', '20.0'])
+        self.assertEqual(list(odoo_versions.CAPABILITIES), list(self.TABLE))
+        self.assertEqual(odoo_versions.supported(), list(self.TABLE))
+        self.assertEqual(oasis_test_env.SUPPORTED_SERIES, tuple(self.TABLE))
+        self.assertEqual(oasis_test_env.SUPPORTED_TEXT, ', '.join(self.TABLE))
 
     def test_recipe_series_are_the_supported_series_with_recipes(self):
         # v0.27.0 S8: 20.0 has no recipe yet; the recipe tools name it in their refusal.
-        self.assertEqual(odoo_versions.recipe_series(), ['19.0', '15.0'])
-        self.assertEqual(odoo_versions.no_recipe('20.0'), 'Odoo 20.0 has no recipe yet (recipes: 19.0, 15.0).')
+        recipes = [version for version, row in self.TABLE.items() if row['recipes']]
+        self.assertEqual(odoo_versions.recipe_series(), recipes)
+        without = [version for version in self.TABLE if version not in recipes]
+        self.assertTrue(without)
+        for version in without:
+            with self.subTest(version=version):
+                self.assertEqual(odoo_versions.no_recipe(version),
+                                 f'Odoo {version} has no recipe yet (recipes: {", ".join(recipes)}).')
 
     def test_capability_reads_one_key(self):
-        for version, table in (('19.0', self.ODOO_19), ('15.0', self.ODOO_15), ('20.0', self.ODOO_20)):
+        for version, table in self.TABLE.items():
             for key, value in table.items():
                 with self.subTest(version=version, key=key):
                     self.assertEqual(odoo_versions.capability(version, key), value)
@@ -118,7 +129,8 @@ class CapabilityTableTests(unittest.TestCase):
             with self.subTest(version=version):
                 with self.assertRaises(odoo_versions.UnsupportedVersion) as caught:
                     odoo_versions.capability(version, 'python')
-                self.assertEqual(str(caught.exception), f'Unsupported Odoo version {shown}; supported: 19.0, 15.0, 20.0.')
+                self.assertEqual(str(caught.exception),
+                                 f'Unsupported Odoo version {shown}; supported: {oasis_test_env.SUPPORTED_TEXT}.')
         self.assertTrue(issubclass(odoo_versions.UnsupportedVersion, ValueError))
 
     def test_unknown_key_is_a_programming_error(self):
@@ -238,18 +250,32 @@ class VersionNeutralToolsTests(unittest.TestCase):
         self.assertNotRegex('--with-demos --without-demo-data', self.FLAGS)
 
     # The series itself is read from the configuration (ODOO_VERSION) or the table: besides
-    # odoo_versions.py, no tool names it.
-    SERIES = re.compile(r"(?<![\w.])(?:19|20)\.0(?!\d)|\((?:19|20), 0\)|release_is_(?:19|20)")
+    # odoo_versions.py, no tool and not the oasis entry point names it. The pattern covers every series of the table
+    # (v0.33.0 S6): its text (19.0), its version_info form ((19, 0)) and a release_is_19 name.
+    SERIES = re.compile('|'.join(
+        rf'(?<![\w.]){re.escape(series)}(?!\d)|\({major}, {minor}\)|release_is_{major}(?!\d)'
+        for series in odoo_versions.supported() for major, minor in [series.split('.')]))
 
     def test_no_tool_names_the_odoo_series(self):
         found = []
-        for path in sorted(TOOLS.rglob('*')):
+        self.assertTrue((ROOT / 'oasis').is_file())
+        for path in [*sorted(TOOLS.rglob('*')), ROOT / 'oasis']:
             if not path.is_file() or path.name == 'odoo_versions.py' or '__pycache__' in path.parts:
                 continue
             for number, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
                 if self.SERIES.search(line):
                     found.append(f'{path.relative_to(ROOT)}:{number}: {line.strip()}')
         self.assertEqual(found, [])
+
+    def test_the_series_guard_sees_every_series_of_the_table(self):
+        for series in odoo_versions.supported():
+            major, minor = series.split('.')
+            for line in (f"version = '{series}'", f'if info[:2] == ({major}, {minor}):', f'release_is_{major}=1'):
+                with self.subTest(line=line):
+                    self.assertRegex(line, self.SERIES)
+            for line in (f'3.{series}', f'1{series}', f'{series}1', f'release_is_{major}1'):
+                with self.subTest(line=line):
+                    self.assertNotRegex(line, self.SERIES)
 
     def test_capabilities_can_be_read_from_the_shell(self):
         def read(*args):

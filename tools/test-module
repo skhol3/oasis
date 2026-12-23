@@ -2,7 +2,8 @@
 set -Eeuo pipefail
 source "$(dirname "$0")/oasis_env.sh"
 if [[ ${1:-} == --help ]]; then
-  printf 'Usage: %s test-module [--compact] [--only <Class[.method]>] [--reuse] <module> [test_database]\n' "$(usage_name)"
+  printf 'Usage: %s test-module [--compact] [--max-failures <n>] [--trace-lines <n>] [--only <Class[.method]>]\n' "$(usage_name)"
+  printf '       [--reuse] <module> [test_database]\n'
   printf -- '--reuse keeps a working test database between runs: the explicit test_database, else\n'
   printf 'the test_database key, else test_prefix + [slug_] + module. When it exists with the module\n'
   printf 'installed, the run updates the module and runs the tests; otherwise it is reset and the\n'
@@ -24,6 +25,18 @@ if [[ ${1:-} == --help ]]; then
   printf 'failed=0 says no test failed when the log has Odoo'"'"'s summary and no failure.\n'
   printf 'When the log has Odoo'"'"'s summary (<f> failed, <e> error(s) of <n> tests), tests=<n> says\n'
   printf 'how many tests ran, before those lines. A run that stopped before any test has neither.\n'
+  printf 'After them comes the report of the logs (tools/test_summary.py), what adapter tools and the panel show:\n'
+  printf '  result: <Odoo'"'"'s summary line, or not reported>, then up to 5 stats: <odoo.tests.stats> lines\n'
+  printf '  problems: <n> (showing <k>), each ERROR/CRITICAL entry as - <message> [<logger>] with the\n'
+  printf '    last lines of its traceback (problems: 0 without any)\n'
+  printf '  warnings: <n> (<logger> ×<count>: <message>; ...), grouped, left out without warnings\n'
+  printf '  log: <lines> lines, <errors> errors, <warnings> warnings, never capped (wc -l of both logs)\n'
+  printf '  skipped: <n> (<reason>) when tests were skipped\n'
+  printf '  no tests ran: the run only installed|updated <module>, or with --only\n'
+  printf '    no test matched only=<only>: check the class and method names, after a summary of 0 tests\n'
+  printf '  logs: <stdout_log> <stderr_log>\n'
+  printf -- '--max-failures <n> (default 10) and --trace-lines <n> (default 6), 0 to 999, cap the problems\n'
+  printf 'shown and the traceback lines kept per problem; the counts are never capped.\n'
   printf 'Tests use private short scratch; browser diagnostics remain under the same directory.\n'
   printf 'The test server gets its own free --http-port and a free second (gevent) port, so it never\n'
   printf 'collides with a running server.\n'
@@ -35,15 +48,19 @@ reuse=false
 # Internal: a compact run passes the disposable name it reports to the run it starts.
 run_database=''
 only_arguments=()
+# v0.33.0 S4: the report's caps (tools/test_summary.py), only with --compact.
+cap_arguments=()
 while [[ ${1:-} == --* ]]; do
   case $1 in
     --compact) compact=true; shift ;;
+    --max-failures|--trace-lines) report_cap "$1" "${2:-}"; cap_arguments+=("$1" "$2"); shift 2 ;;
     --disposable-run) run_database=${2:-}; shift $(( $# < 2 ? $# : 2 )) ;;
     --only) only_arguments=(--only "${2:-}"); shift $(( $# < 2 ? $# : 2 )) ;;
     --reuse) reuse=true; shift ;;
     *) break ;;
   esac
 done
+require_compact_caps "$compact" "${#cap_arguments[@]}"
 # One test class, or one method of it: the only text that reaches --test-tags besides the module.
 only=${only_arguments[1]:-}
 if (( ${#only_arguments[@]} )) && [[ ! "$only" =~ ^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$ ]]; then
@@ -134,6 +151,13 @@ if "$compact"; then
     true
   python3 -I -B "$(dirname "$0")/test_summary.py" skipped "$log_directory/stdout.log" "$log_directory/stderr.log" ||
     true
+  # v0.33.0 S4: then the report of the logs (tools/test_summary.py test-report), what adapter tools and the
+  # panel show.
+  report_arguments=(--module "$module" "${cap_arguments[@]}")
+  if [[ -n "$only" ]]; then report_arguments+=(--only "$only"); fi
+  if "$reuse" && [[ "$mode" == update ]]; then report_arguments+=(--mode update); fi
+  python3 -I -B "$(dirname "$0")/test_summary.py" test-report "${report_arguments[@]}" \
+    "$log_directory/stdout.log" "$log_directory/stderr.log" || true
   exit "$status"
 fi
 odoo_config_arguments
@@ -155,8 +179,8 @@ if "$reuse"; then
   fi
   if [[ -n ${OASIS_REUSE_RESULT:-} ]]; then printf '%s\n' "$mode" >"$OASIS_REUSE_RESULT"; fi
 fi
-# --stop-after-init in every series: where --test-tags does not imply it (odoo_versions.py
-# test_tags_implies_stop false, 15.0), Odoo would keep serving after the tests.
+# --stop-after-init in every series: in a series where --test-tags does not imply it (odoo_versions.py
+# test_tags_implies_stop false), Odoo would keep serving after the tests.
 odoo_command=("$PYTHON" "$ODOO_BIN" "${ODOO_CONFIG_ARGUMENTS[@]}" "--http-port=$http_port"
   "$ODOO_SECOND_PORT_OPTION=$second_port" -d "$database" "${module_arguments[@]}" --test-tags "/$module${only:+:$only}" --stop-after-init)
 if "$disposable"; then

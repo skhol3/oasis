@@ -165,7 +165,7 @@ def environment_step(environment):
     return (f'create the environment {environment} with your own tool (uv or pip); doctor then says what it is '
             'missing')
 NOT_TTY_SERIES = ('ERROR: Cannot infer the Odoo series of {root}: no module manifest declares one; pass --series '
-                  '<x.y> (supported: 19.0, 15.0, 20.0).\n')
+                  f'<x.y> (supported: {oasis_test_env.SUPPORTED_TEXT}).\n')
 
 
 @unittest.skipUnless(shutil.which('git'), 'git is required')
@@ -447,7 +447,7 @@ class SetupTests(unittest.TestCase):
             0, f'checkout: {self.checkout} (main)\nopen question series: '
                f'{NOT_TTY_SERIES.format(root=self.checkout)[len("ERROR: "):]}{OPEN_PLAN}', ''))
         self.assert_refused(self.setup_cmd('--series', '18.0'),
-                            'Unsupported series 18.0; supported: 19.0, 15.0, 20.0.', before)
+                            f'Unsupported series 18.0; supported: {oasis_test_env.SUPPORTED_TEXT}.', before)
 
     def test_modules_of_another_series_or_of_several_are_refused(self):
         self.module('old_sale', "{'name': 'Old', 'version': '18.0.1.0.0'}\n")
@@ -459,7 +459,7 @@ class SetupTests(unittest.TestCase):
         before = self.tree()
         self.assert_refused(self.setup_cmd('--community', str(self.source), '--no-enterprise'),
                             f'The module manifests of {self.checkout} declare Odoo 18.0, which oasis does not '
-                            'support (supported: 19.0, 15.0, 20.0).', before)
+                            f'support (supported: {oasis_test_env.SUPPORTED_TEXT}).', before)
 
     def test_without_a_terminal_a_missing_answer_names_its_flag_and_a_found_path_is_only_suggested(self):
         before = self.tree()

@@ -55,6 +55,18 @@ def oasis_argv(root, command, *args, entry=None):
     return [sys.executable, '-B', str(entry or STAGE / 'oasis'), '--project', str(root), command, *args]
 
 
+def split_report(stdout):
+    """(the key=value lines of a compact run, the report v0.33.0 S4 prints after them): the report starts at its
+    first line, `result: ` (test-module --compact) or `problems: ` (update-module --compact)."""
+    match = re.search(r'^(?:result|problems): ', stdout, re.M)
+    return (stdout, '') if match is None else (stdout[:match.start()], stdout[match.start():])
+
+
+def compact_values(stdout):
+    """The key=value lines of a compact run, before its report (split_report), as a dict."""
+    return dict(line.split('=', 1) for line in split_report(stdout)[0].splitlines())
+
+
 def staged_bundle(directory):
     """A copy of the entry point and its tools/ in directory, for a test that replaces a tool (the entry point runs
     only the tools next to it); returns that entry point. Copying again refreshes the tools."""
@@ -284,7 +296,7 @@ exit 0
 
     def test_tier_b_flags_are_never_abbreviated_or_valued(self):
         # v0.16.0 S1 review: stop --postgres and drop-database --confirm take only their exact spelling
-        # (no argparse abbreviations); the guard asks for the other spellings anyway (pi/lib/bash-guard.ts).
+        # (no argparse abbreviations); an adapter's guard asks for the other spellings anyway.
         stop = 'Usage: ' + str(STAGE / 'oasis') + ' stop [--postgres --confirm <compose project> | --force]\n'
         for args in (('--p',), ('--postg',), ('--postgres=x',), ('--postgres', '--postgres')):
             with self.subTest(args=args):
@@ -485,9 +497,11 @@ exit 0
                 result = self.invoke('update-module', '--compact', 'coffee', 'cc_dev_coffee')
                 self.assertEqual((result.returncode, result.stderr), (code, ''))
                 lines = result.stdout.splitlines()
-                self.assertEqual(lines[0], f'phase=update database=cc_dev_coffee exit={code}')
-                self.assertEqual([line.split('=', 1)[0] for line in lines[1:]], ['stdout_log', 'stderr_log'])
-                out, err = (Path(line.split('=', 1)[1]) for line in lines[1:])
+                out, err = (Path(line.split('=', 1)[1]) for line in lines[1:3])
+                # v0.33.0 S4: the report of the update's logs follows the three lines.
+                self.assertEqual(result.stdout, (
+                    f'phase=update database=cc_dev_coffee exit={code}\nstdout_log={out}\nstderr_log={err}\n'
+                    f'problems: 0\nlog: 2 lines, 0 errors, 0 warnings\nlogs: {out} {err}\n'))
                 self.assertEqual((out.read_text(), err.read_text()), ('update out\n', 'update err\n'))
                 self.assertEqual({out.stat().st_mode & 0o777, err.stat().st_mode & 0o777}, {0o600})
                 self.assertEqual(out.parent, err.parent)
@@ -529,9 +543,13 @@ exit 0
         result = self.invoke('test-module', '--compact', '--reuse', 'coffee')
         self.assertEqual((result.returncode, result.stderr), (0, ''))
         lines = result.stdout.splitlines()
-        self.assertEqual(lines[:2], ['phase=tests database=cc_test_coffee exit=0',
-                                     'database_lifecycle=reused mode=update'])
-        self.assertEqual([line.split('=', 1)[0] for line in lines[2:]], ['stdout_log', 'stderr_log'])
+        out, err = (line.split('=', 1)[1] for line in lines[2:4])
+        # v0.33.0 S4: the report of the logs follows; a reused database the run updated says `updated`.
+        self.assertEqual(result.stdout, (
+            'phase=tests database=cc_test_coffee exit=0\ndatabase_lifecycle=reused mode=update\n'
+            f'stdout_log={out}\nstderr_log={err}\n'
+            'result: not reported\nproblems: 0\nlog: 0 lines, 0 errors, 0 warnings\n'
+            f'logs: {out} {err}\n'))
         self.assertEqual(self.resets(), 1)
         self.assertRegex(self.odoo_lines()[-1], r' -d cc_test_coffee -u coffee --test-tags /coffee --stop-after-init$')
 
@@ -678,9 +696,13 @@ exit 0
         result = self.invoke('test-module', '--compact', 'coffee')
         self.assertEqual((result.returncode, result.stderr), (7, ''))
         lines = result.stdout.splitlines()
-        self.assertEqual(lines[0], 'phase=tests database=cc_test_shared exit=7')
-        logs = dict(line.split('=', 1) for line in lines[1:])
+        logs = dict(line.split('=', 1) for line in lines[1:3])
         self.assertEqual(set(logs), {'stdout_log', 'stderr_log'})
+        # v0.33.0 S4: the report of the logs follows.
+        self.assertEqual(result.stdout, (
+            f"phase=tests database=cc_test_shared exit=7\nstdout_log={logs['stdout_log']}\n"
+            f"stderr_log={logs['stderr_log']}\nresult: not reported\nproblems: 0\n"
+            f"log: 2 lines, 0 errors, 0 warnings\nlogs: {logs['stdout_log']} {logs['stderr_log']}\n"))
         self.assertEqual(Path(logs['stdout_log']).read_text(), 'tests stdout\n')
         self.assertEqual(Path(logs['stderr_log']).read_text(), 'tests stderr\n')
         self.assertEqual(Path(logs['stdout_log']).stat().st_mode & 0o777, 0o600)
@@ -705,8 +727,12 @@ exit 0
         result = self.invoke('test-module', '--compact', 'coffee')
         self.assertEqual((result.returncode, result.stderr), (3, ''))
         lines = result.stdout.splitlines()
-        self.assertEqual(lines[0], 'phase=tests database=cc_test_shared exit=3')
-        logs = dict(line.split('=', 1) for line in lines[1:])
+        logs = dict(line.split('=', 1) for line in lines[1:3])
+        # v0.33.0 S4: the report of the logs follows.
+        self.assertEqual(result.stdout, (
+            f"phase=tests database=cc_test_shared exit=3\nstdout_log={logs['stdout_log']}\n"
+            f"stderr_log={logs['stderr_log']}\nresult: not reported\nproblems: 0\n"
+            f"log: 2 lines, 0 errors, 0 warnings\nlogs: {logs['stdout_log']} {logs['stderr_log']}\n"))
         self.assertEqual(Path(logs['stdout_log']).read_text(), '')
         self.assertEqual(Path(logs['stderr_log']).read_text(),
                          'Refusing to reset database with 2 active session(s): cc_test_shared\n'

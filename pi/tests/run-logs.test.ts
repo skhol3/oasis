@@ -1,12 +1,15 @@
 // Which run logs oasis_test_summary may read (lib/tools.ts runLogLocations, runLogRealPath,
 // formatBackgroundRun): the shape of the named path, then its real path inside the checkout's
-// real log locations. The symlink tests use a private temporary directory, removed afterwards.
+// real log locations; v0.33.0 S4: the core's tools/test_summary.py reads them. The symlink tests use a
+// private temporary directory, removed afterwards.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { formatBackgroundRun, runLogLocations, runLogRealPath } from "../lib/tools.ts";
+import { type CoreResult, formatBackgroundRun, runLogLocations, runLogRealPath } from "../lib/tools.ts";
+import { TEST_SUMMARY } from "./core-report.ts";
 
 // tools/config.py values of a main checkout and of a linked worktree. LOGS_DIR is [tooling].logs, else (v0.17.0)
 // the logs directory next to the workspace file: tools/config.py always sets it.
@@ -26,6 +29,15 @@ function compactOutput(stdoutLog: string, stderrLog: string): string {
 }
 
 const REFUSED = /test-module --compact/;
+
+/** tools/test_summary.py itself, as the extension runs it. */
+async function helper(args: string[]): Promise<CoreResult> {
+  return { code: 0, stdout: execFileSync("python3", ["-I", "-B", TEST_SUMMARY, ...args], { encoding: "utf8" }), stderr: "" };
+}
+
+async function mustNotRun(): Promise<CoreResult> {
+  throw new Error("must not read");
+}
 
 test("runLogLocations follows the compact log rules of tools/compact.sh", () => {
   // The logs directory only, whatever the checkout; no dev/logs/odoo19 since 0.17.0.
@@ -84,15 +96,19 @@ test("runLogRealPath refuses a path that cannot be resolved", () => {
   assert.equal(runLogRealPath("/p/logs/main/run-1/stdout.log", runLogLocations(WITH_LOGS), realpathSync), null);
 });
 
-test("formatBackgroundRun summarizes a run of the main checkout or a linked one", () => {
+test("formatBackgroundRun asks the core for the report of a run of the main checkout or a linked one", async () => {
   for (const [config, stdoutLog, stderrLog] of [
     [WITH_LOGS, "/p/logs/shop_feature/run-1/stdout.log", "/p/logs/shop_feature/run-1/stderr.log"],
     [LINKED, "/p/logs/shop_wt/run-1/stdout.log", "/p/logs/shop_wt/run-1/stderr.log"],
   ] as const) {
-    const logs: Record<string, string> = { [stdoutLog]: RESULT, [stderrLog]: "" };
+    const calls: string[][] = [];
+    const summarize = async (args: string[]): Promise<CoreResult> => {
+      calls.push(args);
+      return { code: 0, stdout: `result: 0 failed, 0 error(s) of 2 tests\nproblems: 0\nlog: 1 lines, 0 errors, 0 warnings\n` +
+        `logs: ${stdoutLog} ${stderrLog}\n`, stderr: "" };
+    };
     assert.equal(
-      formatBackgroundRun("coffee", compactOutput(stdoutLog, stderrLog), config,
-        { realpath: SAME, readLog: (path) => logs[path] ?? "" }, OPTIONS),
+      await formatBackgroundRun("coffee", compactOutput(stdoutLog, stderrLog), config, { realpath: SAME, summarize }, OPTIONS),
       [
         "module=coffee database=acme_test_coffee_r1a2b3c exit=0 database_lifecycle=disposable dropped=yes",
         "result: 0 failed, 0 error(s) of 2 tests",
@@ -102,16 +118,40 @@ test("formatBackgroundRun summarizes a run of the main checkout or a linked one"
       ].join("\n"),
       stdoutLog,
     );
+    assert.deepEqual(calls, [["test-report", "--module", "coffee", "--max-failures", "10", "--trace-lines", "6",
+      stdoutLog, stderrLog]]);
   }
 });
 
-test("formatBackgroundRun refuses, without reading anything, logs outside the project's log locations", () => {
-  const files = { realpath: SAME, readLog: (): string => { throw new Error("must not read"); } };
+test("formatBackgroundRun passes the tool's caps and a reused update, and reads values only before the report", async () => {
+  const calls: string[][] = [];
+  const summarize = async (args: string[]): Promise<CoreResult> => {
+    calls.push(args);
+    return { code: 0, stdout: "result: not reported\nproblems: 0\nlog: 0 lines, 0 errors, 0 warnings\n", stderr: "" };
+  };
+  const output = "phase=tests database=acme_test_coffee exit=0\ndatabase_lifecycle=reused mode=update\n" +
+    "stdout_log=/p/logs/main/run-1/stdout.log\nstderr_log=/p/logs/main/run-1/stderr.log\n" +
+    // The report the run printed quotes Odoo: its `stdout_log=` is not the run's.
+    "result: not reported\nproblems: 1 (showing 1)\n- x [odoo.models]\n    stdout_log=/etc/passwd\n";
+  const report = await formatBackgroundRun("coffee", output, WITH_LOGS, { realpath: SAME, summarize },
+    { maxFailures: 2, traceLines: 0 });
+  assert.deepEqual(calls, [["test-report", "--module", "coffee", "--mode", "update", "--max-failures", "2",
+    "--trace-lines", "0", "/p/logs/main/run-1/stdout.log", "/p/logs/main/run-1/stderr.log"]]);
+  assert.equal(report, "module=coffee database=acme_test_coffee exit=0 database_lifecycle=reused mode=update\n" +
+    "result: not reported\nproblems: 0\nlog: 0 lines, 0 errors, 0 warnings");
+  // The core's refusal is the tool's error.
+  const failing = async (): Promise<CoreResult> => ({ code: 2, stdout: "", stderr: "Usage: test_summary.py ...\n" });
+  await assert.rejects(formatBackgroundRun("coffee", output, WITH_LOGS, { realpath: SAME, summarize: failing }, OPTIONS),
+    /^Error: Cannot summarize the run logs: Usage: test_summary.py \.\.\.$/);
+});
+
+test("formatBackgroundRun refuses, without reading anything, logs outside the project's log locations", async () => {
+  const files = { realpath: SAME, summarize: mustNotRun };
   for (const output of ["", "exit=0\n", "phase=tests exit=0\nstdout_log=/p/config/odoo.conf\n",
     compactOutput("/p/logs/main/run-1/stdout.log", "/etc/passwd"),
     compactOutput("/tmp/x/main/run-1/stdout.log", "/tmp/x/main/run-1/stderr.log"),
     compactOutput("/p/logs/main/run-1/stdout.log", "/tmp/x/main/run-1/stderr.log")]) {
-    assert.throws(() => formatBackgroundRun("coffee", output, WITH_LOGS, files, OPTIONS), REFUSED, output);
+    await assert.rejects(formatBackgroundRun("coffee", output, WITH_LOGS, files, OPTIONS), REFUSED, output);
   }
 });
 
@@ -127,20 +167,20 @@ function writeLog(path: string, text: string): void {
   writeFileSync(path, text);
 }
 
-const DISK = { realpath: realpathSync, readLog: (path: string) => readFileSync(path, "utf8") };
+const DISK = { realpath: realpathSync, summarize: helper };
 
-test("formatBackgroundRun reads real run directories of a configured logs directory", (t) => {
+test("formatBackgroundRun reads real run directories of a configured logs directory", async (t) => {
   const root = scratch(t);
   const logs = join(root, "projects/logs");
   writeLog(join(logs, "main/run-1/stdout.log"), RESULT);
   writeLog(join(logs, "main/run-1/stderr.log"), "");
   const config = { ...WITH_LOGS, PROJECT_ROOT: join(root, "projects/shop"), LOGS_DIR: logs };
-  const report = formatBackgroundRun("coffee",
+  const report = await formatBackgroundRun("coffee",
     compactOutput(join(logs, "main/run-1/stdout.log"), join(logs, "main/run-1/stderr.log")), config, DISK, OPTIONS);
   assert.match(report, /^result: 0 failed, 0 error\(s\) of 2 tests$/m);
 });
 
-test("formatBackgroundRun refuses a symlinked run directory or log file that points outside", (t) => {
+test("formatBackgroundRun refuses a symlinked run directory or log file that points outside", async (t) => {
   const root = scratch(t);
   const logs = join(root, "projects/logs");
   writeLog(join(root, "outside/run-9/stdout.log"), RESULT);
@@ -153,17 +193,17 @@ test("formatBackgroundRun refuses a symlinked run directory or log file that poi
   writeLog(join(logs, "main/run-2/stderr.log"), "");
   symlinkSync(join(root, "outside/secret.log"), join(logs, "main/run-2/stdout.log"));
   const config = { ...WITH_LOGS, PROJECT_ROOT: join(root, "projects/shop"), LOGS_DIR: logs };
-  const files = { realpath: realpathSync, readLog: (): string => { throw new Error("must not read"); } };
+  const files = { realpath: realpathSync, summarize: mustNotRun };
   for (const run of ["run-1", "run-2"]) {
     const output = compactOutput(join(logs, "main", run, "stdout.log"), join(logs, "main", run, "stderr.log"));
-    assert.throws(() => formatBackgroundRun("coffee", output, config, files, OPTIONS), REFUSED, run);
+    await assert.rejects(formatBackgroundRun("coffee", output, config, files, OPTIONS), REFUSED, run);
   }
   // A missing log is refused the same way.
   const missing = compactOutput(join(logs, "main/run-3/stdout.log"), join(logs, "main/run-3/stderr.log"));
-  assert.throws(() => formatBackgroundRun("coffee", missing, config, files, OPTIONS), REFUSED);
+  await assert.rejects(formatBackgroundRun("coffee", missing, config, files, OPTIONS), REFUSED);
 });
 
-test("formatBackgroundRun refuses the dev/logs/odoo19 runs of a checkout, linked or not (before 0.17.0)", (t) => {
+test("formatBackgroundRun refuses the dev/logs/odoo19 runs of a checkout, linked or not (before 0.17.0)", async (t) => {
   const root = scratch(t);
   const main = join(root, "projects/shop");
   const linked = join(root, "projects/shop-wt");
@@ -171,7 +211,7 @@ test("formatBackgroundRun refuses the dev/logs/odoo19 runs of a checkout, linked
   writeLog(join(main, "dev/logs/odoo19/run-1/stderr.log"), "");
   mkdirSync(join(linked, "dev"), { recursive: true });
   symlinkSync(join(main, "dev/logs"), join(linked, "dev/logs"));
-  const files = { realpath: realpathSync, readLog: (): string => { throw new Error("must not read"); } };
+  const files = { realpath: realpathSync, summarize: mustNotRun };
   const logs = join(root, "projects/logs");
   for (const [checkout, config] of [
     [linked, { ...LINKED, PROJECT_ROOT: linked, CHECKOUT_MAIN_ROOT: main, LOGS_DIR: logs }],
@@ -180,6 +220,6 @@ test("formatBackgroundRun refuses the dev/logs/odoo19 runs of a checkout, linked
   ] as const) {
     const output = compactOutput(join(checkout, "dev/logs/odoo19/run-1/stdout.log"),
       join(checkout, "dev/logs/odoo19/run-1/stderr.log"));
-    assert.throws(() => formatBackgroundRun("coffee", output, config, files, OPTIONS), REFUSED, checkout);
+    await assert.rejects(formatBackgroundRun("coffee", output, config, files, OPTIONS), REFUSED, checkout);
   }
 });
