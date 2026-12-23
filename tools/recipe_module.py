@@ -50,8 +50,9 @@ HELP = USAGE + '''
 
 Build the library module of the recipes of <series> into <destination>/library and check it is
 complete and parses, without a database. The Python blocks of a recipe's "## Verify" section become
-test files the module imports. --root is the bundle root that holds the skills (default:
-the directory above this script's tools/). A series without recipes is refused (exit 2), naming the
+test files the module imports. --root is the directory that holds the skills (default: the
+directory above this script's tools/ when the skills are there, as in the repository, else the one above
+it, where an install puts them beside the bundle). A series without recipes is refused (exit 2), naming the
 Odoo source's own skills (<community>/skills/ of the checkout holding <destination>) when they exist.
 '''
 SKILLS = ('odoo-backend', 'odoo-views-frontend', 'odoo-security', 'odoo-testing')
@@ -69,9 +70,17 @@ class Refused(Exception):
     """A reason to stop before writing anything (exit 2)."""
 
 
+def default_root():
+    """The directory that holds the skills: the bundle in the repository, the one beside it once installed."""
+    bundle = Path(__file__).resolve().parents[1]
+    if any((bundle / skill).is_dir() for skill in SKILLS):
+        return bundle
+    return bundle.parent
+
+
 def parse_arguments(arguments):
     """(series, destination, root) from the command line; Refused on a usage error."""
-    root = Path(__file__).resolve().parents[1]
+    root = default_root()
     positional = []
     index = 0
     while index < len(arguments):

@@ -155,6 +155,18 @@ class RecipeModuleTests(unittest.TestCase):
         self.assertEqual((module / 'models/library_book.py').read_text(encoding='utf-8'), BOOK)
         self.assertEqual((module / 'security/ir.model.access.csv').read_text(encoding='utf-8'), CSV)
 
+    def test_finds_the_skills_beside_an_installed_bundle_without_root(self):
+        """Installed, the skills sit beside the bundle (v0.33.0 S2): with no --root the tool reads them there."""
+        import shutil
+        self.root = self.temp / 'skills'
+        bundle = self.root / 'oasis'
+        shutil.copytree(ROOT / 'tools', bundle / 'tools', ignore=shutil.ignore_patterns('__pycache__'))
+        self.write_recipes(recipes())
+        result = subprocess.run([sys.executable, '-I', '-B', str(bundle / 'tools/recipe_module.py'), SERIES,
+                                 str(self.destination)], text=True, capture_output=True, timeout=60)
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, 'files=9\nok\n' + NEXT, ''))
+        self.assertEqual((self.destination / 'library/__manifest__.py').read_text(encoding='utf-8'), MANIFEST)
+
     def test_refuses_a_destination_that_already_has_the_module(self):
         self.write_recipes(recipes())
         existing = self.destination / 'library'
