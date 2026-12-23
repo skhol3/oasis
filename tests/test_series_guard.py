@@ -89,7 +89,7 @@ class SeriesGuardTests(unittest.TestCase):
         # names the series_exceptions of the section, never setup --answer series_exceptions=add (v0.22.0 T8).
         workspace = self.root / 'oasis-workspace.toml'
         tail = (f'for Odoo {found} here, run oasis setup to add a [series."{found}"] section to {workspace}'
-                if found == '15.0' else f'oasis does not support Odoo {found} (supported: 19.0, 15.0, 20.0)')
+                if found == '15.0' else f'oasis does not support Odoo {found} (supported: {oasis_test_env.SUPPORTED_TEXT})')
         return (f'The module {module} declares Odoo {found} (version {version} in '
                 f'{self.root / addons / module / "__manifest__.py"}), but {self.root} is configured for Odoo 19.0 by '
                 f'{workspace}: run oasis in a checkout of an Odoo 19.0 '
