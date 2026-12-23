@@ -45,7 +45,6 @@ export interface PanelEffects {
   /** Runs argv without a shell in cwd; may reject when the program cannot be started. */
   exec(argv: string[], cwd: string, purpose: ExecPurpose): Promise<CoreResult>;
   exists(path: string): boolean;
-  readLog(path: string): string;
   /** The home directory the start / restart form shows as `~` in the native line. */
   home?: string;
   /** Records a result as a custom session entry (shown to the user, never sent to the model). */
@@ -172,7 +171,7 @@ export function actionPanel(effects: PanelEffects): (ctx: PanelContext) => Promi
     const nativeShown = await nativeLine;
     effects.appendEntry({
       label: action.label, command, exit: result.code, ...(nativeShown ? { native: nativeShown } : {}),
-      output: menuOutput(action, answers, result, effects.readLog),
+      output: menuOutput(action, answers, result),
     });
     // Repeat (S6): never a user-run action (terminal-only and the live log never get here).
     if (!action.user_run) {

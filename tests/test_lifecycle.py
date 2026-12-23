@@ -55,6 +55,18 @@ def oasis_argv(root, command, *args, entry=None):
     return [sys.executable, '-B', str(entry or STAGE / 'oasis'), '--project', str(root), command, *args]
 
 
+def split_report(stdout):
+    """(the key=value lines of a compact run, the report v0.33.0 S4 prints after them): the report starts at its
+    first line, `result: ` (test-module --compact) or `problems: ` (update-module --compact)."""
+    match = re.search(r'^(?:result|problems): ', stdout, re.M)
+    return (stdout, '') if match is None else (stdout[:match.start()], stdout[match.start():])
+
+
+def compact_values(stdout):
+    """The key=value lines of a compact run, before its report (split_report), as a dict."""
+    return dict(line.split('=', 1) for line in split_report(stdout)[0].splitlines())
+
+
 def staged_bundle(directory):
     """A copy of the entry point and its tools/ in directory, for a test that replaces a tool (the entry point runs
     only the tools next to it); returns that entry point. Copying again refreshes the tools."""
@@ -284,7 +296,7 @@ exit 0
 
     def test_tier_b_flags_are_never_abbreviated_or_valued(self):
         # v0.16.0 S1 review: stop --postgres and drop-database --confirm take only their exact spelling
-        # (no argparse abbreviations); the guard asks for the other spellings anyway (pi/lib/bash-guard.ts).
+        # (no argparse abbreviations); an adapter's guard asks for the other spellings anyway.
         stop = 'Usage: ' + str(STAGE / 'oasis') + ' stop [--postgres --confirm <compose project> | --force]\n'
         for args in (('--p',), ('--postg',), ('--postgres=x',), ('--postgres', '--postgres')):
             with self.subTest(args=args):

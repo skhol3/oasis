@@ -43,7 +43,7 @@ logger (odoo.tests.result in the newer series, odoo.tests.runner in the older on
 when the log has several, nothing when it has none.
 
 `test-report` and `update-report` (v0.33.0 S4) print the report that follows the lines above in test-module
---compact and update-module --compact; the panel tools relay it and no longer read the logs themselves:
+--compact and update-module --compact; an adapter's tools and the panel relay it without reading the logs:
 
   result: <the message of Odoo's last summary line, or not reported>
   stats: <message>                    at most MAX_STATS, odoo.tests.stats lines, trimmed
@@ -68,6 +68,11 @@ Usage: test_summary.py skipped|failed|tests <log>...
        test_summary.py test-report [--module <m>] [--only <Class[.method]>] [--mode install|update]
                        [--max-failures <n>] [--trace-lines <n>] <stdout_log> <stderr_log>
        test_summary.py update-report [--max-failures <n>] [--trace-lines <n>] <stdout_log> <stderr_log>
+       test_summary.py cap --max-failures|--trace-lines <n>
+
+`cap` checks one cap for test-module and update-module before they run anything (tools/common.sh report_cap): it
+prints nothing and exits 0 for a whole number from 0 to MAX_CAP, else `<option> takes a number from 0 to <MAX_CAP>.`
+on stderr and exits 2.
 """
 import re
 import sys
@@ -100,11 +105,15 @@ WARNING_MESSAGE_CHARS = 80
 HEX_ADDRESS = re.compile(r'0x[0-9a-fA-F]+')
 NO_TESTS = re.compile(r'.* of 0 tests\b')
 DEFAULT_MAX_FAILURES, DEFAULT_TRACE_LINES = 10, 6
-CAP = re.compile(r'^[0-9]{1,3}$')
+# The one range of the report's caps; test-module and update-module check theirs with `cap` (tools/common.sh).
+CAPS = ('--max-failures', '--trace-lines')
+MAX_CAP = 999
+CAP_ERROR = '{} takes a number from 0 to %d.' % MAX_CAP
 USAGE = ('Usage: test_summary.py skipped|failed|tests <log>...\n'
          '       test_summary.py test-report [--module <m>] [--only <Class[.method]>] [--mode install|update]\n'
          '                       [--max-failures <n>] [--trace-lines <n>] <stdout_log> <stderr_log>\n'
-         '       test_summary.py update-report [--max-failures <n>] [--trace-lines <n>] <stdout_log> <stderr_log>')
+         '       test_summary.py update-report [--max-failures <n>] [--trace-lines <n>] <stdout_log> <stderr_log>\n'
+         '       test_summary.py cap --max-failures|--trace-lines <n>')
 
 
 def lines(paths: list[str]):
@@ -265,6 +274,11 @@ def report(stdout: str, stderr: str, max_failures: int, trace_lines: int, tests:
     return lines, result
 
 
+def valid_cap(value: str) -> bool:
+    """Whether value is a cap: a whole number from 0 to MAX_CAP, written in at most MAX_CAP's digits."""
+    return re.fullmatch(r'[0-9]+', value) is not None and len(value) <= len(str(MAX_CAP)) and int(value) <= MAX_CAP
+
+
 def report_options(arguments: list[str], names: tuple[str, ...]) -> dict[str, str] | None:
     """The options of a report mode and its two logs (`logs`), or None for anything else."""
     values = {'--max-failures': str(DEFAULT_MAX_FAILURES), '--trace-lines': str(DEFAULT_TRACE_LINES)}
@@ -274,7 +288,7 @@ def report_options(arguments: list[str], names: tuple[str, ...]) -> dict[str, st
             return None
         values[rest[0]] = rest[1]
         rest = rest[2:]
-    if len(rest) != 2 or not CAP.match(values['--max-failures']) or not CAP.match(values['--trace-lines']):
+    if len(rest) != 2 or not all(valid_cap(values[name]) for name in CAPS):
         return None
     if values.get('--mode', 'install') not in ('install', 'update'):
         return None
@@ -298,8 +312,16 @@ def print_report(mode: str, values: dict[str, str]) -> None:
 
 
 def main(arguments: list[str]) -> int:
+    if arguments and arguments[0] == 'cap':
+        if len(arguments) != 3 or arguments[1] not in CAPS:
+            print(USAGE, file=sys.stderr)
+            return 2
+        if not valid_cap(arguments[2]):
+            print(CAP_ERROR.format(arguments[1]), file=sys.stderr)
+            return 2
+        return 0
     if arguments and arguments[0] in ('test-report', 'update-report'):
-        names = ('--max-failures', '--trace-lines')
+        names = CAPS
         if arguments[0] == 'test-report':
             names += ('--module', '--only', '--mode')
         values = report_options(arguments[1:], names)

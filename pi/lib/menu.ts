@@ -3,7 +3,7 @@
 // panel (pi/ui/menu-panel.ts, pi/extensions/oasis.ts) injects the dialogs and the command runner.
 import { abbreviateCommand, type NativeSource, printCommandArgv } from "./native.ts";
 import { limitLines } from "./output.ts";
-import { type CoreResult, formatTestRun, formatUpdateRun } from "./tools.ts";
+import { type CoreResult, formatTestReport, formatUpdateReport } from "./tools.ts";
 
 const CATALOG_VERSION = 1;
 export const MENU_KEY_DEFAULT = "alt+o";
@@ -15,9 +15,8 @@ const TYPE_OPTION = "(type a name)";
 const NO_OUTPUT = "(no output)";
 // Panel output is for the user, not the model: bounded only to keep the session file reasonable.
 const OUTPUT_MAX_LINES = 1000;
-// Compact test and update summaries use the agent tools' bounds.
+// Compact test and update summaries use the agent tools' line bound; the core's default caps apply.
 const SUMMARY_MAX_LINES = 60;
-const SUMMARY_OPTIONS = { maxFailures: 10, traceLines: 6 };
 
 export type Token = string | { input: string; option?: string; flag?: string } | { compact: string };
 
@@ -310,17 +309,11 @@ export async function confirmRun(
 }
 
 /** What the panel shows of a finished run: compact summaries for tests and updates, else the output. */
-export function menuOutput(
-  action: CatalogAction, answers: Answers, result: CoreResult, readLog: (path: string) => string,
-): string {
+export function menuOutput(action: CatalogAction, answers: Answers, result: CoreResult): string {
   const module = String(answers.module ?? "");
-  if (action.command === "test-module") {
-    const only = typeof answers.only === "string" && answers.only ? answers.only : undefined;
-    return formatTestRun(module, result, readLog, SUMMARY_OPTIONS, SUMMARY_MAX_LINES, only);
-  }
-  if (action.command === "update-module") {
-    return formatUpdateRun(module, result, readLog, SUMMARY_OPTIONS, SUMMARY_MAX_LINES);
-  }
+  // The core printed the report with its default caps (tools/test_summary.py); the panel relays it.
+  if (action.command === "test-module") return formatTestReport(module, result, SUMMARY_MAX_LINES);
+  if (action.command === "update-module") return formatUpdateReport(module, result, SUMMARY_MAX_LINES);
   const body = [result.stdout.trim(), result.stderr.trim()].filter(Boolean).join("\n");
   return body ? limitLines(body, OUTPUT_MAX_LINES) : NO_OUTPUT;
 }

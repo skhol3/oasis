@@ -7,19 +7,19 @@ Tiers classify the operations; a harness applies them to its agent (HARNESS: all
   C  only a person does it.
 
 The CLI enforces no tier. The `--confirm <exact name>` of a Tier B command (CONFIRM) marks a deliberate step and
-names exactly what changes; it is no guarantee, since an agent can pass it itself. The Gentle Shell guard applies the
-tiers (pi/lib/destructive.ts) and [tooling].agent_destructive (ask, deny, allow) is its one switch; another harness, or
-a mode that skips its permission prompts, applies them only as far as it is set up to (v0.25.0 S10).
+names exactly what changes; it is no guarantee, since an agent can pass it itself. A harness adapter's guard applies
+the tiers and [tooling].agent_destructive (ask, deny, allow) is its one switch; a harness without an adapter, or a mode
+that skips its permission prompts, applies them only as far as it is set up to (v0.25.0 S10).
 
 The table is the contract. Docs (docs/agent-contract.md, docs/bash-guard.md), skills, messages and
-any harness guard follow it; changing a tier is a contract change (README, CHANGELOG). The Gentle
-Shell guard reads it from pi/lib/policy.generated.ts, which `--typescript` prints; tests fail when
-either drifts from this table.
+any harness guard follow it; changing a tier is a contract change (README, CHANGELOG). An adapter's
+guard may read it from the adapter's generated TypeScript module, which `--typescript` prints; tests
+fail when either drifts from this table.
 
 Usage (`oasis policy --json` through the entry point):
   policy.py --json         the table as JSON (version, tiers, harness, operations) and commands, the
                            one-line summary of each entry point command (SUMMARIES; also in `oasis --help`)
-  policy.py --typescript   pi/lib/policy.generated.ts
+  policy.py --typescript   the adapter's generated TypeScript module (the table as POLICY)
   policy.py --markdown     the table of docs/agent-contract.md
   policy.py --guard        the tier table of docs/bash-guard.md
 """
@@ -36,10 +36,10 @@ TIERS = {
 # What a harness does with each tier for its agent: run it, confirm it with the person, refuse it.
 HARNESS = {'A': 'allow', 'B': 'ask', 'C': 'deny'}
 # kind: `oasis` an oasis command (through the entry points or their tool scripts); `program` a
-# program outside oasis; `action` something that is not one command, which a harness guard enforces (the Gentle
-# Shell guard asks for the setting files; v0.25.0 S10 removed the rows nothing enforced). example: a command line the
-# Gentle Shell guard classifies as this operation (pi/tests/policy.test.ts runs every one); a Tier B oasis example
-# carries its --confirm, the form that changes something.
+# program outside oasis; `action` something that is not one command, which a harness guard enforces (the adapter's
+# guard asks for the setting files; v0.25.0 S10 removed the rows nothing enforced). example: a command line a harness
+# guard classifies as this operation (the adapter's guard tests run every one); a Tier B oasis example carries its
+# --confirm, the form that changes something.
 OPERATIONS = (
     ('setup', 'A', 'oasis', 'prints the plan of the configuration; changes nothing',
      'oasis --project /p setup'),

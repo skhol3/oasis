@@ -7,7 +7,7 @@ if [[ ${1:-} == --help && $# == 1 ]]; then
   printf 'checkout slug in a checkout that has one). A missing database is refused, never created.\n'
   printf -- '--compact retains stdout/stderr under <logs>/<slug or main>/ (the logs of\n'
   printf 'the series section) and prints the exit code and the two log paths, then the report of\n'
-  printf 'the logs (tools/test_summary.py), what the panel tools show:\n'
+  printf 'the logs (tools/test_summary.py), what adapter tools and the panel show:\n'
   printf '  problems: <n> (showing <k>), each ERROR/CRITICAL entry as - <message> [<logger>] with the\n'
   printf '    last lines of its traceback (problems: 0 without any)\n'
   printf '  warnings: <n> (<logger> ×<count>: <message>; ...), grouped, left out without warnings\n'
@@ -24,19 +24,11 @@ cap_arguments=()
 while [[ ${1:-} == --* ]]; do
   case $1 in
     --compact) compact=true; shift ;;
-    --max-failures|--trace-lines)
-      if [[ ! ${2:-} =~ ^[0-9]{1,3}$ ]]; then
-        printf -- '%s takes a number from 0 to 999.\n' "$1" >&2
-        exit 2
-      fi
-      cap_arguments+=("$1" "$2"); shift 2 ;;
+    --max-failures|--trace-lines) report_cap "$1" "${2:-}"; cap_arguments+=("$1" "$2"); shift 2 ;;
     *) break ;;
   esac
 done
-if (( ${#cap_arguments[@]} )) && ! "$compact"; then
-  printf -- '--max-failures and --trace-lines need --compact.\n' >&2
-  exit 2
-fi
+require_compact_caps "$compact" "${#cap_arguments[@]}"
 module=${1:-}
 database=${2:-}
 require_runtime
@@ -56,7 +48,8 @@ if "$compact"; then
   chmod 600 "$log_directory/stdout.log" "$log_directory/stderr.log"
   printf 'phase=update database=%s exit=%s\n' "$database" "$status"
   printf 'stdout_log=%s\nstderr_log=%s\n' "$log_directory/stdout.log" "$log_directory/stderr.log"
-  # v0.33.0 S4: then the report of the logs, what the panel tools show (tools/test_summary.py update-report).
+  # v0.33.0 S4: then the report of the logs (tools/test_summary.py update-report), what adapter tools and the
+  # panel show.
   python3 -I -B "$(dirname "$0")/test_summary.py" update-report "${cap_arguments[@]}" \
     "$log_directory/stdout.log" "$log_directory/stderr.log" || true
   exit "$status"

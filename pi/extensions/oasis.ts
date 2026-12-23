@@ -3,7 +3,7 @@
 // Gentle Shell and keeps every guard inside the core tools.
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import {
@@ -51,14 +51,6 @@ type Result = { content: { type: "text"; text: string }[]; details: Record<strin
 
 function text(body: string, details: Record<string, unknown> = {}): Result {
   return { content: [{ type: "text", text: body }], details };
-}
-
-function readLog(path: string): string {
-  try {
-    return readFileSync(path, "utf8");
-  } catch {
-    return "";
-  }
 }
 
 export default function oasisLayer(pi: ExtensionAPI) {
@@ -249,7 +241,6 @@ export default function oasisLayer(pi: ExtensionAPI) {
     catalogArgv: (root) => ["python3", "-B", OASIS, "--project", root, "menu", "--catalog"],
     exec: (argv, cwd, purpose) => pi.exec(argv[0], argv.slice(1), { cwd, timeout: EXEC_TIMEOUTS[purpose] }),
     exists: existsSync,
-    readLog,
     home: homedir(),
     appendEntry: (entry) => pi.appendEntry(MENU_ENTRY, entry),
     serverState: (root) => serverState(root),

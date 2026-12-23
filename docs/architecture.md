@@ -133,6 +133,19 @@ grep on the v0.21.0 tree, then corrected for the files v0.22.0 removed and added
 | `oasis_env.sh` | `OASIS_*` variables, `usage_name`, `program_name` | 14: `common.sh` and 13 command scripts (every bash tool through `common.sh`; `start` sources it first for its `--help`) |
 | `environment_checks.sh` | The `doctor --environment` checks | 1: `doctor.py` |
 
+## Core and adapter
+
+The core (`oasis` and `tools/`) names no harness: its comments, help and messages say "a harness", "an adapter" or
+"the panel", and `tests/test_bundle.py` fails when they name the Gentle Shell layer, its sources or its tools. A rule
+an adapter needs lives in the core: the adapter runs the command (`oasis_find_module` runs `oasis find-module`, the
+tools and the panel relay the compact report of `tools/test_summary.py`), or keeps a mirror its own tests pin to the
+core's answer (`pi/lib/modules.ts`, which no adapter code calls, against `oasis find-module` in
+`pi/tests/modules.test.ts`). Core tests read the adapter's TypeScript only to check the generated policy module
+(`tests/test_policy.py`) and that the recipe route of `pi/lib/project.ts` resolves in the installed layout
+(`tests/test_install_layout.py`); `tests/test_pi_layer.py` is the adapter's test wrapper (it runs `node --test pi/tests`), and
+the bundle-wide name checks (`tests/test_bundle.py`, `tests/test_oasis_names.py`) read `pi/` as text like every other
+shipped file.
+
 ## Policy: one table, three enforcers
 
 | Piece | Role |

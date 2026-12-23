@@ -224,6 +224,18 @@ class BundleTests(unittest.TestCase):
                 named.add(relative.as_posix())
         self.assertEqual(sorted(named), sorted(ODOO19_MENTIONS))
 
+    def test_the_core_names_no_harness(self):
+        # v0.33.0 S5: the entry point and tools/ (comments, help, messages) name no harness, no adapter source and no
+        # adapter tool; they say "the panel", "an adapter" or "a harness". `--typescript` is an option name.
+        harness = re.compile(r'Gentle\W+Shell|\bPi\b|\bpi/|\.ts\b|\boasis_(?:doctor_environment|export_translations|'
+                             r'find_module|lint_module|model_info|module_info|module_state|test_module|test_summary|'
+                             r'update_module|view_info|xmlid_info)\b')
+        core = [ROOT / 'oasis', *sorted(path for path in (ROOT / 'tools').rglob('*')
+                                        if path.is_file() and '__pycache__' not in path.parts)]
+        named = sorted({f'{path.relative_to(ROOT)}:{text.count(chr(10), 0, match.start()) + 1}' for path in core
+                        for text in [path.read_text(encoding='utf-8')] for match in harness.finditer(text)})
+        self.assertEqual(named, [])
+
     def test_the_project_wrapper_templates_are_gone_and_only_the_contract_notes_name_them(self):
         # v0.21.0 S11: one door, `oasis <command>`. A project's existing dev/scripts copies keep working while the
         # tool names exist; only the README contract notes name the directory the templates were in.

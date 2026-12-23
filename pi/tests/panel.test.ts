@@ -62,7 +62,6 @@ function harness(options: Setup = {}) {
     },
     exists: () => options.exists ?? true,
     home: "/home/dev",
-    readLog: () => "",
     appendEntry: (entry) => entries.push(entry),
     remember: async (root, id, answers) => {
       remembered.push(`${root}: ${id} ${JSON.stringify(answers)}`);

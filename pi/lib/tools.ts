@@ -150,32 +150,6 @@ export function formatUpdateReport(module: string, result: CoreResult, maxLines 
 }
 
 /**
- * formatTestReport with the arguments callers passed when this layer read the logs (lib/menu.ts): the core
- * prints the report now, with the caps it was given, so `readLog`, `options` and `only` are not read.
- */
-export function formatTestRun(
-  module: string,
-  result: CoreResult,
-  _readLog?: (path: string) => string,
-  _options?: SummaryOptions,
-  maxLines = 60,
-  _only?: string,
-): string {
-  return formatTestReport(module, result, maxLines);
-}
-
-/** formatUpdateReport with the arguments of formatTestRun (lib/menu.ts). */
-export function formatUpdateRun(
-  module: string,
-  result: CoreResult,
-  _readLog?: (path: string) => string,
-  _options?: SummaryOptions,
-  maxLines = 60,
-): string {
-  return formatUpdateReport(module, result, maxLines);
-}
-
-/**
  * Where a checkout's compact runs write their logs (the rules of tools/log_dirs.py), from its
  * tools/config.py values: `logs` is LOGS_DIR, already resolved: [tooling].logs, else (v0.17.0) logs next
  * to the workspace file. Without it no path is a run log.

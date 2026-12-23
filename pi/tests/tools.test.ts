@@ -1,8 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import * as tools from "../lib/tools.ts";
 import {
-  exportTranslationsArgs, findModuleArgs, findModuleResult, formatPlain, formatTestReport, formatTestRun,
-  formatUpdateReport, formatUpdateRun, moduleInfoArgs, testModuleArgs, updateModuleArgs, viewInfoArgs,
+  exportTranslationsArgs, findModuleArgs, findModuleResult, formatPlain, formatTestReport,
+  formatUpdateReport, moduleInfoArgs, testModuleArgs, updateModuleArgs, viewInfoArgs,
 } from "../lib/tools.ts";
 import { compactRun } from "./core-report.ts";
 
@@ -50,15 +51,11 @@ test("formatTestReport relays the report as printed and reads values only before
     "module=coffee database=db exit=0\nlogs: /l/out /l/err");
 });
 
-test("formatTestRun keeps the arguments lib/menu.ts passes and relays the core's report", () => {
-  const run = compactRun({ stdout: `${STAMP} INFO db odoo.tests.result: 0 failed, 0 error(s) of 3 tests` });
-  const result = { code: 0, stdout: run.stdout, stderr: "" };
-  assert.equal(formatTestRun("coffee", result, () => { throw new Error("no log is read"); },
-    { maxFailures: 0, traceLines: 0 }, 60, "TestNope"), formatTestReport("coffee", result));
-  const update = compactRun({ phase: "update", stdout: `${STAMP} WARNING db odoo.models: slow\n` });
-  const updated = { code: 0, stdout: update.stdout, stderr: "" };
-  assert.equal(formatUpdateRun("coffee", updated, () => { throw new Error("no log is read"); },
-    { maxFailures: 0, traceLines: 0 }), formatUpdateReport("coffee", updated));
+// v0.33.0 T4: the core prints the report, so the wrappers that kept the log reader's arguments are gone; callers
+// (lib/menu.ts) use formatTestReport and formatUpdateReport.
+test("no wrapper keeps the arguments of the old log reader", () => {
+  assert.equal("formatTestRun" in tools, false);
+  assert.equal("formatUpdateRun" in tools, false);
 });
 
 test("formatTestReport carries the disposable database lifecycle line", () => {

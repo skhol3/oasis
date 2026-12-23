@@ -1139,7 +1139,7 @@ def assignments(document: dict, root: Path, base: Path, workspace: Path, name: s
     # Appended after them: Odoo's data directory, passed as --data-dir (empty when absent:
     # the odoo.conf data_dir, if any, applies as before).
     output['DATA_DIR'] = optional_path(document['tooling'], 'data_dir', base)
-    # Appended after them: what the Gentle Shell layer does with the agent's destructive commands.
+    # Appended after them: what a harness adapter's guard does with the agent's destructive commands.
     output['AGENT_DESTRUCTIVE'] = agent_destructive(document['tooling'])
     # Appended last, only for workspace_version 2 and 3 (version 1 output is unchanged): the version and the
     # checkout series' exceptions (newline-separated module names), which series_mismatch leaves out.

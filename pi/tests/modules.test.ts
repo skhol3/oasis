@@ -87,8 +87,8 @@ test("loadModules reads each manifest under the addons roots and keeps the first
   }
 });
 
-// v0.25.0 S11: `oasis find-module` (tools/find_module.py) gives the answer these functions give, byte for byte: the
-// oasis_find_module tool now prints what the CLI prints. A scratch project with two addons paths; manifests with the
+// v0.25.0 S11, v0.33.0 S5: `oasis find-module` (tools/find_module.py) owns the rule and these functions mirror it, byte
+// for byte; the oasis_find_module tool prints what the CLI prints. A scratch project with two addons paths; manifests with the
 // string forms, escapes, whitespace and names that sort differently by UTF-16 unit and by code point.
 test("oasis find-module prints what formatModules(findModules(loadModules(...))) returns", () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "oasis-pi-")));

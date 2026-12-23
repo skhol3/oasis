@@ -147,3 +147,14 @@ test("registerSubcommandAutocomplete adds the wrapping provider in the TUI only;
     assert.ok(flat.includes("pi.on(\"session_start\", async (_event, ctx) => { registerSubcommandAutocomplete(ctx); });"));
     assert.equal(flat.includes("addAutocompleteProvider"), false);
   });
+
+// /oasis doctor runs `oasis doctor` (user-run, read-only); no agent tool runs doctor's report, while
+// oasis_doctor_environment (v0.25.0 S14) runs doctor --environment. Moved here from tests/test_doctor.py (v0.33.0 S5:
+// core tests read no adapter source).
+test("/oasis doctor dispatches to `oasis doctor` and no agent tool runs its report", () => {
+  assert.ok(SUBCOMMANDS.some((item) => item.name === "doctor"));
+  const source = readFileSync(new URL("../extensions/oasis.ts", import.meta.url), "utf8");
+  assert.ok(source.includes("doctor: (ctx) => doctor(ctx),"));
+  assert.ok(source.includes('run(root, ["doctor"]'));
+  assert.equal(source.includes('name: "oasis_doctor"'), false);
+});

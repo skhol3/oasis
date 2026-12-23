@@ -339,7 +339,6 @@ test("confirmRun: typed database or yes for destructive actions, a plain confirm
 });
 
 // v0.33.0 S4: what test-module --compact --only TestNone printed, its report included (the core reads the logs).
-const LOGS: Record<string, string> = {};
 const COMPACT = { code: 0, stdout: "phase=tests database=cc_test_coffee exit=0\nstdout_log=/w/run-1/stdout.log\n" +
   "stderr_log=/w/run-1/stderr.log\ntests=0\nfailed=0\nresult: 0 failed, 0 error(s) of 0 tests\nproblems: 0\n" +
   "log: 0 lines, 0 errors, 0 warnings\nno test matched only=TestNone: check the class and method names\n" +
@@ -350,19 +349,20 @@ const UPDATE = { code: 0, stdout: "phase=update database=cc_dev_x exit=0\nstdout
   "logs: /w/run-1/stdout.log /w/run-1/stderr.log\n", stderr: "" };
 
 test("menuOutput summarizes test and update runs like the agent tools and shows other output whole", () => {
-  const readLog = (path: string) => LOGS[path] ?? "";
-  const tests = menuOutput(action("tests.class"), { module: "coffee", only: "TestNone" }, COMPACT, readLog);
+  // T4: three arguments; no log reader is passed (the core read the logs).
+  assert.equal(menuOutput.length, 3);
+  const tests = menuOutput(action("tests.class"), { module: "coffee", only: "TestNone" }, COMPACT);
   assert.match(tests, /^module=coffee database=cc_test_coffee exit=0\n/);
   assert.match(tests, /\nno test matched only=TestNone: check the class and method names\n/);
   assert.match(tests, /\nlogs: \/w\/run-1\/stdout.log \/w\/run-1\/stderr.log$/);
-  const update = menuOutput(action("modules.update"), { module: "coffee", database: "cc_dev_x" }, UPDATE, readLog);
+  const update = menuOutput(action("modules.update"), { module: "coffee", database: "cc_dev_x" }, UPDATE);
   assert.match(update, /^module=coffee database=cc_dev_x exit=0\n/);
   assert.doesNotMatch(update, /result:/);
   const lines = Array.from({ length: 300 }, (_, index) => `line ${index + 1}`).join("\n");
-  assert.equal(menuOutput(action("server.logs"), {}, { code: 0, stdout: `${lines}\n`, stderr: "" }, readLog), lines);
-  assert.equal(menuOutput(action("server.status"), {}, { code: 1, stdout: "server: stopped\n", stderr: "warn\n" },
-    readLog), "server: stopped\nwarn");
-  assert.equal(menuOutput(action("server.stop"), {}, { code: 0, stdout: "", stderr: "" }, readLog), "(no output)");
+  assert.equal(menuOutput(action("server.logs"), {}, { code: 0, stdout: `${lines}\n`, stderr: "" }), lines);
+  assert.equal(menuOutput(action("server.status"), {}, { code: 1, stdout: "server: stopped\n", stderr: "warn\n" }),
+    "server: stopped\nwarn");
+  assert.equal(menuOutput(action("server.stop"), {}, { code: 0, stdout: "", stderr: "" }), "(no output)");
 });
 
 test("entryLines shows the command and exit, and the last lines unless expanded", () => {

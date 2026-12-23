@@ -99,19 +99,13 @@ NONE_FAILED = 'failed=0\n'
 USAGE = ('Usage: test_summary.py skipped|failed|tests <log>...\n'
          '       test_summary.py test-report [--module <m>] [--only <Class[.method]>] [--mode install|update]\n'
          '                       [--max-failures <n>] [--trace-lines <n>] <stdout_log> <stderr_log>\n'
-         '       test_summary.py update-report [--max-failures <n>] [--trace-lines <n>] <stdout_log> <stderr_log>\n')
+         '       test_summary.py update-report [--max-failures <n>] [--trace-lines <n>] <stdout_log> <stderr_log>\n'
+         '       test_summary.py cap --max-failures|--trace-lines <n>\n')
 UNNAMED = (f"{STAMP} ERROR cc_test_shared odoo.tests.result: 1 failed, 0 error(s) of 3 tests when loading database "
            "'cc_test_shared'\n")
 
-
-
-
-def split_report(stdout):
-    """(the lines before the report, the report): v0.33.0 S4 prints it last, from its `result: ` line."""
-    if stdout.startswith('result: '):
-        return '', stdout
-    start = stdout.find('\nresult: ')
-    return (stdout, '') if start < 0 else (stdout[:start + 1], stdout[start + 1:])
+# v0.33.0 S4: the report follows the key=value lines (one helper for every compact test).
+split_report = lifecycle.split_report
 
 
 class CompactSkippedTests(unittest.TestCase):
@@ -279,9 +273,7 @@ class CompactReportTests(unittest.TestCase):
         self.python.write_text(self.fake_python + f"cat <<'EOF' >&2\n{stderr}EOF\nexit {code}\n")
         result = self.invoke('test-module', '--compact', *options, 'coffee')
         head, report = split_report(result.stdout)
-        lines = head.splitlines()
-        logs = dict(line.split('=', 1) for line in lines if line.startswith(('stdout_log=', 'stderr_log=')))
-        return result, head, report, logs
+        return result, head, report, lifecycle.compact_values(result.stdout)
 
     def test_the_report_comes_after_the_other_lines(self):
         result, head, report, logs = self.run_report(FAILED + STATS + WARNINGS, 1)
@@ -460,6 +452,23 @@ class SummaryHelperTests(unittest.TestCase):
             self.assertEqual((run.returncode, run.stderr), (0, ''))
             self.assertEqual(run.stdout, 'problems: 6 (showing 1)\n' + problems(1, 2) + REPORT_WARNINGS
                              + f'log: 18 lines, 6 errors, 3 warnings\nlogs: {out} {err}\n')
+
+    def test_cap_checks_one_report_cap_for_the_shell_tools(self):
+        # T4: test-module and update-module check --max-failures and --trace-lines here, the one place of 0 to 999.
+        for option in ('--max-failures', '--trace-lines'):
+            for value in ('0', '6', '999'):
+                with self.subTest(option=option, value=value):
+                    run = self.report('cap', option, value)
+                    self.assertEqual((run.returncode, run.stdout, run.stderr), (0, '', ''))
+            for value in ('', 'x', '-1', '1000', '0999', '5\n', '1.5'):
+                with self.subTest(option=option, value=value):
+                    run = self.report('cap', option, value)
+                    self.assertEqual((run.returncode, run.stdout, run.stderr),
+                                     (2, '', f'{option} takes a number from 0 to 999.\n'))
+        for arguments in (('cap',), ('cap', '--max-failures'), ('cap', '--only', '3'), ('cap', '--trace-lines', '3', '4')):
+            with self.subTest(arguments=arguments):
+                run = self.report(*arguments)
+                self.assertEqual((run.returncode, run.stdout, run.stderr), (2, '', USAGE))
 
     def test_a_report_with_bad_arguments_is_a_usage_error(self):
         for arguments in (('test-report', 'one.log'), ('test-report', '--max-failures', 'x', 'a', 'b'),

@@ -35,7 +35,7 @@ class PiLayerTests(unittest.TestCase):
                       '{ realpath: realpathSync, summarize }, options, MAX_LINES)', summary)
         self.assertIn('const TEST_SUMMARY_PY = fileURLToPath(new URL("../../tools/test_summary.py", import.meta.url));',
                       source)
-        self.assertIn('import { existsSync, readFileSync, realpathSync } from "node:fs";', source)
+        self.assertIn('import { existsSync, realpathSync } from "node:fs";', source)
 
     def test_extension_names_its_prompt_section_and_status_message_oasis(self):
         source = (ROOT / 'pi/extensions/oasis.ts').read_text()

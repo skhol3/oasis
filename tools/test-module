@@ -25,7 +25,7 @@ if [[ ${1:-} == --help ]]; then
   printf 'failed=0 says no test failed when the log has Odoo'"'"'s summary and no failure.\n'
   printf 'When the log has Odoo'"'"'s summary (<f> failed, <e> error(s) of <n> tests), tests=<n> says\n'
   printf 'how many tests ran, before those lines. A run that stopped before any test has neither.\n'
-  printf 'After them comes the report of the logs (tools/test_summary.py), what the panel tools show:\n'
+  printf 'After them comes the report of the logs (tools/test_summary.py), what adapter tools and the panel show:\n'
   printf '  result: <Odoo'"'"'s summary line, or not reported>, then up to 5 stats: <odoo.tests.stats> lines\n'
   printf '  problems: <n> (showing <k>), each ERROR/CRITICAL entry as - <message> [<logger>] with the\n'
   printf '    last lines of its traceback (problems: 0 without any)\n'
@@ -53,22 +53,14 @@ cap_arguments=()
 while [[ ${1:-} == --* ]]; do
   case $1 in
     --compact) compact=true; shift ;;
-    --max-failures|--trace-lines)
-      if [[ ! ${2:-} =~ ^[0-9]{1,3}$ ]]; then
-        printf -- '%s takes a number from 0 to 999.\n' "$1" >&2
-        exit 2
-      fi
-      cap_arguments+=("$1" "$2"); shift 2 ;;
+    --max-failures|--trace-lines) report_cap "$1" "${2:-}"; cap_arguments+=("$1" "$2"); shift 2 ;;
     --disposable-run) run_database=${2:-}; shift $(( $# < 2 ? $# : 2 )) ;;
     --only) only_arguments=(--only "${2:-}"); shift $(( $# < 2 ? $# : 2 )) ;;
     --reuse) reuse=true; shift ;;
     *) break ;;
   esac
 done
-if (( ${#cap_arguments[@]} )) && ! "$compact"; then
-  printf -- '--max-failures and --trace-lines need --compact.\n' >&2
-  exit 2
-fi
+require_compact_caps "$compact" "${#cap_arguments[@]}"
 # One test class, or one method of it: the only text that reaches --test-tags besides the module.
 only=${only_arguments[1]:-}
 if (( ${#only_arguments[@]} )) && [[ ! "$only" =~ ^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$ ]]; then
@@ -159,7 +151,8 @@ if "$compact"; then
     true
   python3 -I -B "$(dirname "$0")/test_summary.py" skipped "$log_directory/stdout.log" "$log_directory/stderr.log" ||
     true
-  # v0.33.0 S4: then the report of the logs, what the panel tools show (tools/test_summary.py test-report).
+  # v0.33.0 S4: then the report of the logs (tools/test_summary.py test-report), what adapter tools and the
+  # panel show.
   report_arguments=(--module "$module" "${cap_arguments[@]}")
   if [[ -n "$only" ]]; then report_arguments+=(--only "$only"); fi
   if "$reuse" && [[ "$mode" == update ]]; then report_arguments+=(--mode update); fi
@@ -186,8 +179,8 @@ if "$reuse"; then
   fi
   if [[ -n ${OASIS_REUSE_RESULT:-} ]]; then printf '%s\n' "$mode" >"$OASIS_REUSE_RESULT"; fi
 fi
-# --stop-after-init in every series: where --test-tags does not imply it (odoo_versions.py
-# test_tags_implies_stop false, 15.0), Odoo would keep serving after the tests.
+# --stop-after-init in every series: in a series where --test-tags does not imply it (odoo_versions.py
+# test_tags_implies_stop false), Odoo would keep serving after the tests.
 odoo_command=("$PYTHON" "$ODOO_BIN" "${ODOO_CONFIG_ARGUMENTS[@]}" "--http-port=$http_port"
   "$ODOO_SECOND_PORT_OPTION=$second_port" -d "$database" "${module_arguments[@]}" --test-tags "/$module${only:+:$only}" --stop-after-init)
 if "$disposable"; then
