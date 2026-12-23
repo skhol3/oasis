@@ -1,5 +1,5 @@
 // Argument building and result formatting for the oasis tools. No Pi imports.
-import { limitLines, summarizeTestLog, type SummaryOptions } from "./output.ts";
+import { limitLines, splitReport, type SummaryOptions } from "./output.ts";
 
 export interface CoreResult {
   code: number;
@@ -7,14 +7,25 @@ export interface CoreResult {
   stderr: string;
 }
 
+/** v0.33.0 S4: the report's caps reach the core only when the tool was given them (its defaults are the core's). */
+function capArgs(params: { maxFailures?: number; traceLines?: number }): string[] {
+  return [
+    ...(params.maxFailures !== undefined ? ["--max-failures", String(params.maxFailures)] : []),
+    ...(params.traceLines !== undefined ? ["--trace-lines", String(params.traceLines)] : []),
+  ];
+}
+
 export function testModuleArgs(params: {
   module: string;
   database?: string;
   only?: string;
   reuse?: boolean;
+  maxFailures?: number;
+  traceLines?: number;
 }): string[] {
   return [
     "test-module", "--compact",
+    ...capArgs(params),
     ...(params.reuse ? ["--reuse"] : []),
     ...(params.only ? ["--only", params.only] : []),
     params.module,
@@ -22,8 +33,13 @@ export function testModuleArgs(params: {
   ];
 }
 
-export function updateModuleArgs(params: { module: string; database: string }): string[] {
-  return ["update-module", "--compact", params.module, params.database];
+export function updateModuleArgs(params: {
+  module: string;
+  database: string;
+  maxFailures?: number;
+  traceLines?: number;
+}): string[] {
+  return ["update-module", "--compact", ...capArgs(params), params.module, params.database];
 }
 
 export function viewInfoArgs(params: { model: string; type?: string; module?: string }): string[] {
@@ -97,58 +113,66 @@ export function formatPlain(result: CoreResult, maxLines: number): string {
   return `exit=${result.code}\n${limitLines(body, maxLines)}`;
 }
 
-/** Compact test-module report: the result line, failures, and where the full logs are. */
-export function formatTestRun(
-  module: string,
-  result: CoreResult,
-  readLog: (path: string) => string,
-  options: SummaryOptions,
-  maxLines = 60,
-  only?: string,
-): string {
-  const values = keyValues(result.stdout);
+/**
+ * The report a compact run printed, under a `module=` header line made of its key=value lines (the report quotes
+ * Odoo, so it is never read for values). A core that printed no report still gets the log locations.
+ */
+function relayReport(report: string[], first: string, values: Record<string, string>): string {
+  const logs = report.length ? [] : [`logs: ${values.stdout_log} ${values.stderr_log ?? ""}`.trimEnd()];
+  return [first, ...report, ...logs].join("\n");
+}
+
+/**
+ * Compact test-module report (v0.33.0 S4): a header line, then what the core printed after its key=value lines
+ * (tools/test_summary.py test-report: result, stats, problems, warnings, the control line, skips, the no-tests
+ * note, the log locations), unchanged. The core read the logs; nothing here does.
+ */
+export function formatTestReport(module: string, result: CoreResult, maxLines = 60): string {
+  const { head, report } = splitReport(result.stdout);
+  const values = keyValues(head);
   // Without logs the core refused before running tests; its message is already short.
   if (!values.stdout_log) return formatPlain(result, maxLines);
-  const stderrLog = values.stderr_log ?? "";
   // A disposable database (no explicit or configured one) is reported as dropped or not.
   // A reused one is reported with how the run prepared it (install or update).
   const detail = values.mode !== undefined ? `mode=${values.mode}` : `dropped=${values.dropped ?? ""}`;
   const lifecycle = values.database_lifecycle ? ` database_lifecycle=${values.database_lifecycle} ${detail}` : "";
-  const summary = summarizeTestLog(readLog(values.stdout_log), stderrLog ? readLog(stderrLog) : "", options);
-  // Odoo reports success when a class or method filter matches nothing, or when the module has no
-  // tests at all: say so, so an install-only pass is not read as passing tests.
-  const noTests = /^result: .* of 0 tests\b/m.test(summary);
-  const unmatched = !noTests ? []
-    : only ? [`no test matched only=${only}: check the class and method names`]
-    : [`no tests ran: the run only ${values.mode === "update" ? "updated" : "installed"} ${module}`];
-  // Odoo passes a run whose tests it skipped (a tour without websocket-client): the core says how many and why.
-  const skipped = values.skipped !== undefined ? [`skipped: ${values.skipped} (${values.skip_reason ?? ""})`] : [];
-  return [
-    `module=${module} database=${values.database ?? ""} exit=${result.code}${lifecycle}`,
-    summary,
-    ...skipped,
-    ...unmatched,
-    `logs: ${values.stdout_log} ${stderrLog}`.trimEnd(),
-  ].join("\n");
+  return relayReport(report, `module=${module} database=${values.database ?? ""} exit=${result.code}${lifecycle}`,
+    values);
 }
 
-/** Compact update-module report: errors, grouped warnings, and where the full logs are. */
+/** Compact update-module report: a header line, then the core's report (update-report), unchanged. */
+export function formatUpdateReport(module: string, result: CoreResult, maxLines = 60): string {
+  const { head, report } = splitReport(result.stdout);
+  const values = keyValues(head);
+  // Without logs the core refused before updating; its message is already short.
+  if (!values.stdout_log) return formatPlain(result, maxLines);
+  return relayReport(report, `module=${module} database=${values.database ?? ""} exit=${result.code}`, values);
+}
+
+/**
+ * formatTestReport with the arguments callers passed when this layer read the logs (lib/menu.ts): the core
+ * prints the report now, with the caps it was given, so `readLog`, `options` and `only` are not read.
+ */
+export function formatTestRun(
+  module: string,
+  result: CoreResult,
+  _readLog?: (path: string) => string,
+  _options?: SummaryOptions,
+  maxLines = 60,
+  _only?: string,
+): string {
+  return formatTestReport(module, result, maxLines);
+}
+
+/** formatUpdateReport with the arguments of formatTestRun (lib/menu.ts). */
 export function formatUpdateRun(
   module: string,
   result: CoreResult,
-  readLog: (path: string) => string,
-  options: SummaryOptions,
+  _readLog?: (path: string) => string,
+  _options?: SummaryOptions,
   maxLines = 60,
 ): string {
-  const values = keyValues(result.stdout);
-  // Without logs the core refused before updating; its message is already short.
-  if (!values.stdout_log) return formatPlain(result, maxLines);
-  const stderrLog = values.stderr_log ?? "";
-  return [
-    `module=${module} database=${values.database ?? ""} exit=${result.code}`,
-    summarizeTestLog(readLog(values.stdout_log), stderrLog ? readLog(stderrLog) : "", options, false),
-    `logs: ${values.stdout_log} ${stderrLog}`.trimEnd(),
-  ].join("\n");
+  return formatUpdateReport(module, result, maxLines);
 }
 
 /**
@@ -163,10 +187,13 @@ export interface RunLogLocations {
 /** The real path of an existing path (node:fs realpathSync); throws when it cannot resolve. */
 export type RealPath = (path: string) => string;
 
-/** How the summary reaches the disk: injected so this module stays free of Pi and fs access. */
+/**
+ * How the summary reaches the disk: injected so this module stays free of Pi and fs access. `summarize` runs
+ * tools/test_summary.py with these arguments (the core's reader of the Odoo log, v0.33.0 S4).
+ */
 export interface RunLogFiles {
   realpath: RealPath;
-  readLog: (path: string) => string;
+  summarize: (args: string[]) => Promise<CoreResult>;
 }
 
 function withoutTrailingSlash(path: string): string {
@@ -222,17 +249,20 @@ export function runLogRealPath(path: string, locations: RunLogLocations, realpat
  * Summary of a compact test run that was started outside the tool (for example in the
  * background): `output` is what `oasis ... test-module --compact` printed and `config` the
  * checkout's tools/config.py values. Only the run logs it names are read, through their real
- * paths, and only inside the checkout's log locations (runLogLocations, runLogRealPath).
+ * paths, and only inside the checkout's log locations (runLogLocations, runLogRealPath): by
+ * tools/test_summary.py test-report, with the tool's caps, whose report follows the header of formatTestReport.
  */
-export function formatBackgroundRun(
+export async function formatBackgroundRun(
   module: string,
   output: string,
   config: Record<string, string>,
   files: RunLogFiles,
   options: SummaryOptions,
   maxLines = 60,
-): string {
-  const values = keyValues(output);
+): Promise<string> {
+  // The report quotes Odoo: only the key=value lines before it name the logs.
+  const { head } = splitReport(output);
+  const values = keyValues(head);
   const locations = runLogLocations(config);
   const stdoutLog = values.stdout_log ? runLogRealPath(values.stdout_log, locations, files.realpath) : null;
   const stderrLog = values.stderr_log ? runLogRealPath(values.stderr_log, locations, files.realpath) : "";
@@ -242,12 +272,16 @@ export function formatBackgroundRun(
         "it must name the run's stdout_log and stderr_log.",
     );
   }
-  const checked = new Map([[values.stdout_log, stdoutLog], [values.stderr_log, stderrLog]]);
-  const readLog = (path: string): string => {
-    const real = checked.get(path);
-    return real ? files.readLog(real) : "";
-  };
+  const summary = await files.summarize([
+    "test-report", "--module", module,
+    ...(values.mode === "update" ? ["--mode", "update"] : []),
+    "--max-failures", String(options.maxFailures), "--trace-lines", String(options.traceLines),
+    stdoutLog, stderrLog,
+  ]);
+  if (summary.code !== 0) {
+    throw new Error(`Cannot summarize the run logs: ${summary.stderr.trim() || `test_summary.py exited with ${summary.code}`}`);
+  }
   const code = Number.parseInt(values.exit ?? "", 10);
-  const result = { code: Number.isInteger(code) ? code : 1, stdout: output, stderr: "" };
-  return formatTestRun(module, result, readLog, options, maxLines);
+  const result = { code: Number.isInteger(code) ? code : 1, stdout: `${head}\n${summary.stdout}`, stderr: "" };
+  return formatTestReport(module, result, maxLines);
 }

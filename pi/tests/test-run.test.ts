@@ -1,12 +1,12 @@
-// formatTestRun when the module has no tests (v0.16.0 S4.8): the report says no tests ran, so an
-// install-only pass is not read as passing tests.
+// The report when the module has no tests (v0.16.0 S4.8): it says no tests ran, so an install-only pass is not read
+// as passing tests. v0.33.0 S4: the core prints the note (tools/test_summary.py); formatTestReport relays it, and these
+// reports are the ones this layer gave when it read the logs itself.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { formatTestRun } from "../lib/tools.ts";
+import { formatTestReport } from "../lib/tools.ts";
+import { compactRun } from "./core-report.ts";
 
 const STAMP = "2026-11-16 18:00:00,123 4242";
-const OPTIONS = { maxFailures: 10, traceLines: 6 };
-const LOGS = "stdout_log=/l/out\nstderr_log=/l/err\n";
 
 /** One result line as Odoo logs it: odoo.tests.result (16+) or odoo.tests.runner (15). */
 function resultLine(count: number, logger = "odoo.tests.result"): string {
@@ -14,13 +14,16 @@ function resultLine(count: number, logger = "odoo.tests.result"): string {
   return `${STAMP} ${level} db ${logger}: 0 failed, 0 error(s) of ${count} tests when loading database 'db'\n`;
 }
 
-function report(log: string, lifecycle = "", only?: string): string {
-  const stdout = `phase=tests database=db exit=0\n${lifecycle}${LOGS}`;
-  return formatTestRun("coffee", { code: 0, stdout, stderr: "" }, (path) => (path === "/l/out" ? log : ""),
-    OPTIONS, 60, only);
+/** The report of a compact run with this log, its paths spelled /l/out and /l/err. */
+function report(log: string, lifecycle = "", only?: string, lines = ""): string {
+  // test-module passes --mode update for a reused database it updated.
+  const mode = /mode=update/.test(lifecycle) ? ["--mode", "update"] : [];
+  const run = compactRun({ stdout: log, lifecycle, lines, args: ["--module", "coffee", ...mode, ...(only ? ["--only", only] : [])] });
+  return formatTestReport("coffee", { code: 0, stdout: run.stdout, stderr: "" }).replaceAll(run.out, "/l/out")
+    .replaceAll(run.err, "/l/err");
 }
 
-test("formatTestRun says no tests ran when the module has none, on Odoo 19 and Odoo 15", () => {
+test("formatTestReport says no tests ran when the module has none, on Odoo 19 and Odoo 15", () => {
   for (const logger of ["odoo.tests.result", "odoo.tests.runner"]) {
     assert.equal(
       report(resultLine(0, logger)),
@@ -36,7 +39,7 @@ test("formatTestRun says no tests ran when the module has none, on Odoo 19 and O
   }
 });
 
-test("formatTestRun says the run only updated the module on a reused database in update mode", () => {
+test("formatTestReport says the run only updated the module on a reused database in update mode", () => {
   assert.ok(report(resultLine(0), "database_lifecycle=reused mode=update\n").split("\n")
     .includes("no tests ran: the run only updated coffee"));
   assert.ok(report(resultLine(0), "database_lifecycle=reused mode=install\n").split("\n")
@@ -45,7 +48,7 @@ test("formatTestRun says the run only updated the module on a reused database in
     .includes("no tests ran: the run only installed coffee"));
 });
 
-test("formatTestRun keeps its other reports unchanged", () => {
+test("formatTestReport keeps its other reports unchanged", () => {
   // Tests ran: no extra line.
   assert.equal(
     report(resultLine(3)),
@@ -67,17 +70,11 @@ test("formatTestRun keeps its other reports unchanged", () => {
   );
 });
 
-test("formatTestRun reads failed=0 as no failure (v0.30.0 S1)", () => {
+test("formatTestReport reads failed=0 as no failure (v0.30.0 S1)", () => {
   // test-module --compact prints `tests=<n>` and `failed=0` when Odoo's summary says no test failed: the report is
-  // the one without these lines, and says no test failed.
-  const stdout = (lines: string) => `phase=tests database=db exit=0\n${LOGS}${lines}`;
-  const run = (lines: string) => formatTestRun("coffee", { code: 0, stdout: stdout(lines), stderr: "" },
-    (path) => (path === "/l/out" ? resultLine(3) : ""), OPTIONS);
-  const passed = run("tests=3\nfailed=0\n");
-  assert.equal(passed, run(""));
+  // the one without these lines.
+  const passed = report(resultLine(3), "", undefined, "tests=3\nfailed=0\n");
+  assert.equal(passed, report(resultLine(3)));
   assert.equal(passed, "module=coffee database=db exit=0\nresult: 0 failed, 0 error(s) of 3 tests when loading " +
     "database 'db'\nproblems: 0\nlog: 1 lines, 0 errors, 0 warnings\nlogs: /l/out /l/err");
-  // With a skipped line after it, only the skip is added.
-  assert.equal(run("tests=3\nfailed=0\nskipped=1 skip_reason=not logged\n"),
-    passed.replace("\nlogs:", "\nskipped: 1 (not logged)\nlogs:"));
 });

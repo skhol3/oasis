@@ -22,14 +22,19 @@ class PiLayerTests(unittest.TestCase):
 
     def test_test_summary_reads_only_the_project_log_locations(self):
         # oasis_test_summary hands the checkout's tools/config.py values and the real file system to
-        # lib/tools.ts formatBackgroundRun, which decides (behavior in pi/tests/run-logs.test.ts).
+        # lib/tools.ts formatBackgroundRun, which decides (behavior in pi/tests/run-logs.test.ts); v0.33.0 S4: the
+        # core's tools/test_summary.py reads the logs it accepted.
         source = (ROOT / 'pi/extensions/oasis.ts').read_text()
         [summary] = re.findall(r'name: "oasis_test_summary",.*?\n  \}\);', source, re.S)
         summary = ' '.join(summary.split())
         self.assertIn('const root = await requireRoot(ctx.cwd);', summary)
         self.assertIn('const { config, error } = await projectConfig(root);', summary)
-        self.assertIn('formatBackgroundRun(params.module, params.output, config, '
-                      '{ realpath: realpathSync, readLog }, options, MAX_LINES)', summary)
+        self.assertIn('pi.exec("python3", ["-I", "-B", TEST_SUMMARY_PY, ...args], { cwd: root, timeout: TOOL_TIMEOUT_MS })',
+                      summary)
+        self.assertIn('await formatBackgroundRun(params.module, params.output, config, '
+                      '{ realpath: realpathSync, summarize }, options, MAX_LINES)', summary)
+        self.assertIn('const TEST_SUMMARY_PY = fileURLToPath(new URL("../../tools/test_summary.py", import.meta.url));',
+                      source)
         self.assertIn('import { existsSync, readFileSync, realpathSync } from "node:fs";', source)
 
     def test_extension_names_its_prompt_section_and_status_message_oasis(self):

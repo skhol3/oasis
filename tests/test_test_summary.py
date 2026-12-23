@@ -96,8 +96,22 @@ TESTS3, TESTS5 = 'tests=3\n', 'tests=5\n'
 # v0.30.0 S1: `failed=0` when Odoo's summary was read and no test failed.
 NONE_FAILED = 'failed=0\n'
 # A summary that counts failures the log has no failure line for: failed=0 would claim what oasis did not read.
+USAGE = ('Usage: test_summary.py skipped|failed|tests <log>...\n'
+         '       test_summary.py test-report [--module <m>] [--only <Class[.method]>] [--mode install|update]\n'
+         '                       [--max-failures <n>] [--trace-lines <n>] <stdout_log> <stderr_log>\n'
+         '       test_summary.py update-report [--max-failures <n>] [--trace-lines <n>] <stdout_log> <stderr_log>\n')
 UNNAMED = (f"{STAMP} ERROR cc_test_shared odoo.tests.result: 1 failed, 0 error(s) of 3 tests when loading database "
            "'cc_test_shared'\n")
+
+
+
+
+def split_report(stdout):
+    """(the lines before the report, the report): v0.33.0 S4 prints it last, from its `result: ` line."""
+    if stdout.startswith('result: '):
+        return '', stdout
+    start = stdout.find('\nresult: ')
+    return (stdout, '') if start < 0 else (stdout[:start + 1], stdout[start + 1:])
 
 
 class CompactSkippedTests(unittest.TestCase):
@@ -121,7 +135,11 @@ class CompactSkippedTests(unittest.TestCase):
         out, err, rest = match.groups()
         self.assertEqual((Path(out).read_text(), Path(err).read_text()), (stdout, stderr))
         self.assertTrue(Path(out).is_relative_to(self.root / 'logs/main'))
-        return result, out, err, rest
+        # v0.33.0 S4: the report follows the lines below, which keep their text and place; these tests read them.
+        head, report = split_report(result.stdout)
+        rest = split_report(rest)[0]
+        self.report = report
+        return subprocess.CompletedProcess(result.args, result.returncode, head, result.stderr), out, err, rest
 
     def test_the_skipped_tests_and_the_first_reason_come_last(self):
         for stdout, stderr, code in (('', ODOO19, 0), (ODOO19, '', 0), ('', ODOO19, 1)):
@@ -220,6 +238,117 @@ class CompactFailedTests(unittest.TestCase):
             1, f'phase=tests database=cc_test_shared exit=1\nstdout_log={out}\nstderr_log={err}\n', '', ''))
 
 
+# v0.33.0 S4: the report test-module --compact prints after its other lines (what the panel tools showed by reading
+# the logs themselves): Odoo's summary, stats, problems with the end of their tracebacks, grouped warnings, the
+# control line, skips, the no-tests note and the log locations.
+STATS = f"{STAMP} INFO cc_test_shared odoo.tests.stats: coffee: 5 tests 0.52s 300 queries   \n"
+WARNINGS = (f"{STAMP} WARNING cc_test_shared odoo.fields: Field coffee.order.state (selection) has an invalid "
+            "default\n" * 2 + f"{STAMP} WARNING cc_test_shared odoo.models: object at 0xdeadbeef reused\n"
+            f"{STAMP} WARNING cc_test_shared odoo.tests.common: a test helper's warning, not counted\n")
+PROBLEMS = [
+    ('- FAIL: TestOrder.test_total [odoo.addons.coffee.tests.test_order]',
+     ['    Traceback (most recent call last):', '    AssertionError: 3 != 4']),
+    ('- ERROR: TestOrder.test_tax [odoo.addons.coffee.tests.test_order]',
+     ['    Traceback (most recent call last):', '    FAIL: TestNotALogLine.test_text']),
+    ('- FAIL: Subtest TestOrder.test_lines (line=1) [odoo.addons.coffee.tests.test_order]', []),
+    ('- FAIL: Subtest TestOrder.test_lines (line=2) [odoo.addons.coffee.tests.test_order]', []),
+    ('- ERROR: setUpClass (odoo.addons.coffee.tests.test_ui.TestCoffeeUi) [odoo.tests.suite]', []),
+    ('- Module coffee: 3 failures, 2 errors of 5 tests [odoo.modules.loading]', []),
+]
+REPORT_WARNINGS = 'warnings: 3 (odoo.fields ×2: Field coffee.order.state…; odoo.models ×1: object at reused)\n'
+NO_TESTS = (f"{STAMP} WARNING cc_test_shared odoo.tests.result: 0 failed, 0 error(s) of 0 tests when loading "
+            "database 'cc_test_shared'\n")
+
+
+def problems(shown, trace_lines):
+    lines = []
+    for header, trace in PROBLEMS[:shown]:
+        lines += [header, *(trace[-trace_lines:] if trace_lines else [])]
+    return ''.join(line + '\n' for line in lines)
+
+
+class CompactReportTests(unittest.TestCase):
+    """v0.33.0 S4: test-module --compact ends with the report of the run's logs, from tools/test_summary.py."""
+    setUp_fixture = CompactSkippedTests.setUp_fixture
+    invoke = CompactSkippedTests.invoke
+    configure_test_database = CompactSkippedTests.configure_test_database
+    setUp = CompactSkippedTests.setUp
+    unchanged = lifecycle.LifecycleTests.unchanged
+
+    def run_report(self, stderr, code=0, *options):
+        self.python.write_text(self.fake_python + f"cat <<'EOF' >&2\n{stderr}EOF\nexit {code}\n")
+        result = self.invoke('test-module', '--compact', *options, 'coffee')
+        head, report = split_report(result.stdout)
+        lines = head.splitlines()
+        logs = dict(line.split('=', 1) for line in lines if line.startswith(('stdout_log=', 'stderr_log=')))
+        return result, head, report, logs
+
+    def test_the_report_comes_after_the_other_lines(self):
+        result, head, report, logs = self.run_report(FAILED + STATS + WARNINGS, 1)
+        self.assertEqual((result.returncode, result.stderr), (1, ''))
+        self.assertEqual(head, f"phase=tests database=cc_test_shared exit=1\nstdout_log={logs['stdout_log']}\n"
+                               f"stderr_log={logs['stderr_log']}\n" + TESTS5 + FAILED_LINE)
+        self.assertEqual(report, (
+            "result: 3 failed, 2 error(s) of 5 tests when loading database 'cc_test_shared'\n"
+            'stats: coffee: 5 tests 0.52s 300 queries\n'
+            'problems: 6 (showing 6)\n' + problems(6, 6) + REPORT_WARNINGS
+            + 'log: 18 lines, 6 errors, 3 warnings\n'
+            f"logs: {logs['stdout_log']} {logs['stderr_log']}\n"))
+
+    def test_max_failures_and_trace_lines_cap_what_the_report_shows(self):
+        for options, shown, trace in ((('--max-failures', '2', '--trace-lines', '1'), 2, 1),
+                                      (('--trace-lines', '0'), 6, 0), (('--max-failures', '0'), 0, 6)):
+            with self.subTest(options=options):
+                result, _head, report, _logs = self.run_report(FAILED, 1, *options)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(f'problems: 6 (showing {shown})\n' + problems(shown, trace)
+                              + 'log: 13 lines, 6 errors, 0 warnings\n', report)
+
+    def test_skips_and_a_run_without_tests_are_said(self):
+        result, _head, report, logs = self.run_report(ODOO19)
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(report.splitlines()[-2:], ['skipped: 2 (websocket-client module is not installed)',
+                                                    f"logs: {logs['stdout_log']} {logs['stderr_log']}"])
+        result, _head, report, logs = self.run_report(NO_TESTS)
+        self.assertEqual(report, (
+            "result: 0 failed, 0 error(s) of 0 tests when loading database 'cc_test_shared'\nproblems: 0\n"
+            'log: 1 lines, 0 errors, 0 warnings\nno tests ran: the run only installed coffee\n'
+            f"logs: {logs['stdout_log']} {logs['stderr_log']}\n"))
+        result, _head, report, _logs = self.run_report(NO_TESTS, 0, '--only', 'TestNope')
+        self.assertEqual(report.splitlines()[-2], 'no test matched only=TestNope: check the class and method names')
+
+    def test_a_log_without_odoo_lines_reports_nothing_found(self):
+        # PRESERVE: a run that stopped before any test (a module that does not load) still gets every line.
+        result, head, report, logs = self.run_report('', 3)
+        self.assertEqual((result.returncode, result.stderr), (3, ''))
+        self.assertEqual(head, f"phase=tests database=cc_test_shared exit=3\nstdout_log={logs['stdout_log']}\n"
+                               f"stderr_log={logs['stderr_log']}\n")
+        self.assertEqual(report, 'result: not reported\nproblems: 0\nlog: 0 lines, 0 errors, 0 warnings\n'
+                                 f"logs: {logs['stdout_log']} {logs['stderr_log']}\n")
+
+    def test_bad_caps_are_refused_before_any_effect(self):
+        logs = self.root / 'logs'
+        for args, message in (
+                (('--compact', '--max-failures', 'x'), '--max-failures takes a number from 0 to 999.\n'),
+                (('--compact', '--max-failures', '1000'), '--max-failures takes a number from 0 to 999.\n'),
+                (('--compact', '--trace-lines', '-1'), '--trace-lines takes a number from 0 to 999.\n'),
+                (('--compact', '--trace-lines'), '--trace-lines takes a number from 0 to 999.\n'),
+                (('--max-failures', '3'), '--max-failures and --trace-lines need --compact.\n'),
+                (('--trace-lines', '3'), '--max-failures and --trace-lines need --compact.\n')):
+            with self.subTest(args=args):
+                result = self.invoke('test-module', *args, 'coffee')
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (2, '', message))
+                self.unchanged()
+                self.assertFalse(logs.exists())
+
+    def test_help_describes_the_report(self):
+        result = self.invoke('test-module', '--help')
+        self.assertEqual(result.returncode, 0)
+        for text in ('[--max-failures <n>] [--trace-lines <n>]', 'result: <', 'log: <lines> lines',
+                     'no tests ran: the run only', 'logs: <stdout_log> <stderr_log>'):
+            self.assertIn(text, result.stdout)
+
+
 class SummaryHelperTests(unittest.TestCase):
     def summary(self, *paths):
         return subprocess.run([sys.executable, '-I', '-B', str(TOOLS / 'test_summary.py'), 'skipped', *paths],
@@ -298,8 +427,47 @@ class SummaryHelperTests(unittest.TestCase):
     def test_an_unknown_summary_is_a_usage_error(self):
         run = subprocess.run([sys.executable, '-I', '-B', str(TOOLS / 'test_summary.py'), 'other'],
                              capture_output=True, text=True)
-        self.assertEqual((run.returncode, run.stdout, run.stderr),
-                         (2, '', 'Usage: test_summary.py skipped|failed|tests <log>...\n'))
+        self.assertEqual((run.returncode, run.stdout, run.stderr), (2, '', USAGE))
+
+    def report(self, *arguments):
+        return subprocess.run([sys.executable, '-I', '-B', str(TOOLS / 'test_summary.py'), *arguments],
+                              capture_output=True, text=True)
+
+    def test_the_test_report_reads_two_logs_and_never_fails(self):
+        # v0.33.0 S4: the report oasis_test_summary asks for a background run; a log that cannot be read is empty.
+        import tempfile
+        with tempfile.TemporaryDirectory() as scratch:
+            out, err = Path(scratch) / 'stdout.log', Path(scratch) / 'stderr.log'
+            out.write_text(NO_TESTS)
+            err.write_text('trace without a log line\n')
+            run = self.report('test-report', '--module', 'coffee', '--mode', 'update', str(out), str(err))
+            self.assertEqual((run.returncode, run.stderr), (0, ''))
+            self.assertEqual(run.stdout, (
+                "result: 0 failed, 0 error(s) of 0 tests when loading database 'cc_test_shared'\nproblems: 0\n"
+                f'log: 2 lines, 0 errors, 0 warnings\nno tests ran: the run only updated coffee\nlogs: {out} {err}\n'))
+            run = self.report('test-report', '--module', 'coffee', str(Path(scratch) / 'missing.log'), '')
+            self.assertEqual((run.returncode, run.stderr), (0, ''))
+            self.assertEqual(run.stdout, 'result: not reported\nproblems: 0\nlog: 0 lines, 0 errors, 0 warnings\n'
+                                         f"logs: {Path(scratch) / 'missing.log'}\n")
+
+    def test_the_update_report_has_no_test_lines(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as scratch:
+            out, err = Path(scratch) / 'stdout.log', Path(scratch) / 'stderr.log'
+            out.write_text(FAILED + STATS + WARNINGS)
+            err.write_text('')
+            run = self.report('update-report', '--max-failures', '1', '--trace-lines', '2', str(out), str(err))
+            self.assertEqual((run.returncode, run.stderr), (0, ''))
+            self.assertEqual(run.stdout, 'problems: 6 (showing 1)\n' + problems(1, 2) + REPORT_WARNINGS
+                             + f'log: 18 lines, 6 errors, 3 warnings\nlogs: {out} {err}\n')
+
+    def test_a_report_with_bad_arguments_is_a_usage_error(self):
+        for arguments in (('test-report', 'one.log'), ('test-report', '--max-failures', 'x', 'a', 'b'),
+                          ('test-report', '--mode', 'other', 'a', 'b'), ('update-report', '--module', 'm', 'a', 'b'),
+                          ('update-report', '--trace-lines'), ('test-report', '--other', 'a', 'b')):
+            with self.subTest(arguments=arguments):
+                run = self.report(*arguments)
+                self.assertEqual((run.returncode, run.stdout, run.stderr), (2, '', USAGE))
 
 
 if __name__ == '__main__':

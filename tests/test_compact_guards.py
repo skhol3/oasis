@@ -13,19 +13,35 @@ import test_lifecycle as lifecycle
 
 LOGS_REFUSED = 'Compact logs must remain inside the configured logs directory.\n'
 # The decision oasis_test_summary makes (pi/lib/tools.ts formatBackgroundRun with the real file
-# system), for the checkout's tools/config.py values and what test-module --compact printed.
+# system and, v0.33.0 S4, the core's tools/test_summary.py reading the logs), for the checkout's tools/config.py
+# values and what test-module --compact printed.
 SUMMARY = """
-import { readFileSync, realpathSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 const { formatBackgroundRun } = await import(pathToFileURL(process.env.OASIS_TOOLS_TS).href);
 const { config, output } = JSON.parse(process.env.OASIS_SUMMARY_INPUT);
+const summarize = async (args) => ({
+  code: 0, stdout: execFileSync("python3", ["-I", "-B", process.env.OASIS_TEST_SUMMARY_PY, ...args], { encoding: "utf8" }),
+  stderr: "",
+});
 try {
-  const files = { realpath: realpathSync, readLog: (path) => readFileSync(path, "utf8") };
-  console.log(formatBackgroundRun("coffee", output, config, files, { maxFailures: 10, traceLines: 6 }));
+  const files = { realpath: realpathSync, summarize };
+  console.log(await formatBackgroundRun("coffee", output, config, files, { maxFailures: 10, traceLines: 6 }));
 } catch (error) {
   console.log(`refused: ${error.message}`);
 }
 """
+
+
+def compact_values(lines):
+    """The key=value lines of a compact run, before the report v0.33.0 S4 prints after them (from `result: `)."""
+    values = []
+    for line in lines:
+        if line.startswith(('result: ', 'problems: ')):
+            break
+        values.append(line.split('=', 1))
+    return dict(values)
 
 
 def summary_of(test, root, output):
@@ -38,6 +54,7 @@ def summary_of(test, root, output):
     result = subprocess.run(
         ['node', '--input-type=module', '-e', SUMMARY], text=True, capture_output=True, timeout=60,
         env={**test.env, 'OASIS_TOOLS_TS': str(lifecycle.STAGE / 'pi/lib/tools.ts'),
+             'OASIS_TEST_SUMMARY_PY': str(lifecycle.STAGE / 'tools/test_summary.py'),
              'OASIS_SUMMARY_INPUT': json.dumps({'config': config, 'output': output})})
     test.assertEqual((result.returncode, result.stderr), (0, ''))
     return result.stdout
@@ -61,7 +78,7 @@ class CompactGuardTests(unittest.TestCase):
         lines = result.stdout.splitlines()
         self.assertRegex(lines[0], r'^phase=tests database=cc_test_coffee_r[0-9a-f]{6} exit=41$')
         self.assertEqual(lines[1], 'database_lifecycle=disposable dropped=yes')
-        logs = dict(line.split('=', 1) for line in lines[1:])
+        logs = compact_values(lines[1:])
         self.assertEqual(Path(logs['stdout_log']).read_text(), '')
         self.assertEqual(Path(logs['stderr_log']).read_text(), 'database unavailable\n')
         self.assertNotIn('dropdb ', self.commands.read_text())
@@ -140,7 +157,7 @@ class LinkedWorktreeCompactTests(unittest.TestCase):
     def run_of(self, root, result, checkout_id):
         """The one run directory of a compact run in root's default logs, <root>/logs/<checkout_id>."""
         self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
-        logs = dict(line.split('=', 1) for line in result.stdout.splitlines()[1:])
+        logs = compact_values(result.stdout.splitlines()[1:])
         runs = list((root / 'logs' / checkout_id).iterdir())
         self.assertEqual(len(runs), 1)
         self.assertTrue(runs[0].name.startswith('run-'))
@@ -222,7 +239,7 @@ class ConfiguredLogsCompactTests(unittest.TestCase):
         lines = result.stdout.splitlines()
         self.assertRegex(lines[0], '^' + re.escape(f'phase=tests database={database}') + r'_r[0-9a-f]{6} exit=0$')
         self.assertEqual(lines[1], 'database_lifecycle=disposable dropped=yes')
-        logs = dict(line.split('=', 1) for line in lines[1:])
+        logs = compact_values(lines[1:])
         runs = list((self.logs / checkout_id).iterdir())
         self.assertEqual(len(runs), 1)
         self.assertTrue(runs[0].name.startswith('run-'))
@@ -249,7 +266,7 @@ class ConfiguredLogsCompactTests(unittest.TestCase):
                 profile.write_text(text.replace("logs = '../logs'\n", f"logs = '{spelling}'\n"))
                 result = self.invoke(self.main, 'test-module', '--compact', 'coffee')
                 self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
-                logs = dict(line.split('=', 1) for line in result.stdout.splitlines()[1:])
+                logs = compact_values(result.stdout.splitlines()[1:])
                 self.assertEqual(Path(logs['stdout_log']).parent.parent, self.logs / 'main')
                 summary = summary_of(self, self.main, result.stdout)
                 self.assertTrue(summary.startswith('module=coffee database=cc_test_coffee_r'), summary)

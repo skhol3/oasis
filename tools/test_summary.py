@@ -42,13 +42,37 @@ from Odoo's summary `<f> failed, <e> error(s) of <n> tests when loading database
 logger (odoo.tests.result in the newer series, odoo.tests.runner in the older ones) once per database; the last one
 when the log has several, nothing when it has none.
 
+`test-report` and `update-report` (v0.33.0 S4) print the report that follows the lines above in test-module
+--compact and update-module --compact; the panel tools relay it and no longer read the logs themselves:
+
+  result: <the message of Odoo's last summary line, or not reported>
+  stats: <message>                    at most MAX_STATS, odoo.tests.stats lines, trimmed
+  problems: 0 | problems: <n> (showing <k>)
+  - <message> [<logger>]              each ERROR or CRITICAL entry but the test result's, at most --max-failures
+      <traceback line>                its last --trace-lines non-log lines, indented by four spaces
+  warnings: <n> (<logger> ×<count>: <message>; ...; +<g> more groups)
+  log: <lines> lines, <errors> errors, <warnings> warnings
+  skipped: <n> (<reason>)             when tests were skipped (the facts of `skipped`)
+  no tests ran: the run only installed|updated <module>
+  no test matched only=<only>: check the class and method names
+  logs: <stdout_log> <stderr_log>
+
+update-report has no result, stats, skipped or no-tests lines. A warning (WARNING, not an odoo.tests.* logger) is
+grouped by logger and message, the message without hex addresses, cut before its first ` <` or `(` and at most
+WARNING_MESSAGE_CHARS characters (`…` marks a cut); groups go by count, then first seen, SHOWN_WARNING_GROUPS of
+them, the line left out without warnings. The control line is never capped: <lines> counts the newlines of both
+logs (`cat stdout stderr | wc -l`), <errors> the ERROR and CRITICAL lines but the test result's, <warnings> the
+WARNING lines but odoo.tests.*'s. A no-tests note follows a summary of 0 tests: `no test matched` with --only.
+
 Usage: test_summary.py skipped|failed|tests <log>...
+       test_summary.py test-report [--module <m>] [--only <Class[.method]>] [--mode install|update]
+                       [--max-failures <n>] [--trace-lines <n>] <stdout_log> <stderr_log>
+       test_summary.py update-report [--max-failures <n>] [--trace-lines <n>] <stdout_log> <stderr_log>
 """
 import re
 import sys
 
-# Odoo's log format (odoo/netsvc.py): `<date> <time>,<ms> <pid> <level> <database> <logger>: <message>`, as
-# pi/lib/output.ts reads it.
+# Odoo's log format (odoo/netsvc.py): `<date> <time>,<ms> <pid> <level> <database> <logger>: <message>`.
 LOG_LINE = re.compile(r'^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d+ \d+ (\w+) \S+ ([\w.]+): (.*)$')
 SKIPPED = 'skipped '
 STARTING = 'Starting '
@@ -68,6 +92,19 @@ TEST_RESULT_LOGGERS = ('odoo.tests.result', 'odoo.tests.runner')
 # Odoo's summary of a database's tests (the test result's __str__): `<f> failed, <e> error(s) of <n> tests`.
 SUMMARY = re.compile(r'^(\d+) failed, (\d+) error\(s\) of (\d+) tests\b')
 REASON_CHARS = 200
+# The report (v0.33.0 S4).
+STATS_LOGGER = 'odoo.tests.stats'
+MAX_STATS = 5
+SHOWN_WARNING_GROUPS = 3
+WARNING_MESSAGE_CHARS = 80
+HEX_ADDRESS = re.compile(r'0x[0-9a-fA-F]+')
+NO_TESTS = re.compile(r'.* of 0 tests\b')
+DEFAULT_MAX_FAILURES, DEFAULT_TRACE_LINES = 10, 6
+CAP = re.compile(r'^[0-9]{1,3}$')
+USAGE = ('Usage: test_summary.py skipped|failed|tests <log>...\n'
+         '       test_summary.py test-report [--module <m>] [--only <Class[.method]>] [--mode install|update]\n'
+         '                       [--max-failures <n>] [--trace-lines <n>] <stdout_log> <stderr_log>\n'
+         '       test_summary.py update-report [--max-failures <n>] [--trace-lines <n>] <stdout_log> <stderr_log>')
 
 
 def lines(paths: list[str]):
@@ -158,9 +195,121 @@ def failed(paths: list[str]) -> list[str]:
     return names
 
 
+def read(path: str) -> str:
+    """A whole log, its newlines as written (a log that cannot be read is empty)."""
+    try:
+        with open(path, encoding='utf-8', errors='replace', newline='') as stream:
+            return stream.read()
+    except OSError:
+        return ''
+
+
+def warning_key(message: str) -> str:
+    """The text a warning is grouped by: no hex addresses, cut before ` <` or `(`, at most WARNING_MESSAGE_CHARS."""
+    clean = ' '.join(HEX_ADDRESS.sub('', message).split())
+    details = [at for at in (clean.find(' <'), clean.find('(')) if at > 0]
+    cut = min(min(details) if details else len(clean), WARNING_MESSAGE_CHARS)
+    return clean if cut >= len(clean) else clean[:cut].rstrip() + '…'
+
+
+def report(stdout: str, stderr: str, max_failures: int, trace_lines: int, tests: bool) -> tuple[list[str], str]:
+    """(the result, stats, problems, warnings and control lines of these logs, the result message)."""
+    result = 'not reported'
+    problems: list[tuple[str, list[str]]] = []
+    stats: list[str] = []
+    warnings: dict[tuple[str, str], int] = {}
+    errors = warning_count = 0
+    current: list[str] | None = None
+    for line in f'{stdout}\n{stderr}'.split('\n'):
+        match = LOG_LINE.match(line)
+        if not match:
+            if current is not None and line.strip():
+                current.append(line)
+            continue
+        level, logger, message = match.groups()
+        current = None
+        if level in ('ERROR', 'CRITICAL') and logger not in TEST_RESULT_LOGGERS:
+            errors += 1
+        if level == 'WARNING' and not logger.startswith('odoo.tests.'):
+            warning_count += 1
+        if logger in TEST_RESULT_LOGGERS:
+            result = message
+        elif logger == STATS_LOGGER:
+            if len(stats) < MAX_STATS:
+                stats.append(f'stats: {message.strip()}')
+        elif level == 'WARNING':
+            if not logger.startswith('odoo.tests.'):
+                key = (logger, warning_key(message))
+                warnings[key] = warnings.get(key, 0) + 1
+        elif level in ('ERROR', 'CRITICAL'):
+            current = []
+            problems.append((f'- {message} [{logger}]', current))
+    lines = [f'result: {result}', *stats] if tests else []
+    if not problems:
+        lines.append('problems: 0')
+    else:
+        shown = problems[:max(0, max_failures)]
+        lines.append(f'problems: {len(problems)} (showing {len(shown)})')
+        for header, trace in shown:
+            lines.append(header)
+            lines.extend(f'    {text}' for text in (trace[-trace_lines:] if trace_lines > 0 else []))
+    if warnings:
+        # sorted() is stable: equal counts keep their first-seen order.
+        ordered = sorted(warnings.items(), key=lambda item: -item[1])
+        shown_groups = [f'{logger} ×{count}: {text}' for (logger, text), count in ordered[:SHOWN_WARNING_GROUPS]]
+        if len(ordered) > SHOWN_WARNING_GROUPS:
+            shown_groups.append(f'+{len(ordered) - SHOWN_WARNING_GROUPS} more groups')
+        lines.append(f'warnings: {sum(warnings.values())} ({"; ".join(shown_groups)})')
+    lines.append(f"log: {stdout.count(chr(10)) + stderr.count(chr(10))} lines, {errors} errors, "
+                 f"{warning_count} warnings")
+    return lines, result
+
+
+def report_options(arguments: list[str], names: tuple[str, ...]) -> dict[str, str] | None:
+    """The options of a report mode and its two logs (`logs`), or None for anything else."""
+    values = {'--max-failures': str(DEFAULT_MAX_FAILURES), '--trace-lines': str(DEFAULT_TRACE_LINES)}
+    rest = list(arguments)
+    while rest and rest[0].startswith('--'):
+        if rest[0] not in names or len(rest) < 2:
+            return None
+        values[rest[0]] = rest[1]
+        rest = rest[2:]
+    if len(rest) != 2 or not CAP.match(values['--max-failures']) or not CAP.match(values['--trace-lines']):
+        return None
+    if values.get('--mode', 'install') not in ('install', 'update'):
+        return None
+    return {**values, 'stdout': rest[0], 'stderr': rest[1]}
+
+
+def print_report(mode: str, values: dict[str, str]) -> None:
+    lines, result = report(read(values['stdout']), read(values['stderr']), int(values['--max-failures']),
+                           int(values['--trace-lines']), mode == 'test-report')
+    if mode == 'test-report':
+        count, reason = skipped([values['stdout'], values['stderr']])
+        if count:
+            lines.append(f'skipped: {count} ({reason or NOT_LOGGED})')
+        if NO_TESTS.match(result):
+            only, module = values.get('--only', ''), values.get('--module', '')
+            lines.append(f'no test matched only={only}: check the class and method names' if only else
+                         f"no tests ran: the run only {'updated' if values.get('--mode') == 'update' else 'installed'}"
+                         f' {module}')
+    lines.append(f"logs: {values['stdout']} {values['stderr']}".rstrip())
+    print('\n'.join(lines))
+
+
 def main(arguments: list[str]) -> int:
+    if arguments and arguments[0] in ('test-report', 'update-report'):
+        names = ('--max-failures', '--trace-lines')
+        if arguments[0] == 'test-report':
+            names += ('--module', '--only', '--mode')
+        values = report_options(arguments[1:], names)
+        if values is None:
+            print(USAGE, file=sys.stderr)
+            return 2
+        print_report(arguments[0], values)
+        return 0
     if not arguments or arguments[0] not in ('skipped', 'failed', 'tests'):
-        print('Usage: test_summary.py skipped|failed|tests <log>...', file=sys.stderr)
+        print(USAGE, file=sys.stderr)
         return 2
     if arguments[0] == 'tests':
         count = tests(arguments[1:])

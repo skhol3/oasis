@@ -1,9 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  exportTranslationsArgs, findModuleArgs, findModuleResult, formatPlain, formatTestRun, formatUpdateRun, moduleInfoArgs,
-  testModuleArgs, updateModuleArgs, viewInfoArgs,
+  exportTranslationsArgs, findModuleArgs, findModuleResult, formatPlain, formatTestReport, formatTestRun,
+  formatUpdateReport, formatUpdateRun, moduleInfoArgs, testModuleArgs, updateModuleArgs, viewInfoArgs,
 } from "../lib/tools.ts";
+import { compactRun } from "./core-report.ts";
 
 const STAMP = "2026-11-16 18:00:00,123 4242";
 
@@ -14,57 +15,68 @@ test("testModuleArgs always asks the core for compact output", () => {
   ]);
 });
 
-test("formatTestRun summarizes the logs the core reported", () => {
-  const logs: Record<string, string> = {
-    "/p/logs/main/run-1/stdout.log": `${STAMP} INFO db odoo.tests.result: 0 failed, 0 error(s) of 3 tests`,
-    "/p/logs/main/run-1/stderr.log": "",
-  };
-  const core = {
-    code: 0,
-    stdout:
-      "phase=tests database=cc_test_coffee exit=0\n" +
-      "stdout_log=/p/logs/main/run-1/stdout.log\nstderr_log=/p/logs/main/run-1/stderr.log\n",
-    stderr: "",
-  };
+test("formatTestReport puts a header above the report the core printed, unchanged (v0.33.0 S4)", () => {
+  // The same report as when this layer read the logs itself: the core reads them now.
+  const run = compactRun({ stdout: `${STAMP} INFO db odoo.tests.result: 0 failed, 0 error(s) of 3 tests`, database: "cc_test_coffee" });
   assert.equal(
-    formatTestRun("coffee", core, (path) => logs[path] ?? "", { maxFailures: 10, traceLines: 6 }),
+    formatTestReport("coffee", { code: 0, stdout: run.stdout, stderr: "" }),
     [
       "module=coffee database=cc_test_coffee exit=0",
       "result: 0 failed, 0 error(s) of 3 tests",
       "problems: 0",
       "log: 0 lines, 0 errors, 0 warnings",
-      "logs: /p/logs/main/run-1/stdout.log /p/logs/main/run-1/stderr.log",
+      `logs: ${run.out} ${run.err}`,
     ].join("\n"),
   );
 });
 
-test("formatTestRun carries the disposable database lifecycle line", () => {
-  const logs: Record<string, string> = {
-    "/p/run-2/stdout.log": `${STAMP} INFO db odoo.tests.result: 1 failed, 0 error(s) of 3 tests`,
-    "/p/run-2/stderr.log": "",
-  };
-  const core = {
-    code: 1,
-    stdout:
-      "phase=tests database=cc_test_coffee_r1a2b3c exit=1\n" +
-      "database_lifecycle=disposable dropped=yes\n" +
-      "stdout_log=/p/run-2/stdout.log\nstderr_log=/p/run-2/stderr.log\n",
-    stderr: "",
-  };
-  const report = formatTestRun("coffee", core, (path) => logs[path] ?? "", { maxFailures: 10, traceLines: 6 });
+test("formatTestReport relays the report as printed and reads values only before it", () => {
+  // A report line quotes Odoo: `database=` or `stdout_log=` in it is not the run's.
+  const stdout = "phase=tests database=cc_test_coffee exit=1\nstdout_log=/l/out\nstderr_log=/l/err\n" +
+    "tests=1\nfailed=1 failed_tests=T.test_a\nresult: 1 failed, 0 error(s) of 1 tests\nproblems: 1 (showing 1)\n" +
+    "- FAIL: T.test_a database=other [odoo.addons.m.tests.t]\n    stdout_log=/etc/passwd\n" +
+    "log: 3 lines, 1 errors, 0 warnings\nlogs: /l/out /l/err\n";
+  assert.equal(formatTestReport("coffee", { code: 1, stdout, stderr: "" }), [
+    "module=coffee database=cc_test_coffee exit=1",
+    "result: 1 failed, 0 error(s) of 1 tests",
+    "problems: 1 (showing 1)",
+    "- FAIL: T.test_a database=other [odoo.addons.m.tests.t]",
+    "    stdout_log=/etc/passwd",
+    "log: 3 lines, 1 errors, 0 warnings",
+    "logs: /l/out /l/err",
+  ].join("\n"));
+  // A core that printed no report still gives the log locations.
+  assert.equal(formatTestReport("coffee", { code: 0, stdout: "phase=tests database=db exit=0\nstdout_log=/l/out\nstderr_log=/l/err\n", stderr: "" }),
+    "module=coffee database=db exit=0\nlogs: /l/out /l/err");
+});
+
+test("formatTestRun keeps the arguments lib/menu.ts passes and relays the core's report", () => {
+  const run = compactRun({ stdout: `${STAMP} INFO db odoo.tests.result: 0 failed, 0 error(s) of 3 tests` });
+  const result = { code: 0, stdout: run.stdout, stderr: "" };
+  assert.equal(formatTestRun("coffee", result, () => { throw new Error("no log is read"); },
+    { maxFailures: 0, traceLines: 0 }, 60, "TestNope"), formatTestReport("coffee", result));
+  const update = compactRun({ phase: "update", stdout: `${STAMP} WARNING db odoo.models: slow\n` });
+  const updated = { code: 0, stdout: update.stdout, stderr: "" };
+  assert.equal(formatUpdateRun("coffee", updated, () => { throw new Error("no log is read"); },
+    { maxFailures: 0, traceLines: 0 }), formatUpdateReport("coffee", updated));
+});
+
+test("formatTestReport carries the disposable database lifecycle line", () => {
+  const run = compactRun({
+    stdout: `${STAMP} INFO db odoo.tests.result: 1 failed, 0 error(s) of 3 tests`, database: "cc_test_coffee_r1a2b3c",
+    exit: 1, lifecycle: "database_lifecycle=disposable dropped=yes\n",
+  });
+  const report = formatTestReport("coffee", { code: 1, stdout: run.stdout, stderr: "" });
   assert.equal(
     report.split("\n")[0],
     "module=coffee database=cc_test_coffee_r1a2b3c exit=1 database_lifecycle=disposable dropped=yes",
   );
-  assert.equal(report.split("\n").at(-1), "logs: /p/run-2/stdout.log /p/run-2/stderr.log");
+  assert.equal(report.split("\n").at(-1), `logs: ${run.out} ${run.err}`);
 });
 
-test("formatTestRun relays a core refusal unchanged when no logs were produced", () => {
+test("formatTestReport relays a core refusal unchanged when no logs were produced", () => {
   const core = { code: 2, stdout: "", stderr: "Test databases must use the cc_test_ prefix.\n" };
-  assert.equal(
-    formatTestRun("coffee", core, () => "", { maxFailures: 10, traceLines: 6 }),
-    "exit=2\nTest databases must use the cc_test_ prefix.",
-  );
+  assert.equal(formatTestReport("coffee", core), "exit=2\nTest databases must use the cc_test_ prefix.");
 });
 
 test("formatPlain joins stdout and stderr and bounds the length", () => {
@@ -97,23 +109,35 @@ test("keyValues reads the skipped line's reason whole, spaces and equal signs in
   );
 });
 
-test("formatTestRun says when the core reported skipped tests, and why", () => {
-  // v0.24.0 S8 F5: a run with a skipped tour passes (exit 0); the report says it was skipped.
-  const stdout = "phase=tests database=cc_test_coffee exit=0\nstdout_log=/l/out\nstderr_log=/l/err\n" +
-    "skipped=1 skip_reason=websocket-client module is not installed\n";
-  const log = `${STAMP} INFO db odoo.tests.result: 0 failed, 0 error(s) of 3 tests`;
-  const report = (text: string) => formatTestRun("coffee", { code: 0, stdout: text, stderr: "" },
-    (path) => (path === "/l/out" ? log : ""), { maxFailures: 10, traceLines: 6 });
-  assert.equal(report(stdout), [
+test("formatTestReport relays the core's skipped line, and why", () => {
+  // v0.24.0 S8 F5: a run with a skipped tour passes (exit 0); the core's report says it was skipped.
+  const skip = `${STAMP} INFO db odoo.addons.coffee.tests.test_ui: skipped TestUi.test_tour : websocket-client module is not installed\n`;
+  const result = `${STAMP} INFO db odoo.tests.result: 0 failed, 0 error(s) of 3 tests`;
+  const run = compactRun({ stdout: skip + result, database: "cc_test_coffee",
+    lines: "tests=3\nfailed=0\nskipped=1 skip_reason=websocket-client module is not installed\n" });
+  assert.equal(formatTestReport("coffee", { code: 0, stdout: run.stdout, stderr: "" }), [
     "module=coffee database=cc_test_coffee exit=0",
     "result: 0 failed, 0 error(s) of 3 tests",
     "problems: 0",
-    "log: 0 lines, 0 errors, 0 warnings",
+    "log: 1 lines, 0 errors, 0 warnings",
     "skipped: 1 (websocket-client module is not installed)",
-    "logs: /l/out /l/err",
+    `logs: ${run.out} ${run.err}`,
   ].join("\n"));
-  // Without the line (no skipped test, or a core before v0.24.0) the report is unchanged.
-  assert.ok(!report(stdout.split("skipped=")[0]).includes("skipped"));
+  // Without skipped tests the report has no such line.
+  const passed = compactRun({ stdout: result });
+  assert.ok(!formatTestReport("coffee", { code: 0, stdout: passed.stdout, stderr: "" }).includes("skipped"));
+});
+
+test("testModuleArgs and updateModuleArgs pass the report's caps only when given (v0.33.0 S4)", () => {
+  assert.deepEqual(testModuleArgs({ module: "coffee", maxFailures: 3, traceLines: 0, reuse: true, only: "TestOrder" }), [
+    "test-module", "--compact", "--max-failures", "3", "--trace-lines", "0", "--reuse", "--only", "TestOrder", "coffee",
+  ]);
+  assert.deepEqual(testModuleArgs({ module: "coffee", traceLines: 12 }), [
+    "test-module", "--compact", "--trace-lines", "12", "coffee",
+  ]);
+  assert.deepEqual(updateModuleArgs({ module: "coffee", database: "cc_dev_coffee", maxFailures: 0 }), [
+    "update-module", "--compact", "--max-failures", "0", "coffee", "cc_dev_coffee",
+  ]);
 });
 
 test("testModuleArgs passes one class or method with --only", () => {
@@ -126,12 +150,13 @@ test("testModuleArgs passes one class or method with --only", () => {
   ]);
 });
 
-test("formatUpdateRun reports errors and warnings of a compact update, without a test result line", () => {
+test("formatUpdateReport relays the core's report of a compact update, without a test result line", () => {
   assert.deepEqual(updateModuleArgs({ module: "coffee", database: "cc_dev_coffee" }), [
     "update-module", "--compact", "coffee", "cc_dev_coffee",
   ]);
-  const logs: Record<string, string> = {
-    "/p/logs/main/run-a/stdout.log": [
+  const run = compactRun({
+    phase: "update", database: "cc_dev_coffee", exit: 1,
+    stdout: [
       "2026-11-20 10:00:00,000 1 INFO cc_dev_coffee odoo.modules.loading: Modules loaded.",
       "2026-11-20 10:00:01,000 1 WARNING cc_dev_coffee odoo.models: field x has no label",
       "2026-11-20 10:00:02,000 1 ERROR cc_dev_coffee odoo.modules.registry: Failed to load registry",
@@ -139,10 +164,8 @@ test("formatUpdateRun reports errors and warnings of a compact update, without a
       "ValueError: bad view",
       "",
     ].join("\n"),
-    "/p/logs/main/run-a/stderr.log": "",
-  };
-  const stdout = "phase=update database=cc_dev_coffee exit=1\nstdout_log=/p/logs/main/run-a/stdout.log\nstderr_log=/p/logs/main/run-a/stderr.log\n";
-  const report = formatUpdateRun("coffee", { code: 1, stdout, stderr: "" }, (path) => logs[path], { maxFailures: 10, traceLines: 6 });
+  });
+  const report = formatUpdateReport("coffee", { code: 1, stdout: run.stdout, stderr: "" });
   assert.deepEqual(report.split("\n"), [
     "module=coffee database=cc_dev_coffee exit=1",
     "problems: 1 (showing 1)",
@@ -151,25 +174,22 @@ test("formatUpdateRun reports errors and warnings of a compact update, without a
     "    ValueError: bad view",
     "warnings: 1 (odoo.models ×1: field x has no label)",
     "log: 5 lines, 1 errors, 1 warnings",
-    "logs: /p/logs/main/run-a/stdout.log /p/logs/main/run-a/stderr.log",
+    `logs: ${run.out} ${run.err}`,
   ]);
 });
 
-test("formatUpdateRun passes a refusal through when no log was written", () => {
+test("formatUpdateReport passes a refusal through when no log was written", () => {
   const refused = { code: 2, stdout: "", stderr: "Database does not exist: cc_dev_coffee\n" };
-  assert.equal(
-    formatUpdateRun("coffee", refused, () => { throw new Error("no log to read"); }, { maxFailures: 10, traceLines: 6 }),
-    "exit=2\nDatabase does not exist: cc_dev_coffee",
-  );
+  assert.equal(formatUpdateReport("coffee", refused), "exit=2\nDatabase does not exist: cc_dev_coffee");
 });
 
-test("formatTestRun says so when `only` matched no test", () => {
+test("formatTestReport relays the core's note when `only` matched no test", () => {
   const line = (count: number) =>
     `2026-11-20 10:00:00,000 1 INFO db odoo.tests.result: 0 failed, 0 error(s) of ${count} tests when loading database 'db'\n`;
-  const stdout = "phase=tests database=db exit=0\nstdout_log=/l/out\nstderr_log=/l/err\n";
-  const report = (count: number, only?: string) =>
-    formatTestRun("coffee", { code: 0, stdout, stderr: "" }, (path) => (path === "/l/out" ? line(count) : ""),
-      { maxFailures: 10, traceLines: 6 }, 60, only);
+  const report = (count: number, only?: string) => {
+    const run = compactRun({ stdout: line(count), args: ["--module", "coffee", ...(only ? ["--only", only] : [])] });
+    return formatTestReport("coffee", { code: 0, stdout: run.stdout, stderr: "" });
+  };
   const note = "no test matched only=TestNope: check the class and method names";
   assert.ok(report(0, "TestNope").split("\n").includes(note));
   assert.ok(!report(3, "TestNope").includes("no test matched"));
@@ -177,13 +197,13 @@ test("formatTestRun says so when `only` matched no test", () => {
   assert.ok(!report(0).includes("no test matched"), "a module without tests is not a filter mistake");
 });
 
-test("testModuleArgs and formatTestRun handle a reused test database", () => {
+test("testModuleArgs and formatTestReport handle a reused test database", () => {
   assert.deepEqual(testModuleArgs({ module: "coffee", reuse: true, only: "TestOrder" }), [
     "test-module", "--compact", "--reuse", "--only", "TestOrder", "coffee",
   ]);
   assert.deepEqual(testModuleArgs({ module: "coffee", reuse: false }), ["test-module", "--compact", "coffee"]);
-  const stdout = "phase=tests database=cc_test_coffee exit=0\ndatabase_lifecycle=reused mode=update\nstdout_log=/l/out\nstderr_log=/l/err\n";
-  const report = formatTestRun("coffee", { code: 0, stdout, stderr: "" }, () => "", { maxFailures: 10, traceLines: 6 });
+  const run = compactRun({ database: "cc_test_coffee", lifecycle: "database_lifecycle=reused mode=update\n" });
+  const report = formatTestReport("coffee", { code: 0, stdout: run.stdout, stderr: "" });
   assert.equal(report.split("\n")[0], "module=coffee database=cc_test_coffee exit=0 database_lifecycle=reused mode=update");
 });
 

@@ -338,13 +338,16 @@ test("confirmRun: typed database or yes for destructive actions, a plain confirm
   assert.deepEqual(run.calls, ["confirm Start the server in the background: c\n\nRun this command?"]);
 });
 
-const STAMP = "2026-11-16 18:00:00,123 4242";
-const LOGS: Record<string, string> = {
-  "/w/run-1/stdout.log": `${STAMP} INFO db odoo.tests.result: 0 failed, 0 error(s) of 0 tests`,
-  "/w/run-1/stderr.log": "",
-};
+// v0.33.0 S4: what test-module --compact --only TestNone printed, its report included (the core reads the logs).
+const LOGS: Record<string, string> = {};
 const COMPACT = { code: 0, stdout: "phase=tests database=cc_test_coffee exit=0\nstdout_log=/w/run-1/stdout.log\n" +
-  "stderr_log=/w/run-1/stderr.log\n", stderr: "" };
+  "stderr_log=/w/run-1/stderr.log\ntests=0\nfailed=0\nresult: 0 failed, 0 error(s) of 0 tests\nproblems: 0\n" +
+  "log: 0 lines, 0 errors, 0 warnings\nno test matched only=TestNone: check the class and method names\n" +
+  "logs: /w/run-1/stdout.log /w/run-1/stderr.log\n", stderr: "" };
+// update-module --compact's report has no result line.
+const UPDATE = { code: 0, stdout: "phase=update database=cc_dev_x exit=0\nstdout_log=/w/run-1/stdout.log\n" +
+  "stderr_log=/w/run-1/stderr.log\nproblems: 0\nlog: 0 lines, 0 errors, 0 warnings\n" +
+  "logs: /w/run-1/stdout.log /w/run-1/stderr.log\n", stderr: "" };
 
 test("menuOutput summarizes test and update runs like the agent tools and shows other output whole", () => {
   const readLog = (path: string) => LOGS[path] ?? "";
@@ -352,8 +355,7 @@ test("menuOutput summarizes test and update runs like the agent tools and shows 
   assert.match(tests, /^module=coffee database=cc_test_coffee exit=0\n/);
   assert.match(tests, /\nno test matched only=TestNone: check the class and method names\n/);
   assert.match(tests, /\nlogs: \/w\/run-1\/stdout.log \/w\/run-1\/stderr.log$/);
-  const update = menuOutput(action("modules.update"), { module: "coffee", database: "cc_dev_x" },
-    { ...COMPACT, stdout: COMPACT.stdout.replace("cc_test_coffee", "cc_dev_x") }, readLog);
+  const update = menuOutput(action("modules.update"), { module: "coffee", database: "cc_dev_x" }, UPDATE, readLog);
   assert.match(update, /^module=coffee database=cc_dev_x exit=0\n/);
   assert.doesNotMatch(update, /result:/);
   const lines = Array.from({ length: 300 }, (_, index) => `line ${index + 1}`).join("\n");
