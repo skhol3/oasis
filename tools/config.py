@@ -68,10 +68,10 @@ def usage_name() -> str:
 
 
 def confirm_rule(value: str, what: str) -> str:
-    """The line a Tier B command's --help and refusal print (v0.32.0 S7): the rule `--confirm repeats what is deleted
-    or created` with the value --confirm asks for (`<worktree path>` in a help, the exact path in a refusal) and what
-    it names. tools/oasis_env.sh confirm_rule prints the same line for the shell tools."""
-    return f'--confirm repeats what is deleted or created: {value} ({what}).'
+    """The line a Tier B command's --help and refusal print (v0.32.0 S7): the rule `--confirm repeats what the operation
+    changes` (v0.33.0 L5) with the value --confirm asks for (`<worktree path>` in a help, the exact path in a refusal)
+    and what it names. tools/oasis_env.sh confirm_rule prints the same line for the shell tools."""
+    return f'--confirm repeats what the operation changes: {value} ({what}).'
 
 
 def usage(line: str) -> str:
@@ -304,7 +304,7 @@ class GitFailed(Exception):
 
 
 def git_env() -> dict[str, str]:
-    """The environment of a git command a tool runs on a checkout (setup, worktree-init): without the
+    """The environment of a git command a tool runs on a checkout (setup, create-worktree): without the
     variables that would point it at another repository, index or prefix."""
     return {key: value for key, value in os.environ.items()
             if key not in ('GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE', 'GIT_PREFIX')}

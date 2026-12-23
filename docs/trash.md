@@ -14,11 +14,11 @@ time (7 days by default).
 
 `drop-database` and `trash empty --confirm` are Tier B in the [agent contract](agent-contract.md).
 `drop-database` without `--confirm <database name>`, or with another value, changes nothing, exits 2 and
-names the exact command, then `--confirm repeats what is deleted or created: <database> (the database it moves to the
+names the exact command, then `--confirm repeats what the operation changes: <database> (the database it moves to the
 trash).`; `drop-database --help` prints that line with `<database>`. It prints its plan first and checks the confirmation after the session check and
 before closing any session. `trash empty` without `--confirm` only lists; with a `--confirm` that has no
 value or does not name the project root it changes nothing, exits 2 and names the exact command, then
-`--confirm repeats what is deleted or created: <project root> (the project whose expired trash entries empty drops).`,
+`--confirm repeats what the operation changes: <project root> (the project whose expired trash entries empty drops).`,
 before any query.
 
 ## Moving a database to the trash

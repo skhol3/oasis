@@ -271,7 +271,7 @@ function shown(result: { code: number; stdout: string; stderr: string }): string
 }
 
 /**
- * The user's /oasis create-worktree (and /oasis worktree, its old name): the dry-run plan in a dialog, then, on yes,
+ * The user's /oasis create-worktree: the dry-run plan in a dialog, then, on yes,
  * `create-worktree <feature> <branch> --confirm <the worktree path the plan names>` (Tier B, see planConfirmation).
  * A plan without that line runs unconfirmed, so the CLI's own refusal names the command.
  */

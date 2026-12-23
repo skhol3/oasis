@@ -13,7 +13,8 @@ import unittest
 import test_lifecycle as lifecycle
 
 ENTRY = str(lifecycle.STAGE / 'oasis')
-RULE = '--confirm repeats what is deleted or created: '
+# v0.33.0 L5: the rule says what the operation changes (it was `what is deleted or created`).
+RULE = '--confirm repeats what the operation changes: '
 # (command and arguments, the line its --help says): the value --confirm asks for and what it names.
 CONFIRM_HELP = (
     (('drop-database',), RULE + '<database> (the database it moves to the trash).'),
@@ -24,8 +25,6 @@ CONFIRM_HELP = (
     (('stop',), RULE + '<compose project> (the compose project whose database service --postgres stops).'),
     (('recreate-postgres-volume',), RULE + '<compose project> (the compose project whose volume it deletes).'),
     (('create-worktree',), RULE + '<worktree path> (the worktree create-worktree creates).'),
-    # v0.32.0 S6: worktree-init, the old name of create-worktree, prints its help as before.
-    (('worktree-init',), RULE + '<worktree path> (the worktree it creates).'),
 )
 
 

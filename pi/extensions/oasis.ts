@@ -195,7 +195,7 @@ export default function oasisLayer(pi: ExtensionAPI) {
     };
   }
 
-  // The user's /oasis create-worktree (and /oasis worktree, its old name): the dry-run plan, then `create-worktree
+  // The user's /oasis create-worktree: the dry-run plan, then `create-worktree
   // --confirm <worktree path>` (Tier B) on yes, with the path the plan names (worktreeFlow).
   async function worktree(ctx: { cwd: string; ui: FlowUi }, feature: string, branch: string): Promise<void> {
     const root = await projectRoot(ctx.cwd);
@@ -312,8 +312,6 @@ export default function oasisLayer(pi: ExtensionAPI) {
     doctor: (ctx) => doctor(ctx),
     "create-worktree": (ctx, args) => worktree(ctx, args[0], args[1]),
     menu: (ctx) => menu(ctx),
-    // v0.32.0 S6: the old name of create-worktree for one version.
-    worktree: (ctx, args) => worktree(ctx, args[0], args[1]),
   };
 
   // `/oasis`: one handler for the status and every subcommand.

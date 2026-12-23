@@ -129,11 +129,6 @@ OPERATIONS = (
      'oasis --project /p create-worktree feat feature/x --dry-run'),
     ('create-worktree', 'B', 'oasis', 'adds a git worktree and, when it does not exist, a new branch',
      'oasis --project /p create-worktree feat feature/x --confirm /p-feat'),
-    # v0.32.0 S6: the old name of create-worktree for one version, with its tiers.
-    ('worktree-init --dry-run', 'A', 'oasis', 'the old name of create-worktree --dry-run; changes nothing',
-     'oasis --project /p worktree-init feat feature/x --dry-run'),
-    ('worktree-init', 'B', 'oasis', 'the old name of create-worktree: adds a git worktree and, when it does not exist, '
-     'a new branch', 'oasis --project /p worktree-init feat feature/x --confirm /p-feat'),
     ('menu', 'C', 'oasis', 'the interactive menu for a person at a terminal; agents run the commands it lists',
      'oasis --project /p menu'),
     ('odoo-bin', 'C', 'program', 'in an Odoo project it bypasses the database prefix guards: use the oasis commands',
@@ -184,13 +179,12 @@ SUMMARIES = {
     'update-module': 'update a module in an existing database (odoo-bin -u)',
     'verify-module': "run a module's tests, then install and update it on a second database",
     'view-info': "a model's views and the views that extend them, read from source",
-    'worktree-init': 'the old name of create-worktree, removed in the next version',
     'xmlid-info': 'where an XML id is defined, extended and referenced, read from source',
 }
 # What `--confirm` takes for a Tier B oasis command (its refusal names the exact command): every one has an entry
 # (v0.25.0 S10 added stop --postgres). Without it the command changes nothing; with it, it runs whoever passed it.
 CONFIRM = {'drop-database': 'database name', 'trash empty --confirm': 'project root',
-           'create-worktree': 'worktree path', 'worktree-init': 'worktree path',
+           'create-worktree': 'worktree path',
            'recreate-postgres-volume': 'compose project',
            'stop --postgres': 'compose project',
            'adopt-database': 'old database name',

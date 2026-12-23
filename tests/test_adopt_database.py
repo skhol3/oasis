@@ -66,7 +66,7 @@ SIGNALS = (('INT', 130), ('TERM', 143), ('HUP', 129))
 
 
 # v0.32.0 S7: each refusal says which value --confirm repeats.
-ADOPT_RULE = '--confirm repeats what is deleted or created: cc15_dev_facturacion (the database it renames).\n'
+ADOPT_RULE = '--confirm repeats what the operation changes: cc15_dev_facturacion (the database it renames).\n'
 
 class AdoptFixture(trash.TrashFixture):
     def setUp(self):

@@ -9,12 +9,10 @@ import { COMMANDS, findEntry, operationOf, policyEntry, type PolicyEntry, PROGRA
 // The tiers come from the core policy table (tools/policy.py, see lib/policy.ts): a Tier C program or
 // oasis command is denied, a Tier B one asks, a Tier A one runs.
 const BLOCKED = new Set([...PROGRAMS].filter((program) => tierOf(program) !== "A"));
-// The worktree command's scripts count in any directory (unchanged): create-worktree's, and worktree-init's, its old
-// name for one version (v0.32.0 S6); each is the command it names, both Tier B. worktree_init.py, the Python both run,
-// counts as worktree-init, as before.
-const WORKTREE_SCRIPTS = new Map([
-  ["create-worktree", "create-worktree"], ["worktree-init", "worktree-init"], ["worktree_init.py", "worktree-init"],
-]);
+// The worktree command's scripts count in any directory (unchanged): create-worktree's and worktree_init.py, the
+// Python it runs, are create-worktree (Tier B). v0.33.0 S7: worktree-init, its old name, is gone: neither a command
+// word nor a script of oasis.
+const WORKTREE_SCRIPTS = new Map([["create-worktree", "create-worktree"], ["worktree_init.py", "create-worktree"]]);
 // create-database's Python scripts create the database themselves (v0.20.0 L19): in any directory, with any
 // arguments, they ask as create-database's Tier B row did before v0.25.0. S17 made the create-database row Tier A
 // (the command runs); a direct call of its scripts still asks, under the create-database name, as before.
@@ -44,14 +42,13 @@ const CHANGE_DIRECTORY = new Set(["cd", "pushd"]);
 // of a command that has a Tier B row (v0.24.0 S8 F4, see quietSelectors): each tool's own parser consumes the next
 // word whatever it is. create-database: its own options and its plan's (tools/create-database,
 // tools/database_plan.py); trash (tools/trash): empty's options, and `restore`, whose next word is the trash name
-// whatever it is (v0.25.0 S8: `trash restore "$name"` never selects `empty`); create-worktree and worktree-init, its
-// old name (tools/worktree_init.py). stop takes none. A selector word such an option may take (`--answer --dry-run`) is its
+// whatever it is (v0.25.0 S8: `trash restore "$name"` never selects `empty`); create-worktree
+// (tools/worktree_init.py). stop takes none. A selector word such an option may take (`--answer --dry-run`) is its
 // value, not a selector (review R3-001).
 const VALUE_OPTIONS: Record<string, Set<string>> = {
   "create-database": new Set(["--lang", "--country", "--confirm", "--answer", "--answers"]),
   trash: new Set(["restore", "--older-than", "--confirm"]),
   "create-worktree": new Set(["--path", "--confirm"]),
-  "worktree-init": new Set(["--path", "--confirm"]),
 };
 // Selector words a tool reads only as its first argument: create-database runs its plan only with `--plan` first
 // (tools/create-database); anywhere else it is a usage error, not the plan.
@@ -791,7 +788,7 @@ function toolFinding(words: string[], index: number, where?: Where, raws?: strin
   let written: string[] | undefined;
   // The entry point's command word is not known from the text: an option it does not have before it,
   // or a word that is not literal or not a command of the table. Then the strictest row of any
-  // command word on the line applies (`oasis --x y worktree-init f b` asks), none without one.
+  // command word on the line applies (`oasis --x y create-worktree f b` asks), none without one.
   let undetermined = false;
   if (ENTRY_POINTS.has(basename(words[index]))) {
     const { command, unknown } = entryPointOptions(words, index);

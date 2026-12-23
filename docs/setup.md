@@ -724,7 +724,7 @@ report](checking-environment.md#the-doctor-report)).
   another project is refused before anything runs (`ERROR: COMPOSE_PROJECT_NAME ... makes docker compose
   use the compose project <other>, not <name> ...`), since the other oasis commands would keep using that
   one. Without `--confirm` and the compose project (the top-level `name:` of the compose file) it changes
-  nothing and names the exact command, then `--confirm repeats what is deleted or created: <compose project> (the
+  nothing and names the exact command, then `--confirm repeats what the operation changes: <compose project> (the
   compose project whose volume it deletes).` (its `--help` says the same line). When `down -v` fails, or the service does not start again after
   it, the command exits 1, says the volume may already be gone (or is), and names the command that starts
   the service again: `oasis --project <checkout> start-postgres` (v0.16.0; it runs the same compose project,

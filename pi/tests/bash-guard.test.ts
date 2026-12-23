@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { blockedEverywhere, blockReason, classifyBash } from "../lib/bash-guard.ts";
 import { readFileSync } from "node:fs";
+import { COMMANDS } from "../lib/policy.ts";
 
 test("blocks odoo-bin, dropdb and psql in command position", () => {
   const blocked: [string, string][] = [
@@ -71,8 +72,8 @@ test("an abbreviation or `=` form of a Tier B option gets that option's row; one
     ["oasis --project /p stop --p", "stop --postgres"],
     ["oasis --project /p stop --postg", "stop --postgres"],
     ["oasis --project /p stop --postgres=x", "stop --postgres"],
-    ["oasis --project /p worktree-init feat feature/x --dry", "worktree-init"],
-    ["oasis --project /p worktree-init feat feature/x --dry-run=1", "worktree-init"],
+    ["oasis --project /p create-worktree feat feature/x --dry", "create-worktree"],
+    ["oasis --project /p create-worktree feat feature/x --dry-run=1", "create-worktree"],
   ];
   for (const [command, operation] of cases) {
     assert.deepEqual(classifyBash(command).asks.map((ask) => ask.command), [operation], command);
@@ -85,12 +86,12 @@ test("an abbreviation or `=` form of a Tier B option gets that option's row; one
 
 test("an entry point whose command word cannot be determined gets the strictest row of any command word on it", () => {
   const asks: [string, object[]][] = [
-    ["oasis --project /p --verbose x worktree-init feat feature/x", [{ command: "worktree-init", project: "/p" }]],
-    ["oasis --foo bar worktree-init feat feature/x", [{ command: "worktree-init" }]],
-    ["oasis $OPTS worktree-init feat feature/x", [{ command: "worktree-init" }]],
+    ["oasis --project /p --verbose x create-worktree feat feature/x", [{ command: "create-worktree", project: "/p" }]],
+    ["oasis --foo bar create-worktree feat feature/x", [{ command: "create-worktree" }]],
+    ["oasis $OPTS create-worktree feat feature/x", [{ command: "create-worktree" }]],
     // Even a known command word after an option the entry point does not have: argparse refuses that line,
     // and the guard does not guess which word it would run.
-    ["oasis --foo status worktree-init feat feature/x", [{ command: "worktree-init" }]],
+    ["oasis --foo status create-worktree feat feature/x", [{ command: "create-worktree" }]],
     ["oasis --foo bar drop-database cc_dev_x", [{ command: "drop-database", database: null }]],
   ];
   for (const [command, expected] of asks) {
@@ -103,7 +104,7 @@ test("an entry point whose command word cannot be determined gets the strictest 
     assert.deepEqual(classifyBash(command), { program: null, programs: [], asks: [] }, command);
   }
   // The entry point's own options and `--` still determine the command word.
-  assert.deepEqual(classifyBash("oasis --p /p -- status worktree-init"), { program: null, programs: [], asks: [] });
+  assert.deepEqual(classifyBash("oasis --p /p -- status create-worktree"), { program: null, programs: [], asks: [] });
 });
 
 test("blocks combined shell flags, control keywords, eval and launchers", () => {
@@ -124,47 +125,47 @@ test("blocks combined shell flags, control keywords, eval and launchers", () => 
   }
 });
 
-// v0.16.0 S1: worktree-init is Tier B (the dialog), its literal --dry-run Tier A (it runs).
+// v0.16.0 S1: create-worktree is Tier B (the dialog), its literal --dry-run Tier A (it runs).
 const asked = (command: string, context?: Parameters<typeof classifyBash>[1]) =>
   classifyBash(command, context).asks.map((action) => action.command);
 
-test("worktree-init asks through any launcher; its literal dry run runs", () => {
+test("create-worktree asks through any launcher; its literal dry run runs", () => {
   const blocked = [
-    "~/.agents/skills/oasis/oasis --project /p worktree-init feat feature/x",
-    "python3 -B /opt/oasis/oasis --project /p worktree-init feat feature/x --dry-run",
-    "cd /p && oasis --project /p worktree-init feat x",
-    "env A=1 python3 oasis --project /p worktree-init feat x",
-    "tools/worktree-init feat x",
-    "bash ~/.agents/skills/oasis/tools/worktree-init feat x",
+    "~/.agents/skills/oasis/oasis --project /p create-worktree feat feature/x",
+    "python3 -B /opt/oasis/oasis --project /p create-worktree feat feature/x --dry-run",
+    "cd /p && oasis --project /p create-worktree feat x",
+    "env A=1 python3 oasis --project /p create-worktree feat x",
+    "tools/create-worktree feat x",
+    "bash ~/.agents/skills/oasis/tools/create-worktree feat x",
     "python3 -I -B tools/worktree_init.py feat x",
-    "bash -c 'oasis --project /p worktree-init feat x'",
-    "echo $(oasis --project /p worktree-init feat x --dry-run)",
-    "~/.agents/skills/oasis/oasis --project /p worktree-init feat feature/x",
-    "python3 -B /opt/oasis/oasis --project /p worktree-init feat feature/x --dry-run",
-    "cd /p && oasis --project /p worktree-init feat x",
-    "env A=1 python3 oasis --project /p worktree-init feat x",
-    "bash -c 'oasis --project /p worktree-init feat x'",
-    "echo $(oasis --project /p worktree-init feat x --dry-run)",
-    "timeout 60 oasis --project /p worktree-init feat x",
+    "bash -c 'oasis --project /p create-worktree feat x'",
+    "echo $(oasis --project /p create-worktree feat x --dry-run)",
+    "~/.agents/skills/oasis/oasis --project /p create-worktree feat feature/x",
+    "python3 -B /opt/oasis/oasis --project /p create-worktree feat feature/x --dry-run",
+    "cd /p && oasis --project /p create-worktree feat x",
+    "env A=1 python3 oasis --project /p create-worktree feat x",
+    "bash -c 'oasis --project /p create-worktree feat x'",
+    "echo $(oasis --project /p create-worktree feat x --dry-run)",
+    "timeout 60 oasis --project /p create-worktree feat x",
   ];
   for (const command of blocked) {
     assert.equal(classifyBash(command).program, null, command);
-    assert.deepEqual(asked(command), command.includes("--dry-run") ? [] : ["worktree-init"], command);
+    assert.deepEqual(asked(command), command.includes("--dry-run") ? [] : ["create-worktree"], command);
   }
 });
 
-test("allows other oasis commands and reading or testing worktree-init", () => {
+test("allows other oasis commands and reading or testing create-worktree", () => {
   const allowed = [
     "oasis --project /p status",
     "python3 -B oasis --project /p test-module coffee",
     "oasis --project /p status",
     "python3 -B oasis --project /p test-module coffee",
-    "grep -n worktree-init oasis",
-    "grep -n worktree-init README.md",
+    "grep -n create-worktree oasis",
+    "grep -n create-worktree README.md",
     "cat tools/worktree_init.py",
     "python3 -B -m unittest tests.test_worktree_init",
     "bash tools/test-module coffee",
-    "git log --grep=worktree-init",
+    "git log --grep=create-worktree",
   ];
   for (const command of allowed) {
     assert.equal(classifyBash(command).program, null, command);
@@ -227,8 +228,8 @@ test("text that bash would not run is not a command", () => {
     "python3 tools/migrate.py --plan",
     "oasis migrate -h 2>&1 | head -20",
     "python3 tools/migrate.py --help",
-    "./tools/worktree-init --help",
-    "oasis --project /p worktree-init -h",
+    "./tools/create-worktree --help",
+    "oasis --project /p create-worktree -h",
   ];
   for (const command of allowed) {
     assert.equal(classifyBash(command).program, null, command);
@@ -283,15 +284,15 @@ test("text that bash does run stays blocked", () => {
   }
 });
 
-test("worktree-init forms that may apply ask; literal dry runs run", () => {
+test("create-worktree forms that may apply ask; literal dry runs run", () => {
   const cases: [string, string[]][] = [
-    ["oasis --project /p worktree-init --plan", ["worktree-init"]],
-    ["./tools/worktree-init shop feature/x --help", ["worktree-init"]],
-    ["oasis --project /p worktree-init f b --dry-run `echo`", ["worktree-init"]],
-    ["oasis --project /p worktree-init f b --dry-run $EXTRA", ["worktree-init"]],
-    ["oasis --project /p worktree-init f b --dry-run; oasis --project /p worktree-init f b", ["worktree-init"]],
+    ["oasis --project /p create-worktree --plan", ["create-worktree"]],
+    ["./tools/create-worktree shop feature/x --help", ["create-worktree"]],
+    ["oasis --project /p create-worktree f b --dry-run `echo`", ["create-worktree"]],
+    ["oasis --project /p create-worktree f b --dry-run $EXTRA", ["create-worktree"]],
+    ["oasis --project /p create-worktree f b --dry-run; oasis --project /p create-worktree f b", ["create-worktree"]],
     // The tool prints the plan: nothing changes.
-    ["oasis --project /p worktree-init f b --dry-run > plan.txt", []],
+    ["oasis --project /p create-worktree f b --dry-run > plan.txt", []],
   ];
   for (const [command, asks] of cases) {
     assert.equal(classifyBash(command).program, null, command);
@@ -417,9 +418,9 @@ test("menu's script forms are blocked only in the installed bundle, not in unrel
   }
 });
 
-// v0.32.0 S6: create-worktree is the command and worktree-init its old name for one version: both are Tier B (the
-// dialog) through the entry points and their tool scripts, in any directory; their literal dry runs run.
-test("create-worktree and its old name worktree-init both ask; their literal dry runs run (v0.32.0 S6)", () => {
+// v0.32.0 S6: create-worktree is Tier B (the dialog) through the entry points and its tool script, in any directory;
+// its literal dry run runs.
+test("create-worktree asks; its literal dry run runs (v0.32.0 S6)", () => {
   const cases: [string, string[]][] = [
     ["oasis --project /p create-worktree feat feature/x", ["create-worktree"]],
     ["oasis --project /p create-worktree feat feature/x --confirm /p-feat", ["create-worktree"]],
@@ -428,10 +429,7 @@ test("create-worktree and its old name worktree-init both ask; their literal dry
     ["oasis --foo bar create-worktree feat feature/x", ["create-worktree"]],
     ["./tools/create-worktree feat x", ["create-worktree"]],
     ["bash /work/shop/create-worktree feat x", ["create-worktree"]],
-    ["oasis --project /p worktree-init feat feature/x", ["worktree-init"]],
-    ["./tools/worktree-init feat x", ["worktree-init"]],
     ["oasis --project /p create-worktree feat feature/x --dry-run", []],
-    ["oasis --project /p worktree-init feat feature/x --dry-run", []],
     ["oasis --project /p create-worktree --help", []],
   ];
   for (const [command, asks] of cases) {
@@ -445,23 +443,45 @@ test("create-worktree and its old name worktree-init both ask; their literal dry
   }
   assert.deepEqual(classifyBash("oasis --project /p create-worktree feat x").asks,
     [{ command: "create-worktree", project: "/p" }]);
-  // Whatever its arguments, create-worktree is classified as worktree-init is.
-  for (const args of ["f b", "f b --dry-run", "f b --dry", "f b --path --dry-run", "f b --confirm --dry-run",
-    "f b --dry-run $EXTRA", '"$f" b --dry-run', "f b --path=/w --dry-run", "--help", "f b --help"]) {
-    assert.deepEqual(asked(`oasis --project /p create-worktree ${args}`),
-      asked(`oasis --project /p worktree-init ${args}`).map(() => "create-worktree"), args);
-  }
 });
 
-test("worktree-init script forms count in any directory (unchanged), and ask", () => {
+test("the create-worktree script forms count in any directory (unchanged), and ask", () => {
   const cases: [string, string[]][] = [
-    ["./tools/worktree-init feat x", ["worktree-init"]],
-    ["python3 /work/shop/worktree_init.py feat x", ["worktree-init"]],
+    ["./tools/create-worktree feat x", ["create-worktree"]],
+    // v0.33.0 S7: worktree_init.py, the Python create-worktree runs, counts as create-worktree.
+    ["python3 /work/shop/worktree_init.py feat x", ["create-worktree"]],
+    ["python3 -I -B tools/worktree_init.py feat x --dry-run $MORE", ["create-worktree"]],
   ];
   for (const [command, asks] of cases) {
     assert.equal(classifyBash(command).program, null, command);
     assert.deepEqual(asked(command), asks, command);
   }
+});
+
+// v0.33.0 S7: worktree-init, the old name of create-worktree, is gone: it is no oasis command, so the guard reads it as
+// any unknown command word (`oasis unknown`): nothing asks, and the entry point exits 2. Its script name is no oasis
+// script either. On a line with a known command word, that word's row applies, as for any unknown word.
+test("worktree-init is classified like any unknown oasis command (v0.33.0 S7)", () => {
+  const none = { program: null, programs: [], asks: [] };
+  for (const args of ["feat feature/x", "x y", "feat feature/x --confirm /p-feat", "feat feature/x --dry-run",
+    "--help", ""]) {
+    for (const entry of ["oasis --project /p", "oasis", "~/.agents/skills/oasis/oasis --project /p",
+      "python3 -B /opt/oasis/oasis --project /p"]) {
+      const command = `${entry} worktree-init ${args}`.trim();
+      assert.deepEqual(classifyBash(command), none, command);
+      assert.deepEqual(classifyBash(command), classifyBash(command.replace("worktree-init", "unknown")), command);
+    }
+  }
+  for (const command of ["./tools/worktree-init feat x", "tools/worktree-init feat x",
+    "bash ~/.agents/skills/oasis/tools/worktree-init feat x"]) {
+    assert.deepEqual(classifyBash(command), none, command);
+    for (const cwd of ["/work/shop", "/home/u/.agents/skills/oasis"]) {
+      assert.deepEqual(asked(command, { cwd, home: "/home/u", exists: () => true }), [], `${cwd}: ${command}`);
+    }
+  }
+  assert.deepEqual(classifyBash("oasis --project /p worktree-init f b; oasis --project /p drop-database cc_dev_x"),
+    classifyBash("oasis --project /p drop-database cc_dev_x"));
+  assert.equal(COMMANDS.has("worktree-init"), false);
 });
 
 // A fake file system for the menu script checks: the installed bundle, an oasis source checkout and
@@ -540,13 +560,13 @@ test("unrelated tools/menu scripts stay allowed with the session context", () =>
   }
 });
 
-test("with the session context the entry points and worktree-init are unchanged", () => {
+test("with the session context the entry points and create-worktree are unchanged", () => {
   const cases: [string, string | null][] = [
     ["oasis menu", "menu"],
     ["oasis --project /p menu --catalog", "menu"],
     ["~/.agents/skills/oasis/oasis --project /p menu", "menu"],
     ["oasis --project /p menu --help", null],
-    ["oasis --project /p worktree-init f b --dry-run", null],
+    ["oasis --project /p create-worktree f b --dry-run", null],
     ["psql -l", "psql"],
   ];
   for (const cwd of ["/work/shop", BUNDLE, SOURCE]) {
@@ -554,8 +574,8 @@ test("with the session context the entry points and worktree-init are unchanged"
       assert.equal(classifyBash(command, at(cwd)).program, program, `${cwd}: ${command}`);
     }
     for (const [command, asks] of [
-      ["tools/worktree-init feat x", ["worktree-init"]],
-      ["oasis --project /p worktree-init feat x", ["worktree-init"]],
+      ["tools/create-worktree feat x", ["create-worktree"]],
+      ["oasis --project /p create-worktree feat x", ["create-worktree"]],
     ] as const) {
       assert.deepEqual(asked(command, at(cwd)), asks, `${cwd}: ${command}`);
     }
@@ -738,13 +758,13 @@ test("the entry point's --project abbreviations do not hide its command from eit
   for (const [command, programs] of [
     ["oasis --pro=/p menu", ["menu"]],
     ["oasis --p /p menu --catalog", ["menu"]],
-    // The dry run of worktree-init stays readable, as with --project.
-    ["oasis --proj /p worktree-init f b --dry-run", []],
+    // The dry run of create-worktree stays readable, as with --project.
+    ["oasis --proj /p create-worktree f b --dry-run", []],
   ] as const) {
     assert.deepEqual(classifyBash(command).programs, programs, command);
   }
   assert.deepEqual(classifyBash("oasis --proj /p drop-database cc_dev_x").asks, [AT(DROP("cc_dev_x"), "/p")]);
-  assert.deepEqual(classifyBash("oasis --proj /p worktree-init f b").asks, [{ command: "worktree-init", project: "/p" }]);
+  assert.deepEqual(classifyBash("oasis --proj /p create-worktree f b").asks, [{ command: "create-worktree", project: "/p" }]);
   // Other options are not --project: their next word is the command, as before.
   assert.deepEqual(classifyBash("oasis -v menu").programs, ["menu"]);
 });
@@ -859,7 +879,7 @@ test("classifyBash lists every denied program of a line, in order; program stays
     ["echo $(oasis --project /p menu); odoo-bin -d x", ["menu", "odoo-bin"]],
     ["oasis --project /p drop-database cc_dev_x; psql -l | psql x", ["psql", "psql"]],
     ["psql -l", ["psql"]],
-    ["oasis --project /p worktree-init f b", []],
+    ["oasis --project /p create-worktree f b", []],
     ["git status", []],
   ];
   for (const [command, programs] of cases) {
@@ -1121,7 +1141,7 @@ test("a redirection is not an argument: create-database --plan with any redirect
     "> \"$OUT\" oasis --project /p create-database --plan",
     "2>/dev/null oasis --project /p create-database --dry-run",
     "oasis --project /p create-database > \"$OUT\" --plan",
-    "oasis --project /p worktree-init f b --dry-run > \"$d/plan.txt\"",
+    "oasis --project /p create-worktree f b --dry-run > \"$d/plan.txt\"",
     "oasis $CMD > drop-database",
   ]) {
     assert.deepEqual(classifyBash(command), { program: null, programs: [], asks: [] }, command);
@@ -1174,7 +1194,7 @@ test("a redirection never hides a denied program or an ask command after it", ()
   for (const [command, program] of blocked) {
     assert.equal(classifyBash(command).program, program, command);
   }
-  assert.deepEqual(asked("> \"$OUT\" oasis --project /p worktree-init f b"), ["worktree-init"]);
+  assert.deepEqual(asked("> \"$OUT\" oasis --project /p create-worktree f b"), ["create-worktree"]);
   // The redirection target names a file, not a program; the command around it still counts.
   for (const command of ["echo x > psql", "echo x 2> dropdb", "cat < odoo-bin", "echo x>psql"]) {
     assert.equal(classifyBash(command).program, null, command);
@@ -1257,8 +1277,8 @@ test("Tier A forms with quoted variables that cannot be options run; anything un
     '~/.agents/skills/oasis/tools/create-database --plan --answers "$f"',
     'sudo -u odoo env A=1 oasis --project /p create-database --plan --answers "$f"',
     'echo "$(oasis --project /p create-database --plan --answers "$f")"',
-    'oasis --project /p worktree-init "feat_$x" "feature/$x" --dry-run',
-    'oasis --project /p worktree-init feat feature/x --path "/work/shop-$x" --dry-run',
+    'oasis --project /p create-worktree "feat_$x" "feature/$x" --dry-run',
+    'oasis --project /p create-worktree feat feature/x --path "/work/shop-$x" --dry-run',
     'oasis --project /p trash empty --older-than "$days"',
     'oasis --project /p trash restore "cc_$x"',
     // trash restore takes the next word as the trash name whatever it is (VALUE_OPTIONS): it never selects empty.
@@ -1296,7 +1316,7 @@ test("Tier A forms with quoted variables that cannot be options run; anything un
     // A substitution inside double quotes is not literal either (before, `"$(...)"` counted as a literal word).
     ['oasis --project /p trash empty "$(echo --confirm)" /p', [{ command: "trash empty --confirm", project: "/p" }]],
     ["oasis --project /p stop \"`echo --postgres`\"", [{ command: "stop --postgres", project: "/p" }]],
-    ['oasis --project /p worktree-init f b --dry-run "$(x)"', [{ command: "worktree-init", project: "/p" }]],
+    ['oasis --project /p create-worktree f b --dry-run "$(x)"', [{ command: "create-worktree", project: "/p" }]],
     ['oasis --project /p create-database --plan --answers "$@"', CREATE],
     ['oasis --project /p create-database --plan --answers "${f:-x}"', CREATE],
     ['oasis --project /p create-database --plan --answers "${a[@]}"', CREATE],
@@ -1318,8 +1338,8 @@ test("Tier A forms with quoted variables that cannot be options run; anything un
     ['oasis --project /p trash empty --confirm /p --older-than "$d"', [{ command: "trash empty --confirm", project: "/p" }]],
     ['oasis --project /p trash empty "$x"', [{ command: "trash empty --confirm", project: "/p" }]],
     ['oasis --project /p stop "$x"', [{ command: "stop --postgres", project: "/p" }]],
-    ['oasis --project /p worktree-init "$f" feature/x --dry-run', [{ command: "worktree-init", project: "/p" }]],
-    ['oasis --project /p worktree-init "feat_$x" "feature/$x"', [{ command: "worktree-init", project: "/p" }]],
+    ['oasis --project /p create-worktree "$f" feature/x --dry-run', [{ command: "create-worktree", project: "/p" }]],
+    ['oasis --project /p create-worktree "feat_$x" "feature/$x"', [{ command: "create-worktree", project: "/p" }]],
     ['python3 ~/.agents/skills/oasis/tools/dev_users.py /p coffee "cc_dev_$x" --dry-run', [{ command: "create-database" }]],
   ];
   for (const [command, expected] of asks) {
@@ -1332,11 +1352,11 @@ test("Tier A forms with quoted variables that cannot be options run; anything un
 // may be that value, and create-database selects its plan only with `--plan` first (tools/create-database:39), so
 // such a line keeps the strictest row. The tools refuse every such line (exit 2, nothing changed): create-database's
 // own options refuse a value that starts with `-` (tools/create-database:66) and it refuses `--answer`, `--answers`
-// and a later `--plan` (:71); worktree-init refuses one too (tools/worktree_init.py:93).
+// and a later `--plan` (:71); create-worktree refuses one too (tools/worktree_init.py:93).
 test("a Tier A selector a value option may take, or a --plan not first, keeps asking (S8 F4, R3-001)", () => {
   // v0.25.0 S17: every create-database row is Tier A, so its lines below ask nothing (they asked, Tier B, before).
   const CREATE: object[] = [];
-  const WORKTREE = [{ command: "worktree-init", project: "/p" }];
+  const WORKTREE = [{ command: "create-worktree", project: "/p" }];
   const asks: [string, object[]][] = [
     ['oasis --project /p create-database --answer --dry-run library "cc_$x"', CREATE],
     ['oasis --project /p create-database --answers --dry-run library "cc_$x"', CREATE],
@@ -1348,8 +1368,8 @@ test("a Tier A selector a value option may take, or a --plan not first, keeps as
     ['oasis --project /p create-database --with-demo --plan --answers "$f"', CREATE],
     ['oasis --project /p create-database library "cc_dev_$x" --plan', CREATE],
     ['~/.agents/skills/oasis/tools/create-database --answer --dry-run library "cc_$x"', []],
-    ['oasis --project /p worktree-init "feat_$x" feature/x --path --dry-run', WORKTREE],
-    ['oasis --project /p worktree-init "feat_$x" feature/x --confirm --dry-run', WORKTREE],
+    ['oasis --project /p create-worktree "feat_$x" feature/x --path --dry-run', WORKTREE],
+    ['oasis --project /p create-worktree "feat_$x" feature/x --confirm --dry-run', WORKTREE],
     // A redirection between them is not a word: `--dry-run` is still the word after `--answer`.
     ['oasis --project /p create-database --answer >log --dry-run library "cc_$x"', CREATE],
   ];
@@ -1361,7 +1381,7 @@ test("a Tier A selector a value option may take, or a --plan not first, keeps as
     'oasis --project /p create-database --plan --answer --dry-run --answers "$f"',
     'oasis --project /p create-database --dry-run --answer x library "cc_$x"',
     'oasis --project /p create-database --lang es library "cc_dev_$x" --dry-run',
-    'oasis --project /p worktree-init "feat_$x" feature/x --path /w/x --dry-run',
+    'oasis --project /p create-worktree "feat_$x" feature/x --path /w/x --dry-run',
     'oasis --project /p trash empty --older-than "$d"',
     // Literal lines are judged by their words as before (v0.22.2): the tools refuse these, exit 2.
     "oasis --project /p create-database --answer --dry-run library cc_dev_x",
@@ -1415,7 +1435,7 @@ test("quoted variables relax only Tier A forms whose parser cannot read them as 
     'oasis --project /p create-database --dry-run --lang "$l" library cc_dev_x',
     'oasis --project /p prune-test-databases --apply --older-than "$d"',
     'oasis --project /p trash empty --older-than "$d"',
-    'oasis --project /p worktree-init feat b --path "$p" --confirm="$c" --dry-run',
+    'oasis --project /p create-worktree feat b --path "$p" --confirm="$c" --dry-run',
     'oasis --project /p stop "cc_$x"',
   ];
   for (const command of runs) {
@@ -1434,7 +1454,7 @@ test("quoted variables relax only Tier A forms whose parser cannot read them as 
     ['oasis --project /p trash empty --confirm "$c"', TRASH],
     ['oasis --project /p trash empty --older-than "$d" --confirm "$c"', TRASH],
     ['oasis --project /p stop "--$x"', STOP],
-    ['oasis --project /p worktree-init feat b --confirm "$c"', [{ command: "worktree-init", project: "/p" }]],
+    ['oasis --project /p create-worktree feat b --confirm "$c"', [{ command: "create-worktree", project: "/p" }]],
     ['env oasis --project /p create-database library "cc_dev_$x"', CREATE],
     ['timeout 5 xargs oasis --project /p stop "cc_$x"', STOP],
   ];
@@ -1464,7 +1484,7 @@ test("a brace expansion in an oasis command is not literal; { } groups and ${var
     ['oasis --project /p create-database --plan --answers "$f" "cc_"{a,b}', CREATE],
     ["oasis --project /p create-database --dry-run library cc_dev_x{,}", CREATE],
     ['oasis --project /p create-database --plan --answers {"$f",--confirm}', CREATE],
-    ["oasis --project /p worktree-init feat b --dry-run{,}", [{ command: "worktree-init", project: "/p" }]],
+    ["oasis --project /p create-worktree feat b --dry-run{,}", [{ command: "create-worktree", project: "/p" }]],
     ["oasis --project /p drop-database cc_dev_{a,b}", [{ command: "drop-database", database: null, project: "/p" }]],
     // Groups: a standalone `{` and a `}` in command position, also after a function's `()`.
     ["{ oasis --project /p stop --postgres; }", STOP],

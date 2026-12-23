@@ -24,7 +24,7 @@ ROOT_ERROR = 'ERROR: OASIS_PROJECT_ROOT must name an absolute existing project d
 # Python tools that read the project root, with arguments that reach that check.
 PYTHON_TOOLS = (('model-info', ('sale.order',)), ('module-info', ('sale',)), ('view-info', ('sale.order',)),
                 ('xmlid-info', ('sale.view_order_form',)), ('lint-module', ('coffee',)),
-                ('worktree-init', ('feat', 'feature/x', '--dry-run')), ('doctor', ()))
+                ('create-worktree', ('feat', 'feature/x', '--dry-run')), ('doctor', ()))
 
 
 class OasisVariableTests(unittest.TestCase):
@@ -169,7 +169,7 @@ class EntryPointHelpTests(unittest.TestCase):
     def test_no_help_names_odoo_19_or_a_fixed_odoo19_command(self):
         commands = ('test-module', 'verify-module', 'update-module', 'odoo-shell', 'prune-test-databases', 'stop',
                     'doctor', 'model-info', 'module-info', 'view-info', 'xmlid-info', 'lint-module',
-                    'worktree-init')
+                    'create-worktree')
         outputs = [self.run_help('oasis', '--help')]
         outputs += [self.run_help('oasis', '--project', str(self.project), command, '--help')
                     for command in commands]

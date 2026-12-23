@@ -1,4 +1,4 @@
-"""`oasis --project <checkout> worktree-init <feature> <branch> [--dry-run] [--resume]` on synthetic repos.
+"""`oasis --project <checkout> create-worktree <feature> <branch> [--dry-run] [--resume]` on synthetic repos.
 
 Every repository lives in a fresh system temp directory, below an oasis-workspace.toml in that
 directory; git runs with explicit -c identity flags, an empty global configuration and a ceiling
@@ -52,13 +52,13 @@ class WorktreeInitTests(unittest.TestCase):
         (self.scratch / 'oasis-workspace.toml').write_text(WORKSPACE)
         return main
 
-    def invoke(self, project, *args, command='worktree-init'):
+    def invoke(self, project, *args, command='create-worktree'):
         return subprocess.run([sys.executable, '-B', str(CLI), '--project', str(project),
                                command, *args],
                               capture_output=True, text=True, env=self.env, cwd=self.scratch)
 
     def create(self, project, *args):
-        """worktree-init confirmed as v0.16.0 S1 requires: --confirm <the worktree path its dry run names>."""
+        """create-worktree confirmed as v0.16.0 S1 requires: --confirm <the worktree path its dry run names>."""
         plan = self.invoke(project, *args, '--dry-run')
         lines = [line for line in plan.stdout.splitlines() if line.startswith('worktree: ')]
         self.assertEqual((plan.returncode, len(lines)), (0, 1), plan.stderr)
@@ -381,19 +381,19 @@ class WorktreeInitTests(unittest.TestCase):
     def test_without_confirm_it_refuses_naming_the_exact_command(self):
         main = self.repository()
         new = self.scratch / 'proj-feat-x'
-        command = f'oasis --project {main} worktree-init \'Feat X\' feature/x --confirm {new}'
+        command = f'oasis --project {main} create-worktree \'Feat X\' feature/x --confirm {new}'
         self.assert_refused(main, ('Feat X', 'feature/x'),
-                            f'ERROR: worktree-init adds the git worktree {new} and its branch feature/x '
-                            f'(Tier B: it needs explicit confirmation); nothing changed. Run: {command}\n' + f'--confirm repeats what is deleted or created: {new} (the worktree it creates).\n')
+                            f'ERROR: create-worktree adds the git worktree {new} and its branch feature/x '
+                            f'(Tier B: it needs explicit confirmation); nothing changed. Run: {command}\n' + f'--confirm repeats what the operation changes: {new} (the worktree create-worktree creates).\n')
         self.assert_refused(main, ('Feat X', 'feature/x', '--confirm', str(self.scratch / 'proj-other')),
                             f'ERROR: --confirm {self.scratch / "proj-other"} does not name the worktree {new}; '
-                            f'nothing changed. Run: {command}\n' + f'--confirm repeats what is deleted or created: {new} (the worktree it creates).\n')
+                            f'nothing changed. Run: {command}\n' + f'--confirm repeats what the operation changes: {new} (the worktree create-worktree creates).\n')
         other = self.elsewhere()
         target = other / 'proj-feat'
         self.assert_refused(main, ('feat', 'feat', f'--path={target}', '--confirm=relative'),
                             f'ERROR: --confirm relative does not name the worktree {target}; nothing changed. '
-                            f'Run: oasis --project {main} worktree-init feat feat --path={target} --confirm {target}\n'
-                            f'--confirm repeats what is deleted or created: {target} (the worktree it creates).\n')
+                            f'Run: oasis --project {main} create-worktree feat feat --path={target} --confirm {target}\n'
+                            f'--confirm repeats what the operation changes: {target} (the worktree create-worktree creates).\n')
         result = self.invoke(main, 'Feat X', 'feature/x', f'--confirm={new}')
         self.assertEqual((result.returncode, result.stderr), (0, ''))
         self.assert_prepared(new)
@@ -414,9 +414,9 @@ class WorktreeInitTests(unittest.TestCase):
         shutil.rmtree(gone)
         self.assert_refused(main, ('feat', 'feat'),
                             f'ERROR: Branch feat is held by the prunable worktree entry {gone} (its folder is '
-                            f'gone); run git -C {main} worktree prune, then run worktree-init again.\n')
+                            f'gone); run git -C {main} worktree prune, then run create-worktree again.\n')
 
-    # -- create-worktree, and worktree-init its old name (v0.32.0 S6) -----------------------
+    # -- create-worktree, and create-worktree its old name (v0.32.0 S6) -----------------------
 
     def test_create_worktree_help_names_create_worktree(self):
         main = self.repository()
@@ -425,23 +425,9 @@ class WorktreeInitTests(unittest.TestCase):
         lines = result.stdout.splitlines()
         self.assertEqual(lines[0], f'Usage: {CLI.resolve()} create-worktree <feature> <branch> [--path <dir>] '
                                    '[--dry-run] [--resume] [--confirm <worktree path>]')
-        self.assertEqual(lines[-1], '--confirm repeats what is deleted or created: <worktree path> '
+        self.assertEqual(lines[-1], '--confirm repeats what the operation changes: <worktree path> '
                                     '(the worktree create-worktree creates).')
         self.assertNotIn('worktree-init', result.stdout)
-
-    def test_worktree_init_help_says_it_is_the_old_name_of_create_worktree(self):
-        main = self.repository()
-        new = self.invoke(main, '--help', command='create-worktree').stdout.splitlines()
-        result = self.invoke(main, '--help')
-        self.assertEqual((result.returncode, result.stderr), (0, ''))
-        old = result.stdout.splitlines()
-        self.assertEqual(old[0], new[0].replace(' create-worktree ', ' worktree-init '))
-        self.assertEqual(old[1], 'worktree-init is the old name of create-worktree: it runs the same command. '
-                                 'Run create-worktree; worktree-init is removed in the next version.')
-        # The rest is the help worktree-init printed before.
-        self.assertEqual(old[2:-1], new[1:-1])
-        self.assertEqual(old[-1], '--confirm repeats what is deleted or created: <worktree path> '
-                                  '(the worktree it creates).')
 
     def test_create_worktree_refuses_without_confirm_naming_create_worktree(self):
         main = self.repository()
@@ -452,28 +438,33 @@ class WorktreeInitTests(unittest.TestCase):
         self.assertEqual((result.returncode, result.stdout, result.stderr), (
             2, '', f'ERROR: create-worktree adds the git worktree {new} and its branch feature/x (Tier B: it needs '
                    f'explicit confirmation); nothing changed. Run: {command}\n'
-                   f'--confirm repeats what is deleted or created: {new} (the worktree create-worktree creates).\n'))
+                   f'--confirm repeats what the operation changes: {new} (the worktree create-worktree creates).\n'))
         result = self.invoke(main, 'Feat X', 'feature/x', '--confirm', str(self.scratch / 'other'),
                              command='create-worktree')
         self.assertEqual((result.returncode, result.stdout, result.stderr), (
             2, '', f'ERROR: --confirm {self.scratch / "other"} does not name the worktree {new}; nothing changed. '
                    f'Run: {command}\n'
-                   f'--confirm repeats what is deleted or created: {new} (the worktree create-worktree creates).\n'))
+                   f'--confirm repeats what the operation changes: {new} (the worktree create-worktree creates).\n'))
         self.assertEqual((self.snapshot(), self.branches(main), self.worktrees(main)), before)
         result = self.invoke(main, 'Feat X', 'feature/x', '--confirm', str(new), command='create-worktree')
         self.assertEqual((result.returncode, result.stdout, result.stderr),
                          (0, self.plan(new, f'feature/x (created from HEAD {self.head(main)[:12]})', 'feat_x'), ''))
         self.assert_prepared(new)
 
-    def test_create_worktree_dry_run_prints_the_plan_worktree_init_prints(self):
+    def test_worktree_init_is_gone_and_changes_nothing_v0_33_0(self):
+        # v0.33.0 S7: the old name of create-worktree exits 2 like any unknown command, with any arguments, and
+        # changes nothing: no folder, branch or worktree.
         main = self.repository()
+        new = self.scratch / 'proj-feat'
         before = (self.snapshot(), self.branches(main), self.worktrees(main))
-        new = self.invoke(main, 'feat', 'feature/dry', '--dry-run', command='create-worktree')
-        old = self.invoke(main, 'feat', 'feature/dry', '--dry-run')
-        self.assertEqual((new.returncode, new.stderr), (0, ''))
-        self.assertEqual((new.returncode, new.stdout, new.stderr), (old.returncode, old.stdout, old.stderr))
-        self.assertTrue(new.stdout.endswith('dry run: nothing changed\n'), new.stdout)
-        self.assertEqual((self.snapshot(), self.branches(main), self.worktrees(main)), before)
+        for args in (('x', 'y'), ('feat', 'feature/x', '--dry-run'), ('feat', 'feature/x', '--confirm', str(new)),
+                     ('--help',), ()):
+            with self.subTest(args=args):
+                result = self.invoke(main, *args, command='worktree-init')
+                self.assertEqual((result.returncode, result.stdout, result.stderr),
+                                 (2, '', 'ERROR: Unsupported oasis command: worktree-init\n'))
+                self.assertEqual((self.snapshot(), self.branches(main), self.worktrees(main)), before)
+        self.assertFalse(new.exists())
 
     def test_create_worktree_outside_git_and_usage_name_create_worktree(self):
         root = self.scratch / 'plain'
@@ -522,12 +513,12 @@ class WorktreeInitTests(unittest.TestCase):
         before = self.snapshot()
         result = self.invoke(root, 'feat', 'feat')
         self.assertEqual((result.returncode, result.stdout, result.stderr),
-                         (2, '', 'ERROR: worktree-init needs a git checkout.\n'))
+                         (2, '', 'ERROR: create-worktree needs a git checkout.\n'))
         self.assertEqual(self.snapshot(), before)
 
     def test_usage_errors_are_refused(self):
         main = self.repository()
-        usage = (f'ERROR: Usage: {CLI.resolve()} worktree-init <feature> <branch> [--path <dir>] [--dry-run] [--resume] '
+        usage = (f'ERROR: Usage: {CLI.resolve()} create-worktree <feature> <branch> [--path <dir>] [--dry-run] [--resume] '
                  '[--confirm <worktree path>]\n')
         for args in ((), ('feat',), ('feat', 'branch', 'extra'), ('feat', '-b'), ('feat', 'b', '--force'),
                      ('feat', 'b', '--resume', '--resume'), ('feat', 'b', '--dry-run', '--dry-run'),
@@ -552,7 +543,7 @@ class WorktreeInitTests(unittest.TestCase):
                             'prepare the worktree by hand.\n')
 
     def linked_with_its_own_workspace(self):
-        """A linked worktree that reads a workspace file of its own, so only worktree-init reads the
+        """A linked worktree that reads a workspace file of its own, so only create-worktree reads the
         one above the main checkout (the one the new worktree would read)."""
         main = self.repository()
         first = self.scratch / 'proj-one'

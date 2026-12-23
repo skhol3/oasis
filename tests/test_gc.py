@@ -44,13 +44,13 @@ class TrashEmptyConfirmTests(trash.TrashFixture):
             with self.subTest(args=args):
                 self.assert_refused(args, 'ERROR: trash empty --confirm drops the expired trash entries for good '
                                           f'(Tier B: it needs explicit confirmation); nothing changed. List them '
-                                          f'with {listing}, then run: {command}\n' + f'--confirm repeats what is deleted or created: {root} (the project whose expired trash entries empty drops).\n')
+                                          f'with {listing}, then run: {command}\n' + f'--confirm repeats what the operation changes: {root} (the project whose expired trash entries empty drops).\n')
         for args, command in ((('--confirm', '/elsewhere'), self.command('--confirm', root)),
                               (('--older-than', '3', '--confirm=/elsewhere'),
                                self.command('--older-than', '3', '--confirm', root))):
             with self.subTest(args=args):
                 self.assert_refused(args, f'ERROR: --confirm {args[-1].removeprefix("--confirm=")} does not name the '
-                                          f'project root {root}; nothing changed. Run: {command}\n' + f'--confirm repeats what is deleted or created: {root} (the project whose expired trash entries empty drops).\n')
+                                          f'project root {root}; nothing changed. Run: {command}\n' + f'--confirm repeats what the operation changes: {root} (the project whose expired trash entries empty drops).\n')
         # The entry is still in the trash; the right value drops it.
         result = self.cli('trash', 'empty')
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, f'expired {self.old}\nexpired=1\n', ''))

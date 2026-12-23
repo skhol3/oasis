@@ -455,12 +455,12 @@ test("project detection and tools/config.py give one root and workspace for a wo
   }
 });
 
-// v0.16.0 S1: /oasis worktree confirms with the exact name the dry run names.
+// v0.16.0 S1: /oasis create-worktree confirms with the exact name the dry run names.
 // The plan as tools/worktree_init.py prints it (tests/test_workspace.py pins those lines).
 const WORKTREE_PLAN = "worktree: /work/shop feat\nbranch: feature/x (new, from HEAD)\nslug: feat\nworkspace: /work\n" +
   "dry run: nothing changed\n";
 
-test("planConfirmation reads the --confirm value from the plan of worktree-init", () => {
+test("planConfirmation reads the --confirm value from the plan of create-worktree", () => {
   assert.equal(planConfirmation(WORKTREE_PLAN), "/work/shop feat");
   // Only a line of the plan itself counts.
   assert.equal(planConfirmation("workspace: /work\n  worktree: /work/shop feat\n"), null);
@@ -516,15 +516,15 @@ test("/oasis create-worktree shows the dry run, then runs create-worktree --conf
   assert.deepEqual(unnamed.notices, [["oasis create-worktree:\nERROR: Run: x", "error"]]);
 });
 
-test("the extension's /oasis worktree is this flow over the CLI in the project root", () => {
+test("the extension's /oasis create-worktree is this flow over the CLI in the project root", () => {
   const flat = readFileSync(new URL("../extensions/oasis.ts", import.meta.url), "utf8").split(/\s+/).join(" ");
   for (const part of [
     "await worktreeFlow(planFlow(root, ctx.ui), feature, branch);",
     "run: (args) => run(root, args, undefined, TOOL_TIMEOUT_MS),",
-    // v0.32.0 S6: /oasis worktree, the old name of /oasis create-worktree, runs the same flow.
     "\"create-worktree\": (ctx, args) => worktree(ctx, args[0], args[1]),",
-    "worktree: (ctx, args) => worktree(ctx, args[0], args[1]),",
   ]) {
     assert.ok(flat.includes(part), part);
   }
+  // v0.33.0 S7: /oasis worktree, the old name of /oasis create-worktree, is gone.
+  assert.equal(flat.includes("worktree: (ctx, args) => worktree(ctx, args[0], args[1]),"), false);
 });
