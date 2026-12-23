@@ -9,6 +9,46 @@ names) may still change in a minor release; every such change is listed here und
 
 ## [Unreleased]
 
+## [0.33.0] - 2026-12-23
+
+### Added
+
+- `./install.sh --claude` also copies the six skills to `~/.claude/skills/odoo-*` for Claude Code (real copies,
+  recorded in `.oasis-install.json`; `OASIS_CLAUDE_SKILLS_DIR` points it elsewhere).
+- `test-module --compact` and `update-module --compact` end with the full report the Gentle Shell tools showed
+  (`result:`, `stats:`, `problems:` with the failures and their traces, `warnings:`, `log:`, `skipped:`, the no-tests
+  note, `logs:`), read by one Odoo-log reader (`tools/test_summary.py`), and take `--max-failures <n>` and
+  `--trace-lines <n>` (0 to 999).
+- The agent contract states three guarantee levels: any agent that runs `oasis`, a harness with an oasis adapter
+  (today the Gentle Shell layer), and a harness without one.
+
+### Changed
+
+- **Contract:** the six `odoo-*` skills install beside the bundle, as `~/.agents/skills/odoo-*`, instead of inside
+  `~/.agents/skills/oasis`, which keeps the entry point, `tools/` and `docs/`, so wrappers calling
+  `~/.agents/skills/oasis/oasis` keep working. Every harness that reads `~/.agents/skills` now finds each skill once.
+  `install.sh` moves the skills a previous install recorded and no longer ships to the backups, and rolls a failed
+  install back to the previous one.
+- **Contract:** `oasis worktree-init` and `/oasis worktree`, the v0.32.0 aliases of `create-worktree`, are gone
+  (exit 2 like any unknown command). Every `--confirm` line reads "--confirm repeats what the operation changes".
+- oasis is described as a toolkit for coding agents, not a harness; the Gentle Shell layer is an adapter. The core
+  names no harness: help texts that named the Gentle Shell layer name an adapter (`menu`, `find-module`,
+  `test-module`, `update-module`), and the Gentle Shell tools relay the core's report instead of reading the Odoo log.
+- Docs say what holds at each guarantee level (the prefix guards and `--confirm` hold for an agent that runs `oasis`;
+  only an adapter blocks raw `odoo-bin`, `psql` and `dropdb` and asks a person before Tier B).
+- Recipes close the gaps of the 0.32.0 evals: a complete add-on example of a creator rule on `library.loan`; a
+  many2one tour selector that skips the 'Create "X"' entry; books show as `[isbn] name`; a unique email is also
+  required; an archived record keeps its unique value; a widget key unique across the checkout; an add-on's data
+  files exist before its first test run.
+- Tests take the supported series from the table, and the guard against naming a series covers every series of the
+  table and the entry point. The old released plans without citations left main, and docs keep version history
+  only in the README "Contract changes" table.
+
+### Fixed
+
+- `tools/recipe_module.py` finds the skills beside an installed bundle.
+- Two tests no longer depend on port 8069 being free on the machine.
+
 ## [0.32.0] - 2026-12-22
 
 ### Added
@@ -2234,7 +2274,8 @@ First tagged release: one project checkout per Odoo project.
 - The bash guard is a guard rail, not a sandbox: piping into a shell, scripts and `ssh` are
   not detected.
 
-[Unreleased]: https://github.com/skhol3/oasis/compare/v0.32.0...HEAD
+[Unreleased]: https://github.com/skhol3/oasis/compare/v0.33.0...HEAD
+[0.33.0]: https://github.com/skhol3/oasis/releases/tag/v0.33.0
 [0.32.0]: https://github.com/skhol3/oasis/releases/tag/v0.32.0
 [0.31.0]: https://github.com/skhol3/oasis/releases/tag/v0.31.0
 [0.30.0]: https://github.com/skhol3/oasis/releases/tag/v0.30.0
