@@ -416,7 +416,7 @@ class WorktreeInitTests(unittest.TestCase):
                             f'ERROR: Branch feat is held by the prunable worktree entry {gone} (its folder is '
                             f'gone); run git -C {main} worktree prune, then run create-worktree again.\n')
 
-    # -- create-worktree, and create-worktree its old name (v0.32.0 S6) -----------------------
+    # -- create-worktree (v0.32.0 S6; the old name is gone, v0.33.0 S7) -----------------------
 
     def test_create_worktree_help_names_create_worktree(self):
         main = self.repository()

@@ -85,7 +85,7 @@ parentheses.
 - `/oasis doctor` shows the `oasis doctor` report (see [Checking the environment](checking-environment.md)); there is no agent tool for it.
 - `/oasis create-worktree <feature> <branch>` runs `oasis create-worktree`: it creates a linked worktree below the workspace file after confirmation (see [Preparing a linked worktree](checkouts-and-worktrees.md#preparing-a-linked-worktree)).
 - `/oasis menu` (or `alt+o`) opens the action panel (see [Gentle Shell panel](action-menu.md#gentle-shell-panel) under [Action menu](action-menu.md)).
-- Typing `/oasis ` offers its subcommands (`setup`, `doctor`, `create-worktree`, `menu`, and `worktree`, the old name of `create-worktree`; the usage lists the four). Before the space, from two letters of the name (`/oa`, `/oas`, `/oasis`), the suggestions also list `/oasis <subcommand>` with the same descriptions, right after the command itself; Tab inserts `/oasis <subcommand> `, Enter runs it at once (`/oasis create-worktree` still needs its two arguments). The layer adds them with `ctx.ui.addAutocompleteProvider` on top of the existing provider, once per session; every other completion is that provider's, unchanged.
+- Typing `/oasis ` offers its subcommands (`setup`, `doctor`, `create-worktree`, `menu`). Before the space, from two letters of the name (`/oa`, `/oas`, `/oasis`), the suggestions also list `/oasis <subcommand>` with the same descriptions, right after the command itself; Tab inserts `/oasis <subcommand> `, Enter runs it at once (`/oasis create-worktree` still needs its two arguments). The layer adds them with `ctx.ui.addAutocompleteProvider` on top of the existing provider, once per session; every other completion is that provider's, unchanged.
 
 ## Activation
 
