@@ -331,54 +331,7 @@ A bash guard that blocks the agent's direct `odoo-bin`, `dropdb` and `psql` in O
 
 In every session it also blocks the Tier C oasis commands: `menu` (through `oasis`, or its scripts `tools/menu` and `tools/actions.py` when they are oasis's, `--catalog` included; see [Action menu](action-menu.md) for how a script is recognized), which only the user runs; asking only for its help (`--help` or `-h` as the single argument) is allowed.
 
-Contract change in v0.25.0 (S17): `create-database` is Tier A, so the guard no longer asks for it, with or without
-`--confirm` (since v0.20.0 it asked, except a literal `--plan` or `--dry-run`). A direct call of its Python scripts
-(`dev_users.py`, `dev_users_runtime.py`) still asks. `drop-database`, `copy-database` and `adopt-database` still ask.
-
-Contract change in v0.25.0 (S10): the tiers are a classification the guard applies, with `[tooling].agent_destructive`
-as its one switch (see [What enforces a tier](agent-contract.md#what-enforces-a-tier)). `stop --postgres` takes
-`--confirm <compose project>`; the guard asks for it as before, with or without `--confirm`, like every Tier B
-command. The policy rows `create a branch` and `type a password` are gone; the guard never enforced them.
-
-Contract change in v0.25.0 (S9): `module-status`, `setup-postgres`, `gc` and `stop --database` are now
-`module-state`, `start-postgres`, `prune-test-databases` and `stop --postgres`, with the same rows and tiers:
-`stop --postgres` asks (since S10 it takes `--confirm <compose project>`), the others run. The old names have no row and no alias: the CLI refuses an old command like
-any unknown command and `stop --database` like any unknown option (exit 2, nothing runs), so no form of them asks.
-
-Contract change in v0.25.0 (S8): the trash is emptied under `trash`. `trash empty` (it lists the expired entries)
-runs and `trash empty --confirm` asks, confirmed with `yes`, like `gc --apply --trash` before; `gc --trash` and
-`gc --apply --trash` are gone (the CLI refuses them, exit 2), so the guard read them as `gc` and `gc --apply` and
-let them run (since S9, `gc` itself is no oasis command). `trash restore "$name"` still runs (`restore` takes the
-next word as the trash name). Since `trash` reads its operation from its first argument, a first argument that is not
-a literal word (`trash e"$x"`, `"$x"`, `$x`, `$(...)`) may be `empty` and asks like `trash empty --confirm` (S13).
-
-Contract change in v0.24.0 (S8 F4): a Tier A form of a Tier B command whose words that are not literal are
-quoted variables it cannot read as options runs instead of asking (see [Tiers](#tiers)); before, any such word made
-it ask. Stricter than before: a substitution inside double quotes (`oasis gc --apply "$(echo --trash)"`) is no longer
-a literal word, so the command's strictest row applies and it asks. A brace inside a word no longer splits the
-command there: before, `oasis gc --apply {--trash,--confirm,/p}` was read as `gc --apply` and ran without a dialog,
-and `drop-database cc_dev_{a,b}` asked for `cc_dev_`; now a brace expansion is a word that is not literal, so such a
-command asks (`drop-database` is blocked: its name is not literal).
-
-Contract change in v0.22.2 (S3): redirections are no longer read as arguments (see [Tiers](#tiers)). A literal
-`create-database --plan` or `--dry-run` with a redirection whose target is not literal (`> "$OUT"`) runs instead of
-asking. Stricter than before: a redirection attached to an option (`gc --apply --trash>log`) no longer hides it,
-so that command asks; a program after a leading redirection (`> /tmp/x psql -l`) is blocked; a redirection
-attached to a word (`echo x>oasis-workspace.toml`) is a write to a setting file; and a `cd` after a leading
-redirection moves the project an ask command targets.
-
-Contract change in v0.21.0 (S6): the names before 0.17.0 are no longer oasis's: `odoo19` is no entry point,
-`~/.agents/skills/odoo19/tools/...` no bundle, `ODOO19_PROJECT_ROOT` no target project, and a write to a
-`.odoo19-agent.toml` no change to a setting file (no command reads it). `migrate --apply` is gone with `migrate`.
-
-Contract change in v0.20.0 (S5, S12): the one oasis command that creates a database, `create-database`,
-asks, except a literal `--plan` or `--dry-run`, which run. `install-module` runs: it installs into an existing
-database only and never creates one. The command that created an empty PostgreSQL database is gone (README).
-`test-module` and `verify-module` run as before, `--reuse` and a configured `test_database` included. Before,
-`create-database`, `install-module` (which created a missing database) and that command ran without a
-dialog.
-
-Contract change in v0.16.0 (S1): `setup --apply` (Tier A) runs; `worktree-init` (except a literal `--dry-run`, Tier A) and `migrate --apply` (Tier B) ask like `drop-database`, honoring `agent_destructive`; `migrate` without `--apply`, a literal `migrate --plan` and `worktree-init --dry-run` run. Before, the guard blocked `setup --apply`, `migrate` (except `--plan`) and `worktree-init` (`--dry-run` included) in every session.
+How the guard changed from release to release is in the README's [Contract changes](../README.md#contract-changes).
 
 ## What it does not catch
 

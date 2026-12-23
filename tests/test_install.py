@@ -59,7 +59,13 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         expected = {path for path in committed_files()
                     if path not in REPO_ONLY and not path.startswith(REPO_ONLY_DIRS)}
-        self.assertEqual(self.installed_files() - {'.oasis-install.json'}, expected)
+        # v0.33.0 S2: the odoo-* skills install beside the bundle, not inside it.
+        skills = sorted({path.split('/')[0] for path in expected if path.startswith('odoo-')})
+        bundle = {path for path in expected if not path.startswith('odoo-')}
+        self.assertEqual(self.installed_files() - {'.oasis-install.json'}, bundle)
+        beside = {f'{name}/{path.relative_to(self.target.parent / name)}' for name in skills
+                  for path in (self.target.parent / name).rglob('*') if path.is_file()}
+        self.assertEqual(beside, expected - bundle)
         for name in REPO_ONLY_DIRS:
             self.assertFalse((self.target / name).exists(), name)
         self.assertTrue(os.access(self.target / 'oasis', os.X_OK))
@@ -68,7 +74,9 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(record['commit'], head_commit())
         version = head_version()
         self.assertEqual(record['version'], version)
-        self.assertEqual(result.stdout, f'oasis {version} ({head_commit()[:12]}) installed in {self.target}\n')
+        self.assertEqual(record['skills'], skills)
+        self.assertEqual(result.stdout, f'oasis {version} ({head_commit()[:12]}) installed in {self.target}\n'
+                                        f'skills installed in {self.target.parent}: {" ".join(skills)}\n')
 
     def test_replaces_previous_install_and_keeps_backup_outside_target(self):
         self.target.mkdir()
@@ -80,7 +88,8 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(len(backups), 1)
         self.assertEqual((backups[0] / 'stale.txt').read_text(), 'old')
         self.assertNotIn(self.target, backups[0].parents)
-        self.assertEqual([p.name for p in self.target.parent.iterdir()], ['oasis'])
+        self.assertEqual(sorted(p.name for p in self.target.parent.iterdir() if not p.name.startswith('odoo-')),
+                         ['oasis'])
 
     def test_refuses_package_without_semver_version_and_keeps_target(self):
         repo = self.scratch / 'repo'
@@ -178,9 +187,12 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(json.loads((skills / 'oasis/.oasis-install.json').read_text())['version'], '1.2.3')
         usage = subprocess.run([str(repo / 'install.sh'), '--help'], capture_output=True, text=True, env=self.env)
         self.assertEqual((usage.returncode, usage.stdout, usage.stderr),
-                         (0, '', 'usage: install.sh [--target /absolute/path]\n'
-                                 'default target: $HOME/.agents/skills/oasis\n'
-                                 'the default target also links $HOME/.local/bin/oasis to its oasis entry point\n'))
+                         (0, '', 'usage: install.sh [--target /absolute/path] [--claude]\n'
+                                 'default target: $HOME/.agents/skills/oasis; the odoo-* skills install beside the '
+                                 'target\n'
+                                 'the default target also links $HOME/.local/bin/oasis to its oasis entry point\n'
+                                 '--claude also copies the skills to $HOME/.claude/skills (or '
+                                 '$OASIS_CLAUDE_SKILLS_DIR)\n'))
 
     def test_the_default_install_leaves_an_odoo19_directory_alone(self):
         # v0.21.0 S6: the pre-0.17.0 install directory is no longer moved; it is never read either.

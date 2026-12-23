@@ -1,7 +1,6 @@
 # Checking the environment
 
-One command, `doctor`, for two questions (`check-environment` became `doctor --environment`; v0.21.0
-removed the old name, see [check-environment, removed](#check-environment-removed)):
+One command, `doctor`, for two questions:
 
 - `oasis --project /absolute/project doctor` asks *can oasis work here at all?* It checks the environment contract up front and is read-only: it never starts a service and never prints file contents; its one connection logs in to PostgreSQL with the account Odoo uses (`postgres_connection`, below) and, when the enterprise source has Odoo's `ai` module, reads whether that server offers pgvector (`pgvector`, below). In Gentle Shell, `/oasis doctor` shows the same report.
 - `oasis --project /absolute/project doctor --environment [--quick|--full]` asks *is the project's environment there, and what is it missing?* The environment is yours: you create and repair it with your own tool (uv or pip), and oasis never creates, syncs or changes it, never chooses its Python and keeps no locks. `--quick` (the default) checks, in order:
@@ -35,40 +34,13 @@ FAIL missing_dependencies=3
 
 Nothing missing is `PASS dependencies`. The `FAIL` block goes to stderr and counts once in `environment_failures`. Without a usable environment the check is `SKIP dependencies=no_environment`; an answer the check does not read (an error of the environment's Python) is `FAIL dependencies=unchecked`, with a fix to repair the environment.
 
-## Removed in v0.22.0
+## Without a workspace file
 
-oasis no longer manages the Python environment, so these checks and lines are gone; what replaces them
-is the environment check above and the [missing dependencies](#missing-dependencies):
-
-- `doctor --environment` no longer stops with exit 2 when the environment's Python is not the declared one
-  (`Python <x.y> is required; found <a.b>.`, then `Move <environment> away and run oasis bootstrap --apply ...`):
-  any Python passes (`PASS python_version=<x.y>`).
-- Its lines `file:<path>` and `missing_file:<path>` of `runtime.in`, `runtime.txt`, `dev.in`, `dev.txt` and
-  `lock.sha256`, `dependency_locks=current|stale_or_modified`, `virtualenv=<prefix>`,
-  `virtualenv_prefix_mismatch=<prefix>`, `uv=<version>|missing`, `package_compatibility=valid|invalid` (`uv pip
-  check`), `locked_environment=exact|drifted` with `locked_packages=<n>`, `missing_package=<name>==<version>`,
-  `version_mismatch=<name>: ...`, `missing_packages=<n>` and `version_mismatches=<n>`, `dependency_audit=clean|failed`,
-  and the `SKIP locked_environment=use_--full` and `SKIP dependency_audit=use_--full` lines of `--quick`. The
-  `<environment>/.oasis-created` mark is no longer read nor written, and an adopted environment is no different
-  from any other.
-- `doctor`'s `code_python` check (every report's `PASS code_python=<x.y> files=<n>` line, its `FAIL` and `WARN`
-  lines and `tools/code_python.py`), its `FAIL python=<found> expected=<version>` (any version passes), and the
-  `machine:<machine file>` origin of the `*_from` lines.
-- The commands `oasis bootstrap` and `oasis audit-dependencies`, which exit 2 with `ERROR: Unsupported oasis
-  command: <name>` like any unknown command (the [changelog](../CHANGELOG.md) of 0.22.0 says what to run
-  instead), and `tools/locks.py`, `tools/check_environment.py`, `tools/audit_dependencies.py`,
-  `tools/known_problems.py` and `tools/environment_origin.py`.
-
-## check-environment, removed
-
-`check-environment [--quick|--full]` is the name `doctor --environment` had before v0.16.0; it was a deprecated
-alias until v0.21.0, which removed it: `oasis check-environment` exits 2 with `ERROR: Unsupported oasis command:
-check-environment`, like any unknown command, and neither the tool script nor the project wrapper
-`dev/scripts/check-environment` ships any more. Run `oasis --project <checkout> doctor --environment
-[--quick|--full]`. It is refused in a checkout without a workspace file, where `doctor` alone still runs (one
-`FAIL configuration`). The agent tool `oasis_doctor_environment` (named `oasis_check_environment` until v0.25.0) runs
-`doctor --environment`
-([Agent contract](agent-contract.md): Tier A).
+`doctor --environment` is refused in a checkout without a workspace file, where `doctor` alone still runs (one
+`FAIL configuration`). The agent tool `oasis_doctor_environment` runs `doctor --environment`
+([Agent contract](agent-contract.md): Tier A). The old commands `check-environment`, `bootstrap` and
+`audit-dependencies` exit 2 like any unknown command; the README's
+[Contract changes](../README.md#contract-changes) says when each went.
 
 ## The doctor report
 

@@ -194,8 +194,9 @@ const TOOL_LINES: Record<string, string> = {
  * `tools` are the session's tools: only the oasis tools among them are named, and a session with
  * none (a subagent without the overlay) is pointed to the CLI. Omitted: every oasis tool.
  * `version` is the configured Odoo series ("19.0"); it names the project, the series the odoo-<topic>
- * skills are read for and the recipe directories of that series in the install directory
- * (odoo-<topic>/references/<series>/, v0.19.0 S5), so the route is visible before any skill is opened.
+ * skills are read for and the recipe directories of that series beside the install directory
+ * (~/.agents/skills/odoo-<topic>/references/<series>/, v0.19.0 S5, v0.33.0 S2), so the route is visible before any
+ * skill is opened.
  * `recipes` false (a supported series without recipes yet, such as 20.0: the `recipes` key of
  * tools/odoo_versions.py, v0.27.0 S8) says so instead of naming a recipe directory that does not exist;
  * with `odooSkills` (odooSkillsDirectory: the Odoo source's own skills, v0.28.0 S4) it also sends the agent
@@ -231,7 +232,7 @@ export function projectContext(
     !version
       ? `framework APIs; load the ${skills} first.`
       : recipes
-        ? `framework APIs; load the ${skills} first (recipes: ~/.agents/skills/oasis/odoo-*/references/${version}/).`
+        ? `framework APIs; load the ${skills} first (recipes: ~/.agents/skills/odoo-*/references/${version}/).`
         : odooSkills
           ? `framework APIs; load the ${skills} first (Odoo ${version} has no recipe yet; `
             + `read its own skills in place: ${odooSkills}/).`

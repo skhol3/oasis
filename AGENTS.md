@@ -5,6 +5,9 @@
 - This repository is the source of the global Odoo agent bundle: the `oasis` entry point, its
   guarded `tools/`, the `odoo-<topic>` skills (a reference per series), the Gentle Shell layer
   (`pi/`) and docs.
+- oasis is a deterministic toolkit for coding agents, not a harness: a harness is the agent loop (model calls, tool
+  execution, context, permissions, sessions, UI: Pi/Gentle Shell, Claude Code, Codex). oasis gives agents guarded
+  commands, skills and an agent contract; the Gentle Shell layer (`pi/`) is an adapter of oasis into one harness.
 - Agents never read this repository directly. `install.sh` copies the committed HEAD to
   `~/.agents/skills/oasis`; uncommitted edits are never installed.
 - Code, comments, commit messages and documentation are in English.

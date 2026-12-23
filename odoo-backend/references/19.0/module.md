@@ -324,6 +324,34 @@ Exceptions: files that refer to no XML id of the module may go anywhere after th
 
 Source: `odoo/modules/loading.py:55`, `odoo/addons/base/models/ir_model.py:2306`, `odoo/addons/base/models/ir_fields.py:543`, `:592`.
 
+### Create every file `data` lists before the first test run
+
+Rule: when the tests of a module or an add-on are written first, every file its manifest `data` lists already
+exists, an `<odoo/>` with no record for a view written later, or the entry waits until its file is written.
+
+Why: the install opens each `data` file in order and stops at a missing one with a `FileNotFoundError`, before
+any test runs, so the first run reports the missing file instead of the failing assertion the tests were
+written to show.
+
+Exceptions: none.
+
+```python
+{
+    'name': 'Library Lost Filter',
+    'depends': ['library'],
+    'data': ['views/library_book_views.xml'],
+}
+```
+
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- views/library_book_views.xml, until its view is written -->
+</odoo>
+```
+
+Source: `odoo/modules/loading.py:61`, `:219`, `:284`, `odoo/tools/convert.py:690`, `odoo/tools/misc.py:272`, `:285`, `odoo/import_xml.rng:278`.
+
 ### Import every model file
 
 Rule: `models/__init__.py` imports every model file of the module, and `library/__init__.py` imports `models`.
@@ -503,6 +531,7 @@ Source: `odoo/modules/module.py:428-430`, `:432-434`.
 - Rule "Write the version of the checkout's series": good form adds `'version': '19.0.1.0.0'`; drops `'version': '15.0.1.0.0'`
 - Rule "Depend on every module whose models, groups or views you use": only its `path:line` sources change
 - Rule "List each data file after the files it refers to": only its `path:line` sources change
+- Rule "Create every file `data` lists before the first test run": only its `path:line` sources change
 - Rule "Import every model file": only its `path:line` sources change
 - Rule "Give every new model an access row": only its `path:line` sources change
 - Rule "Write the hook signature of the checkout's series": good form drops `from odoo import SUPERUSER_ID, api`, `api.Environment`

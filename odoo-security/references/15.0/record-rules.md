@@ -54,6 +54,8 @@ How rules combine (15.0 `odoo/addons/base/models/ir_rule.py:148-170`; 19.0
    imported by `library/tests/__init__.py` (the file of the `model-tests` recipe of `odoo-testing`, shown
    here).
 4. `library/__manifest__.py` `data`: groups, access CSV, rules, then views and data.
+5. `library_loan_creator/`: an add-on that adds a creator rule on `library.loan`, complete with its manifest,
+   its rules and its test (the end of the example).
 
 ## Example
 
@@ -302,6 +304,100 @@ The data files load as the superuser (`odoo/tools/convert.py:716`, `:785`); the 
 install, `post_init_hook(cr, registry)` (`odoo/modules/loading.py:237-240`); a new column takes its default for
 the existing rows (`odoo/models.py:2760`, `:2766-2767`); and the ORM drops a `create_uid` value unless
 `env.uid == SUPERUSER_ID and not self.pool.ready` (`odoo/models.py:3795-3797`, `:4020-4024`).
+
+A complete add-on with a creator rule: `library_loan_creator` lets library users change only the loans they
+created, and managers every loan. `library` has no rule on `library.loan`, so its access rows alone decided
+until now (the user row allows read, write and create, not delete). The add-on depends on `library` and names its
+ids with that prefix; the manager rule is needed because managers are also in the user group, whose rule would
+otherwise hold them too. A loan created before the add-on keeps the creator it had: the user who created it still
+changes it, and only managers change the loans of data files and of code run as the superuser; a hook as above
+hands those to someone else.
+
+`library_loan_creator/__manifest__.py`, with an `__init__.py` that holds only a comment (no Python):
+
+```python
+{
+    'name': 'Library Loan Creator',
+    'version': '15.0.1.0.0',
+    'summary': 'Users change only the loans they created',
+    'category': 'Services',
+    'author': 'Your Company',
+    'license': 'LGPL-3',
+    'depends': ['library'],
+    'data': [
+        'security/library_loan_rules.xml',
+    ],
+    'installable': True,
+}
+```
+
+`library_loan_creator/security/library_loan_rules.xml`:
+
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <data noupdate="1">
+        <record id="library_loan_rule_user_created" model="ir.rule">
+            <field name="name">Loans: users change the loans they created</field>
+            <field name="model_id" ref="library.model_library_loan"/>
+            <field name="groups" eval="[Command.link(ref('library.group_library_user'))]"/>
+            <field name="domain_force">[('create_uid', '=', user.id)]</field>
+            <field name="perm_read" eval="False"/>
+        </record>
+        <record id="library_loan_rule_manager" model="ir.rule">
+            <field name="name">Loans: managers change all loans</field>
+            <field name="model_id" ref="library.model_library_loan"/>
+            <field name="groups" eval="[Command.link(ref('library.group_library_manager'))]"/>
+            <field name="domain_force">[(1, '=', 1)]</field>
+        </record>
+    </data>
+</odoo>
+```
+
+`library_loan_creator/tests/__init__.py` holds `from . import test_library_loan_rules`, and
+`library_loan_creator/tests/test_library_loan_rules.py` creates each loan as the user who owns it:
+
+```python
+from odoo.exceptions import AccessError
+from odoo.tests import TransactionCase, new_test_user, tagged
+
+
+@tagged('post_install', '-at_install')
+class TestLibraryLoanRules(TransactionCase):
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.user = new_test_user(cls.env, login='loan_user', groups='library.group_library_user')
+        cls.other = new_test_user(cls.env, login='loan_other', groups='library.group_library_user')
+        cls.manager = new_test_user(cls.env, login='loan_manager', groups='library.group_library_manager')
+        cls.book = cls.env['library.book'].create({'name': 'Loan Rules Book'})
+        cls.borrower = cls.env['res.partner'].create({'name': 'Loan Rules Borrower'})
+
+    def create_loan(self, user):
+        return self.env['library.loan'].with_user(user).create(
+            {'book_id': self.book.id, 'borrower_id': self.borrower.id})
+
+    def test_user_changes_the_loans_they_created(self):
+        loan = self.create_loan(self.user)
+        self.assertEqual(loan.create_uid, self.user)
+        loan.write({'note': 'Mine'})
+        self.assertEqual(loan.note, 'Mine')
+
+    def test_user_cannot_change_the_loan_of_another_user(self):
+        loan = self.create_loan(self.other)
+        with self.assertRaises(AccessError):
+            loan.with_user(self.user).write({'note': 'Taken'})
+
+    def test_manager_changes_every_loan(self):
+        loan = self.create_loan(self.other)
+        loan.with_user(self.manager).write({'note': 'Checked'})
+        self.assertEqual(loan.note, 'Checked')
+```
+
+Each test opens one loan of the book, whose `copies` is 1, and rolls it back, so `_check_copies` never refuses
+one; a test that opens two loans of the book creates it with `'copies': 2` (above). The book and the borrower are
+the superuser's: a user only reads them, which their access rows allow and no rule narrows.
 
 In code, `records.check_access_rights('write')` checks the access rows (with `raise_exception=False` it returns
 a boolean) and `records.check_access_rule('write')` the record rules of `records`, raising an `AccessError`

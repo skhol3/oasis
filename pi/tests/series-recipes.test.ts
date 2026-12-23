@@ -30,7 +30,7 @@ type Handler = (event: unknown, ctx: unknown) => Promise<unknown>;
 type Exec = { code: number; stdout: string; stderr: string };
 type RecipesAnswer = Exec | "throw";
 
-const ROUTE = (series: string) => `(recipes: ~/.agents/skills/oasis/odoo-*/references/${series}/).`;
+const ROUTE = (series: string) => `(recipes: ~/.agents/skills/odoo-*/references/${series}/).`;
 const NONE = (series: string) => `(Odoo ${series} has no recipe yet).`;
 
 /** The layer with a fake exec: no git, config.py gives the series (and `community` as ODOO_SOURCE when given),
