@@ -22,9 +22,13 @@ test("every example of the table gets its tier's decision: A runs, B asks, C is 
 
 test("tierOf reads the table and refuses an operation it does not list", () => {
   assert.equal(tierOf("setup --apply"), "A");
-  assert.equal(tierOf("worktree-init"), "B");
+  assert.equal(tierOf("create-worktree"), "B");
   assert.equal(tierOf("menu"), "C");
   assert.throws(() => tierOf("no such operation"), /not in the oasis policy table/);
+  // v0.33.0 S7: worktree-init, the old name of create-worktree, has no row.
+  for (const operation of ["worktree-init", "worktree-init --dry-run"]) {
+    assert.throws(() => tierOf(operation), /not in the oasis policy table/, operation);
+  }
 });
 
 test("Tier A operations an agent was denied before now run", () => {
@@ -32,17 +36,17 @@ test("Tier A operations an agent was denied before now run", () => {
     "oasis setup --apply",
     "oasis --project /p setup --community $SRC --apply",
     "~/.agents/skills/oasis/tools/setup --apply",
-    "oasis --project /p worktree-init feat feature/x --dry-run",
+    "oasis --project /p create-worktree feat feature/x --dry-run",
   ]) {
     assert.deepEqual(classifyBash(command), { program: null, programs: [], asks: [] }, command);
   }
 });
 
-test("Tier B worktree-init asks instead of being denied", () => {
+test("Tier B create-worktree asks instead of being denied", () => {
   const cases: [string, object[]][] = [
-    ["oasis --project /p worktree-init feat feature/x", [{ command: "worktree-init", project: "/p" }]],
-    ["tools/worktree-init feat x", [{ command: "worktree-init" }]],
-    ["python3 -I -B tools/worktree_init.py feat x --dry-run $MORE", [{ command: "worktree-init" }]],
+    ["oasis --project /p create-worktree feat feature/x", [{ command: "create-worktree", project: "/p" }]],
+    ["tools/create-worktree feat x", [{ command: "create-worktree" }]],
+    ["python3 -I -B tools/worktree_init.py feat x --dry-run $MORE", [{ command: "create-worktree" }]],
   ];
   for (const [command, asks] of cases) {
     assert.deepEqual(classifyBash(command), { program: null, programs: [], asks }, command);

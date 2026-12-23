@@ -170,7 +170,7 @@ OTHER = {'query': 'CREATE DATABASE "cc_dev_tea" TEMPLATE "cc_dev_milk"', 'applic
 
 
 # v0.32.0 S7: each refusal says which value --confirm repeats.
-COPY_RULE = '--confirm repeats what is deleted or created: cc_dev_tea (the new database it creates).\n'
+COPY_RULE = '--confirm repeats what the operation changes: cc_dev_tea (the new database it creates).\n'
 
 class CopyFixture(trash.TrashFixture):
     def setUp(self):

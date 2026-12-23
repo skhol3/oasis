@@ -52,7 +52,7 @@ Run the full executable path with the actual module and a fresh database name un
 
 ```text
 ERROR: --confirm project_dev_other does not name the database project_dev_manual; nothing changed. Run: oasis --project /absolute/project create-database your_module project_dev_manual --confirm project_dev_manual
---confirm repeats what is deleted or created: project_dev_manual (the database it creates).
+--confirm repeats what the operation changes: project_dev_manual (the database it creates).
 ```
 
 The command passes the confirmation to its Python scripts: `tools/dev_users.py` creates a database only when its first two arguments are `--confirm <database>`, after the same name guards (prefix, checkout slug, letters, digits and underscores, 63 bytes, 56 for a test database, no trash or disposable run name), and refuses anything else with exit 2 naming the `create-database` command; `tools/dev_users_runtime.py` runs only with the payload `dev_users.py` sends it, which names the confirmed database (`ERROR: dev_users_runtime.py runs only under create-database (tools/dev_users.py), which confirms the database; nothing was created.`, exit 3). The Gentle Shell bash guard asks for a direct call of either script, as it asked for `create-database` before v0.25.0 ([Bash guard](bash-guard.md)).
@@ -122,7 +122,7 @@ sessions=0
 filestore=/srv/project/data/filestore/cc15_dev_facturacion
 new=cc15_dev_fact_facturacion
 ERROR: adopt-database renames cc15_dev_facturacion and its filestore to cc15_dev_fact_facturacion (Tier B: it needs explicit confirmation); nothing changed. Run: oasis --project /srv/project adopt-database cc15_dev_facturacion cc15_dev_fact_facturacion --confirm cc15_dev_facturacion
---confirm repeats what is deleted or created: cc15_dev_facturacion (the database it renames).
+--confirm repeats what the operation changes: cc15_dev_facturacion (the database it renames).
 ```
 
 The new name is this checkout's dev or test namespace (`<prefix>[<slug>_]`) and a suffix:
@@ -190,7 +190,7 @@ sessions=0
 filestore=/srv/project/data/filestore/cc_dev_shop
 target=cc_dev_shop_before_upgrade
 ERROR: copy-database copies cc_dev_shop and its filestore into the new database cc_dev_shop_before_upgrade (Tier B: it needs explicit confirmation); nothing changed. Run: oasis --project /srv/project copy-database cc_dev_shop cc_dev_shop_before_upgrade --confirm cc_dev_shop_before_upgrade
---confirm repeats what is deleted or created: cc_dev_shop_before_upgrade (the new database it creates).
+--confirm repeats what the operation changes: cc_dev_shop_before_upgrade (the new database it creates).
 ```
 
 `filestore=none` means the source has no filestore (or the series sets no `data_dir`): only the database is copied.

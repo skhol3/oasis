@@ -6,7 +6,7 @@ import unittest
 
 import test_trash as trash
 
-RULE = '--confirm repeats what is deleted or created: cc_dev_coffee (the database it moves to the trash).\n'
+RULE = '--confirm repeats what the operation changes: cc_dev_coffee (the database it moves to the trash).\n'
 PLAN = (r'\Adatabase=cc_dev_coffee\nsize=7\.6MB\nsessions={}\nfilestore=\S+/filestore/cc_dev_coffee\n'
         r'trash=cc_dev_coffee_trash_\d{{8}}_\d{{6}}\n\Z')
 

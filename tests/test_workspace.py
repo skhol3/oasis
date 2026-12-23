@@ -790,13 +790,13 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual((result.returncode, result.stdout, result.stderr), (
             2, '', f'ERROR: Missing tooling configuration: no oasis-workspace.toml at or above {main}.\n'))
 
-    # -- worktree-init ----------------------------------------------------------------------
+    # -- create-worktree ----------------------------------------------------------------------
 
     def snapshot(self):
         return sorted(str(path.relative_to(self.scratch)) for path in self.scratch.rglob('*')
                       if '.git' not in path.relative_to(self.scratch).parts)
 
-    def test_worktree_init_only_adds_the_worktree(self):
+    def test_create_worktree_only_adds_the_worktree(self):
         main = self.layout()
         head = self.git(main, 'rev-parse', 'HEAD')
         new = self.project / 'codigo' / 'acme-shop'
@@ -805,22 +805,22 @@ class WorkspaceTests(unittest.TestCase):
                     'slug: shop\n'
                     f'workspace: {self.project}\n')
         before = self.snapshot()
-        result = self.invoke(main, 'worktree-init', 'shop', 'feature/shop', '--dry-run')
+        result = self.invoke(main, 'create-worktree', 'shop', 'feature/shop', '--dry-run')
         self.assertEqual((result.returncode, result.stdout, result.stderr),
                          (0, expected + 'dry run: nothing changed\n', ''))
         self.assertEqual(self.snapshot(), before)
-        result = self.invoke(main, 'worktree-init', 'shop', 'feature/shop', '--confirm', str(new))
+        result = self.invoke(main, 'create-worktree', 'shop', 'feature/shop', '--confirm', str(new))
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, expected, ''))
         self.assertEqual(sorted(path.name for path in new.iterdir()), ['.git', 'README.md'])
         self.assertEqual(self.output(new), self.expected(new, 'linked', 'shop'))
 
-    def test_worktree_init_uses_a_workspace_inside_the_main_checkout_through_git(self):
+    def test_create_worktree_uses_a_workspace_inside_the_main_checkout_through_git(self):
         # v0.14.0 S4: the new worktree is not below that file, and reads it through git.
         main = self.layout()
         self.workspace.unlink()
         (main / 'oasis-workspace.toml').write_text(WORKSPACE)
         new = self.project / 'codigo' / 'acme-shop'
-        result = self.invoke(main, 'worktree-init', 'shop', 'feature/shop', '--confirm', str(new))
+        result = self.invoke(main, 'create-worktree', 'shop', 'feature/shop', '--confirm', str(new))
         self.assertEqual((result.returncode, result.stderr), (0, ''))
         self.assertTrue(result.stdout.endswith(f'slug: shop\nworkspace: {main}\n'), result.stdout)
         self.assertEqual(sorted(path.name for path in new.iterdir()), ['.git', 'README.md'])
@@ -831,11 +831,11 @@ class WorkspaceTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertIn('\n' + self.line(name, value) + '\n', text)
 
-    def test_worktree_init_refuses_a_new_worktree_that_would_read_another_workspace_file(self):
+    def test_create_worktree_refuses_a_new_worktree_that_would_read_another_workspace_file(self):
         main = self.layout()
         (main / 'oasis-workspace.toml').write_text(WORKSPACE)
         before = self.snapshot()
-        result = self.invoke(main, 'worktree-init', 'shop', 'feature/shop')
+        result = self.invoke(main, 'create-worktree', 'shop', 'feature/shop')
         new = self.project / 'codigo' / 'acme-shop'
         self.assertEqual((result.returncode, result.stdout, result.stderr),
                          (2, '', f'ERROR: The new worktree {new} would read {self.workspace}, not the main '

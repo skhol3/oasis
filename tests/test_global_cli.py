@@ -22,13 +22,13 @@ PROGRAMS = ('oasis',)
 # v0.22.0 S5: bootstrap and audit-dependencies are gone (oasis never manages the Python environment).
 # v0.24.0 S1-S4: export-translations, load-translations, copy-database and scaffold.
 # v0.25.0 S9: module-state, prune-test-databases and start-postgres (were module-status, gc and setup-postgres).
-# v0.25.0 S11: find-module.
+# v0.25.0 S11: find-module. v0.33.0 S7: worktree-init, the old name of create-worktree, is gone.
 PUBLIC = ('adopt-database', 'copy-database', 'create-database', 'create-worktree', 'doctor',
           'drop-database', 'export-translations', 'find-module', 'install-module', 'lint-module', 'list-databases',
           'load-translations', 'menu', 'model-info', 'module-info', 'module-state', 'odoo-shell', 'policy',
           'prune-test-databases', 'recreate-postgres-volume', 'restart', 'scaffold', 'setup', 'start', 'start-postgres',
           'status', 'stop', 'test-module', 'trash', 'update-module', 'verify-module', 'view-info',
-          'worktree-init', 'xmlid-info')
+          'xmlid-info')
 # v0.21.0 S7: the deprecated aliases (v0.16.0 S5, v0.20.0 S13) and the command each named.
 REMOVED_ALIASES = {'check-environment': 'doctor --environment', 'start-database': 'start-postgres',
                    'recreate-database-volume': 'recreate-postgres-volume'}
@@ -443,6 +443,23 @@ class GlobalCliTests(unittest.TestCase):
                                  (17, 'delegated\n', 'delegated error\n'))
                 self.assertEqual(json.loads(self.log.read_text()),
                                  {'argv': ['--help'], 'root': str(self.project), 'stdin': '', 'tool': name})
+
+    def test_worktree_init_is_gone_v0_33_0(self):
+        # v0.33.0 S7: the old name of create-worktree runs nothing, even with its tool on disk: refused like any
+        # unknown command, with or without arguments and a workspace file; the bundle ships no tools/worktree-init.
+        (self.bundle / 'tools/worktree-init').write_text(self.fake)
+        plain = self.temp / 'plain'
+        plain.mkdir()
+        for args in ((), ('x', 'y'), ('feat', 'feature/x', '--dry-run'), ('feat', 'feature/x', '--confirm', '/p-feat'),
+                     ('--help',)):
+            for project in (self.project, plain):
+                with self.subTest(args=args, project=project.name):
+                    self.assert_no_calls(self.invoke('--project', str(project), 'worktree-init', *args),
+                                         'ERROR: Unsupported oasis command: worktree-init\n')
+        self.assertFalse((ROOT / 'tools/worktree-init').exists())
+        self.assertEqual(self.invoke('--project', str(self.project), 'worktree-init', 'x', 'y').stderr,
+                         self.invoke('--project', str(self.project), 'unknown', 'x', 'y').stderr
+                         .replace('unknown', 'worktree-init'))
 
     def test_the_deprecated_aliases_are_gone(self):
         # v0.21.0 S7: each old name runs nothing, even with its tool on disk: refused like any unknown command

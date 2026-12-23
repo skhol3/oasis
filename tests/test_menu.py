@@ -340,7 +340,7 @@ class CatalogTests(MenuFixture):
         self.assertEqual(actions['maintenance.drop_database']['argv'][-3:],
                          [{'input': 'database'}, {'input': 'terminate', 'flag': '--terminate'},
                           {'input': 'database', 'option': '--confirm'}])
-        # v0.32.0 S6: the entry runs create-worktree, the command's name (worktree-init is its old name).
+        # v0.32.0 S6: the entry runs create-worktree, the command's name.
         self.assertEqual(actions['maintenance.worktree']['argv'],
                          [*prefix, 'create-worktree', {'input': 'feature'}, {'input': 'branch'},
                           {'input': 'path', 'option': '--path'}, {'input': 'path', 'option': '--confirm'}])

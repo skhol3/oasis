@@ -13,7 +13,7 @@ const STOP = "oasis --project /work/shop stop --postgres";
 const PURGE = "oasis --project /work/shop trash empty --older-than 0 --confirm /work/shop";
 const SECONDS = ASK_TIMEOUT_MS / 1000;
 // v0.16.0 S1: Tier B in the policy table, so they ask like drop-database (before: denied).
-const WORKTREE = "oasis --project /work/shop worktree-init feat feature/x";
+const WORKTREE = "oasis --project /work/shop create-worktree feat feature/x";
 
 interface Setup {
   root?: string | null;
@@ -152,9 +152,9 @@ test("a wrong answer, `yes` for drop-database, cancel or no answer blocks and re
   }
 });
 
-test("stop --postgres, trash empty --confirm and worktree-init ask to type yes", async () => {
+test("stop --postgres, trash empty --confirm and create-worktree ask to type yes", async () => {
   for (const [command, label] of [[STOP, "stop --postgres"], [PURGE, "trash empty --confirm"],
-    [WORKTREE, "worktree-init"]]) {
+    [WORKTREE, "create-worktree"]]) {
     const approved = harness({ answers: [" yes "] });
     assert.equal(await approved.gate(command), undefined, command);
     assert.equal(approved.prompts[0].title,
@@ -222,8 +222,8 @@ test("agent_destructive = deny turns ask into deny; allow runs without a dialog;
   assert.deepEqual(await allowed.gate(`${PURGE}; psql`), { block: true, reason: blockReason("psql", ROOT) });
 });
 
-test("worktree-init honors agent_destructive like drop-database (v0.16.0 S1)", async () => {
-  for (const [command, label] of [[WORKTREE, "worktree-init"]]) {
+test("create-worktree honors agent_destructive like drop-database (v0.16.0 S1)", async () => {
+  for (const [command, label] of [[WORKTREE, "create-worktree"]]) {
     const denied = harness({ setting: "deny" });
     assert.deepEqual(await denied.gate(command), {
       block: true,
@@ -1099,7 +1099,7 @@ test("OASIS_SCRATCH_ALLOW=1 runs an ask command on a scratch project without a d
     [`oasis --project ${SCRATCH_A} adopt-database oasis_s7_dev_lib --confirm oasis_s7_dev_lib`, OUTSIDE_CWD],
     [`cd ${SCRATCH_A} && oasis copy-database a_dev_lib a_dev_copy --confirm a_dev_copy`, OUTSIDE_CWD],
     [`oasis --project ${SCRATCH_A} drop-database a_dev_old --confirm a_dev_old`, OUTSIDE_CWD],
-    [`oasis --project ${SCRATCH_A}/addons worktree-init feat feature/x`, OUTSIDE_CWD],
+    [`oasis --project ${SCRATCH_A}/addons create-worktree feat feature/x`, OUTSIDE_CWD],
     [`OASIS_PROJECT_ROOT=${SCRATCH_A} ~/.agents/skills/oasis/tools/stop --postgres`, OUTSIDE_CWD],
     [`env -C ${SCRATCH_B} oasis trash empty --confirm ${SCRATCH_B}`, OUTSIDE_CWD],
     // From a scratch project's session: its own commands, and another scratch project's.
@@ -1369,12 +1369,12 @@ test("a Tier A form with quoted variables runs without a dialog; one a variable 
   for (const command of [
     'for x in lib libdemo; do oasis --project /work/shop create-database --plan --answers "$f" library ' +
       '"openalliance_odoo_dev_$x"; done',
-    'oasis --project /work/shop worktree-init "feat_$x" "feature/$x" --dry-run',
+    'oasis --project /work/shop create-worktree "feat_$x" "feature/$x" --dry-run',
   ]) {
     assert.equal(await run.gate(command), undefined, command);
   }
   assert.deepEqual([run.prompts, run.entries, run.settingsRead], [[], [], []]);
-  // v0.25.0 S17: create-database is Tier A, so these lines (which asked before) run without a dialog; worktree-init's
+  // v0.25.0 S17: create-database is Tier A, so these lines (which asked before) run without a dialog; create-worktree's
   // dry run takes their place below.
   for (const command of [
     "oasis --project /work/shop create-database --plan $ARGS",
@@ -1385,12 +1385,12 @@ test("a Tier A form with quoted variables runs without a dialog; one a variable 
     assert.deepEqual([quiet.prompts, quiet.entries], [[], []], command);
   }
   for (const command of [
-    "oasis --project /work/shop worktree-init feat feature/x --dry-run $ARGS",
-    'oasis --project /work/shop worktree-init "$x" feature/x --dry-run',
+    "oasis --project /work/shop create-worktree feat feature/x --dry-run $ARGS",
+    'oasis --project /work/shop create-worktree "$x" feature/x --dry-run',
   ]) {
     const asking = harness({ answers: ["yes"] });
     assert.equal(await asking.gate(command), undefined, command);
     assert.equal(asking.prompts.length, 1, command);
-    assert.match(asking.prompts[0].title, /Type yes to allow worktree-init\./, command);
+    assert.match(asking.prompts[0].title, /Type yes to allow create-worktree\./, command);
   }
 });

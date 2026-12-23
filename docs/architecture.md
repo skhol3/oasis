@@ -79,7 +79,7 @@ From `COMMANDS` in the entry point. Every file is under `tools/`.
 | --- | --- | --- |
 | Setup and environment | `setup` | `setup`, `setup.py` |
 | | `doctor` | `doctor`, `doctor.py`; `--environment`: `environment_checks.sh`, `dependencies.py` (run by the environment's Python), `db_account.py` |
-| | `create-worktree` | `create-worktree`, `worktree_init.py`; `worktree-init`, its old name, runs the same `worktree_init.py` |
+| | `create-worktree` | `create-worktree`, `worktree_init.py` |
 | Database | `start-postgres` | `start-postgres` (`compose up` of the service) |
 | | `recreate-postgres-volume` | `recreate-postgres-volume`, `db_account.py` |
 | | `create-database` | `create-database`; `--plan`: `database_plan.py`; creation: `dev_users.py`, `dev_users_runtime.py` (inside Odoo's Python) |

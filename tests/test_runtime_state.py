@@ -1013,14 +1013,14 @@ class ServerLifecycleTests(unittest.TestCase):
         result = self.invoke(self.root, 'stop', '--postgres')
         self.assertEqual((result.returncode, result.stdout, result.stderr), (2, '', (
             'ERROR: stop --postgres stops the database service db of compose project cc-shop, which every checkout '
-            f'shares (Tier B: it needs explicit confirmation); nothing changed. Run: {command}\n' + '--confirm repeats what is deleted or created: cc-shop (the compose project whose database service --postgres stops).\n')))
+            f'shares (Tier B: it needs explicit confirmation); nothing changed. Run: {command}\n' + '--confirm repeats what the operation changes: cc-shop (the compose project whose database service --postgres stops).\n')))
         self.assertNotIn(' stop db', log())
         for args in (('--confirm', 'other'), ('--confirm=other',)):
             with self.subTest(args=args):
                 result = self.invoke(self.root, 'stop', '--postgres', *args)
                 self.assertEqual((result.returncode, result.stdout, result.stderr), (2, '', (
                     'ERROR: --confirm other does not name the compose project cc-shop; nothing changed. Run: '
-                    f'{command}\n' + '--confirm repeats what is deleted or created: cc-shop (the compose project whose database service --postgres stops).\n')))
+                    f'{command}\n' + '--confirm repeats what the operation changes: cc-shop (the compose project whose database service --postgres stops).\n')))
                 self.assertNotIn(' stop db', log())
         # Usage errors change nothing either: --confirm without --postgres, with --force, without a value, twice.
         for args in (('--confirm', 'cc-shop'), ('--force', '--confirm', 'cc-shop'), ('--postgres', '--confirm'),

@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
 """Create a linked git worktree next to the main checkout, or at --path, for the same workspace file.
 
-`oasis create-worktree` (tools/create-worktree); `oasis worktree-init` (tools/worktree-init) is its old name for one
-version (v0.32.0 S6): the same command, its messages under that name, and a help that says so. Each script names the
-command it runs in OASIS_WORKTREE_COMMAND.
+`oasis create-worktree` (tools/create-worktree). v0.33.0 S7: worktree-init, its old name (v0.32.0 S6), is gone.
 
 Tier B in the agent policy (tools/policy.py): it runs only with --confirm (a harness asks a person first); its
 --dry-run is Tier A. The new worktree reads the
@@ -20,11 +18,7 @@ import subprocess
 import sys
 
 NAME = 'create-worktree'
-OLD_NAME = 'worktree-init'
 ARGUMENTS = '<feature> <branch> [--path <dir>] [--dry-run] [--resume] [--confirm <worktree path>]'
-# The line the old name's help adds after its usage line (v0.32.0 S6).
-OLD_NAME_HELP = (f'\n{OLD_NAME} is the old name of {NAME}: it runs the same command. Run {NAME}; {OLD_NAME} is removed '
-                 'in the next version.')
 HELP = """
 
 Create a linked git worktree named <main folder>-<feature> next to the main checkout and
@@ -51,8 +45,8 @@ or with another path, it refuses (exit 2) naming the exact command; nothing chan
 and resuming an existing worktree need no confirmation.
 """
 # What --confirm repeats (v0.32.0 S7, tools/config.py confirm_rule): the help says it with the placeholder, a refusal
-# with the path. It names create-worktree (S6); the old name keeps the words it printed before.
-CONFIRMS = {NAME: f'the worktree {NAME} creates', OLD_NAME: 'the worktree it creates'}
+# with the path.
+CONFIRM = f'the worktree {NAME} creates'
 QUERY_TIMEOUT_SECONDS = 30
 
 
@@ -241,17 +235,11 @@ def used_folder(new):
         return True
 
 
-def command_name() -> str:
-    """The command the user ran: the old name when its script says so, else create-worktree."""
-    return OLD_NAME if os.environ.get('OASIS_WORKTREE_COMMAND') == OLD_NAME else NAME
-
-
 def main():
-    name = command_name()
+    name = NAME
     arguments = sys.argv[1:]
     if arguments in (['--help'], ['-h']):
-        print(usage_line(f'{name} {ARGUMENTS}') + (OLD_NAME_HELP if name == OLD_NAME else '') + HELP
-              + load_config().confirm_rule('<worktree path>', CONFIRMS[name]))
+        print(usage_line(f'{name} {ARGUMENTS}') + HELP + load_config().confirm_rule('<worktree path>', CONFIRM))
         return 0
     parsed = parse_arguments(arguments)
     if parsed is None:
@@ -353,7 +341,7 @@ def main():
         # Tier B (tools/policy.py): explicit intent, named exactly; the plan above decides nothing yet.
         command = shlex.join([config.program_name(), '--project', str(root), name, *kept,
                               '--confirm', str(new)])
-        rule = config.confirm_rule(str(new), CONFIRMS[name])
+        rule = config.confirm_rule(str(new), CONFIRM)
         if confirm is None:
             return fail(f'{name} adds the git worktree {new} and its branch {branch} (Tier B: it needs '
                         f'explicit confirmation); nothing changed. Run: {command}\n{rule}')

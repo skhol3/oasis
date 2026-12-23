@@ -31,7 +31,7 @@ Every surface names the command it runs, with the name of the CLI command (`oasi
 
 A new surface (the TUI, another harness adapter) follows the same rule. A renamed command keeps its old name for one
 version as an alias with the same behaviour and exit codes, its help saying it is the old name, and a README contract
-note (`worktree-init` and `/oasis worktree` for `create-worktree`).
+note (`worktree-init` and `/oasis worktree` for `create-worktree` in v0.32.0, gone in v0.33.0).
 
 ## Guarantee levels
 
@@ -92,16 +92,16 @@ Every Tier B oasis command runs only with `--confirm` naming exactly what it cha
 | `adopt-database <old> [<new name or suffix>] [--terminate]` | the old database name |
 | `copy-database <source> <target> [--terminate]` | the target database name (the new copy) |
 
-The rule: `--confirm` repeats what is deleted or created. Each `--help` of a command that takes `--confirm`
+The rule: `--confirm` repeats what the operation changes. Each `--help` of a command that takes `--confirm`
 (the commands above and `create-database`) says which value with its placeholder, and each refusal with the exact
-value, on the line `--confirm repeats what is deleted or created: <value> (<what it names>).`
+value, on the line `--confirm repeats what the operation changes: <value> (<what it names>).`
 
 Without it, or with another value, the command changes nothing, exits 2 and names the exact
 command to run, then says what `--confirm` repeats, for example:
 
 ```text
 ERROR: drop-database moves shop_dev_old and its filestore to the trash (Tier B: it needs explicit confirmation); nothing changed. Run: oasis --project /work/shop drop-database shop_dev_old --confirm shop_dev_old
---confirm repeats what is deleted or created: shop_dev_old (the database it moves to the trash).
+--confirm repeats what the operation changes: shop_dev_old (the database it moves to the trash).
 ```
 
 What each line names: `drop-database` the database it moves to the trash, `adopt-database` the database it renames,
@@ -186,8 +186,6 @@ guard enforced them.
 | `trash empty --confirm` | B | drops the expired trash entries for good | project root |
 | `create-worktree --dry-run` | A | prints the worktree plan; changes nothing |  |
 | `create-worktree` | B | adds a git worktree and, when it does not exist, a new branch | worktree path |
-| `worktree-init --dry-run` | A | the old name of create-worktree --dry-run; changes nothing |  |
-| `worktree-init` | B | the old name of create-worktree: adds a git worktree and, when it does not exist, a new branch | worktree path |
 | `menu` | C | the interactive menu for a person at a terminal; agents run the commands it lists |  |
 | `odoo-bin` | C | in an Odoo project it bypasses the database prefix guards: use the oasis commands |  |
 | `dropdb` | C | in an Odoo project it bypasses the database prefix guards: use drop-database |  |

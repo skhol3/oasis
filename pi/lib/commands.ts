@@ -1,7 +1,6 @@
 // The /oasis subcommands: one table for completion (after /oasis and, v0.12.1, while its name is typed), usage,
 // description and dispatch. No Pi imports. Each subcommand is the name of the oasis command it runs (v0.32.0 S4);
-// `worktree` is the old name of `create-worktree` for one version (S6): it runs the same, completion says so, and the
-// usage leaves it out.
+// v0.33.0 S7: `worktree`, the old name of `create-worktree`, is gone (the usage, as for any unknown subcommand).
 
 export const SUBCOMMANDS = [
   {
@@ -25,11 +24,6 @@ export const SUBCOMMANDS = [
     description: "Open the action panel (alt+o by default)",
     summary: "`menu` opens the action panel to run the checkout's everyday commands (alt+o by default)",
   },
-  {
-    name: "worktree", parameters: ["feature", "branch"], oldNameOf: "create-worktree",
-    description: "Old name of create-worktree (removed in the next version): worktree <feature> <branch>",
-    summary: "`worktree` is the old name of `create-worktree`",
-  },
 ] as const;
 
 export type SubcommandName = (typeof SUBCOMMANDS)[number]["name"];
@@ -38,7 +32,7 @@ function signature(item: (typeof SUBCOMMANDS)[number]): string {
   return [item.name, ...item.parameters.map((parameter) => `<${parameter}>`)].join(" ");
 }
 
-export const USAGE = `Usage: /oasis [${SUBCOMMANDS.filter((item) => !("oldNameOf" in item)).map(signature).join(" | ")}]`;
+export const USAGE = `Usage: /oasis [${SUBCOMMANDS.map(signature).join(" | ")}]`;
 
 /** The subcommand part of the /oasis description. */
 export const SUBCOMMAND_SUMMARY = SUBCOMMANDS.map((item) => item.summary).join("; ");
