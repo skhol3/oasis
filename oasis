@@ -16,9 +16,10 @@ import sys
 # v0.25.0 S9: module-state, prune-test-databases and start-postgres (the old names are refused like any unknown command).
 # v0.25.0 S11: find-module.
 # v0.32.0 S6: create-worktree (was worktree-init). v0.33.0 S7: worktree-init is gone (refused like any unknown command).
+# v0.34.0 S1: guard (`guard check`, the decision of a harness guard on a shell command).
 COMMANDS = (
     'adopt-database', 'copy-database', 'create-database', 'create-worktree', 'doctor', 'drop-database', 'export-translations', 'find-module',
-    'install-module', 'lint-module', 'list-databases', 'load-translations', 'menu', 'model-info', 'module-info',
+    'guard', 'install-module', 'lint-module', 'list-databases', 'load-translations', 'menu', 'model-info', 'module-info',
     'module-state', 'odoo-shell', 'policy',
     'prune-test-databases', 'recreate-postgres-volume', 'restart', 'scaffold', 'setup', 'start', 'start-postgres',
     'status', 'stop', 'test-module', 'trash', 'update-module', 'verify-module', 'view-info',
@@ -35,6 +36,10 @@ UNCONFIGURED_COMMANDS = ('doctor', 'policy', 'setup')
 # Commands whose `--help` (the one argument) prints without a workspace file (v0.26.0 S5): their help reads no
 # configuration.
 HELP_WITHOUT_WORKSPACE = ('test-module',)
+# Commands that read no project (v0.34.0 S1): `guard check` works from any directory, its --cwd says where the command
+# it classifies runs, and it finds that directory's project itself. The entry point neither looks for a workspace file
+# nor asks git for them (it runs on every agent shell call); a given --project is checked as for any command.
+PROJECTLESS_COMMANDS = ('guard',)
 
 
 def tool_module(tools: Path, file_name: str, module_name: str):
@@ -150,15 +155,18 @@ def main() -> int:
                                      or not Path(args.project).is_dir()):
         print('ERROR: --project requires an absolute existing project directory.', file=sys.stderr)
         return 2
-    config = configuration_reader(tools)
+    projectless = args.command in PROJECTLESS_COMMANDS
+    config = None if projectless else configuration_reader(tools)
     if args.project is not None:
         root = Path(args.project).resolve()
+    elif projectless:
+        root = None
     else:
         root, error = current_project(config)
         if root is None:
             print(f'ERROR: {error}', file=sys.stderr)
             return 2
-    if (not unconfigured and not (args.command == 'status' and args.arguments == ['--json'])
+    if (not unconfigured and not projectless and not (args.command == 'status' and args.arguments == ['--json'])
             and (config is None or config.workspace_file(root) is None)):
         message = (config.missing_configuration(root) if config is not None
                    else f'Missing tooling configuration: no oasis-workspace.toml at or above {root}.')
@@ -170,7 +178,10 @@ def main() -> int:
         return 2
     env = os.environ.copy()
     # The tools read only the OASIS_* names (tools/oasis_env.sh, tools/config.py variable()).
-    env['OASIS_PROJECT_ROOT'] = str(root)
+    if root is not None:
+        env['OASIS_PROJECT_ROOT'] = str(root)
+    else:
+        env.pop('OASIS_PROJECT_ROOT', None)
     env['OASIS_ENTRYPOINT'] = str(Path(__file__).resolve())
     env.pop('OASIS_TOOLS_DIR', None)
     os.execve('/bin/bash', ['bash', str(tool), *arguments], env)

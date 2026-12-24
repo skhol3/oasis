@@ -129,6 +129,10 @@ OPERATIONS = (
      'oasis --project /p create-worktree feat feature/x --dry-run'),
     ('create-worktree', 'B', 'oasis', 'adds a git worktree and, when it does not exist, a new branch',
      'oasis --project /p create-worktree feat feature/x --confirm /p-feat'),
+    # v0.34.0 S1: the decision a harness guard applies to a shell command; it runs nothing.
+    ('guard check', 'A', 'oasis',
+     'classifies a shell command for a harness guard and prints its decision (allow, ask or deny); runs nothing, '
+     'changes nothing', "oasis guard check --cwd /p 'oasis drop-database cc_dev_x'"),
     ('menu', 'C', 'oasis', 'the interactive menu for a person at a terminal; agents run the commands it lists',
      'oasis --project /p menu'),
     ('odoo-bin', 'C', 'program', 'in an Odoo project it bypasses the database prefix guards: use the oasis commands',
@@ -155,6 +159,7 @@ SUMMARIES = {
     'drop-database': 'move a database and its filestore to the trash',
     'export-translations': "write a module's .pot or .po files from a database (Odoo i18n export)",
     'find-module': "find modules by words of their name, read from the addons paths' manifests",
+    'guard': 'check: the guard decision (allow, ask, deny) on a shell command, as JSON',
     'install-module': 'install a module in an existing database (odoo-bin -i)',
     'lint-module': "lint a module with Pylint and pylint-odoo (the series' lint_rcfile)",
     'list-databases': "list this checkout's databases",

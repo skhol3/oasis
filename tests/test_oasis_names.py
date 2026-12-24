@@ -169,7 +169,7 @@ class EntryPointHelpTests(unittest.TestCase):
     def test_no_help_names_odoo_19_or_a_fixed_odoo19_command(self):
         commands = ('test-module', 'verify-module', 'update-module', 'odoo-shell', 'prune-test-databases', 'stop',
                     'doctor', 'model-info', 'module-info', 'view-info', 'xmlid-info', 'lint-module',
-                    'create-worktree')
+                    'create-worktree', 'guard')
         outputs = [self.run_help('oasis', '--help')]
         outputs += [self.run_help('oasis', '--project', str(self.project), command, '--help')
                     for command in commands]
