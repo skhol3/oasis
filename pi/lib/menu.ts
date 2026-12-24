@@ -15,7 +15,8 @@ const TYPE_OPTION = "(type a name)";
 const NO_OUTPUT = "(no output)";
 // Panel output is for the user, not the model: bounded only to keep the session file reasonable.
 const OUTPUT_MAX_LINES = 1000;
-// Compact test and update summaries use the agent tools' line bound; the core's default caps apply.
+// Compact test and update summaries use the agent tools' line bound; the core's default caps apply
+// (tools/test_summary.py DEFAULT_MAX_FAILURES problems, DEFAULT_TRACE_LINES trace lines each).
 const SUMMARY_MAX_LINES = 60;
 
 export type Token = string | { input: string; option?: string; flag?: string } | { compact: string };

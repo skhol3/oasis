@@ -8,6 +8,7 @@ v0.30.0 S1 prints `failed=0` when the log has Odoo's summary and no failing test
 
 Synthetic fixtures with the fake docker and python of test_lifecycle, through the oasis entry point."""
 import oasis_test_env  # noqa: F401  first: XDG_CONFIG_HOME is scratch (tests/oasis_test_env.py)
+import importlib.util
 from pathlib import Path
 import re
 import subprocess
@@ -17,6 +18,9 @@ import unittest
 import test_lifecycle as lifecycle
 
 TOOLS = Path(__file__).resolve().parents[1] / 'tools'
+_spec = importlib.util.spec_from_file_location('oasis_test_summary', TOOLS / 'test_summary.py')
+_spec.loader.exec_module(summary_tool := importlib.util.module_from_spec(_spec))
+MAX_CAP = summary_tool.MAX_CAP  # the one range of the report's caps (tools/test_summary.py)
 STAMP = '2026-12-03 10:00:00,001 4242'
 
 # 19.0 (odoo/tests/result.py addSkip): `skipped <test> : <reason>`; the browser warns first.
@@ -309,6 +313,14 @@ class CompactReportTests(unittest.TestCase):
         result, _head, report, _logs = self.run_report(NO_TESTS, 0, '--only', 'TestNope')
         self.assertEqual(report.splitlines()[-2], 'no test matched only=TestNope: check the class and method names')
 
+    def test_the_result_line_ends_without_a_space(self):
+        # Odoo's log format ends every line with ' %(perf_info)s', empty outside a request (15.0 odoo/netsvc.py:165,
+        # :123; 19.0 odoo/netsvc.py:255, :180), so the summary line ends with a space the result line drops.
+        result, _head, report, _logs = self.run_report(PASSED.replace("'\n", "' \n"))
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(report.splitlines()[0],
+                         "result: 0 failed, 0 error(s) of 3 tests when loading database 'cc_test_shared'")
+
     def test_a_log_without_odoo_lines_reports_nothing_found(self):
         # PRESERVE: a run that stopped before any test (a module that does not load) still gets every line.
         result, head, report, logs = self.run_report('', 3)
@@ -321,10 +333,11 @@ class CompactReportTests(unittest.TestCase):
     def test_bad_caps_are_refused_before_any_effect(self):
         logs = self.root / 'logs'
         for args, message in (
-                (('--compact', '--max-failures', 'x'), '--max-failures takes a number from 0 to 999.\n'),
-                (('--compact', '--max-failures', '1000'), '--max-failures takes a number from 0 to 999.\n'),
-                (('--compact', '--trace-lines', '-1'), '--trace-lines takes a number from 0 to 999.\n'),
-                (('--compact', '--trace-lines'), '--trace-lines takes a number from 0 to 999.\n'),
+                (('--compact', '--max-failures', 'x'), f'--max-failures takes a number from 0 to {MAX_CAP}.\n'),
+                (('--compact', '--max-failures', str(MAX_CAP + 1)),
+                 f'--max-failures takes a number from 0 to {MAX_CAP}.\n'),
+                (('--compact', '--trace-lines', '-1'), f'--trace-lines takes a number from 0 to {MAX_CAP}.\n'),
+                (('--compact', '--trace-lines'), f'--trace-lines takes a number from 0 to {MAX_CAP}.\n'),
                 (('--max-failures', '3'), '--max-failures and --trace-lines need --compact.\n'),
                 (('--trace-lines', '3'), '--max-failures and --trace-lines need --compact.\n')):
             with self.subTest(args=args):
@@ -454,17 +467,18 @@ class SummaryHelperTests(unittest.TestCase):
                              + f'log: 18 lines, 6 errors, 3 warnings\nlogs: {out} {err}\n')
 
     def test_cap_checks_one_report_cap_for_the_shell_tools(self):
-        # T4: test-module and update-module check --max-failures and --trace-lines here, the one place of 0 to 999.
+        # T4: test-module and update-module check --max-failures and --trace-lines here, the one place of their range,
+        # 0 to MAX_CAP: the range comes from the code (v0.34.0 S4).
         for option in ('--max-failures', '--trace-lines'):
-            for value in ('0', '6', '999'):
+            for value in ('0', '6', str(MAX_CAP)):
                 with self.subTest(option=option, value=value):
                     run = self.report('cap', option, value)
                     self.assertEqual((run.returncode, run.stdout, run.stderr), (0, '', ''))
-            for value in ('', 'x', '-1', '1000', '0999', '5\n', '1.5'):
+            for value in ('', 'x', '-1', str(MAX_CAP + 1), f'0{MAX_CAP}', '5\n', '1.5'):
                 with self.subTest(option=option, value=value):
                     run = self.report('cap', option, value)
                     self.assertEqual((run.returncode, run.stdout, run.stderr),
-                                     (2, '', f'{option} takes a number from 0 to 999.\n'))
+                                     (2, '', f'{option} takes a number from 0 to {MAX_CAP}.\n'))
         for arguments in (('cap',), ('cap', '--max-failures'), ('cap', '--only', '3'), ('cap', '--trace-lines', '3', '4')):
             with self.subTest(arguments=arguments):
                 run = self.report(*arguments)

@@ -559,7 +559,25 @@ class TestLibraryLoanRules(TransactionCase):
         loan = self.create_loan(self.other)
         loan.with_user(self.manager).write({'note': 'Checked'})
         self.assertEqual(loan.note, 'Checked')
+
+    def test_user_still_reads_every_loan(self):
+        loan = self.create_loan(self.other)
+        loans = self.env['library.loan'].with_user(self.user)
+        self.assertEqual(loans.search([('id', '=', loan.id)]), loan)
+        self.assertEqual(loan.with_user(self.user).read(['borrower_id'])[0]['borrower_id'][0], self.borrower.id)
+
+    def test_user_cannot_delete_the_loan_of_another_user(self):
+        loan = self.create_loan(self.other)
+        with self.assertRaises(AccessError):
+            loan.with_user(self.user).unlink()
+        self.assertTrue(loan.exists())
 ```
+
+The last two tests pin what the add-on keeps: its user rule leaves reading out (`perm_read` false), and a rule
+applies only to the operations it is marked for (15.0 `odoo/addons/base/models/ir_rule.py:132`; 19.0
+`odoo/addons/base/models/ir_rule.py:126`), so a user still reads every loan; and a delete is still refused by the
+access row of `library`, which gives the user group no `perm_unlink`, checked before any rule (15.0
+`odoo/models.py:3648-3649`; 19.0 `odoo/orm/models.py:4211`).
 
 Each test opens one loan of the book, whose `copies` is 1, and rolls it back, so `_check_copies` never refuses
 one; a test that opens two loans of the book creates it with `'copies': 2` (above). The book and the borrower are

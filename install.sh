@@ -39,6 +39,7 @@ overlaps_repo() {
 }
 
 # A backup path not taken yet: <state>/backups/<name>-<stamp>, then -2, -3 ... (installs within one second).
+# <state> is the state directory of the default target, or the one beside another target (below).
 free_backup() {
   local base="$state/backups/$1-$stamp" path n=1
   path=$base
@@ -127,6 +128,12 @@ fi
 default_parent=$(cd "$(dirname "$default_target")" 2>/dev/null && pwd -P) || default_parent=
 link_oasis=
 [[ -n $default_parent && $target == "$default_parent/$(basename "$default_target")" ]] && link_oasis=1
+# v0.34.0 S4: another target keeps its staging and backups beside its skills directory, in <its parent>/.oasis-state
+# (outside the skills directory, a discovery directory, and out of $HOME and $XDG_STATE_HOME unless the target is
+# there), so a scratch install leaves nothing in the user's state; OASIS_STATE_DIR still names them.
+if [[ -z $link_oasis && -z ${OASIS_STATE_DIR:-} ]]; then
+  state="$(dirname "$parent")/.oasis-state"
+fi
 if [[ -n $(git -C "$repo" status --porcelain) ]]; then
   echo 'install.sh: warning: uncommitted changes are not installed' >&2
 fi

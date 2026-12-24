@@ -380,19 +380,49 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(sorted(path.name for path in home.iterdir()), ['.agents'])
         self.assertFalse(self.state.exists())
 
-    def test_staging_and_backups_follow_the_state_directory(self):
+    def test_the_default_install_keeps_staging_and_backups_in_the_state_directory(self):
         # v0.22.2 S4 (docs/install.md): OASIS_STATE_DIR, else $XDG_STATE_HOME/oasis, else ~/.local/state/oasis; a
         # scratch HOME alone does not move them when XDG_STATE_HOME is set. Every one is scratch here.
         repo = self.fixture_repo()
-        home = self.scratch / 'home'
         base = {key: value for key, value in self.env.items() if key not in ('OASIS_STATE_DIR', 'XDG_STATE_HOME')}
-        cases = (('xdg', {'XDG_STATE_HOME': str(self.scratch / 'xdg-state')}, self.scratch / 'xdg-state/oasis'),
+        cases = (('xdg', {'XDG_STATE_HOME': str(self.scratch / 'xdg-state')}, Path('xdg-state/oasis')),
                  ('oasis', {'XDG_STATE_HOME': str(self.scratch / 'xdg-state'),
-                            'OASIS_STATE_DIR': str(self.scratch / 'oasis-state')}, self.scratch / 'oasis-state'),
-                 ('home', {}, home / '.local/state/oasis'))
-        for name, extra, state in cases:
+                            'OASIS_STATE_DIR': str(self.scratch / 'oasis-state')}, Path('oasis-state')),
+                 ('home', {}, None))
+        for name, extra, relative in cases:
             with self.subTest(state=name):
-                target = self.scratch / name / 'oasis'
+                home = self.scratch / name / 'home'
+                state = self.scratch / relative if relative else home / '.local/state/oasis'
+                target = home / '.agents/skills/oasis'
+                target.mkdir(parents=True)
+                (target / 'stale.txt').write_text(name)
+                result = subprocess.run([str(repo / 'install.sh')], capture_output=True,
+                                        text=True, env=dict(base, HOME=str(home), **extra), cwd=self.scratch)
+                self.assertEqual((result.returncode, result.stderr), (0, ''))
+                backups = list((state / 'backups').iterdir())
+                self.assertEqual([path.name.startswith('oasis-') for path in backups], [True])
+                self.assertEqual((backups[0] / 'stale.txt').read_text(), name)
+                self.assertEqual(result.stdout.splitlines()[1], f'previous install kept in {backups[0]}')
+                self.assertEqual(list((state / 'staging').iterdir()), [])
+                self.assertFalse((home / '.agents/.oasis-state').exists())
+                shutil.rmtree(state)
+
+    def test_another_target_keeps_staging_and_backups_beside_its_skills_directory(self):
+        # v0.34.0 S4: --target <dir>/skills/oasis keeps them in <dir>/.oasis-state, outside the skills directory (a
+        # discovery directory) and out of HOME and XDG_STATE_HOME, so a scratch install leaves nothing there;
+        # OASIS_STATE_DIR still names them.
+        repo = self.fixture_repo()
+        base = {key: value for key, value in self.env.items() if key not in ('OASIS_STATE_DIR', 'XDG_STATE_HOME')}
+        xdg = self.scratch / 'xdg-state'
+        cases = (('beside', {'XDG_STATE_HOME': str(xdg)}, Path('beside/.oasis-state')),
+                 ('oasis', {'XDG_STATE_HOME': str(xdg), 'OASIS_STATE_DIR': str(self.scratch / 'oasis-state')},
+                  Path('oasis-state')))
+        for name, extra, relative in cases:
+            with self.subTest(state=name):
+                home = self.scratch / name / 'home'
+                home.mkdir(parents=True)
+                state = self.scratch / relative
+                target = self.scratch / name / 'skills/oasis'
                 target.mkdir(parents=True)
                 (target / 'stale.txt').write_text(name)
                 result = subprocess.run([str(repo / 'install.sh'), '--target', str(target)], capture_output=True,
@@ -403,8 +433,10 @@ class InstallTest(unittest.TestCase):
                 self.assertEqual((backups[0] / 'stale.txt').read_text(), name)
                 self.assertEqual(result.stdout.splitlines()[1], f'previous install kept in {backups[0]}')
                 self.assertEqual(list((state / 'staging').iterdir()), [])
-                self.assertEqual((home / '.local').exists(), name == 'home')
-                shutil.rmtree(state)
+                self.assertEqual(sorted(path.name for path in target.parent.iterdir()), ['oasis'])
+                self.assertEqual(list(home.iterdir()), [])
+                self.assertFalse(xdg.exists())
+                self.assertEqual((self.scratch / name / '.oasis-state').exists(), name == 'beside')
 
     def test_refuses_target_inside_repository(self):
         inside = ROOT / 'tmp-install-target'

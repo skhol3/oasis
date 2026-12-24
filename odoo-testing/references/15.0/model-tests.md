@@ -135,6 +135,24 @@ class TestLibraryBook(TransactionCase):
 
 - The second server port of a test run is `--longpolling-port` (`odoo/tools/config.py:136`).
 
+A test that the list hides inactive records (archived books) checks the search the list runs, as a user of the
+list: the list loads its rows through `web_search_read`, a search on the view's domain (15.0
+`addons/web/controllers/main.py:1301`, `addons/web/models/models.py:62`; 19.0
+`addons/web/static/src/model/relational_model/relational_model.js:690`, `addons/web/models/models.py:67`), and
+every search leaves out the records whose `active` is false unless the domain names `active` (15.0
+`odoo/models.py:4485-4489`; 19.0 `odoo/orm/models.py:5378-5384`). Archive the record with `action_archive()`
+(15.0 `odoo/models.py:5105`; 19.0 `odoo/orm/models.py:5818`), then assert both sides: the plain search misses
+it, the search of the `Archived` filter finds it. A method of `TestLibraryBook` above:
+
+```python
+def test_list_hides_archived_books(self):
+    archived = self.env['library.book'].create({'name': 'Emma', 'pages': 300})
+    archived.action_archive()
+    books = self.env['library.book'].with_user(self.reader)
+    self.assertEqual(books.search([('name', 'in', ['Dune', 'Emma'])]), self.book)
+    self.assertEqual(books.search([('active', '=', False), ('name', '=', 'Emma')]), archived)
+```
+
 The official 15.0 testing page writes `odoo.tests.common.TransactionCase`, the 19.0 page
 `odoo.tests.TransactionCase`; `odoo.tests` re-exports `common` in both series (15.0 `odoo/tests/__init__.py:2`;
 19.0 `odoo/tests/__init__.py:9`), so the example's import works on both. The same holds for

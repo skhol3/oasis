@@ -56,7 +56,9 @@ fields of a model are in [model.md](model.md); computes and constraints in
 7. The manifest `assets`: bundles of static files, not `data` files.
 8. An add-on module of `library` (end of the Example) is its own directory beside `library`: a manifest that
    depends on `library`, an `__init__.py` that imports nothing when the add-on has no Python, and its data
-   files, whose XML ids take the add-on's name as prefix. A `tests/` package of the add-on still runs with that
+   files, whose XML ids take the add-on's name as prefix and whose names take the add-on's name too: its menus
+   file is `views/<module>_menus.xml` after the module that holds it, `circulation/views/circulation_menus.xml`
+   for an add-on named `circulation` (`actions-menus` recipe of `odoo-views-frontend`). A `tests/` package of the add-on still runs with that
    empty `__init__.py`: the test loader imports it, as for `library` (item 2).
 
 ## Example
@@ -261,6 +263,7 @@ as `addons/gamification_sale_crm/data/gamification_sale_crm_data.xml:10` refers 
 - Name an add-on after the module it extends and what it adds: `library_lost_filter`, as `crm_sms` adds SMS to
   `crm`.
 - Put demo records under `demo`, never `data`.
+- Name an add-on's menus file after the add-on, `views/<module>_menus.xml`, never after the module it extends.
 - Import `controllers` and `wizard` from `library/__init__.py` beside `models`.
 
 ## Mistakes
@@ -363,6 +366,31 @@ Exceptions: none.
 ```
 
 Source: `odoo/modules/loading.py:64-69`, `:222`, `:273`, `odoo/tools/convert.py:742`, `odoo/tools/misc.py:186`, `:207`, `odoo/import_xml.rng:315`.
+
+### Leave the access row of a model not written yet out of the failing run
+
+Rule: when the tests of a new model are written first, `security/ir.model.access.csv` keeps for the failing run
+only the rows of models that already exist, only its header line in a new module, and each row comes back with
+the model it names.
+
+Why: a row whose `model_id:id` names a model not defined yet fails with "No matching record found for external
+id 'model_library_loan' in field 'Model'", and the CSV load stops the install with "Module loading library
+failed: file library/security/ir.model.access.csv could not be processed" before any test runs, so the first
+run reports the install instead of the failing assertion; a header line alone loads no row and the install goes
+on, the loader only warning that the model has no access rules.
+
+Exceptions: none.
+
+```csv
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_library_loan_employee,library.loan.employee,model_library_loan,base.group_user,1,0,0,0
+```
+
+```csv
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+```
+
+Source: `odoo/addons/base/models/ir_fields.py:438`, `odoo/tools/convert.py:772-775`, `:787-790`, `odoo/modules/loading.py:259`.
 
 ### Import every model file
 

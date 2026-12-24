@@ -439,7 +439,9 @@ Source: `addons/web/static/src/legacy/js/views/basic/basic_view.js:86-99`.
 Rule: a widget key starts with the name of the module that registers it (`library_copies` in `library`,
 `library_member_copies` in the add-on `library_member`), never a core key such as `integer` nor a key under the
 name of a module it depends on (`library_copies_text` in `library_member`), and no module of the checkout registers
-it yet: search every addons path for the key before writing it.
+it yet: search every addons path for the key before writing it,
+`grep -rnE "\.add\(['\"]<key>['\"]" <addons path>/*/static/src` for each addons path of the checkout, which
+must print nothing.
 
 Why: the legacy registry replaces an existing key without a word, so a key such as `integer` swaps the core
 widget for every view, and a key under `library_` from `library_member` swaps the widget `library` adds under it
