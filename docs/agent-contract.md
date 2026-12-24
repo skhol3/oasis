@@ -186,6 +186,7 @@ guard enforced them.
 | `trash empty --confirm` | B | drops the expired trash entries for good | project root |
 | `create-worktree --dry-run` | A | prints the worktree plan; changes nothing |  |
 | `create-worktree` | B | adds a git worktree and, when it does not exist, a new branch | worktree path |
+| `guard check` | A | classifies a shell command for a harness guard and prints its decision (allow, ask or deny); runs nothing, changes nothing |  |
 | `menu` | C | the interactive menu for a person at a terminal; agents run the commands it lists |  |
 | `odoo-bin` | C | in an Odoo project it bypasses the database prefix guards: use the oasis commands |  |
 | `dropdb` | C | in an Odoo project it bypasses the database prefix guards: use drop-database |  |
@@ -200,3 +201,52 @@ that module drifts from the table, and another runs every `example` through the 
 Tier B waits for the user's confirmation in a dialog (`[tooling].agent_destructive` can make it
 `deny` or `allow`), Tier C is blocked; see [Bash guard](bash-guard.md). It asks for a Tier B command whether or not
 the line has its `--confirm`: one without it that the user approves only prints its plan or its refusal.
+
+## oasis guard check
+
+`oasis guard check` (since v0.34.0, Tier A) is the decision an adapter's guard applies to a shell command its agent is
+about to run, from the core: the policy table, the classifier (`tools/guard_bash.py`) and the project facts
+(`tools/guard.py`), with the rules of [Bash guard](bash-guard.md). It runs nothing, changes nothing, needs no database
+and works from any directory, also outside an Odoo project.
+
+```bash
+oasis guard check [--cwd <absolute directory>] [--scratch-dir <absolute directory>] (<command> | -)
+```
+
+Input:
+
+- `<command>`: the command text as the agent wrote it, one argument (a text that starts with `-` comes after `--`), or
+  `-` to read it from standard input as it is (nothing stripped: a trailing line break is part of it).
+- `--cwd`: the directory the command runs in, absolute (default: the current directory). The project is the one of
+  that directory, found as the guard always did: the checkout at or below the nearest `oasis-workspace.toml` (its git
+  top level), or a linked worktree whose main checkout has one; none outside them. Its `[tooling].agent_destructive`
+  is read through `tools/config.py`, and so is the setting of every project the command targets (`--project`, a
+  literal `cd`, `OASIS_PROJECT_ROOT=`). The entry point's own `--project` is not read by `guard`: it is checked like
+  for any command and changes nothing.
+- `--scratch-dir`: the harness's temporary directory, given only when its user started it with
+  `OASIS_SCRATCH_ALLOW=1` ([Scratch projects](bash-guard.md#scratch-projects)); never from the agent.
+- The home directory (`HOME`), `XDG_CONFIG_HOME` (the machine file) and `CDPATH` come from the environment.
+
+Output: one JSON object on one line on stdout, exit 0 whatever the decision; a usage error prints the usage line on
+stderr and exits 2, with nothing on stdout.
+
+| Key | Value |
+| --- | --- |
+| `decision` | `allow` (the agent runs it), `ask` (a person confirms each of `asks` first, in order) or `deny` (the agent may not run it) |
+| `reason` | Why, in one sentence; for `deny`, the message to give the agent |
+| `operation` | The policy row that decided (`drop-database`, `psql`, `edit a setting file`, ...), `null` for a plain `allow` |
+| `program`, `programs` | The first denied program or Tier C command on the line (`null` when none) and all of them, in order; outside an Odoo project `odoo-bin`, `dropdb` and `psql` are listed but allowed |
+| `asks` | The Tier B operations of the line, in order: `command` (the operation, `edit` for a setting file), `database` (drop-database's literal name, else `null`), `project` (the target: absent for the session's own, `null` when the text does not tell it), `file` (a setting file), and what a confirmation shows: `label`, `answer` (what the person types: the database name or `yes`), `why` (a setting file's note), `nothing` and `user` (how a refusal ends: `nothing ran`/`run it`, `nothing changed`/`make the change`) |
+| `note` | What decided an `allow` or `deny` of a Tier B line, as the guard records it: `agent_destructive = allow`, `agent_destructive = deny`, `database name not literal`, `OASIS_SCRATCH_ALLOW = 1`; else `null` |
+
+A harness that cannot ask a person (a subagent, a headless run) treats `ask` as a refusal. Example:
+
+```bash
+oasis guard check --cwd /work/shop 'oasis --project /work/shop drop-database shop_dev_old'
+```
+
+```json
+{"decision": "ask", "reason": "drop-database shop_dev_old is Tier B in the oasis policy: a person confirms it first", "operation": "drop-database", "program": null, "programs": [], "asks": [{"command": "drop-database", "database": "shop_dev_old", "project": "/work/shop", "operation": "drop-database", "label": "drop-database shop_dev_old", "answer": "shop_dev_old", "why": "", "nothing": "nothing ran", "user": "run it"}], "note": null}
+```
+
+It runs on every agent shell call: about 65 ms through the entry point (v0.34.0, measured on a laptop).

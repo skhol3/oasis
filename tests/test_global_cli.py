@@ -23,8 +23,9 @@ PROGRAMS = ('oasis',)
 # v0.24.0 S1-S4: export-translations, load-translations, copy-database and scaffold.
 # v0.25.0 S9: module-state, prune-test-databases and start-postgres (were module-status, gc and setup-postgres).
 # v0.25.0 S11: find-module. v0.33.0 S7: worktree-init, the old name of create-worktree, is gone.
+# v0.34.0 S1: guard (`guard check`).
 PUBLIC = ('adopt-database', 'copy-database', 'create-database', 'create-worktree', 'doctor',
-          'drop-database', 'export-translations', 'find-module', 'install-module', 'lint-module', 'list-databases',
+          'drop-database', 'export-translations', 'find-module', 'guard', 'install-module', 'lint-module', 'list-databases',
           'load-translations', 'menu', 'model-info', 'module-info', 'module-state', 'odoo-shell', 'policy',
           'prune-test-databases', 'recreate-postgres-volume', 'restart', 'scaffold', 'setup', 'start', 'start-postgres',
           'status', 'stop', 'test-module', 'trash', 'update-module', 'verify-module', 'view-info',
@@ -307,6 +308,25 @@ class GlobalCliTests(unittest.TestCase):
                     self.assertEqual((result.returncode, result.stdout, result.stderr),
                                      (17, 'delegated\n', 'delegated error\n'))
                     self.assertEqual(json.loads(self.log.read_text())['tool'], 'policy')
+
+    def test_guard_runs_anywhere_without_a_project_v0_34_0(self):
+        # v0.34.0 S1: `guard check` reads no project: without --project the entry point neither looks for a workspace
+        # file nor sets OASIS_PROJECT_ROOT (it drops an inherited one); a given --project is checked and passed on.
+        (self.project / 'oasis-workspace.toml').unlink()
+        plain = self.temp / 'plain'
+        plain.mkdir()
+        for args, cwd, root in ((('guard', 'check', 'ls'), plain, None),
+                                (('--project', str(self.project), 'guard', 'check', 'ls'), self.temp, str(self.project))):
+            with self.subTest(args=args):
+                self.log.unlink(missing_ok=True)
+                result = self.invoke(*args, cwd=cwd)
+                self.assertEqual((result.returncode, result.stdout, result.stderr),
+                                 (17, 'delegated\n', 'delegated error\n'))
+                self.assertEqual(json.loads(self.log.read_text()),
+                                 {'argv': ['check', 'ls'], 'root': root, 'stdin': '', 'tool': 'guard'})
+        self.log.unlink()
+        self.assert_no_calls(self.invoke('--project', 'relative', 'guard', 'check', 'ls'),
+                             'ERROR: --project requires an absolute existing project directory.\n')
 
     def test_test_module_help_prints_without_a_workspace_file_v0_26_0(self):
         # v0.26.0 S5: `test-module --help` prints its help and exits 0 outside a workspace; only `--help` alone.

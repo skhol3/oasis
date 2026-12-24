@@ -20,6 +20,7 @@ USAGES = (
     ('drop-database', ()), ('drop-database', ('--help',)),
     ('export-translations', ('--help',)), ('export-translations', ()),
     ('find-module', ('--help',)), ('find-module', ()),
+    ('guard', ('--help',)), ('guard', ()), ('guard', ('check',)),
     ('install-module', ('--help',)), ('install-module', ('coffee', 'cc_dev_coffee', 'extra')),
     ('lint-module', ('--help',)), ('lint-module', ()),
     ('list-databases', ('unexpected',)), ('list-databases', ('--help',)),

@@ -164,8 +164,8 @@ class FindModuleTests(unittest.TestCase):
         lines = result.stdout.splitlines()
         [listed] = [line for line in lines if line.startswith('Commands: ')]
         self.assertIn('find-module', listed.removeprefix('Commands: ').split(', '))
-        # v0.33.0 S7: 33 commands (worktree-init, the old name of create-worktree, is gone).
-        self.assertEqual(len(listed.removeprefix('Commands: ').split(', ')), 33)
+        # v0.33.0 S7: 33 commands (worktree-init, the old name of create-worktree, is gone); v0.34.0 S1: 34 (guard).
+        self.assertEqual(len(listed.removeprefix('Commands: ').split(', ')), 34)
         self.assertIn(f'  {"find-module".ljust(len("recreate-postgres-volume"))}  {policy.SUMMARIES["find-module"]}',
                       lines)
 

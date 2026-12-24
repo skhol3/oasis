@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# The guard decision on a shell command (tools/guard.py, v0.34.0 S1): it reads no project and runs nothing.
+set -Eeuo pipefail
+exec python3 -I -B "$(dirname "$0")/guard.py" "$@"

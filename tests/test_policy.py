@@ -172,6 +172,14 @@ class PolicyTableTests(unittest.TestCase):
                          'oasis --project /p create-worktree feat feature/x --dry-run')
         self.assertEqual(policy.SUMMARIES['create-worktree'], 'add a linked git worktree with its branch for a feature')
 
+    def test_the_guard_decision_is_tier_a_v0_34_0(self):
+        # v0.34.0 S1: `oasis guard check` prints the decision of a harness guard and runs nothing: Tier A, no --confirm.
+        rows = {row['operation']: row for row in policy.operations()}
+        self.assertEqual({key: rows['guard check'][key] for key in ('tier', 'kind', 'confirm')},
+                         {'tier': 'A', 'kind': 'oasis', 'confirm': None})
+        self.assertEqual([operation for operation in rows if operation.split()[0] == 'guard'], ['guard check'])
+        self.assertEqual(policy.SUMMARIES['guard'], 'check: the guard decision (allow, ask, deny) on a shell command, as JSON')
+
     def test_the_deprecated_aliases_have_no_row(self):
         # v0.21.0 S7: check-environment, start-database and recreate-database-volume are gone; the commands they
         # named keep their rows, tiers and --confirm.
