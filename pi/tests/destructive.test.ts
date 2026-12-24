@@ -1,12 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { blockReason } from "../lib/bash-guard.ts";
+import { coreGuard } from "../lib/bash-guard.ts";
+import { blockReason, coreCheck, type GuardFacts, OASIS } from "./core-guard.ts";
 import type { MenuEntry } from "../lib/menu.ts";
 import {
   agentFileGate, agentGate, ASK_TIMEOUT_MS, type GateContext, type GateEffects, settingReader, toolCallRouter,
 } from "../lib/destructive.ts";
 
-// The bash gate (S3, S4) with every Pi effect faked: what it blocks, asks and records.
+// The bash gate (S3, S4) with every Pi effect faked: what it blocks, asks and records. v0.34.0 S3: the core decides
+// (pi/tests/core-guard.ts coreCheck: tools/guard.py with these facts), the gate presents.
 const ROOT = "/work/shop";
 const DROP = "oasis --project /work/shop drop-database shop_dev_old";
 const STOP = "oasis --project /work/shop stop --postgres";
@@ -45,7 +47,7 @@ function harness(options: Setup = {}) {
   const prompts: { title: string; placeholder: string | undefined; options: { timeout?: number; signal?: AbortSignal } }[] = [];
   const settingsRead: string[] = [];
   const answers = [...(options.answers ?? [])];
-  const effects: GateEffects = {
+  const facts: GuardFacts = {
     projectRoot: async (dir) => (options.roots ? options.roots(dir) : options.root === undefined ? ROOT : options.root),
     home: options.home ?? "/home/u",
     exists: options.exists ?? (() => false),
@@ -54,9 +56,13 @@ function harness(options: Setup = {}) {
       if (options.settings && root in options.settings) return options.settings[root];
       return "setting" in options ? options.setting : "ask";
     },
-    appendEntry: (entry) => entries.push(entry),
     realpath: options.realpath ?? ((path) => path),
     environment: options.environment ?? {},
+  };
+  const effects: GateEffects = {
+    ...facts,
+    appendEntry: (entry) => entries.push(entry),
+    guardCheck: coreCheck(facts),
     scratchAllow: options.scratch,
     tmpdir: options.tmpdir ?? "/tmp",
   };
@@ -412,10 +418,11 @@ function piContext(options: { hasUI?: boolean; answers?: (string | undefined)[] 
 
 function router(setting = "ask") {
   const entries: MenuEntry[] = [];
-  const route = toolCallRouter({
+  const facts: GuardFacts = {
     projectRoot: async () => ROOT, home: "/home/u", exists: () => false,
-    agentDestructive: async () => setting, appendEntry: (entry) => entries.push(entry), realpath: (path) => path,
-  });
+    agentDestructive: async () => setting, realpath: (path) => path,
+  };
+  const route = toolCallRouter({ ...facts, appendEntry: (entry) => entries.push(entry), guardCheck: coreCheck(facts) });
   return { route, entries };
 }
 
@@ -553,6 +560,7 @@ test("the extension's tool_call handler is toolCallRouter over the Pi effects", 
     "pi.on(\"tool_call\", (event, ctx) => routeToolCall(event, ctx));",
     "agentDestructive: settingReader(projectConfig),",
     "appendEntry: (entry) => pi.appendEntry(DECISION_ENTRY, entry),",
+    "guardCheck: coreGuard(OASIS),",
     "pi.registerEntryRenderer(DECISION_ENTRY, renderMenuEntry);",
   ]) {
     assert.ok(flat.includes(part), part);
@@ -744,12 +752,13 @@ async function worktreeOutside(agentDestructive: string) {
   const entries: MenuEntry[] = [];
   const prompts: string[] = [];
   const answers: (string | undefined)[] = [];
+  // The real `oasis guard check` decides its bash commands, in the same environment (HOME as the gate's home).
   const effects: GateEffects = {
     projectRoot: projectRootResolver(gitTop),
     home: "/home/u",
-    exists: () => false,
     agentDestructive: settingReader(configOf),
     appendEntry: (entry) => entries.push(entry),
+    guardCheck: coreGuard(OASIS, { env: { ...env, HOME: "/home/u" } }),
     realpath: realpathSync,
     environment: {},
   };

@@ -10,17 +10,26 @@ tier](agent-contract.md#what-enforces-a-tier)).
 
 ## In the core: `oasis guard check`
 
-Since v0.34.0 the rules of this page are also in the core: `tools/guard_bash.py` classifies a command (a port of
-`pi/lib/bash-guard.ts`) and `oasis guard check` prints the decision with the project facts
-([Agent contract](agent-contract.md#oasis-guard-check)), so any harness can apply them. `tests/test_guard_differential.py`
-runs both classifiers on every command the Gentle Shell guard tests use and on variants of each (quoting,
-redirections, heredocs, `cd` chains, prefixes, wrappers, pipes, substitutions) and requires the same decisions,
-until the TypeScript one is removed. One difference is known: `bash-guard.ts` looks its wrappers up in a plain
-object, so a command word that names a property every JavaScript object has (`constructor`, `toString`, ...) counts
-there as a wrapper (`constructor psql -l` is blocked like `psql -l`, and `toString -x psql` throws); bash runs a
-program of that name, and the core judges that one. The messages are the same but where the layer's name its own
-surfaces: the core names no harness, so its block reasons say `the oasis panel` and `the oasis tools` instead of
-`the oasis panel in Gentle Shell` and `the oasis tools (oasis_test_module, oasis_module_state)`.
+The rules of this page are in the core: `tools/guard_bash.py` classifies a command and `oasis guard check` prints the
+decision with the project facts ([Agent contract](agent-contract.md#oasis-guard-check)), so any harness can apply them.
+Since v0.34.0 the Gentle Shell layer classifies nothing itself: for every agent shell command it runs `oasis guard
+check --cwd <session directory> -` through the bundled entry point (without a shell, the command on standard input as
+the agent wrote it; `--scratch-dir` with [Scratch projects](#scratch-projects)) and applies the decision: it runs,
+it is blocked with the core's reason, or the dialog below asks for each of its Tier B operations. The block reasons of
+the core name no harness; the layer gives two of them its own words: `the oasis panel in Gentle Shell` for the menu and
+`the oasis tools (oasis_test_module, oasis_module_state)` for a direct `odoo-bin`, `dropdb` or `psql`. When the core
+cannot answer (it exits non-zero, prints anything but a decision, or gives no answer within 30 s, the turn aborted
+included), the command is blocked, never run: ``The oasis guard could not decide this command: `oasis guard check`
+<why>. Nothing ran: ...``. It adds about 65 ms to each agent shell command. The edits of Pi's `edit` and `write` tools on
+the setting files are still judged in the layer, by the same rules (`pi/lib/destructive.ts`).
+
+`tests/test_guard_differential.py` compares the core with the TypeScript classifier it replaced, whose decisions are
+frozen in `tests/fixtures/guard/typescript-decisions.json.gz` (recorded before the layer called the core): every
+command the Gentle Shell guard tests used then and variants of each (quoting, redirections, heredocs, `cd` chains,
+prefixes, wrappers, pipes, substitutions), with the same decisions. One difference is known: `bash-guard.ts` looked its
+wrappers up in a plain object, so a command word that names a property every JavaScript object has (`constructor`,
+`toString`, ...) counted there as a wrapper (`constructor psql -l` was blocked like `psql -l`, and `toString -x psql`
+threw); bash runs a program of that name, and the core judges that one.
 
 ## Guarded tools
 

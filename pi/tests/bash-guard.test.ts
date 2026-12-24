@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { blockedEverywhere, blockReason, classifyBash } from "../lib/bash-guard.ts";
+// v0.34.0 S3: the classifier is the core's (tools/guard_bash.py); these tests ask it through pi/tests/core-guard.ts.
+import { blockedEverywhere, blockReason, classifyBash } from "./core-guard.ts";
 import { readFileSync } from "node:fs";
 import { COMMANDS } from "../lib/policy.ts";
 
@@ -437,7 +438,7 @@ test("create-worktree asks; its literal dry run runs (v0.32.0 S6)", () => {
     assert.deepEqual(asked(command), asks, command);
   }
   for (const cwd of ["/work/shop", "/home/u/.agents/skills/oasis"]) {
-    const context = { cwd, home: "/home/u", exists: () => false };
+    const context = { cwd, home: "/home/u", files: [] };
     assert.deepEqual(asked("tools/create-worktree feat x", context), ["create-worktree"], cwd);
     assert.deepEqual(asked("oasis --project /p create-worktree feat x", context), ["create-worktree"], cwd);
   }
@@ -476,7 +477,7 @@ test("worktree-init is classified like any unknown oasis command (v0.33.0 S7)", 
     "bash ~/.agents/skills/oasis/tools/worktree-init feat x"]) {
     assert.deepEqual(classifyBash(command), none, command);
     for (const cwd of ["/work/shop", "/home/u/.agents/skills/oasis"]) {
-      assert.deepEqual(asked(command, { cwd, home: "/home/u", exists: () => true }), [], `${cwd}: ${command}`);
+      assert.deepEqual(asked(command, { cwd, home: "/home/u", files: true }), [], `${cwd}: ${command}`);
     }
   }
   assert.deepEqual(classifyBash("oasis --project /p worktree-init f b; oasis --project /p drop-database cc_dev_x"),
@@ -494,7 +495,7 @@ const FILES = new Set([
   "/work/shop/tools/menu",
   "/work/shop/tools/actions.py",
 ]);
-const at = (cwd: string) => ({ cwd, home: HOME, exists: (path: string) => FILES.has(path) });
+const at = (cwd: string) => ({ cwd, home: HOME, files: [...FILES] });
 
 test("menu scripts are blocked by what they resolve to, also relative or after a literal cd", () => {
   const blocked: [string, string][] = [
@@ -582,15 +583,27 @@ test("with the session context the entry points and create-worktree are unchange
   }
 });
 
-test("the extension passes the session cwd, the home directory and a file check to the guard", () => {
-  // The extension gives the gates (lib/destructive.ts) its home and file check; toolCallRouter gives
-  // each call its cwd (pi/tests/destructive.test.ts proves it by behaviour). The gate classifies with them.
+test("the extension asks the core for each shell command: the bundled entry point, the session cwd", () => {
+  // v0.34.0 S3: the extension gives the gates (lib/destructive.ts) the core's guard over the bundled entry point;
+  // toolCallRouter gives each call its cwd (pi/tests/destructive.test.ts and guard-core.test.ts prove it by
+  // behaviour). The gate passes the command, the cwd and the scratch directory, and classifies nothing itself.
   const source = readFileSync(new URL("../extensions/oasis.ts", import.meta.url), "utf8");
-  assert.match(source, /const gateEffects: GateEffects = \{[^]*?home: homedir\(\),\s+exists: existsSync,/);
+  assert.match(source, /const OASIS = fileURLToPath\(new URL\("\.\.\/\.\.\/oasis", import\.meta\.url\)\);/);
+  assert.match(source, /const gateEffects: GateEffects = \{[^]*?home: homedir\(\),[^]*?guardCheck: coreGuard\(OASIS\),/);
   assert.match(source, /const routeToolCall = toolCallRouter\(gateEffects\);/);
   const gate = readFileSync(new URL("../lib/destructive.ts", import.meta.url), "utf8");
-  assert.match(gate,
-    /classifyBash\(command, \{\s+cwd: ctx\.cwd, home: effects\.home, exists: effects\.exists, settingFile: settingFiles\(effects, ctx\.cwd\),\s+\}\)/);
+  assert.match(gate, /decision = await effects\.guardCheck\(command, ctx\.cwd, scratchDir, ctx\.signal\);/);
+  assert.doesNotMatch(gate, /classifyBash|directoryChanges/);
+});
+
+test("a deny-tier block reads as it always did: the core's reason in the layer's words (v0.34.0 S3)", () => {
+  for (const program of ["psql", "dropdb", "odoo-bin"]) {
+    assert.equal(blockReason(program, "/work/coffee"),
+      `Direct ${program} is blocked in this Odoo project: it bypasses the database prefix guards. Use the oasis tools ` +
+        "(oasis_test_module, oasis_module_state) or `oasis --project /work/coffee <command>` (test-module, " +
+        "update-module, install-module, odoo-shell, create-database, drop-database). If the user explicitly needs raw " +
+        "access, ask them to run it.");
+  }
 });
 
 // S3 tiers: the ask commands (drop-database, stop --postgres, trash empty --confirm) through the entry
@@ -894,12 +907,8 @@ test("classifyBash lists every denied program of a line, in order; program stays
 // are (lib/destructive.ts); here a fixed check stands in for it.
 const SETTING_FILES = new Set(["/work/shop/oasis-workspace.toml", "/work/oasis-workspace.toml"]);
 const SETTING_NAMES = new Set(["oasis-workspace.toml"]);
-const guarded = (cwd: string) => ({
-  ...at(cwd),
-  settingFile: (path: string | null, word: string) =>
-    path === null ? (SETTING_NAMES.has(word.slice(word.lastIndexOf("/") + 1)) ? word : null)
-      : SETTING_FILES.has(path) ? path : null,
-});
+// A write reaches a listed file by its path, or by its name when the text does not tell the path.
+const guarded = (cwd: string) => ({ ...at(cwd), settingFiles: [...SETTING_FILES], settingNames: [...SETTING_NAMES] });
 const EDIT = (file: string) => ({ command: "edit", file });
 
 test("classifyBash finds bash writes to the setting files: redirection, tee, sed -i, mv and cp onto them", () => {

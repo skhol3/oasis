@@ -1,1191 +1,161 @@
-// Classify bash commands that bypass the oasis guards (the deny tier) or that the user confirms
-// first (the ask tier, see AskAction). No Pi imports: the extension injects the session's
-// directory, home and a file check (GuardContext).
-// Only programs in command position count, so searching or printing their
-// names stays allowed. This is a guard rail for agents, not a sandbox.
-import { posix } from "node:path";
-import { COMMANDS, findEntry, operationOf, policyEntry, type PolicyEntry, PROGRAMS, stricter, tierOf } from "./policy.ts";
+// The adapter's side of the bash guard (v0.34.0 S3): the core decides, the adapter presents. The rules (the
+// tiers of the policy table, the classifier, the project facts, [tooling].agent_destructive, OASIS_SCRATCH_ALLOW)
+// are in the core: `oasis guard check` (tools/guard.py, tools/guard_bash.py; docs/agent-contract.md "oasis guard
+// check"). This module runs it on one command, without a shell, reads its JSON decision, and words its two block
+// reasons that name the harness (presentedReason). lib/destructive.ts acts on the decision (the dialog, the
+// decision record). No Pi imports.
+import { spawn } from "node:child_process";
+import { PROGRAMS } from "./policy.ts";
 
-// The tiers come from the core policy table (tools/policy.py, see lib/policy.ts): a Tier C program or
-// oasis command is denied, a Tier B one asks, a Tier A one runs.
-const BLOCKED = new Set([...PROGRAMS].filter((program) => tierOf(program) !== "A"));
-// The worktree command's scripts count in any directory (unchanged): create-worktree's and worktree_init.py, the
-// Python it runs, are create-worktree (Tier B). v0.33.0 S7: worktree-init, its old name, is gone: neither a command
-// word nor a script of oasis.
-const WORKTREE_SCRIPTS = new Map([["create-worktree", "create-worktree"], ["worktree_init.py", "create-worktree"]]);
-// create-database's Python scripts create the database themselves (v0.20.0 L19): in any directory, with any
-// arguments, they ask as create-database's Tier B row did before v0.25.0. S17 made the create-database row Tier A
-// (the command runs); a direct call of its scripts still asks, under the create-database name, as before.
-const CREATE_DATABASE = "create-database";
-const CREATE_DATABASE_SCRIPTS = new Set(["dev_users.py", "dev_users_runtime.py"]);
-const CREATE_DATABASE_SCRIPT_ENTRY: PolicyEntry = { ...policyEntry(CREATE_DATABASE), tier: "B" };
-// The interactive action menu (its catalog included) is for the user, in a terminal or the Gentle
-// Shell panel; agents run the commands it lists directly.
-const MENU = "menu";
-// Its scripts are blocked by what they are, not by their spelling: `tools/menu` and
-// `tools/actions.py` are common names in other projects, and the menu itself refuses to run
-// without a terminal. With a GuardContext, a script word is resolved against the session's
-// directory and the literal `cd`/`pushd` targets before it in the same command, and blocked when
-// it is an oasis menu script (see menuScript). Without one, only the installed bundle's spelling
-// counts (MENU_SCRIPT).
-const MENU_NAMES = new Set([MENU, "actions.py"]);
-// The other oasis tool scripts, recognized like the menu's (see oasisScript): `stop`, `start`, `setup`
-// and `setup.py` are common names too.
-const SCRIPT_NAMES = new Set([...COMMANDS, "setup.py"]);
-// A managed database name as the tools accept it; anything else is not known from the text.
-const DATABASE_NAME = /^[A-Za-z0-9_]+$/;
-// Expansion, globs or substitution leftovers: the word's path is not known from the text. A bare
-// `_` is what substitutions() leaves for `$(...)` and backticks.
-const NOT_LITERAL = /[$*?[\]{}`\\]/;
-const CHANGE_DIRECTORY = new Set(["cd", "pushd"]);
-// The options that take the next word as their value (or their value after `=`), of the commands with a Tier A form
-// of a command that has a Tier B row (v0.24.0 S8 F4, see quietSelectors): each tool's own parser consumes the next
-// word whatever it is. create-database: its own options and its plan's (tools/create-database,
-// tools/database_plan.py); trash (tools/trash): empty's options, and `restore`, whose next word is the trash name
-// whatever it is (v0.25.0 S8: `trash restore "$name"` never selects `empty`); create-worktree
-// (tools/worktree_init.py). stop takes none. A selector word such an option may take (`--answer --dry-run`) is its
-// value, not a selector (review R3-001).
-const VALUE_OPTIONS: Record<string, Set<string>> = {
-  "create-database": new Set(["--lang", "--country", "--confirm", "--answer", "--answers"]),
-  trash: new Set(["restore", "--older-than", "--confirm"]),
-  "create-worktree": new Set(["--path", "--confirm"]),
-};
-// Selector words a tool reads only as its first argument: create-database runs its plan only with `--plan` first
-// (tools/create-database); anywhere else it is a usage error, not the plan.
-const FIRST_ONLY: Record<string, Set<string>> = {
-  "create-database": new Set(["--plan"]),
-};
-// Commands whose first argument selects the operation (tools/trash: `empty`, `restore`): a first argument that is not
-// a literal word may expand to any of them, so the line keeps the command's strictest row (v0.25.0 S13).
-const SELECTED_BY_FIRST = new Set(["trash"]);
-// A variable bash expands inside double quotes to exactly one word: `$name` or `${name}`.
-const QUOTED_VARIABLE = /^\$(?:[A-Za-z_][A-Za-z0-9_]*|\{[A-Za-z_][A-Za-z0-9_]*\})/;
-// What substitutions() leaves of `$(...)` and backticks, alone or inside a quoted word.
-const SUBSTITUTED = /(^|\s)_(\s|$)/;
-// Wrappers that do not pass their command's words as written: watch joins them for `sh -c`, xargs adds its input.
-const REREADING_WRAPPERS = new Set(["watch", "xargs"]);
-
-/**
- * Where the session runs, from the extension: its cwd, the home directory and a file check.
- * `settingFile` names the file that holds [tooling].agent_destructive a bash write reaches: called
- * with the write target's absolute path, or null when the text does not tell it, and the word as
- * written; it returns the file to name in the dialog, or null when the target is not such a file.
- * Without it, no write is an ask command.
- */
-export interface GuardContext {
-  cwd: string;
-  home: string;
-  exists(path: string): boolean;
-  settingFile?(path: string | null, word: string): string | null;
-}
-
-/**
- * How a bash command changes the shell's directory, as far as the guard follows it (v0.24.0 S7, for
- * OASIS_SCRATCH_ALLOW), its nested lines (`bash -c`, eval, substitutions) included. `followed` is false when a
- * line with cd, pushd, popd or a change the text does not tell (eval, `builtin cd`) also has a subshell, group,
- * pipe, `||` or bare `&`, or a cd, pushd or popd that is not its segment's first word or not followed directly by
- * `&&`: then a later command may run in another directory than the tracked one. `targets` are the cd and pushd
- * targets as resolved (null when not known); `searched`: one of them is a relative name bash may look up in CDPATH.
- */
-export interface DirectoryChanges {
-  followed: boolean;
-  targets: (string | null)[];
-  searched: boolean;
-}
-
-/**
- * The session context and the directory the next command runs in (null when unknown). `unsure`: the
- * command is in a substitution of a line that changes directory, so `dir` may not be where it runs.
- * `trace` collects the line's directory changes (DirectoryChanges).
- */
-interface Where {
-  context: GuardContext;
-  dir: string | null;
-  unsure?: boolean;
-  trace?: DirectoryChanges;
-}
-// The entry point (v0.21.0 S6: only this name).
-const ENTRY_POINTS = new Set(["oasis"]);
-// The installed bundle's tools directory.
-const BUNDLE_TOOLS = ["skills/oasis/tools"];
-const SHELLS = new Set(["bash", "sh", "zsh", "dash"]);
-// Programs that run what they read from a heredoc; its body is then classified as commands.
-const HEREDOC_SHELLS = new Set([...SHELLS, "ksh", "mksh", "ash", "fish", "csh", "tcsh"]);
-const HEREDOC_READERS = new Set([...HEREDOC_SHELLS, "source", ".", "eval", "ssh", "su"]);
-const HELP_FLAGS = new Set(["--help", "-h"]);
-// A word that starts like a redirection (also when quoted: see parseSegments for the ones bash makes).
-const REDIRECTION = /^(?:\d*|&)[<>]/;
-// A redirection operator at the start of a word, with its descriptor (`2>`) or `&` (`&>`, `&>>`); its target is
-// the rest of the word or, when nothing follows it, the next word.
-const OPERATOR = /^(?:\d*|&)(?:<<<|<<-|<<|<>|<&|<|>>|>\||>&|>)/;
-// A redirection being written: a descriptor, `&`, and the operator's characters so far.
-const OPERATOR_PREFIX = /^(?:\d*|&)[<>]*$/;
-// A path bash passes as written: no expansion, substitution or glob.
-const LITERAL_PATH = /^\/[A-Za-z0-9_.\/-]*$/;
-const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
-// Reserved words that precede a command inside compound commands.
-const KEYWORDS = new Set(["if", "then", "else", "elif", "while", "until", "do", "!"]);
-// A short-option cluster that includes -c, e.g. -c, -lc, -ec.
-const SHELL_COMMAND_FLAG = /^-[A-Za-z]*c[A-Za-z]*$/;
-// Wrappers that run the next word as the command, with options that take a value.
-const WRAPPERS: Record<string, Set<string>> = {
-  sudo: new Set(["-u", "-g", "-h", "-p", "-C", "-D", "-U", "--user", "--group", "--chdir"]),
-  env: new Set(["-u", "-C", "--unset", "--chdir"]),
-  time: new Set(),
-  nohup: new Set(),
-  exec: new Set(["-a"]),
-  command: new Set(),
-  nice: new Set(["-n"]),
-  timeout: new Set(["-s", "-k", "--signal", "--kill-after"]),
-  xargs: new Set(["-I", "-n", "-P", "-d", "-L", "-s", "-E"]),
-  watch: new Set(["-n", "--interval", "-d", "--differences"]),
-  setsid: new Set(),
-  stdbuf: new Set(["-i", "-o", "-e"]),
-  ionice: new Set(["-c", "-n", "-p"]),
-  doas: new Set(["-u", "-C"]),
-};
-// The wrapper options that run the command in another directory (`env -C <dir>`, `sudo -D <dir>`).
-const CHANGE_DIRECTORY_OPTIONS: Record<string, { short: string; long: string }> = {
-  env: { short: "-C", long: "--chdir" },
-  sudo: { short: "-D", long: "--chdir" },
-};
-const DOCKER_VALUE_OPTIONS = new Set([
-  "-f", "--file", "-p", "--project-name", "--project-directory", "--env-file", "--profile",
-  "-u", "--user", "-w", "--workdir", "-e", "--env", "--index",
-]);
-const PYTHON_VALUE_OPTIONS = new Set(["-X", "-W", "-c", "-m"]);
-
-function basename(word: string): string {
-  return word.slice(word.lastIndexOf("/") + 1);
-}
-
-/** The absolute path a word names, or null when it depends on expansion or an unknown directory. */
-function literalPath(word: string, where: Where): string | null {
-  if (word === "_" || NOT_LITERAL.test(word)) return null;
-  let path = word;
-  if (path === "~" || path.startsWith("~/")) path = where.context.home + path.slice(1);
-  else if (path.startsWith("~")) return null; // ~user
-  if (!path.startsWith("/")) {
-    if (where.dir === null) return null;
-    path = posix.join(where.dir, path);
-  }
-  return posix.normalize(path);
-}
-
-/** Whether dir holds an oasis tree: the `oasis` entry point and `tools/actions.py`. */
-function oasisTree(dir: string, context: GuardContext): boolean {
-  return context.exists(posix.join(dir, "oasis")) && context.exists(posix.join(dir, "tools/actions.py"));
-}
-
-function insideOasisTree(dir: string, context: GuardContext): boolean {
-  for (let current = posix.normalize(dir); ; current = posix.dirname(current)) {
-    if (oasisTree(current, context)) return true;
-    if (current === posix.dirname(current)) return false;
-  }
-}
-
-/** Whether a word ends in `<directory>/<its name>`, or is exactly that. */
-function spelledIn(word: string, directory: string): boolean {
-  const tail = `${directory}/${basename(word)}`;
-  return word === tail || word.endsWith(`/${tail}`);
-}
-
-/**
- * Whether a word names one of oasis's tool scripts `names` (the menu's `menu` or `actions.py`, or
- * an ask command's). Resolved to a file, it must sit in a `tools` directory whose parent is an
- * oasis tree. When its path is unknown (expansion, an unknown `cd` target), it counts when spelled
- * like the installed bundle (`.../skills/oasis/tools/menu`) or, spelled `tools/<name>`, when the
- * session works inside an oasis tree. Without a context, only the installed bundle's spelling counts.
- */
-function oasisScript(word: string, names: Set<string>, where: Where | undefined): boolean {
-  if (!names.has(basename(word))) return false;
-  // The installed bundle's spelling counts from anywhere, as before the session context,
-  // also when the rest of the path is an expansion (`$HOME/...`, `${HOME}/...`).
-  const bundled = BUNDLE_TOOLS.some((directory) => spelledIn(word, directory));
-  if (bundled || !where) return bundled;
-  const path = literalPath(word, where);
-  if (path === null) return spelledIn(word, "tools") && insideOasisTree(where.context.cwd, where.context);
-  const tools = posix.dirname(path);
-  return posix.basename(tools) === "tools" && oasisTree(posix.dirname(tools), where.context);
-}
-
-function menuScript(word: string, where: Where | undefined): boolean {
-  return oasisScript(word, MENU_NAMES, where);
-}
-
-/**
- * The directory after a `cd`/`pushd` segment: the literal target resolved from the current one,
- * home without a target, null (unknown) for `-`, `+N` or anything expanded.
- */
-function changedDirectory(args: string[], where: Where): string | null {
-  const target = changeTarget(args);
-  if (target === undefined) return where.context.home;
-  if (target === "-" || /^[+-]\d+$/.test(target)) return null;
-  return literalPath(target, where);
-}
-/** The target word of a `cd`/`pushd` segment's arguments (after its options and `--`), undefined without one. */
-function changeTarget(args: string[]): string | undefined {
-  const rest = args.filter((word) => !REDIRECTION.test(word));
-  let i = 0;
-  while (i < rest.length && /^-[LPe@]+$/.test(rest[i])) i++;
-  if (rest[i] === "--") i++;
-  return rest[i];
-}
-
-/** Whether bash may look a cd target up in CDPATH: a relative name whose first component is not `.` or `..`. */
-function searchedTarget(target: string | undefined): boolean {
-  return target !== undefined && !/^(?:[/~]|\.\.?(?:\/|$))/.test(target);
-}
-
-/**
- * Whether a `#` at `index` starts a comment: at the start of a word, which an escaped character
- * (`a\ #b`, with the escaped one at `escapedAt`) does not begin.
- */
-function startsComment(text: string, index: number, escapedAt: number): boolean {
-  return index === 0 || (escapedAt !== index - 1 && /[\s;&|(]/.test(text[index - 1]));
-}
-
-/**
- * Pull out $(...) and `...` bodies so they are classified as commands too. With `quotes`, text
- * inside single quotes is left alone, as bash does; heredoc bodies pass `quotes = false`, because
- * quotes are literal there.
- */
-function substitutions(command: string, quotes = true): { outer: string; inner: string[] } {
-  const inner: string[] = [];
-  let outer = "";
-  let inDouble = false;
-  let escapedAt = -1;
-  for (let i = 0; i < command.length; i++) {
-    const c = command[i];
-    if (quotes && c === "\\" && i + 1 < command.length) {
-      outer += c + command[++i];
-      escapedAt = i;
-    } else if (quotes && !inDouble && c === "#" && startsComment(command, i, escapedAt)) {
-      // A comment runs to the end of the line; quotes inside it mean nothing.
-      const end = command.indexOf("\n", i);
-      i = (end < 0 ? command.length : end) - 1;
-    } else if (quotes && !inDouble && c === "$" && command[i + 1] === "'") {
-      // ANSI-C quoting: $'...' with backslash escapes.
-      let j = i + 2;
-      while (j < command.length && command[j] !== "'") j += command[j] === "\\" ? 2 : 1;
-      outer += command.slice(i, j + 1);
-      i = j;
-    } else if (quotes && c === '"') {
-      inDouble = !inDouble;
-      outer += c;
-    } else if (quotes && c === "'" && !inDouble) {
-      const end = command.indexOf("'", i + 1);
-      const stop = end < 0 ? command.length - 1 : end;
-      outer += command.slice(i, stop + 1);
-      i = stop;
-    } else if (c === "$" && command[i + 1] === "(") {
-      let depth = 1;
-      let j = i + 2;
-      for (; j < command.length && depth; j++) {
-        if (command[j] === "(") depth++;
-        else if (command[j] === ")") depth--;
-      }
-      inner.push(command.slice(i + 2, j - 1));
-      outer += " _ ";
-      i = j - 1;
-    } else if (c === "`") {
-      const end = command.indexOf("`", i + 1);
-      const stop = end < 0 ? command.length : end;
-      inner.push(command.slice(i + 1, stop));
-      outer += " _ ";
-      i = stop;
-    } else {
-      outer += c;
-    }
-  }
-  return { outer, inner };
-}
-
-interface Heredoc {
-  delimiter: string;
-  stripTabs: boolean;
-  quoted: boolean;
-}
-
-/** The heredocs a line opens, ignoring `<<` inside quotes and here-strings (`<<<`). */
-function heredocsOpened(line: string): Heredoc[] {
-  const found: Heredoc[] = [];
-  let quote = "";
-  let escapedAt = -1;
-  for (let i = 0; i < line.length; i++) {
-    const c = line[i];
-    if (quote) {
-      if (c === quote) quote = "";
-      else if (c === "\\" && quote === '"') i++;
-    } else if (c === "'" || c === '"') {
-      quote = c;
-    } else if (c === "\\") {
-      escapedAt = ++i;
-    } else if (c === "#" && startsComment(line, i, escapedAt)) {
-      break; // the rest of the line is a comment
-    } else if (c === "<" && line[i + 1] === "<" && line[i + 2] !== "<" && line[i - 1] !== "<") {
-      const match = /^<<(-?)\s*(\\?)(['"]?)([A-Za-z_][A-Za-z0-9_]*)\3/.exec(line.slice(i));
-      if (match) {
-        found.push({ delimiter: match[4], stripTabs: match[1] === "-", quoted: Boolean(match[2] || match[3]) });
-        i += match[0].length - 1;
-      }
-    }
-  }
-  return found;
-}
-
-/**
- * Whether a command on the heredoc's opening line runs what it reads (`bash <<EOF`,
- * `cat <<EOF | sh`, `docker exec db sh <<EOF`). Only words in command position count, so
- * `git add . && git commit -F - <<EOF` does not. A shell name counts as any whole word, since
- * wrappers this guard does not know also run it (`kubectl exec pod -- sh <<EOF`). Any command on
- * the line counts, not only the one the heredoc is attached to: the check errs towards
- * classifying the body.
- */
-function readsCommands(opener: string): boolean {
-  return parseSegments(opener).some((segment) => {
-    // Redirections are not part of the command (`bash<<EOF`, `2>/dev/null bash <<EOF`).
-    const words = commandWords(segment);
-    if (words.some((word) => HEREDOC_SHELLS.has(basename(word)))) return true;
-    let i = 0;
-    for (;;) {
-      while (i < words.length && (ASSIGNMENT.test(words[i]) || KEYWORDS.has(words[i]))) i++;
-      if (i >= words.length) return false;
-      // xargs runs its input lines as arguments of any command, or as the command itself.
-      if (basename(words[i]) === "xargs") return true;
-      const next = unwrap(words, i);
-      if (next === undefined) return HEREDOC_READERS.has(basename(words[i]));
-      if (next === null) return false;
-      i = next;
-    }
-  });
-}
-
-/**
- * Separate heredoc bodies from commands. A body is data unless a command on its opening line runs
- * what it reads (see readsCommands): then it stays in `text` and is classified as commands. The
- * opening line includes the lines it continues and the lines that continue it (`\` + newline;
- * the body starts after them) and, after a trailing `|`, the line that follows the body. `data` holds the bodies of unquoted heredocs, where bash still
- * runs substitutions. An unterminated heredoc is left as commands.
- */
-function heredocs(command: string): { text: string; data: string[]; read: boolean } {
-  const lines = command.split("\n");
-  const text: string[] = [];
-  const data: string[] = [];
-  let read = false;
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    text.push(line);
-    let opener = line;
-    for (let k = i - 1; k >= 0 && lines[k].endsWith("\\"); k--) opener = `${lines[k].slice(0, -1)} ${opener}`;
-    const opened = heredocsOpened(line);
-    // Lines that continue the opening line come before the body.
-    while (opened.length > 0 && lines[i].endsWith("\\") && i + 1 < lines.length) {
-      opener = `${opener.slice(0, -1)} ${lines[++i]}`;
-      text.push(lines[i]);
-    }
-    for (const heredoc of opened) {
-      const matches = (candidate: string) =>
-        (heredoc.stripTabs ? candidate.replace(/^\t+/, "") : candidate) === heredoc.delimiter;
-      const end = lines.findIndex((candidate, index) => index > i && matches(candidate));
-      if (end < 0) break;
-      const body = lines.slice(i + 1, end);
-      const piped = /\|\s*$/.test(opener) ? ` ${lines[end + 1] ?? ""}` : "";
-      if (readsCommands(opener + piped)) {
-        text.push(...body);
-        read = true;
-      } else if (!heredoc.quoted) data.push(body.join("\n"));
-      i = end;
-    }
-  }
-  return { text: text.join("\n"), data, read };
-}
-
-/**
- * A simple command's words, and the indexes of the words that are redirections bash makes: an operator
- * written without quotes or escapes, with its target in the word or, when nothing follows the operator,
- * in the next word.
- */
-interface Segment {
-  words: string[];
-  /** Each word as written, its quotes and escapes included (see quotedWord). */
-  raws: string[];
-  redirections: Set<number>;
-  /**
-   * The control operators before and after it, as written up to the previous and next segment (or the line's start
-   * and end): `&&`, `;`, `|`, `(`, a line break, ...; blanks between two operators kept as one space (`& &`).
-   */
-  before: string;
-  after: string;
-}
-
-// What ends a word: a blank or a metacharacter (or the end of the text).
-const WORD_END = /^[\s;&|()<>]?$/;
-// Reserved words that end a compound command, after which `}` closes a group (`{ for ...; done }`).
-const CLOSERS = new Set(["done", "fi", "esac"]);
-
-/**
- * Split into simple commands, honoring quotes and control operators. As bash does, an unquoted `<` or
- * `>` starts a redirection word also inside a word (`--json>out`), and `&` or `|` right after its
- * operator belongs to it (`2>&1`, `>&2`, `&>out`, `>|out`) instead of ending the command. `{` and `}` are group
- * syntax only as words of their own: `{` followed by a blank (or a metacharacter), `}` where a command starts
- * (after `;`, a line break, `)` or `done`). Anywhere else they belong to the word (v0.24.0 S8 F4 verify), so a
- * brace expansion (`--apply{,}`, `{--confirm,/p}`, `{1..3}`) and `${name}` stay one word that is not literal.
- */
-function parseSegments(command: string): Segment[] {
-  const result: Segment[] = [];
-  let words: string[] = [];
-  let raws: string[] = [];
-  let redirections = new Set<number>();
-  let word = "";
-  let raw = "";
-  let inWord = false;
-  // How many leading characters of the word were written without quotes or escapes.
-  let plain = 0;
-  // The control operators since the last segment.
-  let operators = "";
-  const endWord = () => {
-    if (inWord) {
-      const operator = OPERATOR.exec(word);
-      if (operator && operator[0].length <= plain) redirections.add(words.length);
-      words.push(word);
-      raws.push(raw);
-    }
-    word = "";
-    raw = "";
-    inWord = false;
-    plain = 0;
-  };
-  const endSegment = () => {
-    endWord();
-    if (words.length) {
-      if (result.length) result[result.length - 1].after = operators;
-      result.push({ words, raws, redirections, before: operators, after: "" });
-      operators = "";
-    }
-    words = [];
-    raws = [];
-    redirections = new Set();
-  };
-  // `source` is the text as written (quotes and escapes included); without it, the text itself.
-  const add = (text: string, quoted: boolean, source = text) => {
-    if (!quoted && plain === word.length) plain += text.length;
-    word += text;
-    raw += source;
-    inWord = true;
-  };
-  // Whether the word so far is an unquoted redirection operator being written (or a descriptor before one).
-  const operatorSoFar = () => plain === word.length && OPERATOR_PREFIX.test(word);
-  for (let i = 0; i < command.length; i++) {
-    const c = command[i];
-    if (c === "'" || c === '"') {
-      const end = command.indexOf(c, i + 1);
-      const stop = end < 0 ? command.length : end;
-      add(command.slice(i + 1, stop), true, command.slice(i, stop + 1));
-      i = stop;
-    } else if (c === "\\" && i + 1 < command.length) {
-      add(command[++i], true, `\\${command[i]}`);
-    } else if (c === "<" || c === ">") {
-      if (!operatorSoFar()) endWord();
-      add(c, false);
-    } else if (c === "&" && inWord && operatorSoFar() && /[<>]$/.test(word)) {
-      add(c, false); // `>&`, `<&`
-    } else if (c === "&" && command[i + 1] === ">" && command[i - 1] !== "&") {
-      endWord();
-      add(c, false); // `&>`, `&>>`
-    } else if (c === "|" && inWord && plain === word.length && /^\d*>$/.test(word)) {
-      add(c, false); // `>|`
-    } else if (
-      ";&|\n()".includes(c) ||
-      (c === "{" && !inWord && WORD_END.test(command[i + 1] ?? "")) ||
-      (c === "}" && !inWord && (words.length === 0 || (words.length === 1 && CLOSERS.has(words[0]))) &&
-        WORD_END.test(command[i + 1] ?? ""))
-    ) {
-      endSegment();
-      operators += c;
-    } else if (c === " " || c === "\t") {
-      endWord();
-      if (words.length === 0 && operators && !operators.endsWith(" ")) operators += " ";
-    } else {
-      add(c, false);
-    }
-  }
-  endSegment();
-  if (result.length) result[result.length - 1].after = operators;
-  return result;
-}
-
-/** Split into simple commands (word lists), redirections included (see parseSegments). */
-function segments(command: string): string[][] {
-  return parseSegments(command).map((segment) => segment.words);
-}
-
-/** The indexes of a simple command's words that are not redirections or their targets. */
-function commandIndexes(segment: Segment): number[] {
-  const kept: number[] = [];
-  for (let k = 0; k < segment.words.length; k++) {
-    const word = segment.words[k];
-    if (!segment.redirections.has(k)) kept.push(k);
-    else if (OPERATOR.exec(word)![0].length === word.length) k++; // its target is the next word
-  }
-  return kept;
-}
-
-/** A simple command's words without its redirections and their targets: what bash passes to the command. */
-function commandWords(segment: Segment): string[] {
-  return commandIndexes(segment).map((k) => segment.words[k]);
-}
-
-/** The same words as written (Segment raws). */
-function commandRaws(segment: Segment): string[] {
-  return commandIndexes(segment).map((k) => segment.raws[k]);
-}
-
-function skipOptions(words: string[], index: number, valueOptions: Set<string>): number {
-  while (index < words.length && words[index].startsWith("-")) {
-    const option = words[index];
-    index += valueOptions.has(option) && !option.includes("=") ? 2 : 1;
-  }
-  return index;
-}
-
-/**
- * Whether a word is the entry point's --project option without its value: argparse also takes an
- * unambiguous prefix of it (`--p` to `--project`; its other option is --help).
- */
-function projectOption(word: string): boolean {
-  return word.length >= 3 && "--project".startsWith(word);
-}
-
-/** Whether a word is the entry point's --help as argparse takes it: `-h`, or a prefix of `--help` from `--h`. */
-function helpOption(word: string): boolean {
-  return word === "-h" || (word.length >= 3 && "--help".startsWith(word));
-}
-
-/**
- * The entry point's options before its command: the index of the command (the first word after
- * them; --project and its prefixes take a value, `--project=<dir>` holds it), the --project value
- * argparse keeps (the last one given), undefined without one, and whether an option the entry point
- * does not have came before the command (`unknown`: argparse refuses that line, and which word it
- * would run is not known from the text).
- */
-function entryPointOptions(
-  words: string[], index: number,
-): { command: number; project?: string; joined: boolean; unknown: boolean } {
-  let i = index + 1;
-  let project: string | undefined;
-  let joined = false;
-  let unknown = false;
-  while (i < words.length && words[i].startsWith("-")) {
-    const word = words[i];
-    const equals = word.indexOf("=");
-    if (equals > 0 && projectOption(word.slice(0, equals))) {
-      project = word.slice(equals + 1);
-      joined = true;
-      i += 1;
-    } else if (projectOption(word)) {
-      project = words[i + 1];
-      joined = false;
-      i += 2;
-    } else {
-      if (word !== "--" && !helpOption(word)) unknown = true;
-      i += 1;
-    }
-  }
-  return { command: i, project, joined, unknown };
-}
-
-/**
- * The strictest row of any oasis command word among an entry point's words (its options and
- * arguments), or null without one: what a line runs when its command word is not known.
- */
-function strictestPresent(words: string[]): PolicyEntry | null {
-  let found: PolicyEntry | null = null;
-  for (const word of words) {
-    const entry = COMMANDS.has(word) ? operationOf(word, [], false) : null;
-    if (entry) found = found ? stricter(found, entry) : entry;
-  }
-  return found;
-}
-
-/** Whether the arguments only ask for help: one help flag, redirections aside. */
-function onlyHelp(args: string[]): boolean {
-  const rest = args.filter((word) => !REDIRECTION.test(word));
-  return rest.length === 1 && HELP_FLAGS.has(rest[0]);
-}
-
-/**
- * Whether every argument is literal: none can expand to another option. Redirections aside. A substitution inside
- * double quotes (`"$(...)"`, left as ` _ `) is not literal either (v0.24.0 S8 F4).
- */
-function literalArguments(args: string[]): boolean {
-  return args.filter((word) => !REDIRECTION.test(word)).every((word) => !SUBSTITUTED.test(word) && !NOT_LITERAL.test(word));
-}
-
-/**
- * How bash expands a word that is not literal, from the word as written (v0.24.0 S8 F4): `prefix` is its literal
- * text before the first expansion and `expanded` whether it has one. Null unless bash passes it as exactly one word
- * with no substitution, glob or other expansion: each `$` is a `$name` or `${name}` inside double quotes
- * (QUOTED_VARIABLE; not `$@`, `$1`, `${x:-y}` or `${a[@]}`), nothing unquoted may expand (`$`, a glob, braces, a
- * backslash) and no backslash or backtick is inside double quotes. Single-quoted text is literal.
- */
-function quotedWord(raw: string, word: string): { prefix: string; expanded: boolean } | null {
-  if (SUBSTITUTED.test(word)) return null;
-  let prefix = "";
-  let expanded = false;
-  let quote = "";
-  for (let i = 0; i < raw.length; i++) {
-    const c = raw[i];
-    if (quote === "'") {
-      if (c === "'") quote = "";
-      else if (!expanded) prefix += c;
-    } else if (quote === '"') {
-      if (c === '"') quote = "";
-      else if (c === "\\" || c === "`") return null;
-      else if (c === "$") {
-        const variable = QUOTED_VARIABLE.exec(raw.slice(i));
-        if (!variable) return null;
-        expanded = true;
-        i += variable[0].length - 1;
-      } else if (!expanded) prefix += c;
-    } else if (c === "'" || c === '"') {
-      quote = c;
-    } else if (NOT_LITERAL.test(c)) {
-      return null;
-    } else if (!expanded) {
-      prefix += c;
-    }
-  }
-  return quote ? null : { prefix, expanded };
-}
-
-/**
- * The words an oasis command reads as selectors (`raws` as written), when its arguments that are not literal cannot
- * change which row of the policy table it runs (v0.24.0 S8 F4); null otherwise. Each such argument is one word bash
- * passes as written (quotedWord), and the command cannot read it as an option: the value of the option before it
- * (VALUE_OPTIONS, each tool's parser takes the next word whatever it is), an option of VALUE_OPTIONS written with its
- * value (`--answers="$f"`), or a word that starts with a literal character other than `-` (`"cc_dev_$x"`) and is not
- * the first argument of a command it selects the operation of (SELECTED_BY_FIRST: `trash e"$x"` may be `empty`). The rows
- * differ only by options, so such a word cannot select another one. The selectors are the other words, read as the
- * tool's parser reads them (review R3-001): without the values of VALUE_OPTIONS, whatever they look like (`--answer
- * --dry-run`: `--dry-run` is a value), and without a FIRST_ONLY word that is not first (`create-database library x
- * --plan`). Lines whose words bash reads again (eval, `sh -c`, a heredoc a shell reads, watch, xargs) never get here
- * (findingsIn `once`).
- */
-function quietSelectors(tool: string, args: string[], raws: string[]): string[] | null {
-  const values = VALUE_OPTIONS[tool] ?? new Set<string>();
-  const first = FIRST_ONLY[tool] ?? new Set<string>();
-  const selectors: string[] = [];
-  let value = false;
-  for (let k = 0; k < args.length; k++) {
-    const word = args[k];
-    const taken = value;
-    value = false;
-    const literal = !SUBSTITUTED.test(word) && !NOT_LITERAL.test(word);
-    const shape = literal ? { prefix: word, expanded: false } : quotedWord(raws[k], word);
-    if (shape === null) return null;
-    // The option's value, whatever it is.
-    if (taken) continue;
-    if (!shape.expanded) {
-      // Literal (single quotes keep `$` literal): what the command reads, as without quotes.
-      if (values.has(word)) value = true;
-      else if (k === 0 || !first.has(word)) selectors.push(word);
-      continue;
-    }
-    if (k === 0 && SELECTED_BY_FIRST.has(tool)) return null;
-    if (shape.prefix === "") return null;
-    if (shape.prefix.startsWith("-")) {
-      const equals = shape.prefix.indexOf("=");
-      if (equals < 0 || !values.has(shape.prefix.slice(0, equals))) return null;
-    }
-  }
-  return selectors;
-}
-
-/**
- * The oasis command a script word runs, or null: the worktree command's scripts anywhere, the menu's and
- * every other tool script's only when they are an oasis tree's or
- * spelled like the installed bundle (see oasisScript), since the names are common.
- */
-function scriptCommand(word: string, where: Where | undefined): string | null {
-  const name = basename(word);
-  const worktree = WORKTREE_SCRIPTS.get(name);
-  if (worktree) return worktree;
-  if (CREATE_DATABASE_SCRIPTS.has(name)) return CREATE_DATABASE;
-  if (menuScript(word, where)) return MENU;
-  if (oasisScript(word, SCRIPT_NAMES, where)) return name === "setup.py" ? "setup" : name;
-  return null;
-}
-
-/**
- * An ask-tier command, a Tier B operation of the policy table (drop-database, trash empty --confirm,
- * create-worktree, ...; `command` is the operation): the user confirms it before it
- * runs (the extension's dialog), unless the project's `[tooling].agent_destructive` says otherwise.
- * `database` is drop-database's first argument when it is a literal database name, else null (the
- * user could not confirm it).
- */
-export type AskAction =
-  | ({ command: "drop-database"; database: string | null } & Target)
-  | ({ command: string } & Target)
-  | { command: "edit"; file: string };
-
-/**
- * The project an ask command names (see targetOf): an absolute path, null when the text does not
- * tell it (an expansion, an unknown directory), absent when the command names none or runs the
- * entry point without --project in the session's own directory (the session's project applies).
- */
-export interface Target {
+/** One Tier B operation of a command, with what its confirmation shows (the core's `asks`). */
+export interface GuardAsk {
+  /** The operation (`drop-database`, `stop --postgres`, ...; `edit` for a setting file). */
+  command: string;
+  /** drop-database's literal name, else null. */
+  database?: string | null;
+  /** The target project: absent for the session's own, null when the text does not tell it. */
   project?: string | null;
+  /** The setting file of an `edit`. */
+  file?: string;
+  /** What the dialog says it allows (`drop-database shop_dev_old`, `editing <file>`). */
+  label: string;
+  /** What the person types: the database name or `yes`. */
+  answer: string;
+  /** A setting file's note, with its leading space, else "". */
+  why: string;
+  /** How a refusal ends: `nothing ran`/`run it`, or `nothing changed`/`make the change`. */
+  nothing: string;
+  user: string;
 }
 
-// The variable a tool script reads its project root from (tools/oasis_env.sh oasis_variable), when it is not empty.
-const ROOT_VARIABLE = "OASIS_PROJECT_ROOT";
-
-/** A target path as written: absolute (normalized), or null when the text does not tell it. */
-function targetPath(value: string, where: Where | undefined, tilde: boolean): string | null {
-  // ` _ ` is what substitutions() leaves of `$(...)` inside quotes.
-  if ((!tilde && value.startsWith("~")) || /(^|\s)_(\s|$)/.test(value)) return null;
-  if (where) return literalPath(value, where);
-  return LITERAL_PATH.test(value) ? posix.normalize(value) : null;
-}
-
-/**
- * The project the ask command at words[index] targets: the entry point's --project value, or the
- * root variable a tool script gets from the assignments before it (`VAR=<dir> tool`, `env VAR=<dir>
- * tool`; the last one counts). Bash expands `~` in an assignment, not in `--project=~`.
- * Without --project the entry point takes the git top level of the directory it runs in (v0.14.0
- * S8): that directory after a literal `cd` or `env -C`, null when it is not known, absent when it is
- * the session's own directory.
- */
-function targetOf(words: string[], index: number, where: Where | undefined): Target {
-  if (ENTRY_POINTS.has(basename(words[index]))) {
-    const { project, joined } = entryPointOptions(words, index);
-    if (project !== undefined) return { project: targetPath(project, where, !joined) };
-    if (!where) return {};
-    if (where.unsure || where.dir === null) return { project: null };
-    return where.dir === posix.normalize(where.context.cwd) ? {} : { project: where.dir };
-  }
-  let value: string | undefined;
-  for (const word of words.slice(0, index)) {
-    const equals = word.indexOf("=");
-    if (ASSIGNMENT.test(word) && word.slice(0, equals) === ROOT_VARIABLE) value = word.slice(equals + 1);
-  }
-  return value === undefined || value === "" ? {} : { project: targetPath(value, where, true) };
-}
-
-/** What a simple command runs: a denied program, or an ask command. */
-type Finding = { program: string } | { ask: AskAction };
-
-/**
- * What the oasis command words[index] runs (through an entry point or its tool script) is, by its
- * tier in the policy table (see operationOf): nothing (A), an ask command (B) or a denied program
- * (C, the operation). Asking only for help (`--help` or `-h` as the single argument) runs nothing.
- */
-function toolFinding(words: string[], index: number, where?: Where, raws?: string[]): Finding[] {
-  let tool: string | null | undefined;
-  let args: string[];
-  // The arguments as written, when bash passes them as written (findingsIn `once`).
-  let written: string[] | undefined;
-  // The entry point's command word is not known from the text: an option it does not have before it,
-  // or a word that is not literal or not a command of the table. Then the strictest row of any
-  // command word on the line applies (`oasis --x y create-worktree f b` asks), none without one.
-  let undetermined = false;
-  if (ENTRY_POINTS.has(basename(words[index]))) {
-    const { command, unknown } = entryPointOptions(words, index);
-    tool = words[command];
-    args = words.slice(command + 1);
-    written = raws?.slice(command + 1);
-    undetermined = tool !== undefined && (unknown || NOT_LITERAL.test(tool) || tool === "_" || !COMMANDS.has(tool));
-  } else {
-    tool = scriptCommand(words[index], where);
-    args = words.slice(index + 1);
-    written = raws?.slice(index + 1);
-  }
-  const rest = args.filter((arg) => !REDIRECTION.test(arg));
-  const restWritten = written?.filter((_raw, k) => !REDIRECTION.test(args[k]));
-  // create-database's Python scripts have no plan, dry run or help of their own: they always ask (Tier B).
-  const creating = !ENTRY_POINTS.has(basename(words[index])) && CREATE_DATABASE_SCRIPTS.has(basename(words[index]));
-  if (!tool || (!undetermined && !creating && onlyHelp(rest))) return [];
-  const literal = literalArguments(rest);
-  let entry = creating
-    ? CREATE_DATABASE_SCRIPT_ENTRY
-    : undetermined
-    ? strictestPresent(words.slice(index + 1).filter((word) => !REDIRECTION.test(word)))
-    : operationOf(tool, rest, literal);
-  // v0.24.0 S8 F4: a Tier A form (`create-database --plan`) with quoted variables the command cannot read as options
-  // runs when both its words and the selectors its parser reads (quietSelectors) give a Tier A row; any other reading
-  // keeps the strictest row, as before.
-  const selectors = !creating && !undetermined && !literal && entry !== null && entry.tier !== "A" && restWritten
-    ? quietSelectors(tool, rest, restWritten)
-    : null;
-  if (selectors) {
-    const words = operationOf(tool, rest, true);
-    const read = operationOf(tool, selectors, true);
-    if (words && read && stricter(words, read).tier === "A") entry = read;
-  }
-  if (entry === null || entry.tier === "A") return [];
-  if (entry.tier === "C") return [{ program: entry.operation }];
-  const target = targetOf(words, index, where);
-  if (entry.operation === "drop-database") {
-    const database = undetermined ? undefined : rest[0];
-    return [{ ask: { command: entry.operation, database: database !== undefined && DATABASE_NAME.test(database) ? database : null, ...target } }];
-  }
-  return [{ ask: { command: entry.operation, ...target } }];
-}
-
-// The policy table's operation of a write to a setting file (GuardContext.settingFile).
-const EDIT_SETTING = "edit a setting file";
-
-/**
- * The words a simple command writes through redirections (`>`, `>>`, `2>`, `&>`, `&>>`, `>|`, `>&<file>`), with
- * their target in the word or, when bare, in the next word, and the command's other words. `>&2`, `2>&1` and
- * `>&-` duplicate or close a descriptor instead; an input redirection (`<`, `<<`, `<<<`, `<&`, `<>`) reads its
- * target. A word that only looks like a redirection (quoted) counts as one here, which errs towards asking.
- */
-function redirections(words: string[]): { targets: string[]; rest: string[] } {
-  const targets: string[] = [];
-  const rest: string[] = [];
-  for (let k = 0; k < words.length; k++) {
-    const operator = OPERATOR.exec(words[k]);
-    if (!operator) {
-      rest.push(words[k]);
-      continue;
-    }
-    let target: string | undefined = words[k].slice(operator[0].length);
-    if (target === "") target = words[++k];
-    const kind = operator[0].replace(/^(?:\d*|&)/, "");
-    if (target === undefined || kind.startsWith("<")) continue;
-    if (kind === ">&" && /^(?:\d+-?|-)$/.test(target)) continue;
-    targets.push(target);
-  }
-  return { targets, rest };
-}
-
-/** The operands of a command (its words that are not options; all of them after `--`). */
-function operands(args: string[]): string[] {
-  const end = args.indexOf("--");
-  const before = (end < 0 ? args : args.slice(0, end)).filter((word) => !word.startsWith("-"));
-  return end < 0 ? before : [...before, ...args.slice(end + 1)];
-}
-
-/** The files `tee`, `sed -i`, `mv` and `cp` at words[index] write (as words). */
-function writtenFiles(words: string[], index: number): string[] {
-  const name = basename(words[index]);
-  const args = words.slice(index + 1);
-  if (name === "tee") return operands(args);
-  if (name === "sed") {
-    const inPlace = args.some((word) => /^-[A-Za-z]*i/.test(word) || word.startsWith("--in-place"));
-    return inPlace ? operands(args) : [];
-  }
-  if (name !== "mv" && name !== "cp") return [];
-  let target: string | undefined;
-  const rest: string[] = [];
-  for (let k = 0; k < args.length; k++) {
-    const word = args[k];
-    if (word === "-t" || word === "--target-directory") target = args[++k];
-    else if (word.startsWith("--target-directory=")) target = word.slice("--target-directory=".length);
-    else if (/^-t./.test(word)) target = word.slice(2);
-    else rest.push(word);
-  }
-  const files = operands(rest);
-  const destination = target ?? files.pop();
-  if (destination === undefined) return [];
-  // Onto the destination, or into it when it is a directory.
-  return [destination, ...files.map((source) => `${destination.replace(/\/+$/, "")}/${basename(source)}`)];
+/** The core's decision on one shell command (`oasis guard check`: one JSON object). */
+export interface GuardDecision {
+  decision: "allow" | "ask" | "deny";
+  /** Why, in one sentence; for deny, the message to give the agent (in the core's words: presentedReason). */
+  reason: string;
+  /** The policy row that decided, null for a plain allow. */
+  operation: string | null;
+  program: string | null;
+  programs: string[];
+  /** The Tier B operations of the line, in order; at least one for ask. */
+  asks: GuardAsk[];
+  /** What decided an allow or deny of a Tier B line, as the decision record says it; else null. */
+  note: string | null;
 }
 
 /**
- * The setting files (GuardContext.settingFile) one simple command writes: through its
- * redirections, or as `tee`, `sed -i`, `mv` or `cp`, also behind wrappers. `carried` is a target
- * the previous segment's bare redirection left (`>|`: segments() splits at the `|`).
+ * Runs the core's decision on `command` run in `cwd` (absolute). `scratchDir` is the temporary directory when the
+ * user started the harness with OASIS_SCRATCH_ALLOW=1, else null. Rejects when the core cannot answer: the caller
+ * fails closed.
  */
-function settingWrites(words: string[], where: Where | undefined, carried: string | undefined): Finding[] {
-  const settingFile = where?.context.settingFile;
-  if (!where || !settingFile) return [];
-  const { targets, rest } = redirections(words);
-  if (carried !== undefined) targets.unshift(carried);
-  let i = 0;
-  for (;;) {
-    while (i < rest.length && (ASSIGNMENT.test(rest[i]) || KEYWORDS.has(rest[i]))) i++;
-    if (i >= rest.length) break;
-    const next = unwrap(rest, i);
-    if (next === undefined) targets.push(...writtenFiles(rest, i));
-    if (typeof next !== "number") break;
-    i = next;
+export type GuardCheck = (command: string, cwd: string, scratchDir: string | null, signal?: AbortSignal) => Promise<GuardDecision>;
+
+/** How long one `oasis guard check` may take; it answers in about 65 ms (git may take longer in a large checkout). */
+export const GUARD_TIMEOUT_MS = 30 * 1000;
+const DECISIONS = new Set(["allow", "ask", "deny"]);
+const ASK_TEXT = ["command", "label", "answer", "why", "nothing", "user"] as const;
+// The most of the core's standard error a failure repeats.
+const STDERR_TAIL = 400;
+
+const isText = (value: unknown): value is string => typeof value === "string";
+const textOrNull = (value: unknown) => value === null || isText(value);
+
+/** The decision `oasis guard check` printed; throws when it is not one (the caller fails closed). */
+export function parseDecision(stdout: string): GuardDecision {
+  let value: unknown;
+  try {
+    value = JSON.parse(stdout);
+  } catch {
+    throw new Error("printed no JSON decision");
   }
-  const found: Finding[] = [];
-  for (const word of targets) {
-    const file = settingFile(literalPath(word, where), word);
-    if (file === null) continue;
-    // Tier B in the policy table: the dialog, which agent_destructive = allow never skips (lib/destructive.ts).
-    const tier = tierOf(EDIT_SETTING);
-    if (tier === "B") found.push({ ask: { command: "edit", file } });
-    else if (tier === "C") found.push({ program: EDIT_SETTING });
-  }
-  return found;
+  const decision = value as Record<string, unknown> | null;
+  const valid = typeof decision === "object" && decision !== null && !Array.isArray(decision) &&
+    DECISIONS.has(decision.decision as string) && isText(decision.reason) && textOrNull(decision.operation) &&
+    textOrNull(decision.program) && Array.isArray(decision.programs) && decision.programs.every(isText) &&
+    textOrNull(decision.note) && Array.isArray(decision.asks) &&
+    decision.asks.every((ask) => typeof ask === "object" && ask !== null &&
+      ASK_TEXT.every((key) => isText((ask as Record<string, unknown>)[key]))) &&
+    (decision.decision !== "ask" || decision.asks.length > 0);
+  if (!valid) throw new Error("printed a decision it does not document");
+  return decision as unknown as GuardDecision;
+}
+
+export interface CoreGuardOptions {
+  /** The interpreter of the entry point (default python3). */
+  python?: string;
+  timeoutMs?: number;
+  /** The core's environment (default: this process's: HOME, XDG_CONFIG_HOME and CDPATH are read from it). */
+  env?: Record<string, string | undefined>;
 }
 
 /**
- * The index of the command a wrapper at words[index] runs (`sudo -u x cmd`, `docker exec db cmd`):
- * undefined when words[index] is not a wrapper, null when it runs no further command.
+ * GuardCheck through the bundled entry point, as the adapter runs every oasis command, without a shell:
+ * `python3 -B <entry> guard check --cwd <cwd> [--scratch-dir <dir>] -`, the command on standard input as it is.
+ * It rejects when the core exits non-zero, prints anything but a decision, does not answer within the timeout, or
+ * the agent's turn is aborted.
  */
-function unwrap(words: string[], index: number): number | null | undefined {
-  const name = basename(words[index]);
-  const wrapper = WRAPPERS[name];
-  if (wrapper) {
-    const next = skipOptions(words, index + 1, wrapper);
-    return name === "timeout" && next < words.length ? next + 1 : next; // the duration
-  }
-  if (name !== "docker") return undefined;
-  let i = skipOptions(words, index + 1, DOCKER_VALUE_OPTIONS);
-  if (words[i] === "compose") i = skipOptions(words, i + 1, DOCKER_VALUE_OPTIONS);
-  if (words[i] !== "exec" && words[i] !== "run") return null;
-  return skipOptions(words, i + 1, DOCKER_VALUE_OPTIONS) + 1; // the service or container
-}
-
-/**
- * The directory the command after a wrapper's options (words[index + 1] to words[next - 1]) runs in:
- * the literal `env -C`/`--chdir` or `sudo -D`/`--chdir` value resolved from where, null when not
- * literal, undefined when the wrapper does not change it.
- */
-function wrapperDirectory(words: string[], index: number, next: number, where: Where): string | null | undefined {
-  const option = CHANGE_DIRECTORY_OPTIONS[basename(words[index])];
-  if (!option) return undefined;
-  let value: string | undefined;
-  for (let k = index + 1; k < next; k++) {
-    const word = words[k];
-    if (word === option.short || word === option.long) value = words[++k] ?? "";
-    else if (word.startsWith(`${option.long}=`)) value = word.slice(option.long.length + 1);
-    else if (word.startsWith(option.short) && !word.startsWith("--")) value = word.slice(option.short.length);
-  }
-  return value === undefined ? undefined : literalPath(value, where);
-}
-
-/**
- * What one simple command runs: at most one finding, or the findings of a command it runs (eval, sh -c). `raws`: its
- * words as written, when bash passes them as written (see quietSelectors); text bash reads again (eval, sh -c, watch,
- * xargs, find -exec) goes without them.
- */
-function classifySegment(words: string[], start?: Where, raws?: string[]): Finding[] {
-  let where = start;
-  let written = raws;
-  let i = 0;
-  for (;;) {
-    while (i < words.length && (ASSIGNMENT.test(words[i]) || KEYWORDS.has(words[i]))) i++;
-    if (i >= words.length) return [];
-    const name = basename(words[i]);
-    // `command -v/-V` only looks the program up.
-    if (name === "command" && words.slice(i + 1).some((w) => w === "-v" || w === "-V")) return [];
-    if (name === "eval") return findingsIn(words.slice(i + 1).join(" "), where, false);
-    if ((name === "source" || name === ".") && i + 1 < words.length) {
-      const sourced = basename(words[i + 1]);
-      return BLOCKED.has(sourced) ? [{ program: sourced }] : [];
-    }
-    if (name === "find") {
-      const exec = words.findIndex((w, k) => k > i && (w === "-exec" || w === "-execdir" || w === "-ok"));
-      return exec > 0 ? classifySegment(words.slice(exec + 1), where) : [];
-    }
-    const next = unwrap(words, i);
-    if (next === null) return [];
-    if (next !== undefined) {
-      const moved = where ? wrapperDirectory(words, i, next, where) : undefined;
-      if (where && moved !== undefined) where = { ...where, dir: moved };
-      if (REREADING_WRAPPERS.has(name)) written = undefined;
-      i = next;
-      continue;
-    }
-    if (BLOCKED.has(name)) return [{ program: name }];
-    const found = toolFinding(words, i, where, written);
-    if (found.length) return found;
-    if (/^python[\d.]*$/.test(name)) {
-      const target = skipOptions(words, i + 1, PYTHON_VALUE_OPTIONS);
-      if (words.slice(i + 1, target).some((w) => w === "-c" || w === "-m")) return [];
-      if (target >= words.length) return [];
-      if (basename(words[target]) === "odoo-bin") return [{ program: "odoo-bin" }];
-      return toolFinding(words, target, where, written);
-    }
-    if (SHELLS.has(name)) {
-      const flag = words.findIndex((w, k) => k > i && SHELL_COMMAND_FLAG.test(w));
-      if (flag > 0) return flag + 1 < words.length ? findingsIn(words[flag + 1], where, false) : [];
-      const script = skipOptions(words, i + 1, new Set());
-      return script < words.length ? toolFinding(words, script, where, written) : [];
-    }
-    return [];
-  }
-}
-
-/**
- * Whether a blocked program is the user's in every session (a Tier C oasis command, such as the
- * interactive menu); the programs outside oasis (odoo-bin, dropdb, psql) are blocked only in Odoo
- * projects, where they would bypass the database guards.
- */
-export function blockedEverywhere(program: string): boolean {
-  return !PROGRAMS.has(program);
-}
-
-/**
- * The tiers of a bash command: `programs` are the denied programs it runs, in order, and `program`
- * the first of them, or null; `asks` lists the ask commands it runs, in order, a
- * setting file once (see GuardContext.settingFile). Neither: allowed.
- */
-export function classifyBash(
-  command: string, context?: GuardContext,
-): { program: string | null; programs: string[]; asks: AskAction[] } {
-  const findings = findingsIn(command, context ? { context, dir: context.cwd } : undefined);
-  const programs: string[] = [];
-  const asks: AskAction[] = [];
-  const edited = new Set<string>();
-  for (const found of findings) {
-    if (!("ask" in found)) programs.push(found.program);
-    else if (found.ask.command !== "edit") asks.push(found.ask);
-    else if (!edited.has(found.ask.file)) {
-      edited.add(found.ask.file);
-      asks.push(found.ask);
-    }
-  }
-  return { program: programs[0] ?? null, programs, asks };
-}
-
-/** How a bash command changes the shell's directory from the session's, as classifyBash follows it (DirectoryChanges). */
-export function directoryChanges(command: string, context: GuardContext): DirectoryChanges {
-  const directories: DirectoryChanges = { followed: true, targets: [], searched: false };
-  findingsIn(command, { context, dir: context.cwd, trace: directories });
-  return directories;
-}
-
-/** The index of the command words[] runs, after its assignments and reserved words. */
-function commandIndex(words: string[]): number {
-  let i = 0;
-  while (i < words.length && (ASSIGNMENT.test(words[i]) || KEYWORDS.has(words[i]))) i++;
-  return i;
-}
-
-// Commands that run cd, pushd or popd in the shell itself: they change its directory too.
-const BUILTIN_RUNNERS = new Set(["builtin", "command", "time"]);
-// Commands that run text or a file in the shell itself: it may change the directory.
-const SHELL_RUNNERS = new Set(["eval", "source", "."]);
-
-/**
- * Whether a command word names no literal program: an expansion, a substitution, a glob or a brace expansion
- * (`{cd,/x}` runs `cd /x`).
- */
-function unknownCommand(word: string): boolean {
-  return /(^|\s)_(\s|$)/.test(word) || /[$`*?{}]/.test(word) || (word.includes("[") && word !== "[" && word !== "[[");
-}
-
-/**
- * Whether the simple command at words[index] may change the shell's directory in a way the text
- * does not tell, so later commands run in an unknown directory: `cd`, `pushd` or `popd` behind
- * `builtin`, `command` (not with its own `-v`/`-V`, which only look up) or `time`, with or
- * without `--`; `eval`, `source` and `.`, whatever they run; and a command word that is not
- * literal (`$CD /x`), which may be `cd`.
- */
-function untrackedChange(words: string[], index: number): boolean {
-  let i = index;
-  let behind = false;
-  while (i < words.length && BUILTIN_RUNNERS.has(words[i])) {
-    const next = skipOptions(words, i + 1, new Set());
-    // Its own options end at `--`; a -v after it, or after cd, is an argument (a directory `-v`).
-    const options = words.slice(i + 1, next);
-    const own = options.includes("--") ? options.slice(0, options.indexOf("--")) : options;
-    if (words[i] === "command" && own.some((word) => /^-[A-Za-z]*[vV]/.test(word))) return false;
-    i = next;
-    behind = true;
-  }
-  const word = words[i];
-  if (word === undefined) return false;
-  if (behind && (CHANGE_DIRECTORY.has(word) || word === "popd")) return true;
-  return SHELL_RUNNERS.has(word) || unknownCommand(word);
-}
-
-/**
- * Whether a line's directory changes run as findingsIn follows them (see DirectoryChanges): no subshell, group,
- * pipe, `||` or bare `&` anywhere on it, and each cd, pushd or popd its segment's first word, followed directly by
- * `&&` (a line break after it allowed) and a further command, so a change that fails stops what follows it.
- */
-function followable(parsed: Segment[], lines: string[][]): boolean {
-  const operators = [parsed[0]?.before ?? "", ...parsed.map((segment) => segment.after)];
-  if (operators.some((text) => /[(){}|]/.test(text) || text.replace(/&&/g, "").includes("&"))) return false;
-  return lines.every((words, k) => {
-    const i = commandIndex(words);
-    if (!CHANGE_DIRECTORY.has(words[i] ?? "") && words[i] !== "popd") return true;
-    return i === 0 && /^&&\s*$/.test(parsed[k].after) && k + 1 < parsed.length;
-  });
-}
-
-/**
- * Every finding of a command in the order bash would reach it: substitutions first, then the segments. `once`: bash
- * expands the command's words once, as written (false for text another command reads again: eval, `sh -c`, and a
- * heredoc body a shell reads, where an unquoted heredoc's expansions become code), so a quoted variable is one word
- * (see quietSelectors).
- */
-function findingsIn(command: string, start: Where | undefined, once = true): Finding[] {
-  const findings: Finding[] = [];
-  const { text, data, read } = heredocs(command);
-  const written = once && !read;
-  const { outer, inner } = substitutions(text);
-  for (const body of data) inner.push(...substitutions(body, false).inner);
-  const parsed = parseSegments(outer);
-  // Each command is judged by what bash passes it, its redirections aside (v0.22.2 S3).
-  const lines = parsed.map(commandWords);
-  const raws = parsed.map(commandRaws);
-  // A substitution runs where its segment runs; on a line that changes directory that is not known here.
-  const moves = lines.some((words) => {
-    const word = words[commandIndex(words)] ?? "";
-    return CHANGE_DIRECTORY.has(word) || word === "popd" || untrackedChange(words, commandIndex(words));
-  });
-  if (start?.trace && moves && !followable(parsed, lines)) start.trace.followed = false;
-  const substituted = start && moves ? { ...start, unsure: true } : start;
-  for (const body of inner) findings.push(...findingsIn(body, substituted, written));
-  let where = start;
-  let carried: string | undefined;
-  for (const [index, words] of lines.entries()) {
-    const all = parsed[index].words;
-    // A bare `>` ending the previous segment writes to this one's first word (`>(`).
-    const target = carried;
-    carried = /^\d*>>?$/.test(all[all.length - 1]) ? "" : undefined;
-    const own = target === undefined ? all : all.slice(1);
-    // A literal `cd`/`pushd` moves the later segments; `popd` makes the directory unknown.
-    const i = commandIndex(words);
-    if (where && CHANGE_DIRECTORY.has(words[i] ?? "")) {
-      const dir = changedDirectory(words.slice(i + 1), where);
-      if (where.trace) {
-        where.trace.targets.push(dir);
-        if (searchedTarget(changeTarget(words.slice(i + 1)))) where.trace.searched = true;
+export function coreGuard(entry: string, options: CoreGuardOptions = {}): GuardCheck {
+  const python = options.python ?? "python3";
+  const timeoutMs = options.timeoutMs ?? GUARD_TIMEOUT_MS;
+  return (command, cwd, scratchDir, signal) => new Promise((resolve, reject) => {
+    const args = ["-B", entry, "guard", "check", "--cwd", cwd, ...(scratchDir === null ? [] : ["--scratch-dir", scratchDir]), "-"];
+    // The core reads no directory but --cwd: it runs from `/`, which always exists.
+    const child = spawn(python, args, { cwd: "/", env: options.env ?? process.env, stdio: ["pipe", "pipe", "pipe"] });
+    let stdout = "";
+    let stderr = "";
+    let failure: string | null = null;
+    const stop = (why: string) => {
+      failure ??= why;
+      child.kill("SIGKILL");
+    };
+    const timer = setTimeout(() => stop(`did not answer within ${timeoutMs / 1000} s`), timeoutMs);
+    const abort = () => stop("was stopped: the agent's turn was aborted");
+    if (signal?.aborted) abort();
+    else signal?.addEventListener("abort", abort, { once: true });
+    child.stdout.setEncoding("utf8").on("data", (chunk: string) => (stdout += chunk));
+    child.stderr.setEncoding("utf8").on("data", (chunk: string) => (stderr += chunk));
+    // A core that exits before it reads its input closes the pipe: its exit decides.
+    child.stdin.on("error", () => {});
+    child.stdin.end(command);
+    child.on("error", (error) => {
+      failure ??= `could not start (${error.message})`;
+    });
+    child.on("close", (code, signalName) => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", abort);
+      if (failure === null && code !== 0) {
+        const tail = stderr.trim().slice(-STDERR_TAIL);
+        failure = `exited with ${code ?? signalName}${tail ? `: ${tail}` : ""}`;
       }
-      where = { ...where, dir };
-      continue;
-    }
-    if (where && words[i] === "popd") {
-      where = { ...where, dir: null };
-      continue;
-    }
-    // A segment of redirections alone (`> file`, `2>&1`) has no words: i is 0, words[i] undefined, it runs and moves
-    // nothing (untrackedChange is false) and only its writes count.
-    if (words.length) findings.push(...classifySegment(words, where, written ? raws[index] : undefined));
-    findings.push(...settingWrites(own, where, target === undefined ? undefined : all[0]));
-    // After a change the text does not tell (`builtin cd`, `eval`, `source`, `$CD`), the directory is unknown.
-    if (where && untrackedChange(words, i)) where = { ...where, dir: null };
-  }
-  return findings;
+      if (failure !== null) return reject(new Error(failure));
+      try {
+        resolve(parseDecision(stdout));
+      } catch (error) {
+        reject(error);
+      }
+    });
+  });
 }
 
-export function blockReason(program: string, root: string): string {
-  if (program === MENU) {
-    return (
-      "menu is the user's interactive action menu; ask the user to run `oasis --project <root> menu` in a " +
-      "terminal or to open the oasis panel in Gentle Shell."
-    );
-  }
-  if (!PROGRAMS.has(program)) {
-    const entry = findEntry(program);
-    if (!entry) return `${program} is not in the oasis policy table (oasis policy --json); only the user runs it.`;
-    return `${program} is Tier C in the oasis policy (only the user does it): ${entry.reason}.`;
-  }
-  return (
-    `Direct ${program} is blocked in this Odoo project: it bypasses the database prefix guards. ` +
-    `Use the oasis tools (oasis_test_module, oasis_module_state) or ` +
-    `\`oasis --project ${root} <command>\` (test-module, update-module, install-module, odoo-shell, ` +
-    `create-database, drop-database). If the user explicitly needs raw access, ask them to run it.`
-  );
+/** What the agent is told when the core could not decide: the command is blocked (the guard fails closed). */
+export function guardFailure(error: unknown): string {
+  const why = error instanceof Error ? error.message : String(error);
+  return `The oasis guard could not decide this command: \`oasis guard check\` ${why}. Nothing ran: the guard ` +
+    "blocks what it cannot decide. Tell the user the guard failed; do not run the command another way.";
+}
+
+// The two block reasons whose words name the harness (the core names none: "the oasis panel", "the oasis tools"), and
+// the Gentle Shell words they get here.
+const MENU = "menu";
+const PANEL = [" or to open the oasis panel.", " or to open the oasis panel in Gentle Shell."] as const;
+const TOOLS = ["Use the oasis tools or ", "Use the oasis tools (oasis_test_module, oasis_module_state) or "] as const;
+
+/**
+ * The reason the agent reads for a decision: the core's, but a block of the menu names the oasis panel in Gentle
+ * Shell, and a block of a direct odoo-bin, dropdb or psql names the layer's oasis tools (`operation` is the program).
+ */
+export function presentedReason(decision: GuardDecision): string {
+  if (decision.decision !== "deny" || decision.note !== null || decision.operation === null) return decision.reason;
+  const [core, adapter] = decision.operation === MENU ? PANEL : PROGRAMS.has(decision.operation) ? TOOLS : ["", ""];
+  return core && decision.reason.includes(core) ? decision.reason.replace(core, adapter) : decision.reason;
 }

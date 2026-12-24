@@ -10,6 +10,7 @@ import {
   parseCommand, registerSubcommandAutocomplete, SUBCOMMAND_SUMMARY, type SubcommandName, subcommandCompletions, USAGE,
 } from "../lib/commands.ts";
 import { withHeartbeat } from "../lib/heartbeat.ts";
+import { coreGuard } from "../lib/bash-guard.ts";
 import { DECISION_ENTRY, type GateEffects, settingReader, toolCallRouter } from "../lib/destructive.ts";
 import { DEFAULT_LIMIT } from "../lib/modules.ts";
 import {
@@ -396,8 +397,8 @@ export default function oasisLayer(pi: ExtensionAPI) {
   });
 
   // Agent shell (bash, bash_background, monitor: SHELL_TOOLS), edit and write tool calls, nested
-  // ones (codemode) included; lib/destructive.ts decides (toolCallRouter) with the tiers of the core
-  // policy table (lib/policy.ts). Deny tier (C): direct odoo-bin/dropdb/psql bypass the core's database
+  // ones (codemode) included; lib/destructive.ts applies (toolCallRouter) the decision of the core, `oasis guard
+  // check`, with the tiers of the core policy table (v0.34.0 S3: the layer classifies nothing itself). Deny tier (C): direct odoo-bin/dropdb/psql bypass the core's database
   // guards (Odoo projects), and the user's interactive menu is denied in every session. Ask tier (B):
   // every Tier B row of the policy table (drop-database, adopt-database, copy-database,
   // recreate-postgres-volume, stop --postgres, trash empty --confirm, create-worktree) runs after the user types the
@@ -412,15 +413,17 @@ export default function oasisLayer(pi: ExtensionAPI) {
   // v0.24.0 S7: OASIS_SCRATCH_ALLOW and the temporary directory, read when Pi loads the extension (startup and
   // /reload), like OASIS_MENU_KEY and the home directory below; no tool or command argument sets them. With `1`, an
   // ask command whose projects are all under the temporary directory's real path runs without a dialog, unless that
-  // directory is relative, `/`, home or contains home (lib/destructive.ts scratchOnly, scratchArea).
+  // directory is relative, `/`, home or contains home: the core decides it, given the directory as --scratch-dir.
+  // v0.34.0 S3: the core decides every agent shell command (`oasis guard check` through the bundled entry point,
+  // lib/bash-guard.ts coreGuard); a core that cannot answer blocks the command.
   const scratchAllow = process.env.OASIS_SCRATCH_ALLOW;
   const scratchTmpdir = tmpdir();
   const gateEffects: GateEffects = {
     projectRoot: (cwd) => projectRoot(cwd),
     home: homedir(),
-    exists: existsSync,
     agentDestructive: settingReader(projectConfig),
     appendEntry: (entry) => pi.appendEntry(DECISION_ENTRY, entry),
+    guardCheck: coreGuard(OASIS),
     realpath: realpathSync,
     scratchAllow,
     tmpdir: scratchTmpdir,

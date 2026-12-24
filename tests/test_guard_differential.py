@@ -1,63 +1,60 @@
-"""The Python guard against the TypeScript one (v0.34.0 S2): tools/guard_bash.py and tools/guard.py are a port of
-pi/lib/bash-guard.ts classifyBash and pi/lib/destructive.ts agentGate, and both must decide every command alike.
+"""The Python guard against the TypeScript one it replaced (v0.34.0 S2, S3): tools/guard_bash.py and tools/guard.py are
+a port of pi/lib/bash-guard.ts classifyBash and pi/lib/destructive.ts agentGate, and must decide every command alike.
 
-The corpus is every command the Gentle Shell guard tests classify (pi/tests/bash-guard, destructive, policy and
-scratch-wiring, recorded while they run by pi/tests/guard-corpus.ts), plus variants of each (quoting, redirections,
-heredocs, `cd` chains, environment prefixes, wrappers, pipes, substitutions, comments). pi/tests/guard-oracle.ts
-answers for the TypeScript side. Compared: the classification without and with a session context, the decision with
-fake effects in several sessions (an Odoo project, its setting allow or deny, outside any project, scratch projects),
-and the decision with the real effects (git, tools/config.py, the file system) on synthetic projects, through
-`oasis guard check` too. This test stays until the TypeScript classifier is removed. It needs node with
-module.registerHooks (22.15+, 23.5+); without it, it is skipped with that reason.
+The TypeScript classifier is gone (v0.34.0 S3: the Gentle Shell adapter calls `oasis guard check`); its answers are
+frozen in tests/fixtures/guard/typescript-decisions.json.gz, recorded from it by pi/tests/guard-oracle.ts at commit
+ce96002 (feat/v0.34.0, before S3), before it was removed. The corpus is every command the Gentle Shell guard tests
+classified then (pi/tests/bash-guard, destructive, policy and scratch-wiring, recorded while they ran: the fixture's
+`base`), plus variants of each (quoting, redirections, heredocs, `cd` chains, environment prefixes, wrappers, pipes,
+substitutions, comments) built here; the fixture keeps the size and digest of the corpus it answered, so a change to
+the variants fails until the fixture is recorded again. Compared: the classification without and with a session
+context, the decision with fake effects in several sessions (an Odoo project, its setting allow or deny, outside any
+project, scratch projects), and the decision with the real effects (git, tools/config.py, the file system) on
+synthetic projects, through `oasis guard check` too (their paths are placeholders in the fixture).
 """
 import oasis_test_env  # noqa: F401  first: XDG_CONFIG_HOME is scratch (tests/oasis_test_env.py)
 import functools
+import gzip
+import hashlib
 import importlib.util
 import json
 import os
 from pathlib import Path
 import re
 import shlex
-import shutil
 import subprocess
 import sys
 import tempfile
-import threading
 import unittest
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
-ORACLE = ROOT / 'pi/tests/guard-oracle.ts'
-RECORDER = ROOT / 'pi/tests/guard-corpus.ts'
-GUARD_TESTS = [ROOT / 'pi/tests' / name for name in
-               ('bash-guard.test.ts', 'destructive.test.ts', 'policy.test.ts', 'scratch-wiring.test.ts')]
+FIXTURE = Path(__file__).resolve().parent / 'fixtures/guard/typescript-decisions.json.gz'
 _spec = importlib.util.spec_from_file_location('oasis_guard', ROOT / 'tools/guard.py')
 guard = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(guard)
 bash = guard.bash
-NODE = shutil.which('node')
-
-
-def node_unavailable() -> str | None:
-    """Why the oracle cannot run, or None."""
-    if not NODE:
-        return 'node is not installed'
-    probe = subprocess.run([NODE, '-e', 'process.exit(require("node:module").registerHooks ? 0 : 1)'],
-                           capture_output=True, timeout=60)
-    return None if probe.returncode == 0 else 'node lacks module.registerHooks (Node 22.15+ or 23.5+)'
 
 
 @functools.cache
+def frozen() -> dict:
+    """The TypeScript answers (FIXTURE): `base` (the recorded commands), the size and digest of each corpus they answer,
+    the index of each answer in `answers` per request, in the order the tests below build their requests."""
+    return json.loads(gzip.decompress(FIXTURE.read_bytes()))
+
+
+def frozen_answers(indexes) -> list[dict]:
+    answers = frozen()['answers']
+    return [answers[index] for index in indexes]
+
+
+def digest(commands) -> dict:
+    return {'size': len(commands), 'sha256': hashlib.sha256('\0'.join(commands).encode()).hexdigest()}
+
+
 def recorded_corpus() -> tuple[str, ...]:
-    """Every command the guard tests classify, in the order they first do (recorded once per process)."""
-    with tempfile.TemporaryDirectory() as scratch:
-        corpus = Path(scratch) / 'corpus.jsonl'
-        result = subprocess.run([NODE, '--test-isolation=none', '--import', str(RECORDER), '--test',
-                                 *map(str, GUARD_TESTS)], cwd=ROOT, capture_output=True, text=True, timeout=600,
-                                env={**os.environ, 'GUARD_CORPUS': str(corpus)})
-        if result.returncode != 0:
-            raise AssertionError(f'the guard tests failed while recording:\n{result.stdout[-4000:]}{result.stderr}')
-        return tuple(dict.fromkeys(json.loads(line) for line in corpus.read_text(encoding='utf-8').splitlines()))
+    """Every command the guard tests classified, in the order they first did (recorded with the TypeScript guard)."""
+    return tuple(frozen()['base'])
 
 
 PLAIN_WORD = re.compile(r'[A-Za-z0-9_./=-]+')
@@ -110,36 +107,6 @@ PROTOTYPE_NAMES = ('constructor', '__proto__', 'hasOwnProperty', 'toString', 'va
 
 def corpus_with_variants(base) -> list[str]:
     return list(dict.fromkeys([*base, *EDGES, *(variant for command in base for variant in variants(command))]))
-
-
-class Oracle:
-    """The TypeScript answers to requests, from one oracle process that runs while the Python side computes."""
-
-    def __init__(self, requests: list[dict], env=None, sessions: dict | None = None):
-        self.count = len(requests)
-        self.process = subprocess.Popen([NODE, str(ORACLE)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                        stderr=subprocess.PIPE, text=True, cwd=ROOT, env=env)
-        self.output = {}
-        # Sessions are sent once and named by the requests (guard-oracle.ts `define`).
-        payload = ''.join(json.dumps({'define': name, 'value': value}) + '\n' for name, value in (sessions or {}).items())
-        payload += ''.join(json.dumps(request) + '\n' for request in requests)
-        self.thread = threading.Thread(target=self._talk, args=(payload,), daemon=True)
-        self.thread.start()
-
-    def _talk(self, payload):
-        self.output['stdout'], self.output['stderr'] = self.process.communicate(payload, timeout=1800)
-
-    def answers(self) -> list[dict]:
-        self.thread.join()
-        if self.process.returncode != 0:
-            raise AssertionError(f'guard-oracle.ts failed: {self.output["stderr"][-4000:]}')
-        answers = [json.loads(line) for line in self.output['stdout'].splitlines()]
-        assert len(answers) == self.count, (len(answers), self.count)
-        return answers
-
-
-def oracle(requests: list[dict], env=None) -> list[dict]:
-    return Oracle(requests, env).answers()
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -253,7 +220,12 @@ def python_answer(function):
         return {'error': f'{type(exc).__name__}: {exc}'}
 
 
-@unittest.skipIf(node_unavailable(), node_unavailable() or '')
+def localized_answer(answer: dict, base: Path) -> dict:
+    """A frozen answer of the synthetic projects with their paths ({base}, {config}: the machine file's directory)."""
+    text = json.dumps(answer).replace('{base}', str(base)).replace('{config}', os.environ['XDG_CONFIG_HOME'])
+    return json.loads(text)
+
+
 class GuardDifferentialTests(unittest.TestCase):
     maxDiff = 4000
 
@@ -264,33 +236,35 @@ class GuardDifferentialTests(unittest.TestCase):
 
     def assert_same(self, requests, ours, theirs):
         theirs = [core_words(answer) for answer in theirs]
+        self.assertEqual(len(ours), len(theirs))
         differences = [(request, mine, other) for request, mine, other in zip(requests, ours, theirs) if mine != other]
         shown = '\n'.join(f'{json.dumps(request)}\n  python:     {json.dumps(mine)}\n  typescript: {json.dumps(other)}'
                           for request, mine, other in differences[:10])
         self.assertEqual(len(differences), 0, f'{len(differences)} of {len(requests)} differ:\n{shown}')
 
     def test_the_corpus_holds_every_command_of_the_guard_tests(self):
-        # The recorded commands are the ones the tests pass (a few of them, checked here), and every variant is in.
+        # The recorded commands are the ones the tests passed (a few of them, checked here), every variant is in, and
+        # the corpus is the one the frozen answers answer.
         for command in ('psql -l', 'oasis --project /work/shop drop-database shop_dev_old',
                         'oasis --project /p create-worktree feat feature/x --dry-run'):
             self.assertIn(command, self.base)
-        self.assertGreater(len(self.base), 500)
+        self.assertEqual(len(self.base), 973)
         self.assertGreater(len(self.corpus), 20 * len(self.base))
+        self.assertEqual(digest(self.corpus), frozen()['corpus'])
+        self.assertEqual(digest(list(dict.fromkeys([*self.base, *EDGES]))), frozen()['short'])
         print(f'\nguard corpus: {len(self.base)} recorded commands, {len(self.corpus)} with variants',
               file=sys.stderr)
 
     def test_the_classification_without_a_context_is_the_same(self):
         requests = [{'mode': 'classify', 'command': command, 'context': None} for command in self.corpus]
-        theirs = Oracle(requests)
         ours = [python_answer(lambda command=command: {'result': bash.classify_bash(command)})
                 for command in self.corpus]
-        self.assert_same(requests, ours, theirs.answers())
+        self.assert_same(requests, ours, frozen_answers(frozen()['classify']))
 
     def test_the_classification_in_a_session_is_the_same(self):
         sessions = {f'context {k}': spec for k, spec in enumerate(CONTEXTS)}
         requests = [{'mode': 'classify', 'command': command, 'context': name}
                     for name in sessions for command in self.corpus]
-        theirs = Oracle(requests, sessions=sessions)
 
         def answer(request):
             context = fake_context(sessions[request['context']])
@@ -299,42 +273,40 @@ class GuardDifferentialTests(unittest.TestCase):
                     'directories': {'followed': changes.followed, 'targets': changes.targets,
                                     'searched': changes.searched}}
         ours = [python_answer(lambda request=request: answer(request)) for request in requests]
-        self.assert_same(requests, ours, theirs.answers())
+        theirs = [answer for name in sessions for answer in frozen_answers(frozen()['context'][name])]
+        self.assert_same(requests, ours, theirs)
 
     def test_the_decision_with_fake_effects_is_the_same(self):
         short = list(dict.fromkeys([*self.base, *EDGES]))
         corpora = [self.corpus if k < 3 else short for k in range(len(SESSIONS))]
         requests = [{'mode': 'gate', 'command': command, 'cwd': cwd, 'fake': name}
                     for (name, cwd, _spec), corpus in zip(SESSIONS, corpora) for command in corpus]
-        theirs = Oracle(requests, sessions={name: spec for name, _cwd, spec in SESSIONS})
         ours = []
         for (_name, cwd, spec), corpus in zip(SESSIONS, corpora):
             effects = fake_effects(spec)
             ours.extend(python_answer(lambda command=command: gate_answer(guard.check(command, cwd, effects)))
                         for command in corpus)
-        self.assert_same(requests, ours, theirs.answers())
+        theirs = [answer for name, _cwd, _spec in SESSIONS for answer in frozen_answers(frozen()['fake'][name])]
+        self.assert_same(requests, ours, theirs)
 
     def test_the_one_known_difference_is_a_word_every_javascript_object_has(self):
-        # pi/lib/bash-guard.ts takes `constructor psql -l` for a wrapper running psql (or throws with an option
+        # pi/lib/bash-guard.ts took `constructor psql -l` for a wrapper running psql (or threw with an option
         # after it); bash runs a program named constructor, and the Python guard judges that one.
         commands = [f'{name} psql -l' for name in PROTOTYPE_NAMES]
-        requests = [{'mode': 'classify', 'command': command, 'context': None} for command in commands]
-        typescript = oracle(requests)
+        typescript = frozen_answers(frozen()['prototype'])
         self.assertTrue(all(answer == {'result': {'program': 'psql', 'programs': ['psql'], 'asks': []}}
                             for answer in typescript), typescript)
         self.assertEqual([bash.classify_bash(command)['programs'] for command in commands], [[]] * len(commands))
-        self.assertIn('valueOptions.has is not a function',
-                      oracle([{'mode': 'classify', 'command': 'toString -x psql', 'context': None}])[0]['error'])
+        self.assertIn('valueOptions.has is not a function', frozen()['prototype_option']['error'])
+        self.assertEqual(bash.classify_bash('toString -x psql')['programs'], [])
         # Nothing else in the corpus names them in command position.
         self.assertFalse([command for command in self.corpus if any(
             re.search(f'(?:^|[\\s;&|(]){name}(?:\\s|$)', command) for name in PROTOTYPE_NAMES)])
 
 
-@unittest.skipIf(node_unavailable(), node_unavailable() or '')
 class GuardRealEffectsDifferentialTests(unittest.TestCase):
     """Both guards with the effects they run with (git, tools/config.py, the file system) on synthetic projects."""
     maxDiff = 4000
-
     def setUp(self):
         fixture_root = Path(__file__).resolve().parent / 'fixturesroot'
         fixture_root.mkdir(exist_ok=True)
@@ -373,6 +345,8 @@ class GuardRealEffectsDifferentialTests(unittest.TestCase):
     def test_the_decision_with_the_real_effects_is_the_same(self):
         base = recorded_corpus()
         commands = list(dict.fromkeys([*base, *map(self.localized, base)]))
+        self.assertEqual(digest([command.replace(str(self.base), '{base}') for command in commands]),
+                         {key: frozen()['real'][key] for key in ('size', 'sha256')})
         sessions = ((str(self.base / 'shop/addons'), None), (str(self.base / 'other'), None),
                     (str(self.base / 'plain'), None), (str(self.base / 'tmp/scratch/p'), str(self.base / 'tmp')))
         with mock.patch.dict(os.environ, self.env, clear=True):
@@ -381,13 +355,14 @@ class GuardRealEffectsDifferentialTests(unittest.TestCase):
                               for name in ('shop', 'other', 'tmp/scratch/p')], ['allow', 'deny', 'ask'])
             requests = [{'mode': 'gate', 'command': command, 'cwd': cwd, 'real': {'scratchDir': scratch}}
                         for cwd, scratch in sessions for command in commands]
-            theirs = Oracle(requests, env=self.env)
             ours = []
             for cwd, scratch in sessions:
                 effects = guard.real_effects(scratch)
                 for command in commands:
                     ours.append(python_answer(lambda: gate_answer(guard.check(command, cwd, effects))))
-        theirs = [core_words(answer) for answer in theirs.answers()]
+        theirs = [core_words(localized_answer(answer, self.base))
+                  for indexes in frozen()['real']['sessions'] for answer in frozen_answers(indexes)]
+        self.assertEqual(len(ours), len(theirs))
         differences = [(request, mine, other) for request, mine, other in zip(requests, ours, theirs) if mine != other]
         shown = '\n'.join(f'{json.dumps(request)}\n  python:     {json.dumps(mine)}\n  typescript: {json.dumps(other)}'
                           for request, mine, other in differences[:10])
@@ -395,20 +370,19 @@ class GuardRealEffectsDifferentialTests(unittest.TestCase):
         decisions = {answer['decision'] for answer in ours}
         self.assertEqual(decisions, {'allow', 'ask', 'deny'})
 
-    def test_oasis_guard_check_prints_the_decision_the_typescript_guard_reaches(self):
+    def test_oasis_guard_check_prints_the_decision_the_typescript_guard_reached(self):
         cwd = str(self.base / 'shop/addons')
         commands = ('git status', 'psql -l', 'oasis --project /p menu', self.localized('oasis --project /p stop --postgres'),
                     self.localized('cd /work/other && oasis drop-database cc_dev_x --confirm cc_dev_x'),
                     'oasis drop-database "$DB"', 'echo x > ../oasis-workspace.toml')
-        requests = [{'mode': 'gate', 'command': command, 'cwd': cwd, 'real': {'scratchDir': None}}
-                    for command in commands]
         ours = []
         for command in commands:
             result = subprocess.run([sys.executable, '-B', str(ROOT / 'oasis'), 'guard', 'check', '--cwd', cwd, command],
                                     capture_output=True, text=True, env=self.env, cwd=self.base / 'plain', timeout=60)
             self.assertEqual((result.returncode, result.stderr), (0, ''), command)
             ours.append(gate_answer(json.loads(result.stdout)))
-        self.assertEqual(ours, [core_words(answer) for answer in oracle(requests, env=self.env)])
+        self.assertEqual(ours, [core_words(localized_answer(answer, self.base))
+                                for answer in frozen_answers(frozen()['cli'])])
         self.assertEqual([answer['decision'] for answer in ours], ['allow', 'deny', 'deny', 'allow', 'deny', 'allow', 'ask'])
 
 
