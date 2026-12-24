@@ -547,7 +547,8 @@ def parse(argv: list[str]) -> tuple[str, str, str | None] | None:
     if command is None:
         return None
     if command == '-':
-        command = sys.stdin.read()
+        # Bytes, so no newline translation changes the text (a \r stays a \r, as in an argument).
+        command = sys.stdin.buffer.read()
     if cwd is None:
         try:
             cwd = os.getcwd()
@@ -567,7 +568,19 @@ def main(argv: list[str]) -> int:
         print(usage, file=sys.stderr)
         return 2
     command, cwd, scratch = parsed
-    sys.stdout.write(json.dumps(check(command, cwd, real_effects(scratch))) + '\n')
+    # A guard that cannot classify a command denies it, with the one JSON line of any decision (v0.34.0 S1).
+    if isinstance(command, bytes):
+        try:
+            command = command.decode('utf-8')
+        except UnicodeDecodeError:
+            result = decision('deny', 'oasis guard check could not read the command: it is not UTF-8 text')
+            sys.stdout.write(json.dumps(result) + '\n')
+            return 0
+    try:
+        result = check(command, cwd, real_effects(scratch))
+    except Exception as error:  # noqa: BLE001  any failure must deny, never allow or crash
+        result = decision('deny', f'oasis guard check could not classify the command ({type(error).__name__})')
+    sys.stdout.write(json.dumps(result) + '\n')
     return 0
 
 

@@ -228,7 +228,7 @@ Input:
 - The home directory (`HOME`), `XDG_CONFIG_HOME` (the machine file) and `CDPATH` come from the environment.
 
 Output: one JSON object on one line on stdout, exit 0 whatever the decision; a usage error prints the usage line on
-stderr and exits 2, with nothing on stdout.
+stderr and exits 2, with nothing on stdout. A command it cannot read (not UTF-8 text) or classify (an internal error) is a `deny` naming `oasis guard check`, never an allow or a crash; an adapter that gets no JSON line denies too.
 
 | Key | Value |
 | --- | --- |
