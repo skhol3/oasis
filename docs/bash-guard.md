@@ -10,17 +10,27 @@ tier](agent-contract.md#what-enforces-a-tier)).
 
 ## In the core: `oasis guard check`
 
-Since v0.34.0 the rules of this page are also in the core: `tools/guard_bash.py` classifies a command (a port of
-`pi/lib/bash-guard.ts`) and `oasis guard check` prints the decision with the project facts
-([Agent contract](agent-contract.md#oasis-guard-check)), so any harness can apply them. `tests/test_guard_differential.py`
-runs both classifiers on every command the Gentle Shell guard tests use and on variants of each (quoting,
-redirections, heredocs, `cd` chains, prefixes, wrappers, pipes, substitutions) and requires the same decisions,
-until the TypeScript one is removed. One difference is known: `bash-guard.ts` looks its wrappers up in a plain
-object, so a command word that names a property every JavaScript object has (`constructor`, `toString`, ...) counts
-there as a wrapper (`constructor psql -l` is blocked like `psql -l`, and `toString -x psql` throws); bash runs a
-program of that name, and the core judges that one. The messages are the same but where the layer's name its own
-surfaces: the core names no harness, so its block reasons say `the oasis panel` and `the oasis tools` instead of
-`the oasis panel in Gentle Shell` and `the oasis tools (oasis_test_module, oasis_module_state)`.
+The rules of this page are in the core: `tools/guard_bash.py` classifies a command and `oasis guard check` prints the
+decision with the project facts ([Agent contract](agent-contract.md#oasis-guard-check)), so any harness can apply them.
+Since v0.34.0 the Gentle Shell layer classifies nothing itself: for every agent shell command it runs `oasis guard
+check --cwd <session directory> -` through the bundled entry point (without a shell, the command on standard input as
+the agent wrote it; `--scratch-dir` with [Scratch projects](#scratch-projects)) and applies the decision: it runs,
+it is blocked with the core's reason, or the dialog below asks for each of its Tier B operations. The block reasons of
+the core name no harness; the layer gives two of them its own words: `the oasis panel in Gentle Shell` for the menu and
+`the oasis tools (oasis_test_module, oasis_module_state)` for a direct `odoo-bin`, `dropdb` or `psql`. When the core
+cannot answer (it exits non-zero, prints anything but a decision or more than 1 MiB on standard output, or gives no
+answer within 10 s, which leaves room for a loaded machine, the turn aborted included), the command is blocked, never
+run: ``The oasis guard could not decide this command: `oasis guard check`
+<why>. Nothing ran: ...``. It adds about 65 ms to each agent shell command. The edits of Pi's `edit` and `write` tools on
+the setting files are still judged in the layer, by the same rules (`pi/lib/destructive.ts`).
+
+`tests/test_guard_differential.py` compares the core with the TypeScript classifier it replaced, whose decisions are
+frozen in `tests/fixtures/guard/typescript-decisions.json.gz` (recorded before the layer called the core): every
+command the Gentle Shell guard tests used then and variants of each (quoting, redirections, heredocs, `cd` chains,
+prefixes, wrappers, pipes, substitutions), with the same decisions. One difference is known: `bash-guard.ts` looked its
+wrappers up in a plain object, so a command word that names a property every JavaScript object has (`constructor`,
+`toString`, ...) counted there as a wrapper (`constructor psql -l` was blocked like `psql -l`, and `toString -x psql`
+threw); bash runs a program of that name, and the core judges that one.
 
 ## Guarded tools
 
@@ -354,7 +364,20 @@ alias (`alias o=oasis`, then `o drop-database ...`), arguments that arrive on st
 --postgres`, `... | xargs oasis ...`: xargs adds words the text does not show), a tool's Python file called directly
 (`python3 ~/.agents/skills/oasis/tools/trash.py purge ...`; only `worktree_init.py`, `dev_users.py` and
 `dev_users_runtime.py` are classified), a copy of oasis's tools outside an oasis tree or a link to a tool under
-another name (`./stop-link`), `ssh`, `su -c` or `python3 -m odoo` are not caught, and neither are a project's own copies of the earlier project wrappers in `dev/scripts/` (`dev/scripts/drop-database`, `dev/scripts/stop`; oasis ships no templates): to the guard they are plain programs. Writes to a setting file by other programs (a Python or Node one-liner, `dd`, `install`, `ln`), by a target held in a variable (`> "$f"`), or moving or removing the file (`mv oasis-workspace.toml x`, `rm`) are not caught either. To bypass it, run the command yourself or disable the package.
+another name (`./stop-link`), `ssh`, `su -c` or `python3 -m odoo` are not caught, and neither are a project's own copies of the earlier project wrappers in `dev/scripts/` (`dev/scripts/drop-database`, `dev/scripts/stop`; oasis ships no templates): to the guard they are plain programs. Writes to a setting file by other programs (a Python or Node one-liner, `dd`, `install`, `ln`), by a target held in a variable (`> "$f"`), or moving or removing the file (`mv oasis-workspace.toml x`, `rm`) are not caught either.
+
+Nor are these forms of a program name, which bash runs but the guard does not read as one (pinned by
+`tests/test_guard_differential.py` `KNOWN_GAPS`, so a change to them shows):
+
+- a backslash-newline inside or right after a program name (`ps\<newline>ql -l`, `psql\<newline> -l`);
+- a program name in `$'...'` or `$"..."` quotes (`$'psql' -l`, `$'oasis' drop-database ...`);
+- a program held in a variable or printed by a substitution (`x=psql; $x -l`, `$(echo psql) -l`);
+- `coproc psql ...` and `env -S "psql ..."`;
+- wrappers the guard does not know: `strace`, `flock`, `chrt`, `unbuffer`, `firejail`, `systemd-run`, `chroot`,
+  `runuser` and `script -c "..."`;
+- `python3` on a tool's `.py` file (`adopt_database.py`, `copy_database.py`, `trash.py`, as above).
+
+To bypass it, run the command yourself or disable the package.
 
 ## Text that bash would not run
 

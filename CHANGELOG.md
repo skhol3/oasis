@@ -9,6 +9,31 @@ names) may still change in a minor release; every such change is listed here und
 
 ## [Unreleased]
 
+## [0.34.0] - 2026-12-24
+
+### Added
+
+- `oasis guard check [--cwd <dir>] [--scratch-dir <dir>] (<command> | -)` classifies a shell command an agent is about
+  to run and prints one JSON decision (`allow`, `ask` or `deny`, with the reason, the operation, the programs and what
+  a dialog asks), from the one policy table. It runs nothing (Tier A); a command it cannot read or classify is a
+  `deny`. The classifier moved from the Gentle Shell layer's TypeScript to the core (`tools/guard_bash.py`), checked
+  against the TypeScript decisions on 277,419 cases.
+
+### Changed
+
+- The Gentle Shell layer asks `oasis guard check` for every agent shell command and keeps only its dialog, its
+  wording and the edit/write gate: the same blocks, dialogs and records as before. It blocks the command when the
+  core fails, prints no valid decision, prints more than 1 MiB or takes more than 10 s.
+- `docs/bash-guard.md` names the forms the guard does not catch (a program name split by a backslash-newline or
+  written as `$'..'`, a program in a variable or `$(...)`, `coproc`, `env -S`, wrappers such as `strace` or
+  `firejail`, `python3` on a tool's `.py` file); tests pin them.
+- `test-module --compact` and `update-module --compact` no longer end the `result:` line with a space.
+- `install.sh --target <dir>` keeps its staging and backups in `.oasis-state` beside the target's skills directory
+  instead of `~/.local/state/oasis`.
+- Recipes close the gaps of the 0.33.0 evals: an add-on's access CSV when its tests come first, a tour book that does
+  not reuse library's name, 15.0 check-only tour steps, a test that the list hides inactive records, an add-on's
+  menus file name, the creator-rule example's read and delete tests, and the widget-key search command.
+
 ## [0.33.0] - 2026-12-23
 
 ### Added
@@ -2274,7 +2299,8 @@ First tagged release: one project checkout per Odoo project.
 - The bash guard is a guard rail, not a sandbox: piping into a shell, scripts and `ssh` are
   not detected.
 
-[Unreleased]: https://github.com/skhol3/oasis/compare/v0.33.0...HEAD
+[Unreleased]: https://github.com/skhol3/oasis/compare/v0.34.0...HEAD
+[0.34.0]: https://github.com/skhol3/oasis/releases/tag/v0.34.0
 [0.33.0]: https://github.com/skhol3/oasis/releases/tag/v0.33.0
 [0.32.0]: https://github.com/skhol3/oasis/releases/tag/v0.32.0
 [0.31.0]: https://github.com/skhol3/oasis/releases/tag/v0.31.0

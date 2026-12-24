@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { classifyBash } from "../lib/bash-guard.ts";
+// v0.34.0 S3: the classifier is the core's (tools/guard_bash.py), asked through pi/tests/core-guard.ts.
+import { classifyBash } from "./core-guard.ts";
 import { POLICY } from "../lib/policy.generated.ts";
 import { tierOf } from "../lib/policy.ts";
 
