@@ -1,10 +1,12 @@
 import { test } from "node:test";
 import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { coreGuard, type CoreGuardOptions, GUARD_TIMEOUT_MS, type GuardCheck } from "../lib/bash-guard.ts";
+import {
+  coreGuard, type CoreGuardOptions, GUARD_STDOUT_MAX, GUARD_TIMEOUT_MS, type GuardCheck, parseDecision,
+} from "../lib/bash-guard.ts";
 import type { MenuEntry } from "../lib/menu.ts";
 import { ASK_TIMEOUT_MS, type GateEffects, toolCallRouter } from "../lib/destructive.ts";
 import { OASIS } from "./core-guard.ts";
@@ -223,14 +225,39 @@ test("a core that exits non-zero, prints no decision or an undocumented one bloc
     }
     assert.deepEqual([run.prompts, run.entries], [[], []], entry);
   }
+  // Only the decision is trusted: a bare word, or the fields under a `__proto__` key, are not one.
+  const allowJson = '{"decision": "allow", "reason": "x", "operation": null, "program": null, "programs": [], "asks": [], "note": null}';
+  assert.throws(() => parseDecision('"deny "'), /printed a decision it does not document/);
+  assert.throws(() => parseDecision("deny "), /printed no JSON decision/);
+  assert.throws(() => parseDecision(`{"__proto__": ${allowJson}}`), /printed a decision it does not document/);
+  assert.equal(parseDecision(allowJson).decision, "allow");
   // The stub's decision, once it is one, is applied: the checks above are of the failures only.
   const allow = stub("allow", "print('{\"decision\": \"allow\", \"reason\": \"x\", \"operation\": null, \"program\": null, " +
     "\"programs\": [], \"asks\": [], \"note\": null}')");
   assert.equal(await session({ guardCheck: coreGuard(allow, { env: ENV }) }).run("git status"), undefined);
 });
 
+test("a core that floods standard output blocks the command; a long standard error keeps only its tail", async () => {
+  assert.equal(GUARD_STDOUT_MAX, 1024 * 1024);
+  const flood = stub("flood", "sys.stdout.write('x' * (4 * 1024 * 1024)); sys.stdout.flush(); time.sleep(30)");
+  const started = Date.now();
+  const run = session({ guardCheck: coreGuard(flood, { env: ENV }) });
+  assert.deepEqual(await run.run("git status"), { block: true, reason: FAILED("printed more than 1 MiB on standard output") });
+  assert.ok(Date.now() - started < 10_000);
+  // A decision padded past the cap is not trusted either.
+  const padded = stub("padded", "print('{\"decision\": \"allow\", \"reason\": \"' + 'x' * (2 * 1024 * 1024) + '\", " +
+    "\"operation\": null, \"program\": null, \"programs\": [], \"asks\": [], \"note\": null}')");
+  assert.deepEqual(await session({ guardCheck: coreGuard(padded, { env: ENV }) }).run("git status"),
+    { block: true, reason: FAILED("printed more than 1 MiB on standard output") });
+  const noisy = stub("noisy", "sys.stderr.write('a' * (8 * 1024 * 1024) + 'the end'); sys.exit(3)");
+  const reason = (await session({ guardCheck: coreGuard(noisy, { env: ENV }) }).run("git status"))?.reason ?? "";
+  assert.match(reason, /exited with 3: a+the end\. Nothing ran/);
+  assert.ok(reason.length < 1000, String(reason.length));
+  assert.deepEqual([run.prompts, run.entries], [[], []]);
+});
+
 test("a core that does not answer in time, an aborted turn or no interpreter blocks the command (fails closed)", async () => {
-  assert.equal(GUARD_TIMEOUT_MS, 30 * 1000);
+  assert.equal(GUARD_TIMEOUT_MS, 10 * 1000);
   const slow = stub("slow", "time.sleep(30)");
   const started = Date.now();
   const late = session({ guardCheck: coreGuard(slow, { env: ENV, timeoutMs: 300 }) });
@@ -241,6 +268,12 @@ test("a core that does not answer in time, an aborted turn or no interpreter blo
   const pending = aborted.run("git status");
   setTimeout(() => controller.abort(), 100);
   assert.deepEqual(await pending, { block: true, reason: FAILED("was stopped: the agent's turn was aborted") });
+  const locked = join(base, "locked-python3");
+  writeFileSync(locked, "#!/bin/sh\n");
+  chmodSync(locked, 0o644);
+  const denied = await session({ core: { python: locked } }).run("git status");
+  assert.equal(denied?.block, true);
+  assert.match(denied!.reason, /^The oasis guard could not decide this command: `oasis guard check` could not start \(spawn .*locked-python3 EACCES\)\. Nothing ran/);
   const missing = session({ core: { python: join(base, "no-python3") } });
   const result = await missing.run("git status");
   assert.equal(result?.block, true);

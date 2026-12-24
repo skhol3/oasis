@@ -557,6 +557,21 @@ def parse(argv: list[str]) -> tuple[str, str, str | None] | None:
     return command, cwd, scratch
 
 
+# The most of an internal error's message a deny reason repeats (on one line).
+ERROR_MAX = 120
+
+
+def internal_error(error: BaseException) -> str:
+    """The deny reason of an error inside check(): its message, on one line and short, and its type."""
+    try:
+        message = ' '.join(str(error).split())
+    except Exception:  # noqa: BLE001  a message that cannot be shown is left out
+        message = ''
+    if len(message) > ERROR_MAX:
+        message = message[:ERROR_MAX - 3] + '...'
+    return f"oasis guard check could not classify the command{': ' + message if message else ''} ({type(error).__name__})"
+
+
 def main(argv: list[str]) -> int:
     usage = f'Usage: {usage_name()} {USAGE}'
     if argv in (['--help'], ['-h'], ['check', '--help'], ['check', '-h']):
@@ -579,7 +594,7 @@ def main(argv: list[str]) -> int:
     try:
         result = check(command, cwd, real_effects(scratch))
     except Exception as error:  # noqa: BLE001  any failure must deny, never allow or crash
-        result = decision('deny', f'oasis guard check could not classify the command ({type(error).__name__})')
+        result = decision('deny', internal_error(error))
     sys.stdout.write(json.dumps(result) + '\n')
     return 0
 

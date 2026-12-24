@@ -50,8 +50,15 @@ export interface GuardDecision {
  */
 export type GuardCheck = (command: string, cwd: string, scratchDir: string | null, signal?: AbortSignal) => Promise<GuardDecision>;
 
-/** How long one `oasis guard check` may take; it answers in about 65 ms (git may take longer in a large checkout). */
-export const GUARD_TIMEOUT_MS = 30 * 1000;
+/**
+ * How long one `oasis guard check` may take: it answers in about 65 ms; the rest is room for a loaded machine or git in
+ * a large checkout.
+ */
+export const GUARD_TIMEOUT_MS = 10 * 1000;
+/** The most standard output the core may print: a decision is one short line; more fails closed. */
+export const GUARD_STDOUT_MAX = 1024 * 1024;
+// The most of the core's standard error kept (its tail), of which a failure repeats STDERR_TAIL characters.
+const STDERR_MAX = 64 * 1024;
 const DECISIONS = new Set(["allow", "ask", "deny"]);
 const ASK_TEXT = ["command", "label", "answer", "why", "nothing", "user"] as const;
 // The most of the core's standard error a failure repeats.
@@ -101,7 +108,7 @@ export function coreGuard(entry: string, options: CoreGuardOptions = {}): GuardC
     const args = ["-B", entry, "guard", "check", "--cwd", cwd, ...(scratchDir === null ? [] : ["--scratch-dir", scratchDir]), "-"];
     // The core reads no directory but --cwd: it runs from `/`, which always exists.
     const child = spawn(python, args, { cwd: "/", env: options.env ?? process.env, stdio: ["pipe", "pipe", "pipe"] });
-    let stdout = "";
+    const stdoutChunks: Buffer[] = [];
     let stderr = "";
     let failure: string | null = null;
     const stop = (why: string) => {
@@ -112,8 +119,16 @@ export function coreGuard(entry: string, options: CoreGuardOptions = {}): GuardC
     const abort = () => stop("was stopped: the agent's turn was aborted");
     if (signal?.aborted) abort();
     else signal?.addEventListener("abort", abort, { once: true });
-    child.stdout.setEncoding("utf8").on("data", (chunk: string) => (stdout += chunk));
-    child.stderr.setEncoding("utf8").on("data", (chunk: string) => (stderr += chunk));
+    let stdoutBytes = 0;
+    child.stdout.on("data", (chunk: Buffer) => {
+      if (failure !== null) return;
+      stdoutBytes += chunk.length;
+      if (stdoutBytes > GUARD_STDOUT_MAX) return stop("printed more than 1 MiB on standard output");
+      stdoutChunks.push(chunk);
+    });
+    child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
+      stderr = (stderr + chunk).slice(-STDERR_MAX);
+    });
     // A core that exits before it reads its input closes the pipe: its exit decides.
     child.stdin.on("error", () => {});
     child.stdin.end(command);
@@ -129,7 +144,7 @@ export function coreGuard(entry: string, options: CoreGuardOptions = {}): GuardC
       }
       if (failure !== null) return reject(new Error(failure));
       try {
-        resolve(parseDecision(stdout));
+        resolve(parseDecision(Buffer.concat(stdoutChunks).toString("utf8")));
       } catch (error) {
         reject(error);
       }

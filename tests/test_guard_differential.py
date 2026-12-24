@@ -221,8 +221,11 @@ def python_answer(function):
 
 
 def localized_answer(answer: dict, base: Path) -> dict:
-    """A frozen answer of the synthetic projects with their paths ({base}, {config}: the machine file's directory)."""
-    text = json.dumps(answer).replace('{base}', str(base)).replace('{config}', os.environ['XDG_CONFIG_HOME'])
+    """A frozen answer of the synthetic projects with their paths ({base}, {config}: the machine file's directory).
+
+    A path above {base} kept the fixtures directory of the checkout that recorded it; it becomes this one's."""
+    text = re.sub(r'/[^\s"]*/tests/fixturesroot(?=/)', lambda _match: str(base.parent), json.dumps(answer))
+    text = text.replace('{base}', str(base)).replace('{config}', os.environ['XDG_CONFIG_HOME'])
     return json.loads(text)
 
 
@@ -304,6 +307,34 @@ class GuardDifferentialTests(unittest.TestCase):
             re.search(f'(?:^|[\\s;&|(]){name}(?:\\s|$)', command) for name in PROTOTYPE_NAMES)])
 
 
+# Forms bash runs that neither the TypeScript guard nor the Python one catches (v0.34.0 L8; docs/bash-guard.md "What it
+# does not catch"): pinned with what the classifier finds today, so a change to any of them shows up here.
+KNOWN_GAPS = (
+    ('psql\\\n -l', []),  # a backslash-newline right after the program name
+    ('ps\\\nql -l', []),  # a backslash-newline inside the program name
+    ("$'psql' -l", []), ('$"psql" -l', []), ("$'oasis' drop-database x", []),
+    ('x=psql; $x -l', []), ('$(echo psql) -l', []),
+    ('coproc psql -l', []), ('env -S "psql -l"', []),
+    ('strace psql -l', []), ('flock /tmp/l psql -l', []), ('chrt 1 psql -l', []), ('unbuffer psql -l', []),
+    ('firejail psql -l', []), ('systemd-run psql -l', []), ('chroot / psql -l', []), ('runuser -u u psql -l', []),
+    ('script -c "psql -l"', []),
+    ('python3 tools/adopt_database.py x', []), ('python3 tools/copy_database.py a b', []),
+    ('python3 tools/trash.py purge', []),
+)
+
+
+class GuardKnownGapTests(unittest.TestCase):
+    def test_the_documented_gaps_are_what_the_classifier_finds_today(self):
+        for command, programs in KNOWN_GAPS:
+            with self.subTest(command=command):
+                result = bash.classify_bash(command)
+                self.assertEqual((result['programs'], result['asks']), (programs, []))
+        # The same commands written plainly are caught: the gap is the form.
+        self.assertEqual(bash.classify_bash('psql -l')['programs'], ['psql'])
+        self.assertEqual(bash.classify_bash('psql \\\n -l')['programs'], ['psql'])
+        self.assertEqual(bash.classify_bash('oasis drop-database x')['asks'], [{'command': 'drop-database', 'database': 'x'}])
+
+
 class GuardRealEffectsDifferentialTests(unittest.TestCase):
     """Both guards with the effects they run with (git, tools/config.py, the file system) on synthetic projects."""
     maxDiff = 4000
@@ -337,10 +368,25 @@ class GuardRealEffectsDifferentialTests(unittest.TestCase):
 
     def localized(self, command: str) -> str:
         """A command of the corpus on the synthetic projects: /work/shop, /work/other, /tmp/ and /p replaced."""
-        for fake, real in self.paths.items():
-            command = re.sub(f'(?<![\\w/.-]){re.escape(fake)}(?![\\w.-])' if fake == '/p' else re.escape(fake),
-                             real, command)
-        return command
+        # One pass: a real path already put in (one under /tmp/ when the checkout is there) is not replaced again.
+        pattern = '|'.join(f'(?<![\\w/.-]){re.escape(fake)}(?![\\w.-])' if fake == '/p' else re.escape(fake)
+                           for fake in self.paths)
+        return re.sub(pattern, lambda match: self.paths[match.group(0)], command)
+
+    def test_localized_replaces_each_fake_path_once_when_the_checkout_is_under_tmp(self):
+        # A checkout under /tmp gives real paths that start with /tmp/: they are not fake paths to replace again.
+        self.paths = {'/work/shop': '/tmp/x/shop', '/work/other': '/tmp/x/other', '/tmp/': '/tmp/x/tmp/',
+                      '/p': '/tmp/x/shop'}
+        self.assertEqual(
+            self.localized('cd /work/shop && cd /work/other; ls /tmp/scratch/p; oasis --project /p menu'),
+            'cd /tmp/x/shop && cd /tmp/x/other; ls /tmp/x/tmp/scratch/p; oasis --project /tmp/x/shop menu')
+        # A setting file above {base} (`../../oasis-workspace.toml`) was frozen with the fixtures directory of the
+        # checkout that recorded it: it is this checkout's.
+        here = Path('/tmp/x/oasis/tests/fixturesroot/tmpq')
+        self.assertEqual(localized_answer({'reason': 'editing /src/oasis/tests/fixturesroot/oasis-workspace.toml is denied',
+                                           'cwd': '{base}/other'}, here),
+                         {'reason': 'editing /tmp/x/oasis/tests/fixturesroot/oasis-workspace.toml is denied',
+                          'cwd': '/tmp/x/oasis/tests/fixturesroot/tmpq/other'})
 
     def test_the_decision_with_the_real_effects_is_the_same(self):
         base = recorded_corpus()
