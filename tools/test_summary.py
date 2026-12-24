@@ -242,7 +242,8 @@ def report(stdout: str, stderr: str, max_failures: int, trace_lines: int, tests:
         if level == 'WARNING' and not logger.startswith('odoo.tests.'):
             warning_count += 1
         if logger in TEST_RESULT_LOGGERS:
-            result = message
+            # Odoo's log format ends each line with ' %(perf_info)s', empty here: drop the trailing space.
+            result = message.rstrip()
         elif logger == STATS_LOGGER:
             if len(stats) < MAX_STATS:
                 stats.append(f'stats: {message.strip()}')

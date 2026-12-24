@@ -299,12 +299,15 @@ the module that holds the file, not the one it extends, so `library_menus.xml` s
 file. Core add-ons do the same: `website_mail_group`, which depends on `mail_group`, lists
 `views/website_mail_group_menus.xml` (15.0 `addons/website_mail_group/__manifest__.py:9`, `:15`), and
 `account_payment`, which depends on `account`, `views/account_payment_menus.xml` (19.0
-`addons/account_payment/__manifest__.py:8`, `:16`).
+`addons/account_payment/__manifest__.py:8`, `:16`). The name follows the add-on's own name whatever it is: an
+add-on named `circulation` that depends on `library` keeps `circulation/views/circulation_menus.xml`, as
+`website_mail_group` names its file after itself, not after `mail_group`.
 
 ## Conventions
 
 - Put a model's window action and the menus that reach it in `views/<module>_menus.xml`, the action first;
-  in an add-on, `<module>` is the add-on's name (`library_member_menus.xml`).
+  in an add-on, `<module>` is the add-on's name (`library_member_menus.xml`), also when it is named otherwise
+  (`circulation/views/circulation_menus.xml`), never `library_menus.xml`.
 - List the menus file last in `data`, after the security files and the views.
 - Write an XML id of another module with its module prefix (`library.library_menu_root`), and your own ids
   without one.

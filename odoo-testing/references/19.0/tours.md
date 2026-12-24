@@ -400,6 +400,10 @@ of `odoo-backend`), a model `library` gives no views:
 
 - The test creates the book and the borrower the tour picks; the tour checks in the middle that the add-on's form
   opened, then types each many2one and clicks its suggestion.
+- The add-on's book takes a title of its own, `Hyperion`, never `Dune`, the title `library`'s tests and tour use:
+  the add-on runs in a database where `library` is installed, and the unique title of `model.md` refuses a second
+  `Dune` there (a data file's, or one a 15.0 test committed, `model-tests.md`), while `:contains('Dune')` would
+  match the other book as well (the bullet on titles above).
 
 `library_member/__manifest__.py` (and an `__init__.py`, empty without models):
 
@@ -497,11 +501,11 @@ registry.category("web_tour.tours").add("library_member_loan_tour", {
         {
             content: "type the book",
             trigger: ".o_field_widget[name=book_id] :is(input, textarea)",
-            run: "edit Dune",
+            run: "edit Hyperion",
         },
         {
             content: "pick the book",
-            trigger: ".ui-menu-item:not(.o_m2o_dropdown_option) a:contains('Dune')",
+            trigger: ".ui-menu-item:not(.o_m2o_dropdown_option) a:contains('Hyperion')",
             run: "click",
         },
         {
@@ -541,7 +545,7 @@ class TestLibraryMemberUi(HttpCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        cls.book = cls.env['library.book'].create({'name': 'Dune'})
+        cls.book = cls.env['library.book'].create({'name': 'Hyperion'})
         cls.borrower = cls.env['res.partner'].create({'name': 'Paul Atreides'})
 
     def test_create_loan_tour(self):
@@ -553,6 +557,8 @@ class TestLibraryMemberUi(HttpCase):
 ## Conventions
 
 - Write `run` on every step that acts; give each step a `content` that says what it does.
+
+- Give the books of an add-on's tour test titles of their own, never one `library`'s tests use (`Dune`).
 
 - Give a tour user a login of 8 characters or more: `start_tour` logs in with the login as the password, and
   `new_test_user` pads a shorter one with `x` (`odoo/tests/common.py:226-228`, `:2545`).
@@ -818,9 +824,11 @@ Source: `odoo/tests/common.py:2545`, `odoo/addons/base/models/ir_model.py:2178`.
 - Example, `import { registry } from...`: adds `import { registry } from "@web/core/registry";`, `"web_tour.tours"`, `"library_member_loan_tour"`, `registry.category`, `".o_form_saved"`; drops `import tour from 'web_tour.tour';`, `'library_member_loan_tour'`, `tour.register`, `".o_form_readonly"`
 - Example, "The form view carries `o_form_editable`...": only its `path:line` sources change
 - Example, `from odoo.tests import HttpCase, tagged...`: adds `'/odoo/action-library_member.library_loan_action'`
-- Conventions: only its `path:line` sources change
+- Conventions, "Give a step that only...": removed; drops `run: function () {}`, `run`
+- Conventions, "Give a tour user a...": only its `path:line` sources change
 - Rule "Put the tour in `static/tests/tours` and `web.assets_tests`": only its `path:line` sources change
 - Rule "Start the tour by the name it is registered with": only its `path:line` sources change
+- Rule "Give a step that only checks `run: function () {}`": removed
 - Rule "Tag an `HttpCase` `post_install`": only its `path:line` sources change
 - Rule "Register the tour in the form of the checkout's series": good form adds `import { registry } from "@web/core/registry";`, `"web_tour.tours"`, `"library_book_tour"`, `registry.category`; drops `import tour from 'web_tour.tour';`, `'library_book_tour'`, `tour.register`
 - Rule "Write the field steps the way the series renders and types them": explanation adds `.o_field_widget[name=<field>] :is(input, textarea)`, `run: "edit <value>"`, `text`, `.o_field_widget`, `name`, `<textarea>`, `widget="text"`, `run`; drops `.o_field_widget[name=<field>] input, input[name=<field>]`, `run: "text <value>"`, `edit`, `.o_field_widget[name=...]`

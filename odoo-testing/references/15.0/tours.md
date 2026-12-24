@@ -404,6 +404,10 @@ of `odoo-backend`), a model `library` gives no views:
 
 - The test creates the book and the borrower the tour picks; the tour checks in the middle that the add-on's form
   opened, then types each many2one and clicks its suggestion.
+- The add-on's book takes a title of its own, `Hyperion`, never `Dune`, the title `library`'s tests and tour use:
+  the add-on runs in a database where `library` is installed, and the unique title of `model.md` refuses a second
+  `Dune` there (a data file's, or one a 15.0 test committed, `model-tests.md`), while `:contains('Dune')` would
+  match the other book as well (the bullet on titles above).
 
 `library_member/__manifest__.py` (and an `__init__.py`, empty without models):
 
@@ -505,11 +509,11 @@ tour.register('library_member_loan_tour', {
     {
         content: "type the book",
         trigger: ".o_field_widget[name=book_id] input, input[name=book_id]",
-        run: "text Dune",
+        run: "text Hyperion",
     },
     {
         content: "pick the book",
-        trigger: ".ui-menu-item:not(.o_m2o_dropdown_option) a:contains('Dune')",
+        trigger: ".ui-menu-item:not(.o_m2o_dropdown_option) a:contains('Hyperion')",
         run: "click",
     },
     {
@@ -549,7 +553,7 @@ class TestLibraryMemberUi(HttpCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        cls.book = cls.env['library.book'].create({'name': 'Dune'})
+        cls.book = cls.env['library.book'].create({'name': 'Hyperion'})
         cls.borrower = cls.env['res.partner'].create({'name': 'Paul Atreides'})
 
     def test_create_loan_tour(self):
@@ -561,6 +565,9 @@ class TestLibraryMemberUi(HttpCase):
 ## Conventions
 
 - Write `run` on every step that acts; give each step a `content` that says what it does.
+- Give a step that only checks, in the middle of the tour, `run: function () {}`; only the last step has no `run`.
+
+- Give the books of an add-on's tour test titles of their own, never one `library`'s tests use (`Dune`).
 - Give a tour user a login of 8 characters or more: `start_tour` logs in with the login as the password, and
   `new_test_user` pads a shorter one with `x` (`odoo/tests/common.py:141-143`, `:1723`).
 
@@ -604,6 +611,35 @@ self.start_tour(self.url, 'library_book_tour', login='admin')
 ```
 
 Source: `odoo/tests/common.py:1777`, `:1368`.
+
+### Give a step that only checks `run: function () {}`
+
+Rule: a step in the middle of the tour that only waits for its trigger has `run: function () {}`; only the last
+step leaves `run` out.
+
+Why: a step without `run` performs its trigger's default action, typing "Test" into an input or clicking any other
+element, so a check on the form's name field types into it and a check on a button presses it; the tour then
+goes on from a form or a page the next steps did not expect.
+
+Exceptions: the last step, whose default action is skipped.
+
+```javascript
+const steps = [
+    { trigger: ".o_list_button_add", run: "click" },
+    { trigger: ".o_form_editable .o_field_widget[name=name]" },
+    { trigger: ".o_field_widget[name=name] input, input[name=name]", run: "text Dune" },
+];
+```
+
+```javascript
+const steps = [
+    { trigger: ".o_list_button_add", run: "click" },
+    { trigger: ".o_form_editable .o_field_widget[name=name]", run: function () {} },
+    { trigger: ".o_field_widget[name=name] input, input[name=name]", run: "text Dune" },
+];
+```
+
+Source: `addons/web_tour/static/src/js/tour_manager.js:516-525`, `addons/web_tour/static/src/js/running_tour_action_helper.js:43-49`, `:85-88`.
 
 ### Tag an `HttpCase` `post_install`
 
