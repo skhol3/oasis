@@ -2,7 +2,7 @@
 """The Claude Code adapter of oasis (v0.35.0 S3): a PreToolUse hook with no guard rules of its own.
 
 Claude Code runs it from the oasis plugin (hooks/hooks.json, `python3 -I -B ${CLAUDE_PLUGIN_ROOT}/claude/hook.py`, no
-shell) before a Bash call (and a Monitor command, which the Bash matcher also sends) and before an Edit, Write,
+shell) before a Bash call (and a Monitor command, which its matcher names too) and before an Edit, Write,
 MultiEdit or NotebookEdit call. It reads the hook's JSON input on standard input and asks the core of the plugin's own
 copy of the bundle, without a shell, as the Gentle Shell adapter does:
 

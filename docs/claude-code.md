@@ -61,7 +61,7 @@ With the plugin disabled, Claude Code is a harness without an adapter again ([le
 
 ## What the guard does
 
-Before a Bash call (and a Monitor command, which Claude Code sends to the same hook) the hook asks
+Before a Bash call (and a Monitor command: the entry's matcher is `Bash|Monitor`) the hook asks
 `oasis guard check --cwd <session directory> -` with the command on standard input; before an Edit, Write, MultiEdit
 or NotebookEdit call it asks `oasis guard check --cwd <session directory> --edit <path>` (`file_path`, NotebookEdit's
 `notebook_path`). The rules are those of the [Bash guard](bash-guard.md) and the

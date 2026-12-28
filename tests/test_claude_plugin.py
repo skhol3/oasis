@@ -142,7 +142,7 @@ class HookDecisionTest(Scratch):
         self.assertEqual((core['decision'], core['note']), ('deny', 'agent_destructive = deny'))
         self.decided(self.run_hook(self.event('Bash', {'command': command}, cwd='closed')), 'deny', core['reason'])
 
-    def test_a_monitor_command_the_bash_matcher_sends_is_judged_as_a_shell_command(self):
+    def test_a_monitor_command_the_bash_monitor_matcher_sends_is_judged_as_a_shell_command(self):
         core = self.core('shop', '-', command='psql -l')
         self.decided(self.run_hook(self.event('Monitor', {'command': 'psql -l', 'description': 'x'})), 'deny',
                      core['reason'])
@@ -292,7 +292,7 @@ class ManifestTest(unittest.TestCase):
         self.assertEqual(list(hooks), ['hooks'])
         entries = hooks['hooks']['PreToolUse']
         self.assertEqual(list(hooks['hooks']), ['PreToolUse'])
-        self.assertEqual([entry['matcher'] for entry in entries], ['Bash', 'Edit|Write|MultiEdit|NotebookEdit'])
+        self.assertEqual([entry['matcher'] for entry in entries], ['Bash|Monitor', 'Edit|Write|MultiEdit|NotebookEdit'])
         for entry in entries:
             self.assertEqual(len(entry['hooks']), 1)
             hook = entry['hooks'][0]
