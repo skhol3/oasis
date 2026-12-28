@@ -137,6 +137,12 @@ that may expand to anything. A Tier B command with a redirection still asks (`oa
 blocked like `psql -l`). Only a redirection bash makes counts: a quoted or escaped `">"` is an argument, and so is
 the word after it.
 
+Nor does an assignment before a program hide it: since v0.35.0 the command word after any assignments is found
+whatever their values hold, so `x=$(date) psql -l`, ``x=`date` psql -l``, `x='a b'$(date) psql -l`, `a=(1 2) psql
+-l`, `a+=x psql -l`, `a[0]=x psql -l` and `a=1 b=$(date) dropdb x` are blocked like `psql -l` (before v0.35.0 a
+substitution, `+=` or a subscript in the value hid the program, in a project too). The substitution's own commands
+are judged as well (`x=$(psql -l) ls`); `x=$(date) ls` runs.
+
 The oasis tools never abbreviate their options (`setup`, `prune-test-databases`, `stop`, `drop-database` and
 `create-worktree` parse them by hand and refuse an abbreviation or a value on a flag, such as `--ap` or
 `--apply=x`, with their usage, exit 2), and the
@@ -201,9 +207,13 @@ session's and that directory's project decides:
   function is called, not where it is written, so from a session outside any project it counts as running in a
   directory the text does not tell and is blocked with that reason: `f() { psql -l; }; cd /work/shop; f`, and the
   definition alone. A definition after a reserved word or a wrapper counts the same (`if true; then f() { psql -l;
-  }; fi`, `! f() ...`, `do f() ...`, `while f() ...`, `time f() ...`), and a quoted or escaped `}` or `)` does not end
-  the body. A body with no such program changes nothing; after a body that changes directory, the rest of the
-  line runs in a directory the text does not tell. Only programs the guard already finds in a body count: a command
+  }; fi`, `! f() ...`, `do f() ...`, `while f() ...`, `time f() ...`), and so does `function NAME` with any
+  compound command as its body, whatever the name (`function f if true; then psql -l; fi`, `function f while ...`,
+  `for`, `until`, `case`, `[[ ]]`, `function a-b { ...; }`). The guard does not look for where a body ends
+  (a `}` or `)` in quotes, an array, a `[[ ]]` pattern or a case pattern made it end too early): from the first
+  definition on, the rest of the line counts as running in a directory the text does not tell, so `f() { ls; }; psql
+  -l` is blocked there too (write it as two commands). A line with no such program still runs. Only programs the
+  guard already finds count: a command
   in `trap '...'` or an `alias` value is not read (see [What it does not catch](#what-it-does-not-catch)).
 
 ## The dialog
@@ -254,7 +264,7 @@ agent_destructive = 'ask'    # default: the dialog; 'deny' blocks them; 'allow' 
   `allow`), so `oasis --project <other> drop-database <name> --confirm <name>` from an `allow` project still asks
   or is denied when the other project says so; a refusal by the target names it (`... = "deny" in
   the configuration of <root>`). A session outside an Odoo project, a configuration that cannot be read,
-  and a target that is not literal (`--project "$DIR"`), not an Odoo project, unreadable, or set
+  and a target that is not literal (`--project "$DIR"`, `OASIS_PROJECT_ROOT+=<dir>`), not an Odoo project, unreadable, or set
   elsewhere on the line (`export OASIS_PROJECT_ROOT=...; <tool>`) count as `ask` (for projects under the temporary
   directory, see [Scratch projects](#scratch-projects)).
 - An entry point without `--project` targets the directory it runs in, as the command line tells

@@ -239,7 +239,12 @@ REDIRECTION = re.compile(r'(?:[0-9]*|&)[<>]')
 OPERATOR = re.compile(r'(?:[0-9]*|&)(?:<<<|<<-|<<|<>|<&|<|>>|>\||>&|>)')
 OPERATOR_PREFIX = re.compile(r'(?:[0-9]*|&)[<>]*')
 LITERAL_PATH = re.compile(r'/[A-Za-z0-9_./-]*')
-ASSIGNMENT = re.compile(r'[A-Za-z_][A-Za-z0-9_]*=')
+# A variable assignment before a command word, or as an argument (`x=1`, `x+=1`, `a[0]=1`; v0.35.0 L12).
+ASSIGNMENT = re.compile(r'[A-Za-z_][A-Za-z0-9_]*(?:\[[^\]]*\])?\+?=')
+# A word that has begun as an assignment (its name, a subscript or `=` written): a substitution in it stays in it.
+ASSIGNING = re.compile(r'[A-Za-z_][A-Za-z0-9_]*(?:\[|\+?=)')
+# What a substitution inside an assignment's value leaves: one word that is not literal (NOT_LITERAL).
+IN_WORD = '$_'
 KEYWORDS = frozenset(('if', 'then', 'else', 'elif', 'while', 'until', 'do', '!'))
 SHELL_COMMAND_FLAG = re.compile(r'-[A-Za-z]*c[A-Za-z]*')
 WRAPPERS = {
@@ -265,6 +270,7 @@ DOCKER_VALUE_OPTIONS = frozenset((
 ))
 PYTHON_VALUE_OPTIONS = frozenset(('-X', '-W', '-c', '-m'))
 WORD_END = re.compile(f'[{JS_SPACE};&|()<>]?')
+WORD_BREAK = re.compile(f'[{JS_SPACE};&|()<>]')
 CLOSERS = frozenset(('done', 'fi', 'esac'))
 ROOT_VARIABLE = 'OASIS_PROJECT_ROOT'
 EDIT_SETTING = 'edit a setting file'
@@ -418,7 +424,11 @@ def function_bodies(parsed: 'list[Segment]', lines: list[list[str]]) -> set[int]
     arrays, `[[ ]]` patterns and case patterns, and a body judged too short let a denied program through, so the guard
     does not try to find its end (a denied program after the body is judged as unknown too, the safe direction)."""
     for k, words in enumerate(lines):
-        name = defined_at(words) if len(parsed[k].words) == len(words) else -1
+        at_word = defined_at(words)
+        # `function NAME` is a definition whatever its body (`{`, `(`, `if`, `while`, `case`, ...: v0.35.0 L12).
+        if at_word + 1 < len(words) and words[at_word] == 'function':
+            return set(range(k, len(parsed)))
+        name = at_word if len(parsed[k].words) == len(words) else -1
         if name < 0:
             continue
         if name == len(words) - 1:
@@ -442,15 +452,18 @@ def starts_comment(text: str, index: int, escaped_at: int) -> bool:
 
 
 def substitutions(command: str, quotes: bool = True) -> tuple[str, list[str]]:
-    """Pull out $(...) and `...` bodies so they are classified as commands too (single quotes kept when quotes)."""
+    """Pull out $(...) and `...` bodies so they are classified as commands too (single quotes kept when quotes). Each
+    leaves ` _ ` in the text, or IN_WORD inside an assignment's word (`x=$(...)` is one word: v0.35.0 L12)."""
     inner: list[str] = []
     outer = []
     in_double = False
     escaped_at = -1
+    word = ''  # the current word outside double quotes, as far as an assignment needs it
     n = len(command)
     i = 0
     while i < n:
         c = command[i]
+        start = len(outer)
         if quotes and c == '\\' and i + 1 < n:
             i += 1
             outer.append(c + command[i])
@@ -482,16 +495,19 @@ def substitutions(command: str, quotes: bool = True) -> tuple[str, list[str]]:
                     depth -= 1
                 j += 1
             inner.append(command[i + 2:j - 1])
-            outer.append(' _ ')
+            outer.append(IN_WORD if not in_double and ASSIGNING.match(word) else ' _ ')
             i = j - 1
         elif c == '`':
             end = command.find('`', i + 1)
             stop = n if end < 0 else end
             inner.append(command[i + 1:stop])
-            outer.append(' _ ')
+            outer.append(IN_WORD if not in_double and ASSIGNING.match(word) else ' _ ')
             i = stop
         else:
             outer.append(c)
+        added = ''.join(outer[start:])
+        word = '' if not in_double and (added == ' _ ' or (len(added) == 1 and WORD_BREAK.fullmatch(added))) \
+            else word + added
         i += 1
     return ''.join(outer), inner
 
@@ -870,6 +886,8 @@ def target_of(words: list[str], index: int, where: Where | None) -> dict:
         equals = word.find('=')
         if ASSIGNMENT.match(word) and word[:equals] == ROOT_VARIABLE:
             value = word[equals + 1:]
+        elif ASSIGNMENT.match(word) and word.startswith((f'{ROOT_VARIABLE}+=', f'{ROOT_VARIABLE}[')):
+            value = '_'  # appended to or subscripted: a value the text does not tell (v0.35.0 L12)
     return {} if value is None or value == '' else {'project': target_path(value, where, True)}
 
 
@@ -1086,6 +1104,10 @@ def classify_segment(words: list[str], start: Where | None = None, raws: list[st
             i += 1
         if i >= len(words):
             return []
+        if words[i] == 'function':
+            # A definition's body may start in its own segment (`function f if psql -l; then ...`: v0.35.0 L12).
+            i += 2
+            continue
         name = basename(words[i])
         if name == 'command' and any(w in ('-v', '-V') for w in words[i + 1:]):
             return []
