@@ -6,14 +6,15 @@
 // - blockReason(program, root): a deny-tier block as the agent reads it: the core's reason in the adapter's words;
 //   blockedEverywhere(program): whether the core blocks it in every session.
 // - coreCheck(facts): a GuardCheck that runs the core's decision (what `oasis guard check` prints) with the test's
-//   facts: each one the decision reads is asked of `facts` while it runs.
+//   facts: each one the decision reads is asked of `facts` while it runs; coreEditCheck(facts): the same EditCheck
+//   (what `oasis guard check --edit` prints, v0.35.0 S2).
 // The real `oasis guard check` (lib/bash-guard.ts coreGuard over the bundled entry point, OASIS) is in
 // guard-core.test.ts.
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
-import { type GuardCheck, type GuardDecision, presentedReason } from "../lib/bash-guard.ts";
+import { type EditCheck, type GuardCheck, type GuardDecision, presentedReason } from "../lib/bash-guard.ts";
 
 const BRIDGE = fileURLToPath(new URL("./core-guard.py", import.meta.url));
 /** The bundled entry point the layer runs. */
@@ -165,6 +166,19 @@ export function coreCheck(facts: GuardFacts): GuardCheck {
   return (command, cwd, scratchDir) => {
     const request = {
       check: command, cwd, scratchDir, home: facts.home, environment: facts.environment ?? process.env,
+      realpath: facts.realpath !== undefined, workspaceFile: facts.workspaceFile !== undefined,
+    };
+    const result = queue.then(() => run(request, facts));
+    queue = result.catch(() => undefined);
+    return result;
+  };
+}
+
+/** An EditCheck that runs the core's edit decision with the test's facts (v0.35.0 S2). */
+export function coreEditCheck(facts: GuardFacts): EditCheck {
+  return (path, cwd) => {
+    const request = {
+      edit: path, cwd, home: facts.home, environment: facts.environment ?? process.env,
       realpath: facts.realpath !== undefined, workspaceFile: facts.workspaceFile !== undefined,
     };
     const result = queue.then(() => run(request, facts));

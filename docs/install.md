@@ -1,12 +1,13 @@
 # Install or update
 
-oasis has two installs, each with its own job. Install both to get everything; neither brings what
-the other does.
+oasis has three installs, each with its own job: `install.sh`, and the adapter of your harness (the package for
+Gentle Shell, the plugin for Claude Code); none brings what another does.
 
 | Install | What you get | Where it works |
 | --- | --- | --- |
 | [`./install.sh`](#installing-the-skills-and-the-cli-with-installsh) from this repository | The `oasis` CLI in `~/.agents/skills/oasis` and the six `odoo-<topic>` skills beside it in `~/.agents/skills/odoo-<topic>` (with `--claude`, copies in `~/.claude/skills` too) | Any agent that reads `~/.agents/skills` (Codex, OpenCode, Gemini CLI, Gentle Shell), Claude Code with `--claude`, and the terminal |
 | [The package](#installing-the-package) from a release tag | The `oasis_*` agent tools, `/oasis`, the `alt+o` panel and the bash guard | Gentle Shell |
+| [The plugin](claude-code.md) from a release tag | The six skills (`oasis:odoo-<topic>`) and the oasis guard as a PreToolUse hook | Claude Code |
 
 - The package does not bring the skills: Gentle Shell finds them in `~/.agents/skills`,
   where `install.sh` puts them. It carries its own copy of the CLI for its tools; the
@@ -68,7 +69,11 @@ at the top level, beside `docs/`).
 
 ### Claude Code: --claude
 
-Claude Code reads its skills from `~/.claude/skills` only. `./install.sh --claude` also copies the six skills there
+For Claude Code the [plugin](claude-code.md) is the recommended way: it brings the skills and the guard. Use the
+plugin or `--claude`, not both, or Claude Code lists each skill twice (`odoo-backend` and `oasis:odoo-backend`); with
+the plugin, run `./install.sh` without `--claude` for the CLI.
+
+Claude Code reads its own skills from `~/.claude/skills` (a plugin's from its plugin cache). `./install.sh --claude` also copies the six skills there
 (`~/.claude/skills/odoo-*`, real copies, recorded in `claude`) and prints `skills copied to <dir>: <names>`; their
 links to the bundle's docs are the absolute path of the target. Without `--claude` nothing is written under
 `~/.claude`. `OASIS_CLAUDE_SKILLS_DIR` (an absolute path) names another directory for the copies, for example to try
@@ -210,4 +215,6 @@ directory holds, including a branch under development; use it only to try change
 
 ## What gets installed
 
-The `install.sh` target contains `tools/`, `docs/`, `recipes/`, the `oasis` entry point, the Gentle Shell layer (`package.json` and `pi/` without its tests), and the [README](../README.md); the six `odoo-<topic>` skill directories go beside it ([the installed layout](#the-installed-layout)). Restart the agent session or use `/reload` where supported, then check that exactly six skills are discovered. The skill entrypoints are [backend](../odoo-backend/SKILL.md), [security](../odoo-security/SKILL.md), [views/frontend](../odoo-views-frontend/SKILL.md), [testing](../odoo-testing/SKILL.md), [environment](../odoo-environment/SKILL.md), and [module lifecycle](../odoo-module-lifecycle/SKILL.md). Each SKILL.md is common to every series. The backend, security, views/frontend and testing skills send the agent to the task recipes of its series in `references/<series>/` (since 0.19.0; one recipe per task and series, rendered from `recipes/`); the environment and module lifecycle skills send it to their `references/<series>.md`. The series is the one `oasis doctor` prints (`series=`, else `odoo_release=`). The skills are named `odoo-<topic>`; installing never touches a previous `~/.agents/skills/odoo19` install (see [From an earlier version](#from-an-earlier-version)). See the [project capability contract](../odoo-environment/references/project-contract.md).
+The `install.sh` target contains `tools/`, `docs/`, `recipes/`, the `oasis` entry point, the Gentle Shell layer (`package.json` and `pi/` without its tests), the Claude Code plugin's files (`.claude-plugin/`,
+`hooks/`, `claude/`: copied, not installed into Claude Code; see [Claude Code plugin](claude-code.md)), and the
+[README](../README.md); the six `odoo-<topic>` skill directories go beside it ([the installed layout](#the-installed-layout)). Restart the agent session or use `/reload` where supported, then check that exactly six skills are discovered. The skill entrypoints are [backend](../odoo-backend/SKILL.md), [security](../odoo-security/SKILL.md), [views/frontend](../odoo-views-frontend/SKILL.md), [testing](../odoo-testing/SKILL.md), [environment](../odoo-environment/SKILL.md), and [module lifecycle](../odoo-module-lifecycle/SKILL.md). Each SKILL.md is common to every series. The backend, security, views/frontend and testing skills send the agent to the task recipes of its series in `references/<series>/` (since 0.19.0; one recipe per task and series, rendered from `recipes/`); the environment and module lifecycle skills send it to their `references/<series>.md`. The series is the one `oasis doctor` prints (`series=`, else `odoo_release=`). The skills are named `odoo-<topic>`; installing never touches a previous `~/.agents/skills/odoo19` install (see [From an earlier version](#from-an-earlier-version)). See the [project capability contract](../odoo-environment/references/project-contract.md).

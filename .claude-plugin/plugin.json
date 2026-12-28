@@ -1,0 +1,20 @@
+{
+  "name": "oasis",
+  "version": "0.34.0",
+  "description": "Odoo development toolkit for coding agents: the six odoo-* skills and the oasis guard (a PreToolUse hook that asks before Tier B oasis commands and setting-file edits and blocks raw odoo-bin, psql and dropdb in an Odoo project).",
+  "author": {
+    "name": "skhol3"
+  },
+  "homepage": "https://github.com/skhol3/oasis",
+  "repository": "https://github.com/skhol3/oasis",
+  "license": "Apache-2.0",
+  "keywords": ["odoo", "guard", "skills"],
+  "skills": [
+    "./odoo-backend",
+    "./odoo-environment",
+    "./odoo-module-lifecycle",
+    "./odoo-security",
+    "./odoo-testing",
+    "./odoo-views-frontend"
+  ]
+}

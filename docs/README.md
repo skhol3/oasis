@@ -41,6 +41,7 @@ One topic per file. Start from the group that matches what you are doing; the
 | Documentation | Purpose |
 | --- | --- |
 | [Agent contract](agent-contract.md) | The policy table (`oasis policy --json`): each operation's tier and why; `--confirm` for Tier B |
+| [Claude Code plugin](claude-code.md) | The Claude Code adapter: install, update and turn off the plugin; what its guard denies, asks and leaves to Claude Code |
 | [Release gate](release-gate.md) | The agent field run before each release and its handoff count |
 | [Recipe evals](recipe-evals.md) | `tools/recipe_evals.py`: whether an agent wrote its series' forms, and the release gate tasks |
 | [Gentle Shell layer](gentle-shell-layer.md) | Agent tools, their output and the prompt context |

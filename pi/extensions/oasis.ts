@@ -10,8 +10,8 @@ import {
   parseCommand, registerSubcommandAutocomplete, SUBCOMMAND_SUMMARY, type SubcommandName, subcommandCompletions, USAGE,
 } from "../lib/commands.ts";
 import { withHeartbeat } from "../lib/heartbeat.ts";
-import { coreGuard } from "../lib/bash-guard.ts";
-import { DECISION_ENTRY, type GateEffects, settingReader, toolCallRouter } from "../lib/destructive.ts";
+import { coreEditGuard, coreGuard } from "../lib/bash-guard.ts";
+import { DECISION_ENTRY, type GateEffects, toolCallRouter } from "../lib/destructive.ts";
 import { DEFAULT_LIMIT } from "../lib/modules.ts";
 import {
   findWorkspaceFile, notProject, odooSkillsDirectory, type PlanFlow, projectContext, projectRootResolver, worktreeFlow,
@@ -418,13 +418,12 @@ export default function oasisLayer(pi: ExtensionAPI) {
   // lib/bash-guard.ts coreGuard); a core that cannot answer blocks the command.
   const scratchAllow = process.env.OASIS_SCRATCH_ALLOW;
   const scratchTmpdir = tmpdir();
+  // v0.35.0 S2: so does every edit and write tool call (`oasis guard check --edit`, lib/bash-guard.ts coreEditGuard).
   const gateEffects: GateEffects = {
-    projectRoot: (cwd) => projectRoot(cwd),
     home: homedir(),
-    agentDestructive: settingReader(projectConfig),
     appendEntry: (entry) => pi.appendEntry(DECISION_ENTRY, entry),
     guardCheck: coreGuard(OASIS),
-    realpath: realpathSync,
+    editCheck: coreEditGuard(OASIS),
     scratchAllow,
     tmpdir: scratchTmpdir,
   };

@@ -1,14 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { coreGuard } from "../lib/bash-guard.ts";
-import { blockReason, coreCheck, type GuardFacts, OASIS } from "./core-guard.ts";
+import { coreEditGuard, coreGuard } from "../lib/bash-guard.ts";
+import { blockReason, coreCheck, coreEditCheck, type GuardFacts, OASIS } from "./core-guard.ts";
 import type { MenuEntry } from "../lib/menu.ts";
 import {
-  agentFileGate, agentGate, ASK_TIMEOUT_MS, type GateContext, type GateEffects, settingReader, toolCallRouter,
+  agentFileGate, agentGate, ASK_TIMEOUT_MS, type GateContext, type GateEffects, toolCallRouter,
 } from "../lib/destructive.ts";
 
-// The bash gate (S3, S4) with every Pi effect faked: what it blocks, asks and records. v0.34.0 S3: the core decides
-// (pi/tests/core-guard.ts coreCheck: tools/guard.py with these facts), the gate presents.
+// The bash gate (S3, S4) and the edit and write gate with every Pi effect faked: what they block, ask and record.
+// v0.34.0 S3 (bash) and v0.35.0 S2 (edit and write): the core decides (pi/tests/core-guard.ts coreCheck and
+// coreEditCheck: tools/guard.py with these facts), the gate presents.
 const ROOT = "/work/shop";
 const DROP = "oasis --project /work/shop drop-database shop_dev_old";
 const STOP = "oasis --project /work/shop stop --postgres";
@@ -60,9 +61,10 @@ function harness(options: Setup = {}) {
     environment: options.environment ?? {},
   };
   const effects: GateEffects = {
-    ...facts,
+    home: facts.home,
     appendEntry: (entry) => entries.push(entry),
     guardCheck: coreCheck(facts),
+    editCheck: coreEditCheck(facts),
     scratchAllow: options.scratch,
     tmpdir: options.tmpdir ?? "/tmp",
   };
@@ -422,7 +424,10 @@ function router(setting = "ask") {
     projectRoot: async () => ROOT, home: "/home/u", exists: () => false,
     agentDestructive: async () => setting, realpath: (path) => path,
   };
-  const route = toolCallRouter({ ...facts, appendEntry: (entry) => entries.push(entry), guardCheck: coreCheck(facts) });
+  const route = toolCallRouter({
+    home: facts.home, appendEntry: (entry) => entries.push(entry), guardCheck: coreCheck(facts),
+    editCheck: coreEditCheck(facts),
+  });
   return { route, entries };
 }
 
@@ -542,23 +547,13 @@ test("toolCallRouter allows other command text in every shell tool, and leaves i
   assert.deepEqual([pi.prompts, entries], [[], []]);
 });
 
-test("settingReader returns AGENT_DESTRUCTIVE of config.py, and undefined (ask) when it cannot be read", async () => {
-  const read = settingReader(async (root) => {
-    if (root === "/fails") throw new Error("spawn failed");
-    if (root === "/broken") return { error: "Invalid tooling configuration." };
-    return { config: root === "/old" ? { ODOO_VERSION: "19.0" } : { AGENT_DESTRUCTIVE: "allow" } };
-  });
-  assert.equal(await read("/work/shop"), "allow");
-  for (const root of ["/fails", "/broken", "/old"]) assert.equal(await read(root), undefined, root);
-});
-
 test("the extension's tool_call handler is toolCallRouter over the Pi effects", async () => {
   const { readFileSync } = await import("node:fs");
   const flat = readFileSync(new URL("../extensions/oasis.ts", import.meta.url), "utf8").split(/\s+/).join(" ");
   for (const part of [
     "const routeToolCall = toolCallRouter(gateEffects);",
     "pi.on(\"tool_call\", (event, ctx) => routeToolCall(event, ctx));",
-    "agentDestructive: settingReader(projectConfig),",
+    "editCheck: coreEditGuard(OASIS),",
     "appendEntry: (entry) => pi.appendEntry(DECISION_ENTRY, entry),",
     "guardCheck: coreGuard(OASIS),",
     "pi.registerEntryRenderer(DECISION_ENTRY, renderMenuEntry);",
@@ -567,7 +562,7 @@ test("the extension's tool_call handler is toolCallRouter over the Pi effects", 
   }
   const lib = readFileSync(new URL("../lib/destructive.ts", import.meta.url), "utf8");
   assert.deepEqual([...lib.matchAll(/ from "([^"]+)";/g)].map((match) => match[1]),
-    ["node:path", "./bash-guard.ts", "./menu.ts", "./project.ts"]);
+    ["node:path", "./bash-guard.ts", "./menu.ts"]);
 });
 
 test("a line is judged on every denied program: user-run tools anywhere on it block in every session", async () => {
@@ -709,8 +704,6 @@ async function worktreeOutside(agentDestructive: string) {
   const { mkdtempSync, mkdirSync, readFileSync: read, realpathSync, symlinkSync, writeFileSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
-  const { fileURLToPath } = await import("node:url");
-  const { projectRootResolver } = await import("../lib/project.ts");
   const base = realpathSync(mkdtempSync(join(tmpdir(), "oasis-gate-")));
   const env = { ...GIT_ENV, GIT_CEILING_DIRECTORIES: realpathSync(tmpdir()), XDG_CONFIG_HOME: join(base, "xdg") };
   const git = (cwd: string, ...args: string[]) => execFileSync("git",
@@ -732,35 +725,17 @@ async function worktreeOutside(agentDestructive: string) {
   const cwd = join(linked, "addons");
   mkdirSync(cwd);
   symlinkSync(workspace, join(base, "link.toml"));
-  const reader = fileURLToPath(new URL("../../tools/config.py", import.meta.url));
-  const configOf = async (root: string) => {
-    try {
-      const output = execFileSync("python3", ["-B", reader, root], { env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
-      return { config: Object.fromEntries(output.split("\n").filter((line) => /^[A-Z_]+=/.test(line))
-        .map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)])) };
-    } catch (error) {
-      return { error: String(error) };
-    }
-  };
-  const gitTop = async (start: string) => {
-    try {
-      return git(start, "rev-parse", "--show-toplevel");
-    } catch {
-      return null;
-    }
-  };
   const entries: MenuEntry[] = [];
   const prompts: string[] = [];
   const answers: (string | undefined)[] = [];
-  // The real `oasis guard check` decides its bash commands, in the same environment (HOME as the gate's home).
+  // The real `oasis guard check` decides its bash commands and its edits (`--edit`), in the same environment (HOME as
+  // the gate's home).
+  const core = { env: { ...env, HOME: "/home/u" } };
   const effects: GateEffects = {
-    projectRoot: projectRootResolver(gitTop),
     home: "/home/u",
-    agentDestructive: settingReader(configOf),
     appendEntry: (entry) => entries.push(entry),
-    guardCheck: coreGuard(OASIS, { env: { ...env, HOME: "/home/u" } }),
-    realpath: realpathSync,
-    environment: {},
+    guardCheck: coreGuard(OASIS, core),
+    editCheck: coreEditGuard(OASIS, core),
   };
   const context = (hasUI: boolean, at = cwd): GateContext => ({
     cwd: at, hasUI, ui: { input: async (title) => {
