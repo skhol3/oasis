@@ -37,7 +37,7 @@ threw); bash runs a program of that name, and the core judges that one. And sinc
 judged in the directory it runs in (see [Where a denied program runs](#where-a-denied-program-runs)), where the
 TypeScript guard judged only the session's: the test lists each frozen request that now differs (from a session
 outside any project, `dropdb` in a heredoc that `source` or `eval` runs, `$(psql)` on a line whose command word is a
-substitution, a relative `cd` with `CDPATH` set), and every other one still agrees.
+substitution, a relative `cd` with `CDPATH` set, `psql` in a function body), and every other one still agrees.
 
 ## Guarded tools
 
@@ -195,8 +195,14 @@ session's and that directory's project decides:
   `cd "$DIR"` or `env -C "$DIR"`, `popd`, a change the guard does not follow (`builtin cd`, `eval`, `source` or `.`,
   a command word that is not literal such as `$CD`), inside a substitution on a line that changes directory
   (`cd /x && echo "$(psql -l)"`), and after a relative `cd` or `pushd` bash may look up in `CDPATH` (`cd addons`, not
-  `cd ./addons`) when `CDPATH` is set or the line names it. Its reason says so: name the directory literally, or ask
-  the user to run it.
+  `cd ./addons`, `cd ../addons`, `cd .`; `cd .hidden` is looked up) when `CDPATH` is set or the line names it. Its
+  reason says so: name the directory literally, or ask the user to run it;
+- a program inside a function definition's body (`f() { psql -l; }`, `function f { dropdb x; }`) runs where the
+  function is called, not where it is written, so from a session outside any project it counts as running in a
+  directory the text does not tell and is blocked with that reason: `f() { psql -l; }; cd /work/shop; f`, and the
+  definition alone. A body with no such program changes nothing; after a body that changes directory, the rest of the
+  line runs in a directory the text does not tell. Only programs the guard already finds in a body count: a command
+  in `trap '...'` or an `alias` value is not read (see [What it does not catch](#what-it-does-not-catch)).
 
 ## The dialog
 
@@ -393,7 +399,7 @@ How the guard changed from release to release is in the README's [Contract chang
 ## What it does not catch
 
 It is a guard rail, not a sandbox: scripts, commands piped into a shell (`echo 'oasis ... --confirm ...' | sh`), an
-alias (`alias o=oasis`, then `o drop-database ...`), arguments that arrive on standard input (`xargs oasis stop <<<
+alias (`alias o=oasis`, then `o drop-database ...`), a command `trap` runs later (`trap 'psql -l' EXIT`), arguments that arrive on standard input (`xargs oasis stop <<<
 --postgres`, `... | xargs oasis ...`: xargs adds words the text does not show), a tool's Python file called directly
 (`python3 ~/.agents/skills/oasis/tools/trash.py purge ...`; only `worktree_init.py`, `dev_users.py` and
 `dev_users_runtime.py` are classified), a copy of oasis's tools outside an oasis tree or a link to a tool under

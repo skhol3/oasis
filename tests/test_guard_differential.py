@@ -244,6 +244,9 @@ S5_DIFFERENCES = {
         'outside any project, unreadable setting', 'scratch with CDPATH, outside')},
     # CDPATH is set: bash may look `cd dev` up there.
     ('scratch with CDPATH, outside', 'cd dev && PGPASSWORD=x psql -h localhost'): 'psql',
+    # v0.35.0 L8 (the function-body fix): a function body runs where the function is called, not where it is written.
+    **{(session, 'f(){ psql -l; }'): 'psql' for session in (
+        'outside any project, unreadable setting', 'scratch with CDPATH, outside', 'plain')},
 }
 
 

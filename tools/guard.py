@@ -10,7 +10,7 @@ it with OASIS_SCRATCH_ALLOW=1, its temporary directory (`--scratch-dir`). Whethe
 its own: an `ask` it cannot show is a refusal (docs/agent-contract.md "oasis guard check").
 
 `--edit <absolute path>` (v0.35.0 S1) classifies an agent's file edit or write of that path instead, with the rules
-the Gentle Shell layer's edit and write gate applied (check_edit): the same decision as a bash write to it.
+an adapter's edit and write gate applied before v0.35.0 (check_edit): the same decision as a bash write to it.
 """
 import functools
 import importlib.util
@@ -586,7 +586,9 @@ See docs/agent-contract.md (oasis guard check) and docs/bash-guard.md.'''
 
 def edit_form(argv: list[str]) -> bool:
     """Whether argv asks for the --edit form (its usage line is EDIT_USAGE)."""
-    return any(word == '--edit' or word.startswith('--edit=') for word in argv[1:])
+    # Words after `--` are the command text (`check -- --edit` classifies the command `--edit`, as before v0.35.0).
+    words = argv[1:argv.index('--')] if '--' in argv else argv[1:]
+    return any(word == '--edit' or word.startswith('--edit=') for word in words)
 
 
 def parse_edit(argv: list[str]) -> tuple[str, str, str | None] | None:

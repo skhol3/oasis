@@ -386,8 +386,60 @@ def changed_directory(args: list[str], where: Where) -> str | None:
     return literal_path(target, where)
 
 
+DOT_RELATIVE = re.compile(r'\.\.?(?:/|\Z)')  # `.`, `..`, `./...`, `../...`: bash looks them up in no CDPATH
+
+
 def searched_target(target: str | None) -> bool:
-    return target is not None and not re.match(r'(?:[/~]|\.\.?(?:/|\Z))', target)
+    return target is not None and not (target.startswith(('/', '~')) or DOT_RELATIVE.match(target))
+
+
+# A function definition's start up to its body's opening `{` or `(` (group 1; absent when the body is another
+# compound command), in the operators after `name` (FUNCTION_PARENS) or `function name` (FUNCTION_KEYWORD).
+FUNCTION_PARENS = re.compile(f'[{JS_SPACE}]*\\([{JS_SPACE}]*\\)[{JS_SPACE}]*([{{(])?')
+FUNCTION_KEYWORD = re.compile(f'[{JS_SPACE}]*(?:\\([{JS_SPACE}]*\\)[{JS_SPACE}]*)?([{{(])?')
+
+
+def function_bodies(parsed: 'list[Segment]', lines: list[list[str]]) -> set[int]:
+    """The indexes of the segments inside a function definition's body (v0.35.0 L8): it runs where the function is
+    called, later on the line or not at all, not where it is written. A `{ ... }` body ends at its matching `}`, a
+    `( ... )` one at its matching `)` (a case pattern's `)` aside); any other body runs to the end of the line."""
+    inside: set[int] = set()
+    k = 0
+    while k < len(parsed):
+        words = lines[k]
+        match = None
+        if len(words) == 1 and len(parsed[k].words) == 1:
+            match = FUNCTION_PARENS.match(parsed[k].after)
+        elif len(words) == 2 and words[0] == 'function':
+            match = FUNCTION_KEYWORD.match(parsed[k].after)
+        if match is None:
+            k += 1
+            continue
+        if match.group(1) is None:
+            inside.update(range(k + 1, len(parsed)))
+            return inside
+        opener = match.group(1)
+        closer = '}' if opener == '{' else ')'
+        cases = 0
+
+        def nesting(text: str) -> int:
+            if opener == '(' and cases > 0:
+                return 0
+            return text.count(opener) - text.count(closer)
+        depth = nesting(parsed[k].after[match.start(1):])
+        k += 1
+        while k < len(parsed) and depth > 0:
+            inside.add(k)
+            word = at(lines[k], command_index(lines[k]))
+            cases += (word == 'case') - (word == 'esac')
+            depth += nesting(parsed[k].after)
+            k += 1
+    return inside
+
+
+def deferred(found: dict) -> dict:
+    """A denied program in a function body: it runs in a directory the command does not tell (v0.35.0 L8)."""
+    return {**found, 'directory': None} if 'directory' in found else found
 
 
 def starts_comment(text: str, index: int, escaped_at: int) -> bool:
@@ -1157,7 +1209,17 @@ def findings_in(command: str, start: Where | None, once: bool = True) -> list[di
         findings.extend(findings_in(body, substituted, written))
     where = start
     carried = None
+    bodies = function_bodies(parsed, lines) if start is not None else set()
+    before_body = None  # the directory before a function body, which bash does not run there
     for index, words in enumerate(lines):
+        if index in bodies and before_body is None:
+            before_body, body_moves = where, False
+        elif index not in bodies and before_body is not None:
+            # After a body that changes directory, a call to the function may have moved the shell anywhere.
+            where = replace(before_body, dir=None, searched=False) if body_moves else before_body
+            before_body = None
+        if index in bodies and moving(words):
+            body_moves = True
         every = parsed[index].words
         target = carried
         carried = '' if re.fullmatch(r'[0-9]*>>?', every[-1]) else None
@@ -1172,14 +1234,15 @@ def findings_in(command: str, start: Where | None, once: bool = True) -> list[di
                 if searched:
                     where.trace.searched = True
             # A relative ./ or ../ target keeps a lookup made before it; an absolute one, ~ or none ends it.
-            looked_up = searched or (where.searched and target is not None and target.startswith('.'))
+            looked_up = searched or (where.searched and target is not None and DOT_RELATIVE.match(target) is not None)
             where = replace(where, dir=directory, searched=looked_up)
             continue
         if where is not None and at(words, i) == 'popd':
             where = replace(where, dir=None, searched=False)
             continue
         if words:
-            findings.extend(classify_segment(words, where, raws[index] if written else None))
+            found = classify_segment(words, where, raws[index] if written else None)
+            findings.extend(map(deferred, found) if index in bodies else found)
         findings.extend(setting_writes(own, where, None if target is None else every[0]))
         if where is not None and untracked_change(words, i):
             where = replace(where, dir=None)

@@ -9,8 +9,8 @@ database.
 
 The differential compares the core with that TypeScript gate on a corpus of edit paths and session directories. Its
 answers are frozen in tests/fixtures/guard/typescript-edit-decisions.json (paths as {base} and {fixtures}), recorded
-by `python3 -B tests/test_guard_edit.py --record` (tests/fixtures/guard/edit-oracle.ts) while the TypeScript gate
-still judged edits itself: v0.35.0 T4 makes the layer ask the core, and the fixture keeps what it decided before.
+from pi/lib/destructive.ts at fe86b1e (its recorder is in that commit) while the TypeScript gate still judged edits
+itself: v0.35.0 T4 makes the layer ask the core, and the fixture keeps what it decided before.
 """
 import oasis_test_env  # noqa: F401  first: XDG_CONFIG_HOME is scratch (tests/oasis_test_env.py)
 import contextlib
@@ -19,7 +19,6 @@ import io
 import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -29,7 +28,6 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 CLI = ROOT / 'oasis'
 FIXTURE = Path(__file__).resolve().parent / 'fixtures/guard/typescript-edit-decisions.json'
-ORACLE = Path(__file__).resolve().parent / 'fixtures/guard/edit-oracle.ts'
 KEYS = ['asks', 'decision', 'note', 'operation', 'program', 'programs', 'reason']
 EDIT_USAGE = 'guard check [--cwd <absolute directory>] [--scratch-dir <absolute directory>] --edit <absolute path>'
 NOTE = ' (it holds [tooling].agent_destructive)'
@@ -232,6 +230,14 @@ class GuardEditTests(Layout):
         file = self.base / 'shop/oasis-workspace.toml'
         self.assertEqual(self.edit(file, 'shop', '--scratch-dir', str(self.base)), self.asked(file, NOTE))
 
+    def test_a_command_after_double_dash_named_edit_is_still_a_command(self):
+        # v0.35.0 L9 (verify of T3): `check -- --edit` classified the command `--edit` before --edit existed.
+        for command in ('--edit', '--edit=/x'):
+            with self.subTest(command=command):
+                result = self.run_guard('check', '--cwd', str(self.base / 'plain'), '--', command)
+                self.assertEqual((result.returncode, result.stderr), (0, ''))
+                self.assertEqual(json.loads(result.stdout)['decision'], 'allow')
+
     def test_usage_errors_exit_2_and_print_nothing_on_stdout(self):
         usage = f'Usage: {CLI.resolve()} {EDIT_USAGE}\n'
         cwd = str(self.base / 'shop')
@@ -318,32 +324,5 @@ class GuardEditDifferentialTests(Layout):
                 self.assertEqual(gate_answer(self.edit(path, 'shop/addons')), expected)
 
 
-def record() -> None:
-    """Freezes the TypeScript gate's answers on the corpus into FIXTURE (needs node and the TypeScript gate)."""
-    fixture_root = Path(__file__).resolve().parent / 'fixturesroot'
-    fixture_root.mkdir(exist_ok=True)
-    try:
-        with tempfile.TemporaryDirectory(dir=fixture_root) as scratch:
-            base = Path(scratch).resolve()
-            env = scrubbed_env(base)
-            build_layout(base, env)
-            requests = ''.join(json.dumps({'cwd': str(base / session), 'path': localized(path, base)}) + '\n'
-                               for session in SESSIONS for path in PATHS)
-            result = subprocess.run([shutil.which('node') or 'node', str(ORACLE)], input=requests, capture_output=True,
-                                    text=True, env=env, cwd=ROOT, timeout=600, check=True)
-            answers = [json.loads(templated(line, base)) for line in result.stdout.splitlines()]
-            assert len(answers) == len(SESSIONS) * len(PATHS), (len(answers), result.stderr)
-            assert not any('error' in answer for answer in answers), answers
-            rows = [answers[k * len(PATHS):(k + 1) * len(PATHS)] for k in range(len(SESSIONS))]
-            FIXTURE.write_text(json.dumps({'recorded': 'pi/lib/destructive.ts agentFileGate before v0.35.0 T4',
-                                           'sessions': list(SESSIONS), 'paths': list(PATHS), 'answers': rows},
-                                          indent=1) + '\n', encoding='utf-8')
-    finally:
-        fixture_root.rmdir()
-
-
 if __name__ == '__main__':
-    if sys.argv[1:] == ['--record']:
-        record()
-    else:
-        unittest.main()
+    unittest.main()
