@@ -5,8 +5,8 @@ the agent loop (model calls, tool execution, context, permissions, sessions, UI)
 Claude Code or Codex. oasis gives an agent in any of them the guarded `oasis` CLI, six agent skills and an
 [agent contract](docs/agent-contract.md); the Gentle Shell layer (`pi/`) is an adapter of oasis into one harness
 that wraps the CLI with compact, token-saving output. It runs tests, databases and servers per checkout behind database prefix guards that hold for an
-agent that runs `oasis`; only the Gentle Shell layer, an oasis adapter, also stops an agent from running `odoo-bin`,
-`psql` or `dropdb` around them ([Guarantee levels](docs/agent-contract.md#guarantee-levels)).
+agent that runs `oasis`; only an oasis adapter (the Gentle Shell layer, or the [Claude Code plugin](docs/claude-code.md))
+also stops an agent from running `odoo-bin`, `psql` or `dropdb` around them ([Guarantee levels](docs/agent-contract.md#guarantee-levels)).
 
 Odoo 19.0, 15.0 and 20.0 are supported; [`tools/odoo_versions.py`](tools/odoo_versions.py) is the one
 table of what differs between them for the tools. 20.0 has the CLI and the environment and
@@ -25,15 +25,18 @@ Built with Gentle Shell (`github.com/Gentleman-Programming/gentle-shell`).
 
 ## Install or update
 
-Two installs, each with its own job. Install both to get everything.
+Three installs, each with its own job. Install `install.sh` and the one of your harness.
 
 | Install | What you get | Where it works |
 | --- | --- | --- |
-| `./install.sh` from this repository | The six `odoo-<topic>` skills and the `oasis` CLI in `~/.agents/skills/oasis` | Any agent (Claude Code, Codex, Gentle Shell) and the terminal, at [level 1](docs/agent-contract.md#guarantee-levels) |
+| `./install.sh` from this repository | The six `odoo-<topic>` skills and the `oasis` CLI in `~/.agents/skills/oasis` | Any agent (Codex, Gentle Shell; Claude Code with `--claude`) and the terminal, at [level 1](docs/agent-contract.md#guarantee-levels) |
 | The package from a release tag | The `oasis_*` agent tools, `/oasis`, the `alt+o` panel and the bash guard (the oasis adapter, level 2) | Gentle Shell |
+| The plugin from a release tag | The six skills (`oasis:odoo-<topic>`) and the oasis guard, a PreToolUse hook (the oasis adapter, level 2) | Claude Code |
 
 The package does not bring the skills; `install.sh` does not add the tools, `/oasis` or the panel
-to Gentle Shell.
+to Gentle Shell. For Claude Code the plugin is the recommended way: use it or `./install.sh --claude` (skill copies
+in `~/.claude/skills`, no guard), not both, or Claude Code lists each skill twice; run `./install.sh` without
+`--claude` for the CLI ([Claude Code plugin](docs/claude-code.md)).
 
 ```bash
 # Skills and CLI: from this repository, after the test suite passes
@@ -42,6 +45,10 @@ python3 -B -m unittest discover -s tests
 
 # Gentle Shell package: <tag> is a release from the changelog, for example v0.14.0
 gentle-shell install git:github.com/skhol3/oasis@<tag>
+
+# Claude Code plugin (from v0.35.0): the marketplace oasis pinned at <tag>, then its plugin oasis
+claude plugin marketplace add skhol3/oasis#<tag>
+claude plugin install oasis@oasis
 ```
 
 Then `/reload` open sessions. To move the package to another release, remove the installed tag
@@ -115,7 +122,7 @@ the agent away from direct `odoo-bin`, `dropdb`, `psql` and asks the user before
 One policy table in the core (`tools/policy.py`, `oasis policy --json`) lists every
 operation, its tier and why; docs, skills and the bash guard follow it. A tier is a classification an adapter applies
 (A: the agent runs it; B: a person confirms it first; C: only a person does it): the CLI's `--confirm` marks a
-deliberate step and is no guarantee, the Gentle Shell guard (the one adapter today) is what asks a person, with
+deliberate step and is no guarantee, an adapter's guard (Gentle Shell's, or the Claude Code plugin's) is what asks a person, with
 `[tooling].agent_destructive` (`ask`, `deny`, `allow`) as its one switch, and in a harness without an adapter, or a
 mode that skips permission prompts, an agent that passes `--confirm` runs a Tier B command. [Docs →](docs/agent-contract.md)
 
@@ -210,7 +217,7 @@ The [changelog](CHANGELOG.md) has each change in full, and
 
 | Version | What changed |
 | --- | --- |
-| v0.35.0 | `oasis guard check` judges `odoo-bin`, `psql`, `dropdb` and the other denied programs in the directory they run in: from a session outside an Odoo project, a literal `cd`, `pushd`, `env -C` or `sudo -D` into one denies them, and so does a directory the command does not reveal (`cd "$DIR"`, `eval`, `source`); `psql -l` with no directory change still runs there. |
+| v0.35.0 | `oasis guard check` judges `odoo-bin`, `psql`, `dropdb` and the other denied programs in the directory they run in: from a session outside an Odoo project, a literal `cd`, `pushd`, `env -C` or `sudo -D` into one denies them, and so does a directory the command does not reveal (`cd "$DIR"`, `eval`, `source`); `psql -l` with no directory change still runs there. The repository is a Claude Code plugin marketplace (`oasis`) with the plugin `oasis` (new, nothing changes for an existing install): the six skills and a PreToolUse hook that applies `oasis guard check` to Claude Code's Bash and file-edit calls; `claude plugin marketplace add skhol3/oasis#<tag>` and `claude plugin install oasis@oasis` install it, `claude plugin disable oasis@oasis` turns it off. `./install.sh --claude` is unchanged; use it or the plugin, not both (each skill would be listed twice). |
 | v0.34.0 | `test-module --compact` and `update-module --compact` no longer end the `result:` line with a space. `install.sh --target <dir>` keeps its staging and backups in `.oasis-state` beside the target's skills directory instead of `~/.local/state/oasis`. |
 | v0.33.0 | The six `odoo-*` skills install beside the bundle, as `~/.agents/skills/odoo-*`, instead of inside `~/.agents/skills/oasis`, which keeps the entry point, `tools/` and `docs/`, so wrappers calling `~/.agents/skills/oasis/oasis` keep working. Run `./install.sh` again: it moves the old nested skills to the backups. `./install.sh --claude` also copies the skills to `~/.claude/skills`. `test-module --compact` and `update-module --compact` end with the report the Gentle Shell tools showed (`result:`, `stats:`, `problems:`, `warnings:`, `log:`, `skipped:`, the no-tests note, `logs:`), and take `--max-failures <n>` and `--trace-lines <n>`; the earlier lines keep their text and place, so a reader that assumed nothing follows `stderr_log=` stops at the first `result: ` or `problems: ` line. Help texts that named the Gentle Shell layer name an adapter instead (`menu`, `find-module`, `test-module`, `update-module`). `oasis worktree-init` and `/oasis worktree` are gone (exit 2 like any unknown command): run `create-worktree`. Every `--confirm` line says `--confirm repeats what the operation changes`. |
 | v0.32.0 | `worktree-init` is renamed `create-worktree` (`oasis create-worktree`, `/oasis create-worktree`, the menu's *Create a linked worktree (create-worktree)*). For this version `oasis worktree-init` and `/oasis worktree` still work, with the same behaviour and exit codes, and `oasis worktree-init --help` says it is the old name; the next version removes them: change scripts and wrappers that call `worktree-init` to `create-worktree`. The menu's *Check the environment* entry runs `doctor --environment` (it ran `doctor`). Output: `oasis help` prints `oasis --help`; `status`, `drop-database`, `list-databases` and `module-state` answer `--help`, and `status` refuses any argument but `--json`; plain `status` ends with `next: <command>` (`next: none` when everything is ready); every `--confirm` refusal and help adds a line saying what `--confirm` repeats. |
@@ -246,6 +253,7 @@ the `oasis_*` name; `/oasis setup` updates an outdated overlay.
 | [Install or update](docs/install.md) | Which install does what: `install.sh` (skills and CLI) and the package (tools, `/oasis`, panel) |
 | [Gentle Shell layer](docs/gentle-shell-layer.md) | The agent tools, prompt context and `/oasis` |
 | [Agent contract](docs/agent-contract.md) | The policy table: each operation's tier (A, B, C) and why, as JSON for any agent |
+| [Claude Code plugin](docs/claude-code.md) | The Claude Code adapter: install, update and turn off the plugin; what its guard denies, asks and leaves to Claude Code |
 | [Bash guard](docs/bash-guard.md) | Which agent bash commands run, wait for the user's confirmation or are blocked; `agent_destructive` |
 | [Subagents](docs/subagents.md) | The overlay that gives Gentle Shell subagents the `oasis_*` tools |
 | [Setting up a new workspace](docs/new-workspace.md) | From a clone to `doctor` and a database with `oasis setup`; where each value lives, an example tree, the steps by hand |

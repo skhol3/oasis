@@ -1,0 +1,14 @@
+{
+  "name": "oasis",
+  "description": "The oasis plugin for Claude Code, served from the oasis repository.",
+  "owner": {
+    "name": "skhol3"
+  },
+  "plugins": [
+    {
+      "name": "oasis",
+      "source": "./",
+      "description": "The six odoo-* skills and the oasis guard hook (the Claude Code adapter of oasis)."
+    }
+  ]
+}
