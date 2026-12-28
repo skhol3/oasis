@@ -259,7 +259,9 @@ An add-on that switches an existing field to a new widget: `library_member` show
   When it already sets the widget that shows what the task asks (`library` puts `library_copies` on `copies` in
   its list and its form), an inherited view that sets the same key changes nothing: its tests pass without the
   module and no run fails before it, so the task is not done. "Add a widget" then asks for a display the field
-  does not have yet: register a new widget with one (the count as text, below) and say which display you chose.
+  does not have yet. Unless the task names one, choose the plain one: the count as text, "1 copy" or
+  "3 copies" (the add-on below), registered under a new key; say in your answer that you chose it because the
+  view already uses `library_copies`.
 - When none does (the count as text, here), the add-on registers its own widget under a key no module registers,
   `library_member_copies` (search every addons path of the checkout for it:
   `grep -rnE "\.add\(['\"]library_member_copies['\"]" <addons path>/*/static/src`; the key rule below), and leaves
@@ -374,7 +376,8 @@ class TestLibraryMemberViews(TransactionCase):
 - Name the template `<module>.<Component>`, as `library.CopiesField`.
 - Reuse the widget a dependency registers when it already shows what the task asks and the view does not use it
   yet, even when the task says "add a widget"; then only the view changes. When the view already uses it, an
-  add-on that sets the same key changes nothing: write a widget with a display the field lacks.
+  add-on that sets the same key changes nothing: write a widget with a display the field lacks, the count as
+  text ("1 copy", "3 copies") unless the task names another.
 - Inherit only the views the task names (when it names none, the one its words point to), one inherited record
   per view.
 
