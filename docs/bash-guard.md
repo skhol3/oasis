@@ -43,7 +43,8 @@ v0.36.0 the guard refuses what it cannot read with certainty (see [What it canno
 checks each frozen request that changed with it against the rule that changed it, and pins how many each rule changed:
 a form the TypeScript reader misread decides as the same line written without it (S2), a command word with an
 expansion is denied with that word's reason (S3), a line it cannot read that names something protected is denied with
-that construct's reason (S1), and a write to a variable target on a line that names a setting file adds its dialog (S4).
+that construct's reason (S1), a write to a variable target on a line that names a setting file adds its dialog (S4),
+and a command word that expands only before its last `/` decides as the same line with that directory written in.
 
 ## Guarded tools
 
@@ -233,19 +234,35 @@ how to write the line so it can, so the agent rewrites it without asking anyone.
 reason keeps that reason.
 
 - A command word with an expansion: bash runs what the expansion gives, which the text does not show (`$CMD -l`,
-  `"$PYTHON" -m unittest`, `${P}ql`, `p?ql`, `{psql,-l}`, `$(echo psql) -l`, `` `echo psql` ``,
-  `$HOME/.agents/skills/oasis/tools/trash ...`, and the same after a wrapper, `eval`, `bash -c` or in a loop:
+  `"$PYTHON" -m unittest`, `${P}ql`, `p?ql`, `{psql,-l}`, `$(echo psql) -l`, `` `echo psql` ``, `$S/$T`,
+  `$S/ps${q}l`, `$S/{psql,x}`, `$S/p*ql`, and the same after a wrapper, `eval`, `bash -c` or in a loop:
   `for p in psql; do $p -l; done`, `eval "$GO"`). It is refused whatever the line names; name the program
   literally (`~/.agents/skills/oasis/tools/trash`, `python3`).
-- Unless the line tells the value: a variable assigned a literal word earlier on the same line, as a command of its
-  own, is read as that word (`x=psql; $x -l` is judged as `psql -l`, `O=/x/oasis; "$O" drop-database y` asks as
-  `/x/oasis drop-database y` does). The value is certain only when that assignment is the one place the line names
-  the variable, at the top of the line, before any group, subshell, compound command or function definition, not
-  after `&&`, `||` or `|` and not in a pipe or the background, and the line runs nothing that may set a variable it
-  does not show (`eval`, `source`, `read`, `export`, `declare`, `unset`, `printf -v`, ...). So `x=psql $x` (a prefix
-  applies after the expansion), `true && x=psql; $x`, `(x=psql); $x`, `if ...; then x=psql; fi; $x`, `x=psql;
-  read x; $x`, `export x=psql; $x`, `x=$(echo psql); $x`, `x="ps ql"; $x` and a use inside `$(...)` or `bash -c`
-  are refused.
+- Unless the text still names the program: a command word that expands only before its last `/` and whose last
+  part is written literally is judged by that last part, in a directory the text does not tell
+  (`$S/skills/oasis/oasis drop-database x` asks, `$S/skills/oasis/oasis doctor` runs, `$P/bin/psql -l` is judged
+  as `psql -l`, `$V/bin/python odoo-bin ...` as python on odoo-bin, `$F/run.sh` runs as `/x/run.sh` does). In such
+  a directory a tool script whose name asks or is denied (`drop-database`, `stop`, `trash`, `menu`,
+  `actions.py`, ...) counts as oasis's own: `$X/tools/drop-database x` asks. `$HOME`, `${HOME}` and `~` are the
+  home the guard knows, unless the line names HOME or runs `eval`, `source` or `.`: so
+  `$HOME/.agents/skills/oasis/tools/trash empty --confirm /p` asks as the `~/...` form does. A substitution right
+  before the `/` is judged so only when quoted (`"$(dirname x)"/psql`; unquoted, `$(dirname x)/psql` is refused).
+- Or the line tells the value: a variable the line assigns once, by a plain `NAME=value` command, is read as that
+  value wherever it is used after the assignment (in a subshell, loop, `if`, group, pipe or function body too), as
+  far as the line tells it and through other variables of the line (`x=psql; $x -l` is judged as `psql -l`,
+  `O=/x/oasis; "$O" drop-database y` asks as `/x/oasis drop-database y` does, `S=$(cat f); O=$S/skills/oasis/oasis;
+  (cd $S/x && $O scaffold m)` runs, by the last part). Unquoted, a value with blanks is split as bash splits it, and
+  the first word is the program (`S="psql -l /x"; $S/oasis` is judged as `psql -l /x/oasis`, `O="python3 -B
+  /x/oasis"; $O doctor` runs). When the assignment may not have run there (after `&&`, `||` or `|`, in a pipe, the
+  background, a subshell, a group, a compound command or a function body, or after one of them), the line is judged
+  both ways, with the value and with the word gone (the next word is then the command), and the stricter decision
+  holds: `false && O=/x/oasis; $O psql -l` is blocked like `psql -l`, `cd X && O=/x/oasis; $O doctor` runs, `...;
+  $O drop-database y` asks. A variable counts only when nothing else on the line names it as a word (another
+  assignment, a prefix `x=1 cmd`, `for x`, `read x`, `export x`, `unset x`, `printf -v x`, `${x:=...}`), the line
+  runs no `eval`, `source` or `.` (they may set any variable unseen) and names no `IFS`, and the shell does not set it
+  itself (`PWD`, `REPLY`, ...). So `x=psql $x` (a prefix applies after the expansion), `x=psql; read x; $x`,
+  `export x=psql; $x`, `x=$(echo psql); $x`, a use before the assignment and a use inside `$(...)` or `bash -c` are
+  refused.
 - When the text names something the guard protects (a denied program such as `psql`, `dropdb` or `odoo-bin`, the
   `oasis` entry point or one of its tool scripts such as `tools/stop` or `create-worktree`, or a setting file), it
   also refuses a line where a shell or `source` runs commands the text does not show (`echo 'psql -l' | sh`,
@@ -261,7 +278,9 @@ The reader also reads as bash does, since v0.36.0, the forms it got wrong before
 (`echo "a\"b" && psql -l` is blocked like `psql -l`, and `echo "\"; psql -l; echo \""` runs: the `psql` is in the
 string), `$'...'` with its escapes and `$"..."` (`$'psql' -l`, `x=$'\'' psql -l`), a quoted `)` or `(` and a comment
 inside `$(...)` (`x=$(echo ")") psql -l`), a subscript with a space in an assignment (`a[1 2]=x psql -l`) and a
-backslash-newline, inside a word too (`ps\<newline>ql -l`).
+backslash-newline, inside a word too (`ps\<newline>ql -l`), a compound array assignment (`declare -A M=([k]="a b")`, `a=(psql -l)`
+assigns, runs nothing), a parameter expansion with blanks (`${x%% *}`) and, in a here-document, the escapes `\$`,
+`` \` `` and `\\` (`` \`\${cwd} `` is text).
 
 ## The dialog
 
@@ -403,7 +422,9 @@ whose main checkout's workspace file is found through git. Its dialog says `(it 
 the database namespace, and the environment)`. An `oasis-checkout.toml` below a checkout's root
 (`addons/x/oasis-checkout.toml`) or outside any Odoo project is never read and does not ask; a bash
 write whose target the text does not tell (`> "$ROOT"/oasis-checkout.toml`) counts by its name, and since v0.36.0
-a write to a target held in a variable asks too when the line names a setting file anywhere (`f=../oasis-checkout.toml;
+a write to a target held in a variable asks too when the line names a setting file anywhere, unless the target's
+last part is spelled out and is another file's name (`> "$dir/out.log"`) (only a
+write target counts: sed's script, `-e` and `-f` values and cp's or mv's `-S` suffix are not files) (`f=../oasis-checkout.toml;
 sed -i s/a/b/ "$f"` asks with the checkout file's note, `tee -a log.txt < ../oasis-workspace.toml "$x"` asks for
 `$x`).
 
@@ -478,7 +499,10 @@ Nor are these forms of a program name, which bash runs but the guard does not re
 - wrappers the guard does not know: `strace`, `flock`, `chrt`, `unbuffer`, `firejail`, `systemd-run`, `chroot`,
   `runuser` and `script -c "..."`;
 - `python3` on a tool's `.py` file (`adopt_database.py`, `copy_database.py`, `trash.py`, as above);
-- text a shell runs that the line builds without naming the program (`printf 'ps%sl -l' q | sh`).
+- text a shell runs that the line builds without naming the program (`printf 'ps%sl -l' q | sh`);
+- a directory part whose value the line does not tell, which bash splits when it holds blanks: `S=$(cat f);
+  $S/oasis` is judged by `oasis`, while bash runs `psql` when `f` holds `psql -l /x` (when the line tells the value,
+  it is split as bash splits it).
 
 The forms listed here before v0.36.0 (a backslash-newline in a program name, `$'...'` and `$"..."` quotes, a program
 held in a variable or printed by a substitution, `a[1 2]=x psql -l`, a quoted `)` inside `$(...)`, an escaped quote

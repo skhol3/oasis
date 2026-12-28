@@ -265,6 +265,8 @@ def s5_answer(program: str) -> dict:
 # - S1: a line the core cannot read with certainty that names something protected (`echo $(...) | sh`, an unterminated
 #   quote, a backslash inside backquotes, a here-document delimiter it does not read): denied with the reason of that
 #   construct and the name the line holds.
+# - L7: a command word that expands only before its last `/` decides as the same line with that directory written in
+#   (l7_rewritten): `$OASIS/tools/actions.py` is the menu, `$HOME/...` is `~/...`.
 # - S4: a write to a target the text does not tell on a line that names a setting file: the frozen dialogs, then one more
 #   for each such target (`tee -a log.txt < ../oasis-workspace.toml "$x"`).
 S2_REWRITES = (('\\\n', ''), ("$'it\\'s'", '"it\'s"'),
@@ -274,11 +276,27 @@ V036_CONSTRUCTS = (bash.SHELL_INPUT, bash.SOURCED_INPUT, 'an unterminated $(...)
                    'an unterminated double quote', 'an unterminated backquote', 'a backslash inside backquotes',
                    "a here-document delimiter in a form it does not read (write it as EOF or 'EOF')")
 V036_COUNTS = {
-    'test_the_classification_without_a_context_is_the_same': {'S2': 249},
-    'test_the_classification_in_a_session_is_the_same': {'S2': 725},
-    'test_the_decision_with_fake_effects_is_the_same': {'S1': 2320, 'S2': 735, 'S3': 1410, 'S4': 554},
-    'test_the_decision_with_the_real_effects_is_the_same': {'S1': 1, 'S3': 40, 'S4': 3},
+    'test_the_classification_without_a_context_is_the_same': {'L7': 80, 'S2': 250},
+    'test_the_classification_in_a_session_is_the_same': {'L7': 136, 'S2': 726},
+    'test_the_decision_with_fake_effects_is_the_same': {'L7': 141, 'S1': 2317, 'S2': 729, 'S3': 1031, 'S4': 420},
+    'test_the_decision_with_the_real_effects_is_the_same': {'L7': 4, 'S1': 1, 'S3': 34},
 }
+
+
+# L7 (odd/tasks/v0.36.0.md): a command word that expands only before its last `/` is judged by its literal last part, an
+# oasis tool script name that asks or is denied in a directory the line does not tell is oasis's own, and `$HOME` is the
+# home: the line decides as the same line with `~` for `$HOME`, `~/.agents/skills/oasis/tools/<name>` for such a tool
+# and `/x/...` for any other directory (l7_rewritten).
+L7_HOME = re.compile(r'\$\{?HOME\}?(?=/)')
+L7_PREFIX = re.compile(r'\$\{?[A-Za-z_][A-Za-z0-9_]*\}?((?:/[^\s/;&|()<>$`\'"]+)*)/([A-Za-z0-9_.-]+)(?=[\s;&|)\'"`]|\Z)')
+
+
+def l7_rewritten(command: str, home: bool = True) -> str:
+    """home False: without a session context the home is not known, so `$HOME` is a directory the line does not tell."""
+    def literal(match):
+        name = match.group(2)
+        return f'~/.agents/skills/oasis/tools/{name}' if name in bash.ASKING_TOOLS else f'/x{match.group(1)}/{name}'
+    return L7_PREFIX.sub(literal, L7_HOME.sub('~', command) if home else command)
 
 
 def s2_rewritten(command: str) -> str:
@@ -292,6 +310,9 @@ def v036_kind(command: str, mine: dict, other: dict, recompute) -> str | None:
     plain = s2_rewritten(command)
     if plain != command and mine == recompute(plain):
         return 'S2'
+    for literal in dict.fromkeys((l7_rewritten(command), l7_rewritten(command, home=False))):
+        if literal != command and mine == recompute(literal):
+            return 'L7'
     if 'decision' not in other or other['decision'] == 'deny':
         return None
     if mine.get('decision') == 'deny' and mine['note'] is None:
@@ -439,6 +460,8 @@ KNOWN_GAPS = (
     ('python3 tools/trash.py purge', []),
     # Text a shell runs that the line builds without naming it (v0.36.0 S1 needs the name in the text).
     ("printf 'ps%sl -l' q | sh", []),
+    # A directory part the line does not tell is not split (v0.36.0 L7): bash runs psql when f holds `psql -l /x`.
+    ("S=$(cat f); $S/oasis", []),
 )
 # Gaps of v0.35.0 closed in v0.36.0: the classifier reads them as bash does (S2, S3: the program it finds), or `oasis
 # guard check` refuses them (S1, S3: `deny` in an Odoo project and outside one).

@@ -63,7 +63,17 @@ EXPANDED = (
     ('eval "$CMD"', '$CMD'),
     ('bash -c "$CMD"', '$CMD'),
     ('sudo $X -l', '$X'),
-    ('$HOME/.agents/skills/oasis/tools/trash empty --confirm /work/shop', '$HOME/.agents/skills/oasis/tools/trash'),
+    # An expansion in the last path part, or no literal last part (L7: only the part before the last `/` may expand).
+    ('$S/$T -l', '$S/$T'),
+    ('$S/ps${q}l -l', '$S/ps${q}l'),
+    ('$S/{psql,x} -l', '$S/{psql,x}'),
+    ('$S/p*ql -l', '$S/p*ql'),
+    ('$S/ -l', '$S/'),
+    ('{/a,/b}/oasis status', '{/a,/b}/oasis'),
+    ('S=$(cat f); $S -l', '$S'),
+    ('$(dirname x)/psql -l', '$(...)'),  # unquoted, the reader splits a substitution off its word
+    ('$S/skills/oasis/tools/stop/ -l', '$S/skills/oasis/tools/stop/'),
+    ('S=/x/p; ${S}sql -l', '${S}sql'),
     ('$CD /work/other && oasis stop --postgres', '$CD'),
     ('$PYTHON -m unittest', '$PYTHON'),
     ('"$OASIS" status', '"$OASIS"'),
@@ -72,15 +82,6 @@ EXPANDED = (
 # A variable whose value the line does not tell for certain (S3): its use as a command word is refused.
 UNCERTAIN = (
     ('x=psql $x -l', '$x'),  # a prefix: $x is expanded before it applies
-    ('true && x=psql; $x -l', '$x'),  # assigned only when true succeeds
-    ('false || x=psql; $x -l', '$x'),
-    ('x=psql | true; $x -l', '$x'),  # assigned in a pipe's subshell
-    ('x=psql & $x -l', '$x'),  # in the background
-    ('(x=psql); $x -l', '$x'),  # in a subshell
-    ('{ x=psql; }; $x -l', '$x'),
-    ('if true; then x=psql; fi; $x -l', '$x'),
-    ('while false; do x=psql; done; $x -l', '$x'),
-    ('f() { x=psql; }; f; $x -l', '$x'),
     ('x=psql; x=ls; $x -l', '$x'),
     ('x=psql; read x; $x -l', '$x'),
     ('read x; $x -l', '$x'),
@@ -90,11 +91,45 @@ UNCERTAIN = (
     ('x=psql; eval y=1; $x -l', '$x'),
     ('x=psql; : ${x:=ls}; $x -l', '$x'),
     ('x=psql; source ./env.sh; $x -l', '$x'),
+    ('for x in psql; do :; done; x=ls; $x -l', '$x'),
     ('$x -l; x=psql', '$x'),
+    ('$O doctor; O=/x/oasis', '$O'),
+    ('for i in 1 2; do $O doctor; O=/x/oasis; done', '$O'),
     ('x=$(echo psql); $x -l', '$x'),
-    ('x="ps ql"; $x -l', '$x'),
-    ('x=~/psql; $x -l', '$x'),
+    ('O=/x/oasis $O drop-database y', '$O'),
+    ('O=/x/oasis; read O; $O drop-database y', '$O'),
+    ('O=/x/oasis; printf -v O %s psql; $O -l', '$O'),
+    ('IFS=:; S="psql:-l"; $S', '$S'),  # the line changes how bash splits a value
+    ('IFS=:; $S/oasis status', '$S/oasis'),
     ('x=ps; $x$x -l', '$x$x'),
+)
+# A variable assigned once that may not have been set where it is used (L8): the line is judged with the value and
+# without it (the word removed), and the stricter decision holds: (command, with the value, without it).
+MAYBE = (
+    ('true && x=psql; $x -l', 'psql -l', '-l'),
+    ('false || x=psql; $x -l', 'psql -l', '-l'),
+    ('x=psql | true; $x -l', 'psql -l', '-l'),
+    ('(x=psql); $x -l', 'psql -l', '-l'),
+    ('if true; then x=psql; fi; $x -l', 'psql -l', '-l'),
+    ('while false; do x=psql; done; $x -l', 'psql -l', '-l'),
+    ('false && O=/x/oasis; $O psql -l', '/x/oasis psql -l', 'psql -l'),
+    ('cd /tmp && O=/x/oasis; $O doctor', 'cd /tmp && /x/oasis doctor', 'cd /tmp && doctor'),
+    ('cd /tmp && O=/x/oasis; $O drop-database y', 'cd /tmp && /x/oasis drop-database y', 'cd /tmp && drop-database y'),
+    ('S=/x; if true; then O=$S/oasis; fi; $O drop-database y', '/x/oasis drop-database y', 'drop-database y'),
+    ('for i in 1; do O=/x/oasis; done; $O --project /work/shop stop --postgres',
+     '/x/oasis --project /work/shop stop --postgres', '--project /work/shop stop --postgres'),
+)
+# Real shapes (L8): a variable assigned once is read in subshells, loops, pipelines and function bodies after it.
+ONCE = (
+    ('S=$(cat f); O=$S/oasis/oasis; (cd $S/x && $O scaffold m 2>&1 | tail -1)', 'allow'),
+    ('S=$(cat f); O=$S/oasis/oasis; for p in a b; do $O --project $S/$p doctor | tail -1; done', 'allow'),
+    ('O=/x/oasis; run() { $O --project /p "$@"; }; run doctor', 'allow'),
+    ('O="python3 -B /x/oasis"; $O doctor', 'allow'),
+    ('O="python3 -B /x/oasis"; $O drop-database y', 'ask'),
+    ('O=/x/oasis; (cd /tmp && $O drop-database y)', 'ask'),
+    ('O=/x/oasis; if true; then $O doctor; fi', 'allow'),
+    ('O=/x/oasis; { $O status; } | tail -1', 'allow'),
+    ('O=/x/oasis; $O doctor | tail -1 && $O drop-database y', 'ask'),
 )
 # Lines the guard cannot read with certainty that name something it protects (S1): (command, construct, name).
 UNREADABLE = (
@@ -253,6 +288,79 @@ class ExpandedCommandWordTests(unittest.TestCase):
         self.assertEqual(check('O=/x/oasis; $O drop-database y')['decision'], 'ask')
         self.assertEqual(check('x=psql; $x -l', OUTSIDE)['programs'], ['psql'])
 
+    def test_a_command_word_is_judged_by_its_literal_last_part(self):
+        # L7: an expansion only before the last `/` leaves the program's name in the text: the line is judged by it,
+        # as the same line with a known directory; an oasis tool script name that asks or is denied is oasis's own.
+        pairs = (
+            ('$S/skills/oasis/oasis drop-database x', '/x/skills/oasis/oasis drop-database x'),
+            ('$S/skills/oasis/oasis doctor', '/x/skills/oasis/oasis doctor'),
+            ('"$S"/oasis --project /work/shop stop --postgres', '/x/oasis --project /work/shop stop --postgres'),
+            ('"$S/oasis" menu', '/x/oasis menu'),
+            ('$P/bin/psql -l', 'psql -l'),
+            ('"$(dirname x)"/psql -l', 'psql -l'),
+            ('$S/x*y/psql -l', 'psql -l'),
+            ('$V/bin/python odoo-bin -d x', '/x/bin/python odoo-bin -d x'),
+            ('$V/bin/python -m pytest', '/x/bin/python -m pytest'),
+            ('$F/run.sh', '/x/run.sh'),
+            ('$X/tools/drop-database x', '~/.agents/skills/oasis/tools/drop-database x'),
+            ('$X/tools/actions.py --catalog', '~/.agents/skills/oasis/tools/actions.py --catalog'),
+            ('$X/tools/stop --postgres', '~/.agents/skills/oasis/tools/stop --postgres'),
+            ('$HOME/.agents/skills/oasis/tools/trash empty --confirm /work/shop',
+             '~/.agents/skills/oasis/tools/trash empty --confirm /work/shop'),
+            ('${HOME}/.agents/skills/oasis/oasis doctor', '~/.agents/skills/oasis/oasis doctor'),
+            ('$X/sudo psql -l', 'sudo psql -l'),
+            # Through same-line variables, chained; a value with blanks is split as bash does.
+            ('S=$(cat f); O=$S/skills/oasis/oasis; $O drop-database x', '/x/skills/oasis/oasis drop-database x'),
+            ('S=/opt; O=$S/oasis; "$O" doctor', '/opt/oasis doctor'),
+            ('P=ps; O=${P}ql; $O -l', 'psql -l'),
+            ('S="psql -l /x"; $S/oasis', 'psql -l /x/oasis'),
+            ('S="psql -l /x"; "$S"/oasis status', '"psql -l /x/oasis" status'),
+            ('x="ps ql"; $x -l', 'ps ql -l'),
+            ('x=~/psql; $x -l', '~/psql -l'),
+            ('x=; $x psql -l', 'psql -l'),
+            ('a=psql b=$a; $b -l', 'psql -l'),
+            ('S=$(cat f); O=$S/oasis; O2=$O; $O2 drop-database x', '/x/oasis drop-database x'),
+        )
+        for command, written in pairs:
+            for cwd in (INSIDE, OUTSIDE):
+                with self.subTest(command=command, cwd=cwd):
+                    mine, theirs = check(command, cwd), check(written, cwd)
+                    self.assertEqual((mine['decision'], mine['programs'], [ask['command'] for ask in mine['asks']]),
+                                     (theirs['decision'], theirs['programs'],
+                                      [ask['command'] for ask in theirs['asks']]))
+        self.assertEqual(check('$S/skills/oasis/oasis drop-database x')['decision'], 'ask')
+        self.assertEqual(check('$S/skills/oasis/oasis doctor')['decision'], 'allow')
+        self.assertEqual(check('S="psql -l /x"; $S/oasis')['programs'], ['psql'])
+
+    def test_a_variable_that_may_not_be_set_is_judged_with_and_without_its_value(self):
+        order = {'allow': 0, 'ask': 1, 'deny': 2}
+        for command, with_value, without in MAYBE:
+            for cwd in (INSIDE, OUTSIDE):
+                with self.subTest(command=command, cwd=cwd):
+                    both = [check(with_value, cwd), check(without, cwd)]
+                    stricter = max(order[result['decision']] for result in both)
+                    self.assertEqual(order[check(command, cwd)['decision']], stricter)
+        self.assertEqual(check('false && O=/x/oasis; $O psql -l')['decision'], 'deny')
+        self.assertEqual(check('cd /tmp && O=/x/oasis; $O doctor')['decision'], 'allow')
+        self.assertEqual(check('cd /tmp && O=/x/oasis; $O drop-database y')['decision'], 'ask')
+
+    def test_a_variable_assigned_once_is_read_after_its_assignment_anywhere(self):
+        for command, decision in ONCE:
+            for cwd in (INSIDE, OUTSIDE):
+                with self.subTest(command=command, cwd=cwd):
+                    self.assertEqual(check(command, cwd)['decision'], decision, check(command, cwd)['reason'])
+        self.assertEqual(check('x=psql; for i in 1; do $x -l; done', OUTSIDE)['programs'], ['psql'])
+        self.assertEqual(check('x=psql; for i in 1; do $x -l; done')['decision'], 'deny')
+
+    def test_home_is_known_unless_the_line_sets_it(self):
+        self.assertEqual(bash.known_at('$HOME/bin/x', '/home/u').get('HOME'), '/home/u')
+        self.assertEqual(bash.known_at('x=1; $HOME/bin/x', '/home/u').get('HOME'), '/home/u')
+        for command in ('HOME=/tmp; echo; $HOME/bin/x', 'export HOME=/tmp; $HOME/bin/x', 'read HOME; $HOME/bin/x',
+                        'unset HOME; ~/bin/x', 'HOME=/tmp $HOME/bin/x', 'true && HOME=/tmp; $HOME/bin/x'):
+            with self.subTest(command=command):
+                self.assertNotEqual(bash.known_at(command, '/home/u').get('HOME'), '/home/u')
+        self.assertEqual(bash.known_at('HOME=/tmp; $HOME/bin/x', '/home/u').get('HOME'), '/tmp')
+
     def test_a_variable_the_line_does_not_tell_for_certain_is_refused(self):
         for command, word in UNCERTAIN:
             for cwd in (INSIDE, OUTSIDE):
@@ -327,7 +435,44 @@ class UnreadableLineTests(unittest.TestCase):
         self.assertEqual(scan.first_unreadable('echo `a'), 'an unterminated backquote')
 
 
+class MisreadTextTests(unittest.TestCase):
+    def test_array_literals_and_parameter_expansions_are_read_as_bash_reads_them(self):
+        # L8: a compound array assignment and a `${...}` with blanks are one word; an escaped `$` or backquote in a
+        # double-quoted string or a here-document is text.
+        for command in ('declare -A M=([odoo-backend]="a b" [x]="c"); echo ok', 'M=([a]="x y" [b]=z); echo "${M[a]}"',
+                        'a=(psql -l); echo "${a[@]}"', 'v=${x%% *}; echo "$v"', 'echo ${x// /_} ${y:-a b}',
+                        'node -e "console.log(\\`\\${cwd.replace(1, 2)}\\`)"',
+                        'cat > a.js <<EOF\nconsole.log(\\`\\${cwd.replace(/a/, \'b\')}\\`)\nEOF',
+                        "x=$(cat <<'EOF'\nfoo *}\nEOF\n); echo \"$x\""):
+            for cwd in (INSIDE, OUTSIDE):
+                with self.subTest(command=command, cwd=cwd):
+                    result = check(command, cwd)
+                    self.assertEqual(result['decision'], 'allow', result['reason'])
+        self.assertEqual(bash.classify_bash('a=(psql -l); echo x')['programs'], [])
+        self.assertEqual(bash.classify_bash('a=(1 2) psql -l')['programs'], ['psql'])
+        self.assertEqual(bash.classify_bash('M=([k]="$(psql -l)")')['programs'], ['psql'])
+        self.assertEqual(bash.classify_bash('y=${x// /_} psql -l')['programs'], ['psql'])
+        self.assertEqual(bash.classify_bash('cat <<EOF\n\\`psql -l\\` $(dropdb x)\nEOF')['programs'], ['dropdb'])
+
+
 class VariableTargetTests(unittest.TestCase):
+    def test_a_sed_script_that_names_a_setting_file_is_no_write_target(self):
+        # L8: only sed's file operands are written; its script (first operand, or -e/-f values) is not.
+        for command in ("sed -i 's|/x/oasis-workspace.toml|$H|' notes.md",
+                        "sed -i -e 's|oasis-checkout.toml|$H|' -e 's/a/b/' notes.md",
+                        "sed -i --expression='s|oasis-workspace.toml|$H|' notes.md",
+                        "sed -ni 's|oasis-workspace.toml|$H|p' notes.md",
+                        'cp -S "$S" -b a.txt b.txt; cat oasis-workspace.toml',
+                        'mv --suffix "$S" -b a.txt b.txt; cat oasis-workspace.toml',
+                        'tee -a notes.md <<< "oasis-workspace.toml $H"'):
+            with self.subTest(command=command):
+                self.assertEqual(check(command)['decision'], 'allow', check(command)['reason'])
+        for command in ('f=/x/oasis-workspace.toml; sed -i "s/x/y/" "$f"', 'f=/x/oasis-workspace.toml; sed -i -f fix.sed "$f"',
+                        "f=/x/oasis-workspace.toml; sed -i -e 's/a/b/' \"$f\" notes.md",
+                        'sed -i s/a/b/ oasis-workspace.toml'):
+            with self.subTest(command=command):
+                self.assertEqual(check(command)['decision'], 'ask')
+
     def test_a_write_to_a_variable_target_asks_when_the_line_names_a_setting_file(self):
         # S4: as any edit of a setting file does, whatever agent_destructive says.
         for command, note in (('f=/x/oasis-workspace.toml; echo y >> "$f"', SETTING),
@@ -341,6 +486,16 @@ class VariableTargetTests(unittest.TestCase):
                 allowed = guard.check(command, INSIDE, effects(settings={PROJECT: 'allow'}))
                 self.assertEqual(allowed['decision'], 'ask')
         self.assertEqual(check('f=/x/oasis-workspace.toml; echo y >> "$f"')['asks'][0]['label'], 'editing $f')
+
+    def test_a_target_whose_last_part_is_spelled_out_is_judged_by_it(self):
+        # L8: only the directory is unknown, and the file's name says it is no setting file.
+        for target in ('$m/sum.py', '"$m/sum.py"', '${m}/out/log.txt'):
+            with self.subTest(target=target):
+                self.assertEqual(check(f'cat oasis-workspace.toml > {target}')['decision'], 'allow')
+        for target in ('$m/oasis-workspace.toml', '"$m"/oasis-checkout.toml', '$m/$f', '$m/oasis-*.toml', '$m/oasis/config.toml',
+                       '$m/config.toml'):
+            with self.subTest(target=target):
+                self.assertEqual(check(f'cat oasis-workspace.toml > {target}')['decision'], 'ask')
 
     def test_a_write_to_a_variable_target_that_names_no_setting_file_keeps_its_decision(self):
         for command in ('f=/x/notes.txt; echo y >> "$f"', 'echo y > "$OUT"', 'tee "$LOG" < in.txt'):

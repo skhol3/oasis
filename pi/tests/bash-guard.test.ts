@@ -372,10 +372,12 @@ test("the pre-0.17.0 odoo19 names are not oasis's", () => {
     "odoo19 menu",
     "~/.agents/skills/odoo19/odoo19 --project /p menu --catalog",
     "~/.agents/skills/odoo19/tools/menu",
-    "$HOME/.agents/skills/odoo19/tools/actions.py --catalog",
   ]) {
     assert.equal(classifyBash(command).program, null, command);
   }
+  // v0.36.0 L7: without a session context the home is not known, so `$HOME/...` is a directory the text does not
+  // tell, where a tool script named like the menu is oasis's own.
+  assert.equal(classifyBash("$HOME/.agents/skills/odoo19/tools/actions.py --catalog").program, "menu");
   assert.equal(classifyBash("~/.agents/skills/odoo19/oasis --project /p menu").program, "menu");
   assert.deepEqual(asked("odoo19 --project /p drop-database cc_dev_x"), []);
   // An old install still on disk: its tool scripts are plain programs that ask nothing, and odoo-bin, dropdb and

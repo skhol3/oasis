@@ -364,6 +364,15 @@ def machine_files(effects: Effects) -> set[str]:
     return {path for file in files for path in (bash.normalize(file), real(file))}
 
 
+def setting_name(word: str) -> str | None:
+    """The setting file a word names by its name, whatever its directory: WORKSPACE_NAME or CHECKOUT_NAME (its last
+    part), MACHINE_TAIL (its last two parts), else None."""
+    name = bash.posix_basename(word)
+    if name in SETTING_NAMES or name == CHECKOUT_NAME:
+        return name
+    return MACHINE_TAIL if word == MACHINE_TAIL or word.endswith(f'/{MACHINE_TAIL}') else None
+
+
 def not_literal(word: str) -> bool:
     """Whether a word holds an expansion (a variable, a substitution, a glob): its value is not in the text."""
     return bool(bash.NOT_LITERAL.search(word) or bash.SUBSTITUTED.search(word))
@@ -395,10 +404,10 @@ def setting_files(effects: Effects, cwd: str, named: str | None = None):
 
     def setting_file(path, word):
         if path is None:
-            name = bash.posix_basename(word)
-            by_name = (name in SETTING_NAMES or name == CHECKOUT_NAME or word == MACHINE_TAIL
-                       or word.endswith(f'/{MACHINE_TAIL}'))
-            return word if by_name or (named is not None and not_literal(word)) else None
+            # A last part spelled out tells the file's name whatever its directory is; the machine file's is common.
+            last = bash.posix_basename(word)
+            unknown = not_literal(last) or last == bash.posix_basename(MACHINE_TAIL)
+            return word if setting_name(word) or (named is not None and not_literal(word) and unknown) else None
         found = facts()
         candidates = [path, found['real'](path)]
         for candidate in candidates:
@@ -442,7 +451,7 @@ def ask_entry(action: dict, machine: set[str], named: str | None = None) -> dict
     write to a target the text does not tell gets the note of the setting file the text names (named)."""
     file = action.get('file', '')
     if action['command'] == 'edit' and named is not None and not file.startswith('/') and not_literal(file) \
-            and bash.posix_basename(file) not in (*SETTING_NAMES, CHECKOUT_NAME) and not file.endswith(MACHINE_TAIL):
+            and setting_name(file) is None:
         file = named
     if action['command'] != 'edit':
         why = ''
@@ -494,13 +503,7 @@ ANYWHERE_SCRIPTS = frozenset((*bash.WORKTREE_SCRIPTS, *bash.CREATE_DATABASE_SCRI
 
 def named_setting(command: str) -> str | None:
     """The first setting file the command's text names: WORKSPACE_NAME, CHECKOUT_NAME or MACHINE_TAIL, or None."""
-    for token in scan.tokens(command):
-        name = bash.basename(token)
-        if name in SETTING_NAMES or name == CHECKOUT_NAME:
-            return name
-        if token == MACHINE_TAIL or token.endswith(f'/{MACHINE_TAIL}'):
-            return MACHINE_TAIL
-    return None
+    return next((name for name in map(setting_name, scan.tokens(command)) if name), None)
 
 
 def protected_name(command: str, cwd: str, effects: Effects) -> str | None:
@@ -525,8 +528,7 @@ def protected_name(command: str, cwd: str, effects: Effects) -> str | None:
             return f'`{token}`'
         if name in ANYWHERE_SCRIPTS or (name in TOOL_SCRIPTS and bash.spelled_in(token, 'tools')):
             return f'`{token}`'
-        if name in SETTING_NAMES or name == CHECKOUT_NAME or token == MACHINE_TAIL \
-                or token.endswith(f'/{MACHINE_TAIL}'):
+        if setting_name(token):
             return f'`{token}`'
     return None
 
