@@ -4,9 +4,16 @@ locations, after its other lines, which keep their text and place.
 
 Synthetic fixtures with the fake docker and python of test_lifecycle, through the oasis entry point."""
 import oasis_test_env  # noqa: F401  first: XDG_CONFIG_HOME is scratch (tests/oasis_test_env.py)
+import importlib.util
+from pathlib import Path
 import unittest
 
 import test_lifecycle as lifecycle
+
+TOOLS = Path(__file__).resolve().parents[1] / 'tools'
+_spec = importlib.util.spec_from_file_location('oasis_test_summary', TOOLS / 'test_summary.py')
+_spec.loader.exec_module(summary_tool := importlib.util.module_from_spec(_spec))
+MAX_CAP = summary_tool.MAX_CAP  # the one range of the report's caps (tools/test_summary.py)
 
 STAMP = '2026-12-03 10:00:00,001 4242'
 LOG = (
@@ -68,8 +75,9 @@ class CompactUpdateReportTests(unittest.TestCase):
 
     def test_bad_caps_are_refused_before_any_effect(self):
         for args, message in (
-                (('--compact', '--max-failures', 'x'), '--max-failures takes a number from 0 to 999.\n'),
-                (('--compact', '--trace-lines', '1000'), '--trace-lines takes a number from 0 to 999.\n'),
+                (('--compact', '--max-failures', 'x'), f'--max-failures takes a number from 0 to {MAX_CAP}.\n'),
+                (('--compact', '--trace-lines', str(MAX_CAP + 1)),
+                 f'--trace-lines takes a number from 0 to {MAX_CAP}.\n'),
                 (('--max-failures', '3'), '--max-failures and --trace-lines need --compact.\n')):
             with self.subTest(args=args):
                 result = self.invoke('update-module', *args, 'coffee', 'cc_dev_coffee')

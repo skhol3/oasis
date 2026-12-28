@@ -415,6 +415,33 @@ if self.env.user.has_group('library.group_library_manager'):
 
 Source: `odoo/addons/base/models/res_users.py:1117-1119`, `odoo/tools/set_expression.py:146-151`.
 
+### Prefix the groups and models of `library` in an add-on's CSV
+
+Rule: the access CSV of an add-on that depends on `library` (here `library_member`, with a model
+`library.reservation` of its own) writes the groups and models of `library` with their prefix,
+`library.group_library_user` and `library.model_library_book`, and its own ids without one.
+
+Why: an id without a dot is read as an id of the module whose file loads, `library_member.group_library_user`,
+which does not exist, so the install stops with "Module loading library_member failed: file
+library_member/security/ir.model.access.csv could not be processed" and "No matching record found for external
+id 'group_library_user'".
+
+Exceptions: the ids of `base` and other modules always take their prefix too (`base.group_user`).
+
+```csv
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_library_reservation_user,library.reservation.user,model_library_reservation,group_library_user,1,1,1,0
+access_library_book_member,library.book.member,model_library_book,group_library_user,1,0,0,0
+```
+
+```csv
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_library_reservation_user,library.reservation.user,model_library_reservation,library.group_library_user,1,1,1,0
+access_library_book_member,library.book.member,library.model_library_book,library.group_library_user,1,0,0,0
+```
+
+Source: `odoo/orm/models.py:918`, `odoo/addons/base/models/ir_fields.py:546-549`, `:592`, `odoo/tools/convert.py:758`.
+
 ## Verify
 
 - `oasis --project <root> model-info res.groups` and
@@ -451,3 +478,4 @@ Source: `odoo/addons/base/models/res_users.py:1117-1119`, `odoo/tools/set_expres
 - Rule "Grant each group only the operations of its matrix": only its `path:line` sources change
 - Rule "Test access as a user of each group, not as admin": only its `path:line` sources change
 - Rule "Check a group by its full XML id": explanation drops `"External ID ... must be fully qualified"`
+- Rule "Prefix the groups and models of `library` in an add-on's CSV": only its `path:line` sources change

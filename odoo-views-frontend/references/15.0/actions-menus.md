@@ -172,6 +172,7 @@ not found". Its own ids take no prefix. A menu of a `library_member` module, und
 users (`view_mode` left to the series' default):
 
 ```xml
+<?xml version="1.0" encoding="utf-8"?>
 <odoo>
     <record id="library_member_action" model="ir.actions.act_window">
         <field name="name">Members</field>
@@ -182,20 +183,17 @@ users (`view_mode` left to the series' default):
 </odoo>
 ```
 
-The add-on keeps that file as `library_member/views/library_member_menus.xml`: `views/<module>_menus.xml` names
-the module that holds the file, not the one it extends, so `library_menus.xml` stays the name of the `library`
-file. Core add-ons do the same: `website_mail_group`, which depends on `mail_group`, lists
+The add-on keeps that file as `library_member/views/library_member_menus.xml`, by the naming convention below,
+as core add-ons do: `website_mail_group`, which depends on `mail_group`, lists
 `views/website_mail_group_menus.xml` (15.0 `addons/website_mail_group/__manifest__.py:9`, `:15`), and
 `account_payment`, which depends on `account`, `views/account_payment_menus.xml` (19.0
-`addons/account_payment/__manifest__.py:8`, `:16`). The name follows the add-on's own name whatever it is: an
-add-on named `circulation` that depends on `library` keeps `circulation/views/circulation_menus.xml`, as
-`website_mail_group` names its file after itself, not after `mail_group`.
+`addons/account_payment/__manifest__.py:8`, `:16`).
 
 ## Conventions
 
-- Put a model's window action and the menus that reach it in `views/<module>_menus.xml`, the action first;
-  in an add-on, `<module>` is the add-on's name (`library_member_menus.xml`), also when it is named otherwise
-  (`circulation/views/circulation_menus.xml`), never `library_menus.xml`.
+- Put a model's window action and the menus that reach it in `views/<module>_menus.xml`, the action first,
+  `<module>` being the name of the module that holds the file, never of the one it extends:
+  `library_member/views/library_member_menus.xml` in the add-on `library_member`, never `library_menus.xml`.
 - List the menus file last in `data`, after the security files and the views.
 - Write an XML id of another module with its module prefix (`library.library_menu_root`), and your own ids
   without one.

@@ -46,7 +46,8 @@ It follows `crm`'s `crm_rainbowman` tour (`addons/crm/static/tests/tours/crm_rai
    `odoo/tests/common.py:1273-1275`), the run still reports 0 failed and `test-module` exits 0. Neither
    series' `requirements.txt` lists it, so `oasis doctor --environment` does not report it missing, and oasis
    installs nothing: install it into the environment yourself, for example
-   `uv pip install --python <environment>/bin/python websocket-client`; check the log for `skipped TestLibraryUi`.
+   `uv pip install --python <environment>/bin/python websocket-client`; `test-module --compact` then prints
+   `skipped=<n> skip_reason=<reason>`, and the command of Verify lists the skipped tests.
    Check it with the Python of the Odoo environment, `<environment>/bin/python -c "import websocket"`, not the
    system's `python3`: Odoo imports it in the interpreter that runs the tests and skips on an `ImportError` there
    (15.0 `odoo/tests/common.py:55-59`; 19.0 `odoo/tests/common.py:74-78`), whatever the system Python has.
@@ -378,6 +379,34 @@ class TestLibraryUi(HttpCase):
   `odoo/service/model.py:207-214`) and the next step waits until the tour times out. The tour's `Dune` is
   therefore not also a book of the test's setup or of a data file of the module. Pick titles that do not contain
   each other as well, since `:contains(Dune)` also matches `Dune Messiah`.
+
+A tour that only checks what a view shows does not type its records: the test creates them in Python before
+`start_tour` (the bullet on records above), and the tour only waits for them. Here a second tour checks the
+text of a widget cell, the `copies` of a book the test creates, drawn by the `library_copies` widget of the
+list: a widget cell is found by the `.o_field_widget[name=<field>]` inside it (the list cell bullets above), and
+its text is what the widget draws in read mode, the count alone, since its buttons are hidden there (the Owl
+widget recipe of `odoo-views-frontend`). The tour goes in the same file, after the first; its one step is the
+last, so it needs no `run`:
+
+```javascript
+tour.register('library_book_copies_tour', {
+    test: true,
+}, [
+    {
+        content: "the list shows the copies of the book the test created",
+        trigger: ".o_data_row:has(.o_data_cell[name=name]:contains(Hyperion)) .o_field_widget[name=copies]:contains(3)",
+    },
+]);
+```
+
+A method of `TestLibraryUi` above starts it; `Hyperion` is a title neither the tour's `Dune` nor its 3 copies
+contain, and the book keeps the default `state`, so the `Available` filter shows it:
+
+```python
+def test_list_shows_the_copies_widget(self):
+    self.env['library.book'].create({'name': 'Hyperion', 'copies': 3})
+    self.start_tour('/web#action=library.library_book_action', 'library_book_copies_tour', login='admin')
+```
 
 - JavaScript unit tests are QUnit, bundled in `web.qunit_suite_tests` (`addons/web/__manifest__.py:498`); a tour
   is not one.
@@ -814,8 +843,13 @@ Source: `odoo/tests/common.py:1723`, `odoo/addons/base/models/ir_model.py:1786`.
   `stderr_log=` paths and the failures; `tests=<K>` (since oasis 0.27.0) comes from the Odoo log's line
   `<N> failed, <M> error(s) of <K> tests when loading database ...` (15.0 `odoo/service/server.py:566-568`;
   19.0 `odoo/service/server.py:725-728`). Whenever the log has that summary, `failed=<n>` follows, `failed=0`
-  included (since oasis 0.30.0), and `failed_tests=` only when n > 0. A log line `skipped TestLibraryUi` means
-  the tour did not run (no `websocket-client`) even though the run exits 0.
+  included (since oasis 0.30.0), and `failed_tests=` only when n > 0. A line `skipped=<n> skip_reason=<reason>`
+  (and `skipped: <n> (<reason>)` in the report) means tests did not run, a tour without `websocket-client` for
+  one, even though the run exits 0. To see which, run
+  `grep -h ': skipped ' <stdout_log> <stderr_log>` with the two paths of the `stdout_log=` and `stderr_log=`
+  lines: it prints Odoo's skip lines, `... INFO <database> <logger>: skipped <test>`, the ones oasis counts
+  (15.0 `odoo/tests/runner.py:99`, without the reason; 19.0 `odoo/tests/result.py:157`, with ` : <reason>`
+  after the test). A skip of `TestLibraryUi` means the tour did not run.
 
 - The tour ran only when the Odoo log has the line `Tour library_book_tour succeeded`: the tour manager logs it to
   the browser console when the last step passes (`addons/web_tour/static/src/js/tour_manager.js:459-460`), and

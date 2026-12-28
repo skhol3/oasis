@@ -74,6 +74,10 @@ class TestLibraryBook(TransactionCase):
             self.book.name = False
             self.env.flush_all()
 
+    def test_a_create_without_a_name_is_refused(self):
+        with self.assertRaises(IntegrityError), mute_logger('odoo.sql_db'):
+            self.env['library.book'].create({'pages': 100})
+
     def test_reader_reads_but_cannot_create(self):
         self.assertEqual(self.book.with_user(self.reader).read(['name'])[0]['name'], 'Dune')
         with self.assertRaises(AccessError):
@@ -97,7 +101,8 @@ class TestLibraryBook(TransactionCase):
 - `required=True` is tested the same way: it is the column's `NOT NULL` (15.0 `odoo/fields.py:980-986`; 19.0
   `odoo/orm/fields.py:1161-1167`), and the ORM checks nothing in Python, so a write of `False` raises
   `IntegrityError` only at the flush (`test_name_is_required`), while a create without the value raises it in
-  the create, which inserts the row at once (15.0 `odoo/models.py:4187`; 19.0 `odoo/orm/models.py:4897`).
+  the create, which inserts the row at once (15.0 `odoo/models.py:4187`; 19.0 `odoo/orm/models.py:4897`): its
+  test needs no flush, only the create inside `assertRaises` (`test_a_create_without_a_name_is_refused`).
 
 - The flush is `self.env.flush_all()` (`odoo/orm/environments.py:380`); records have no `flush()` method.
 
@@ -287,7 +292,8 @@ never `records.flush()`.
 Why: the write stays pending in the cache until a flush, so the block ends without `IntegrityError` and the
 assertion fails; records have no `flush()` here.
 
-Exceptions: a Python constraint raises on the write itself and needs no flush.
+Exceptions: a Python constraint raises on the write itself, and a create without a required value in the
+create, which inserts the row at once: neither needs a flush.
 
 ```python
 with self.assertRaises(IntegrityError), mute_logger('odoo.sql_db'):

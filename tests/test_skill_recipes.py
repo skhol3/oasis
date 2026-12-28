@@ -895,6 +895,19 @@ class SkillRecipeTests(unittest.TestCase):
                 texts = {name: path.read_text(encoding='utf-8') for name, path in paths.items()}
                 self.assertEqual(shared_copy_problems(texts), [])
 
+    def test_every_whole_xml_file_of_an_example_opens_with_its_declaration(self):
+        # v0.35.0 S6: an XML file an agent copies from an Example (root <odoo> or <templates>) starts with
+        # `<?xml ...?>`, as the add-on's menu file of actions-menus.md did not.
+        for series in ascending():
+            for skill, names in RECIPES.items():
+                for name in names:
+                    with self.subTest(recipe=f'{skill}/references/{series}/{name}'):
+                        text = (ROOT / skill / 'references' / series / name).read_text(encoding='utf-8')
+                        example = sections(text).get('Example', '')
+                        bare = [code.splitlines()[0] for language, code in FENCE.findall(example)
+                                if language == 'xml' and code.startswith(('<odoo', '<templates'))]
+                        self.assertEqual(bare, [])
+
     def test_the_decision_gates_of_each_skill_send_the_agent_to_the_recipes_of_its_series(self):
         # S4: a SKILL.md names no series, so each gate names its recipe as `references/<series>/<recipe>.md`.
         for skill, names in RECIPES.items():

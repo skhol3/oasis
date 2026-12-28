@@ -394,6 +394,12 @@ class TestLibraryLoanRules(TransactionCase):
         loan.with_user(self.manager).write({'note': 'Checked'})
         self.assertEqual(loan.note, 'Checked')
 
+    def test_user_cannot_change_a_loan_the_superuser_created(self):
+        loan = self.env['library.loan'].create({'book_id': self.book.id, 'borrower_id': self.borrower.id})
+        self.assertNotEqual(loan.create_uid, self.user)
+        with self.assertRaises(AccessError):
+            loan.with_user(self.user).write({'note': 'Taken'})
+
     def test_user_still_reads_every_loan(self):
         loan = self.create_loan(self.other)
         loans = self.env['library.loan'].with_user(self.user)
@@ -406,6 +412,10 @@ class TestLibraryLoanRules(TransactionCase):
             loan.with_user(self.user).unlink()
         self.assertTrue(loan.exists())
 ```
+
+`test_user_cannot_change_a_loan_the_superuser_created` pins the loans of data files and of code run as the
+superuser: a loan created through the test's own environment has the superuser as `create_uid`, so the user rule
+matches none of its users and the write is refused; only a manager changes it.
 
 The last two tests pin what the add-on keeps: its user rule leaves reading out (`perm_read` false), and a rule
 applies only to the operations it is marked for (15.0 `odoo/addons/base/models/ir_rule.py:132`; 19.0
