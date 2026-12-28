@@ -616,7 +616,12 @@ Source: `addons/web/static/src/legacy/js/fields/abstract_field_owl.js:550-560`.
   `addons/web/static/src/views/list/list_renderer.xml:290-300`).
 - `oasis --project <root> view-info library.book` confirms which views name `widget="library_copies"`.
 - For the add-on, `oasis --project <root> test-module --compact library_member` installs it on top of `library`;
-  its inherited list view fails the install when the parent has no `copies` field.
+  its inherited list view fails the install when the parent has no `copies` field. A tour step on the add-on
+  widget's text adapts `library_book_copies_tour` of the `tours` recipe of `odoo-testing` (the widget cell is the
+  same `.o_field_widget[name=copies]`; only the text it waits for changes):
+  `.o_data_row:has(.o_data_cell[name=name]:contains(Hyperion)) .o_field_widget[name=copies]:contains("3 copies")`.
+  The tour goes in the add-on's own files, with its own tour name and start URL, as that recipe's add-on tour
+  does.
 
 ## Changed from earlier series
 

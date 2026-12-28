@@ -582,6 +582,7 @@ class TestLibraryMemberUi(HttpCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
+        # a title of its own: never Dune, the book library's own tour creates
         cls.book = cls.env['library.book'].create({'name': 'Hyperion'})
         cls.borrower = cls.env['res.partner'].create({'name': 'Paul Atreides'})
 
