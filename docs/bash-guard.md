@@ -22,7 +22,10 @@ cannot answer (it exits non-zero, prints anything but a decision or more than 1 
 answer within 10 s, which leaves room for a loaded machine, the turn aborted included), the command is blocked, never
 run: ``The oasis guard could not decide this command: `oasis guard check`
 <why>. Nothing ran: ...``. It adds about 65 ms to each agent shell command. The edits of Pi's `edit` and `write` tools on
-the setting files are still judged in the layer, by the same rules (`pi/lib/destructive.ts`).
+the setting files are still judged in the layer, by the same rules (`pi/lib/destructive.ts`); since v0.35.0 the core
+gives the same decision on an edit or write of a path, `oasis guard check --edit <absolute path>`
+([Agent contract](agent-contract.md#an-edit-or-write---edit)), and `tests/test_guard_edit.py` compares it with that
+gate, whose decisions are frozen in `tests/fixtures/guard/typescript-edit-decisions.json`.
 
 `tests/test_guard_differential.py` compares the core with the TypeScript classifier it replaced, whose decisions are
 frozen in `tests/fixtures/guard/typescript-decisions.json.gz` (recorded before the layer called the core): every
@@ -343,6 +346,9 @@ It counts at `$XDG_CONFIG_HOME/oasis/config.toml` (when that variable is absolut
 `~/.config/oasis/config.toml` in any case, from any session directory. Its dialog says `(the machine
 file: setup copies its Odoo source paths into a converted workspace file)`; a bash write whose target
 the text does not tell counts when it ends in `oasis/config.toml`.
+
+The core judges an edit or write tool call of a path the same way: `oasis guard check --edit <absolute path>`
+([Agent contract](agent-contract.md#an-edit-or-write---edit)).
 
 These edits always reach the dialog: `allow` does not cover them, so an agent cannot change its own
 permission, a checkout's database namespace or the Odoo source without the user, and without a UI

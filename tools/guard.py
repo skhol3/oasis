@@ -8,6 +8,9 @@ decision: `allow`, `ask` (a person confirms it first) or `deny`. It runs no comm
 from any directory. Only what the harness knows comes as options: the directory (`--cwd`) and, when its user started
 it with OASIS_SCRATCH_ALLOW=1, its temporary directory (`--scratch-dir`). Whether the harness can show a dialog is
 its own: an `ask` it cannot show is a refusal (docs/agent-contract.md "oasis guard check").
+
+`--edit <absolute path>` (v0.35.0 S1) classifies an agent's file edit or write of that path instead, with the rules
+the Gentle Shell layer's edit and write gate applied (check_edit): the same decision as a bash write to it.
 """
 import functools
 import importlib.util
@@ -39,6 +42,7 @@ GIT_TIMEOUT_SECONDS = 15
 ESCAPES = re.compile('\x1b\\[[0-?]*[ -/]*[@-~]|\x1b\\][^\x07\x1b]*(?:\x07|\x1b\\\\)?')
 CONTROLS = re.compile('[\x00-\x1f\x7f-\x9f]')
 USAGE = 'guard check [--cwd <absolute directory>] [--scratch-dir <absolute directory>] (<command> | -)'
+EDIT_USAGE = 'guard check [--cwd <absolute directory>] [--scratch-dir <absolute directory>] --edit <absolute path>'
 
 
 def plain_line(line: str) -> str:
@@ -534,6 +538,28 @@ def check(command: str, cwd: str, effects: Effects) -> dict:
     return decision('ask', f'{first} is Tier B in the oasis policy: a person confirms it first', **common)
 
 
+def check_edit(path: str, cwd: str, effects: Effects) -> dict:
+    """The decision on an agent's edit or write of path (absolute) from a session in cwd (v0.35.0 S1; the adapter's
+    agentFileGate up to its dialog): a path that reaches a setting file (setting_files, then checkout_files, as for a
+    bash write) asks; the session project's [tooling].agent_destructive = deny denies it and allow never covers it.
+    Any other path is allowed. No scratch rule applies: a setting file never runs without a dialog."""
+    target = bash.resolve(path)
+    file = setting_files(effects, cwd)(target, target)
+    asks = [] if file is None else checkout_files(effects, [{'command': 'edit', 'file': file}])
+    if not asks:
+        return decision('allow', 'no Tier B or Tier C operation of the oasis policy')
+    mode, _source = strictest_mode(effects, asks, effects.project_root(cwd), '')
+    first = label(asks[0])
+    nothing, user = outcome(asks[0])
+    machine = machine_files(effects)
+    common = {'operation_name': operation(asks[0]), 'asks': [ask_entry(action, machine) for action in asks]}
+    if mode == 'deny':
+        return decision('deny', f'{first} is denied to agents by [tooling].agent_destructive = "deny" in this '
+                                f"project's configuration; {nothing}. Ask the user to {user}.",
+                        note='agent_destructive = deny', **common)
+    return decision('ask', f'{first} is Tier B in the oasis policy: a person confirms it first', **common)
+
+
 # ---------------------------------------------------------------------------------------------------------------
 # The command line.
 
@@ -547,12 +573,46 @@ Tier B operation with what a confirmation shows) and note. It runs nothing and c
 any decision, 2 for a usage error.
 
   <command>             the command text; - reads it from standard input, as it is
-  --cwd <directory>     the absolute directory the command runs in (default: the current directory)
+  --edit <path>         instead of a command: the absolute path of a file the agent is about to edit or write
+                        (asks for a setting file, as a bash write to it does)
+  --cwd <directory>     the absolute directory the command runs in, or the session's (default: the current one)
   --scratch-dir <dir>   the harness's temporary directory, given only when its user set OASIS_SCRATCH_ALLOW=1
-                        (an ask command on projects under it runs without a dialog)
+                        (an ask command on projects under it runs without a dialog; it changes no edit)
 
 Example: oasis guard check --cwd /work/shop 'oasis drop-database shop_dev_old'
+Example: oasis guard check --cwd /work/shop --edit /work/shop/oasis-workspace.toml
 See docs/agent-contract.md (oasis guard check) and docs/bash-guard.md.'''
+
+
+def edit_form(argv: list[str]) -> bool:
+    """Whether argv asks for the --edit form (its usage line is EDIT_USAGE)."""
+    return any(word == '--edit' or word.startswith('--edit=') for word in argv[1:])
+
+
+def parse_edit(argv: list[str]) -> tuple[str, str, str | None] | None:
+    """(path, cwd, scratch) of `check [--cwd <dir>] [--scratch-dir <dir>] --edit <absolute path>`, None when it
+    is not that."""
+    if not argv or argv[0] != 'check':
+        return None
+    values = {}
+    i = 1
+    while i < len(argv):
+        word = argv[i]
+        if word not in ('--cwd', '--scratch-dir', '--edit') or word in values:
+            return None
+        if i + 1 >= len(argv) or not argv[i + 1].startswith('/'):
+            return None
+        values[word] = argv[i + 1]
+        i += 2
+    if '--edit' not in values:
+        return None
+    cwd = values.get('--cwd')
+    if cwd is None:
+        try:
+            cwd = os.getcwd()
+        except OSError:
+            return None
+    return values['--edit'], cwd, values.get('--scratch-dir')
 
 
 def parse(argv: list[str]) -> tuple[str, str, str | None] | None:
@@ -599,23 +659,47 @@ def parse(argv: list[str]) -> tuple[str, str, str | None] | None:
 ERROR_MAX = 120
 
 
-def internal_error(error: BaseException) -> str:
-    """The deny reason of an error inside check(): its message, on one line and short, and its type."""
+def internal_error(error: BaseException, what: str = 'the command') -> str:
+    """The deny reason of an error inside check() or check_edit(): its message, on one line and short, and its
+    type."""
     try:
         message = ' '.join(str(error).split())
     except Exception:  # noqa: BLE001  a message that cannot be shown is left out
         message = ''
     if len(message) > ERROR_MAX:
         message = message[:ERROR_MAX - 3] + '...'
-    return f"oasis guard check could not classify the command{': ' + message if message else ''} ({type(error).__name__})"
+    return f"oasis guard check could not classify {what}{': ' + message if message else ''} ({type(error).__name__})"
+
+
+def main_edit(argv: list[str]) -> int:
+    """`check --edit <absolute path>`: the decision on an edit, one JSON line; a path it cannot judge is a deny."""
+    parsed = parse_edit(argv)
+    if parsed is None:
+        print(f'Usage: {usage_name()} {EDIT_USAGE}', file=sys.stderr)
+        return 2
+    path, cwd, _scratch = parsed
+    try:
+        path.encode('utf-8')
+    except UnicodeEncodeError:
+        result = decision('deny', 'oasis guard check could not read the path: it is not UTF-8 text')
+    else:
+        try:
+            result = check_edit(path, cwd, real_effects(None))
+        except Exception as error:  # noqa: BLE001  any failure must deny, never allow or crash
+            result = decision('deny', internal_error(error, 'the edit'))
+    sys.stdout.write(json.dumps(result) + '\n')
+    return 0
 
 
 def main(argv: list[str]) -> int:
     usage = f'Usage: {usage_name()} {USAGE}'
     if argv in (['--help'], ['-h'], ['check', '--help'], ['check', '-h']):
         print(usage)
+        print(f'   or: {usage_name()} {EDIT_USAGE}')
         print(HELP)
         return 0
+    if edit_form(argv):
+        return main_edit(argv)
     parsed = parse(argv)
     if parsed is None:
         print(usage, file=sys.stderr)

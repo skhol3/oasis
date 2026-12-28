@@ -11,6 +11,8 @@ stdin, one JSON answer per line on stdout ({"result": ...} or {"error": ...}).
   tools/guard.py check, the decision `oasis guard check` prints, with the test's facts: each effect the decision reads
   (exists, projectRoot, agentDestructive, realpath and workspaceFile when the test gives them) is asked of the test as
   {"call": name, "args": [...]} and answered {"value": ...} or {"error": message} (raised as OSError).
+{"edit": path, "cwd", "home", "environment", "realpath": bool, "workspaceFile": bool}: tools/guard.py check_edit, the
+  decision `oasis guard check --edit` prints (v0.35.0 S1), with the test's facts asked the same way.
 """
 import importlib.util
 import json
@@ -55,14 +57,18 @@ def asked(name: str):
     return call
 
 
-def check(request: dict) -> dict:
+def effects_of(request: dict):
     scratch = request.get('scratchDir')
     effects = guard.Effects(
         home=request['home'], exists=asked('exists'), project_root=asked('projectRoot'),
         agent_destructive=asked('agentDestructive'), realpath=asked('realpath') if request.get('realpath') else None,
         workspace_file=asked('workspaceFile') if request.get('workspaceFile') else None,
         environment=request.get('environment') or {}, scratch_allow=None if scratch is None else '1', tmpdir=scratch)
-    return guard.check(request['check'], request['cwd'], effects)
+    return effects
+
+
+def check(request: dict) -> dict:
+    return guard.check(request['check'], request['cwd'], effects_of(request))
 
 
 def answer(request: dict):
@@ -72,6 +78,8 @@ def answer(request: dict):
         return bash.block_reason(*request['reason'])
     if 'everywhere' in request:
         return bash.blocked_everywhere(request['everywhere'])
+    if 'edit' in request:
+        return guard.check_edit(request['edit'], request['cwd'], effects_of(request))
     return check(request)
 
 

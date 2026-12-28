@@ -250,3 +250,29 @@ oasis guard check --cwd /work/shop 'oasis --project /work/shop drop-database sho
 ```
 
 It runs on every agent shell call: about 65 ms through the entry point (v0.34.0, measured on a laptop).
+
+### An edit or write: `--edit`
+
+```bash
+oasis guard check [--cwd <absolute directory>] [--scratch-dir <absolute directory>] --edit <absolute path>
+```
+
+`--edit <absolute path>` (since v0.35.0, Tier A) is the decision on an agent's file edit or write of that path (an
+editor tool, not a shell command) from a session in `--cwd`, with the same output: the rules of a bash write to it
+([The setting files](bash-guard.md#the-setting-files)). A path that reaches a setting file (an `oasis-workspace.toml`
+in the session's directory or above it, the workspace file a linked worktree reads, a checkout's `oasis-checkout.toml`
+at its root, the machine file; as written, normalized, or as its real path through a link) is an `ask` with one
+`asks` entry (`command` `edit`, its `file`, `operation` `edit a setting file`); the session project's
+`[tooling].agent_destructive = "deny"` makes it a `deny` (note `agent_destructive = deny`), and `allow` never covers
+it. Any other path is a plain `allow`. `--scratch-dir` changes no edit. The path must be absolute: an adapter
+resolves a relative one (from the session's directory, `~`, a harness's own prefix) first; a relative or missing path
+is a usage error (the usage line above on stderr, exit 2). A path that is not UTF-8 text, or one the guard cannot
+judge (an internal error), is a `deny` naming `oasis guard check`.
+
+```bash
+oasis guard check --cwd /work/shop/addons --edit /work/shop/oasis-workspace.toml
+```
+
+```json
+{"decision": "ask", "reason": "editing /work/shop/oasis-workspace.toml is Tier B in the oasis policy: a person confirms it first", "operation": "edit a setting file", "program": null, "programs": [], "asks": [{"command": "edit", "file": "/work/shop/oasis-workspace.toml", "operation": "edit a setting file", "label": "editing /work/shop/oasis-workspace.toml", "answer": "yes", "why": " (it holds [tooling].agent_destructive)", "nothing": "nothing changed", "user": "make the change"}], "note": null}
+```
