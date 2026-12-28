@@ -27,10 +27,14 @@ the setting files are still judged in the layer, by the same rules (`pi/lib/dest
 `tests/test_guard_differential.py` compares the core with the TypeScript classifier it replaced, whose decisions are
 frozen in `tests/fixtures/guard/typescript-decisions.json.gz` (recorded before the layer called the core): every
 command the Gentle Shell guard tests used then and variants of each (quoting, redirections, heredocs, `cd` chains,
-prefixes, wrappers, pipes, substitutions), with the same decisions. One difference is known: `bash-guard.ts` looked its
-wrappers up in a plain object, so a command word that names a property every JavaScript object has (`constructor`,
+prefixes, wrappers, pipes, substitutions), with the same decisions. Two differences are known. `bash-guard.ts` looked
+its wrappers up in a plain object, so a command word that names a property every JavaScript object has (`constructor`,
 `toString`, ...) counted there as a wrapper (`constructor psql -l` was blocked like `psql -l`, and `toString -x psql`
-threw); bash runs a program of that name, and the core judges that one.
+threw); bash runs a program of that name, and the core judges that one. And since v0.35.0 (S5) a denied program is
+judged in the directory it runs in (see [Where a denied program runs](#where-a-denied-program-runs)), where the
+TypeScript guard judged only the session's: the test lists each frozen request that now differs (from a session
+outside any project, `dropdb` in a heredoc that `source` or `eval` runs, `$(psql)` on a line whose command word is a
+substitution, a relative `cd` with `CDPATH` set), and every other one still agrees.
 
 ## Guarded tools
 
@@ -53,7 +57,7 @@ flowchart TD
     B -->|"no: single-quoted text, a comment,<br/>a heredoc body no command reads"| OK["Runs"]
     B -->|yes| C{"An oasis command of Tier C<br/>(menu), not only --help or -h?"}
     C -->|yes| X["Blocked in every session:<br/>only the user runs it"]
-    C -->|no| E{"Session inside an Odoo project<br/>and odoo-bin, dropdb or psql?"}
+    C -->|no| E{"odoo-bin, dropdb or psql in an Odoo project:<br/>the session's, the directory it runs in,<br/>or a directory the text does not tell?"}
     E -->|yes| Y["Blocked: use the guarded<br/>oasis command instead"]
     E -->|no| ASK{"A Tier B oasis command (drop-database,<br/>trash empty --confirm,<br/>create-worktree, stop --postgres,<br/>copy-database, ...), or a write to<br/>a file that holds agent_destructive,<br/>a checkout's oasis-checkout.toml<br/>or the machine file?"}
     ASK -->|no| OK
@@ -167,7 +171,29 @@ A command line is judged on every command it holds, not only the first denied on
 oasis --project /p menu` is blocked outside an Odoo project too, because `menu` is Tier C in every
 session. In an Odoo project the reason names the first denied program, as before; outside one, the
 first Tier C oasis command. A line whose
-only denied programs are `odoo-bin`, `dropdb` or `psql` still runs outside Odoo projects.
+only denied programs are `odoo-bin`, `dropdb` or `psql` still runs outside Odoo projects, judged where each of them
+runs (below).
+
+### Where a denied program runs
+
+Since v0.35.0 (S5) `odoo-bin`, `dropdb` and `psql` are judged in the directory they run in, as an entry point without
+`--project` is (see [The setting](#the-setting)): the session's directory, or the one after a literal `cd <dir>` or
+`pushd <dir>` earlier on the line, `env -C <dir>` (`--chdir`) or `sudo -D <dir>` (`--chdir`). The stricter of the
+session's and that directory's project decides:
+
+- in a session inside an Odoo project nothing changes: the program is blocked and the reason names the session's
+  project, wherever the line moves;
+- from a session outside any project, a program that runs in an Odoo project is blocked with the same reason, naming
+  that project's root: `cd /work/shop && psql -l`, `env -C /work/shop psql -l` and `sudo -D /work/shop psql -l` are
+  blocked from the oasis repository; `psql -l`, and `cd /srv/plain && psql -l` into a directory outside any project,
+  still run;
+- from a session outside any project, a program in a directory the text does not tell is blocked too, because that
+  directory may be an Odoo project (the guard fails safe, as an ask command's unknown target counts as `ask`): after
+  `cd "$DIR"` or `env -C "$DIR"`, `popd`, a change the guard does not follow (`builtin cd`, `eval`, `source` or `.`,
+  a command word that is not literal such as `$CD`), inside a substitution on a line that changes directory
+  (`cd /x && echo "$(psql -l)"`), and after a relative `cd` or `pushd` bash may look up in `CDPATH` (`cd addons`, not
+  `cd ./addons`) when `CDPATH` is set or the line names it. Its reason says so: name the directory literally, or ask
+  the user to run it.
 
 ## The dialog
 
@@ -351,7 +377,8 @@ nothing changed and to ask the user to make the change.
 
 ## What it blocks
 
-A bash guard that blocks the agent's direct `odoo-bin`, `dropdb` and `psql` in Odoo projects and points to the guarded commands.
+A bash guard that blocks the agent's direct `odoo-bin`, `dropdb` and `psql` in Odoo projects (the session's, or the one
+the command moves into: [Where a denied program runs](#where-a-denied-program-runs)) and points to the guarded commands.
 
 In every session it also blocks the Tier C oasis commands: `menu` (through `oasis`, or its scripts `tools/menu` and `tools/actions.py` when they are oasis's, `--catalog` included; see [Action menu](action-menu.md) for how a script is recognized), which only the user runs; asking only for its help (`--help` or `-h` as the single argument) is allowed.
 

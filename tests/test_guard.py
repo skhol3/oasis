@@ -100,6 +100,75 @@ class GuardCheckTests(unittest.TestCase):
         self.assertEqual((outside['decision'], outside['program'], outside['operation'], outside['reason']),
                          ('allow', 'psql', None, f'psql is denied only in an Odoo project, and {self.plain} is in none'))
 
+    def psql_blocked(self, root) -> str:
+        return ('Direct psql is blocked in this Odoo project: it bypasses the database prefix guards. Use the oasis tools '
+                f'or `oasis --project {root} <command>` (test-module, update-module, install-module, odoo-shell, '
+                'create-database, drop-database). If the user explicitly needs raw access, ask them to run it.')
+
+    def test_a_blocked_program_is_judged_in_the_directory_it_runs_in(self):
+        # v0.35.0 S5: from a session outside any Odoo project, a literal cd, pushd, env -C or sudo -D into one denies
+        # it, naming that project's root.
+        for command in (f'cd {self.shop} && psql -l', f'pushd {self.shop} >/dev/null && psql -l',
+                        f'env -C {self.shop} psql -l', f'env --chdir={self.shop} psql -l',
+                        f'sudo -D {self.shop} psql -l', f'cd {self.base} && cd shop && psql -l',
+                        f'git status; cd {self.shop}; PGPASSWORD=x psql -l'):
+            with self.subTest(command=command):
+                decision = self.decide(command, self.plain)
+                self.assertEqual((decision['decision'], decision['operation'], decision['program'],
+                                  decision['programs'], decision['reason'], decision['note']),
+                                 ('deny', 'psql', 'psql', ['psql'], self.psql_blocked(self.shop), None))
+        # The first program that runs in a project decides; dropdb in the session's directory still runs.
+        mixed = self.decide(f'dropdb x; cd {self.shop} && psql -l', self.plain)
+        self.assertEqual((mixed['decision'], mixed['operation'], mixed['program'], mixed['programs']),
+                         ('deny', 'psql', 'dropdb', ['dropdb', 'psql']))
+        # A directory outside any project, and no cd at all, still run.
+        other = self.base / 'elsewhere'
+        other.mkdir()
+        for command, where in ((f'cd {other} && psql -l', other), (f'env -C {other} psql -l', other),
+                               ('psql -l', self.plain), (f'cd {self.plain} && psql -l', self.plain)):
+            with self.subTest(command=command):
+                decision = self.decide(command, self.plain)
+                self.assertEqual((decision['decision'], decision['operation'], decision['program'], decision['reason']),
+                                 ('allow', None, 'psql', f'psql is denied only in an Odoo project, and {where} is in none'))
+        both = self.decide(f'psql -l; cd {other} && psql -l', self.plain)
+        self.assertEqual((both['decision'], both['reason']),
+                         ('allow', f'psql is denied only in an Odoo project, and none of {self.plain}, {other} is in one'))
+        # The menu still decides first outside a project.
+        menu = self.decide(f'cd {self.shop} && psql -l; oasis menu', self.plain)
+        self.assertEqual((menu['decision'], menu['operation']), ('deny', 'menu'))
+
+    def test_a_session_inside_a_project_denies_a_blocked_program_as_before(self):
+        # The session's project is the stricter: a cd elsewhere changes nothing, and the reason names the session's.
+        other = self.project('other', 'ask')
+        for command in ('psql -l', f'cd {self.plain} && psql -l', f'cd {other} && psql -l', 'cd "$DIR" && psql -l'):
+            with self.subTest(command=command):
+                decision = self.decide(command)
+                self.assertEqual((decision['decision'], decision['reason']),
+                                 ('deny', self.psql_blocked(self.shop / 'addons')))
+
+    def test_a_blocked_program_in_a_directory_the_command_does_not_tell_is_denied(self):
+        # Fail-safe: from a session outside any project, a directory the guard cannot follow may be an Odoo project.
+        unknown = ('Direct psql is blocked here: it runs in a directory the guard cannot tell from the command (after '
+                   '`cd "$DIR"`, `popd`, `builtin cd`, `eval`, `source`, a cd that CDPATH may redirect, or in a '
+                   'substitution on a line that changes directory), which may be an Odoo project, where it bypasses '
+                   'the database prefix guards. Use the oasis tools or `oasis --project <root> <command>` (test-module, '
+                   'update-module, install-module, odoo-shell, create-database, drop-database), or name the directory '
+                   'literally. If the user explicitly needs raw access, ask them to run it.')
+        for command in ('cd "$DIR" && psql -l', 'env -C "$DIR" psql -l', f'builtin cd {self.shop} && psql -l',
+                        f'pushd {self.shop} && popd && psql -l', 'eval "$GO"; psql -l', 'source ./env.sh && psql -l',
+                        '$CD /x && psql -l', f'cd {self.shop} && echo "$(psql -l)"',
+                        f'CDPATH={self.base}; cd shop && psql -l'):
+            with self.subTest(command=command):
+                decision = self.decide(command, self.plain)
+                self.assertEqual((decision['decision'], decision['operation'], decision['program'], decision['reason']),
+                                 ('deny', 'psql', 'psql', unknown))
+        # CDPATH in the environment counts too, for a relative cd bash may look up; ./shop is not looked up.
+        self.env['CDPATH'] = str(self.base)
+        self.assertEqual(self.decide('cd shop && psql -l', self.plain)['reason'], unknown)
+        self.assertEqual(self.decide('cd ./elsewhere && psql -l', self.plain)['decision'], 'allow')
+        # A substitution on a line without a cd runs in the session's directory.
+        self.assertEqual(self.decide('echo "$(psql -l)"', self.plain)['decision'], 'allow')
+
     def test_a_write_to_a_setting_file_asks_whatever_the_setting(self):
         allow = self.project('open', 'allow')
         for cwd in (self.shop / 'addons', allow):

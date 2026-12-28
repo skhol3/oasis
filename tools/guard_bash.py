@@ -295,16 +295,17 @@ class DirectoryChanges:
 
 class Where:
     """The session context and the directory the next command runs in (None when unknown); `unsure`: inside a
-    substitution of a line that changes directory; `trace` collects the line's directory changes."""
-    __slots__ = ('context', 'dir', 'unsure', 'trace')
+    substitution of a line that changes directory; `trace` collects the line's directory changes; `searched`: the
+    directory comes from a relative cd or pushd bash may look up in CDPATH (v0.35.0 S5)."""
+    __slots__ = ('context', 'dir', 'unsure', 'trace', 'searched')
 
-    def __init__(self, context: GuardContext, directory, unsure: bool = False, trace=None):
-        self.context, self.dir, self.unsure, self.trace = context, directory, unsure, trace
+    def __init__(self, context: GuardContext, directory, unsure: bool = False, trace=None, searched: bool = False):
+        self.context, self.dir, self.unsure, self.trace, self.searched = context, directory, unsure, trace, searched
 
 
 def replace(where: Where, **changes) -> Where:
     """`{ ...where, key: value }`: a copy that shares the context and the trace."""
-    copy = Where(where.context, where.dir, where.unsure, where.trace)
+    copy = Where(where.context, where.dir, where.unsure, where.trace, where.searched)
     for key, value in changes.items():
         setattr(copy, key, value)
     return copy
@@ -1019,6 +1020,15 @@ def wrapper_directory(words: list[str], index: int, following: int, where: Where
     return UNDEFINED if value is None else literal_path(value, where)
 
 
+def program_found(name: str, where: Where | None) -> dict:
+    """A denied program and the directory it runs in (v0.35.0 S5): `directory` is the tracked path, None when the text
+    does not tell it (a change the guard does not follow, or a substitution on a line that changes directory); absent
+    without a session context."""
+    if where is None:
+        return {'program': name}
+    return {'program': name, 'directory': None if where.unsure else where.dir, 'searched': where.searched}
+
+
 def classify_segment(words: list[str], start: Where | None = None, raws: list[str] | None = None) -> list[dict]:
     """What one simple command runs: at most one finding, or the findings of a command it runs (eval, sh -c)."""
     where = start
@@ -1036,7 +1046,7 @@ def classify_segment(words: list[str], start: Where | None = None, raws: list[st
             return findings_in(' '.join(words[i + 1:]), where, False)
         if name in ('source', '.') and i + 1 < len(words):
             sourced = basename(words[i + 1])
-            return [{'program': sourced}] if sourced in BLOCKED else []
+            return [program_found(sourced, where)] if sourced in BLOCKED else []
         if name == 'find':
             execute = next((k for k, w in enumerate(words) if k > i and w in ('-exec', '-execdir', '-ok')), -1)
             return classify_segment(words[execute + 1:], where) if execute > 0 else []
@@ -1052,7 +1062,7 @@ def classify_segment(words: list[str], start: Where | None = None, raws: list[st
             i = following
             continue
         if name in BLOCKED:
-            return [{'program': name}]
+            return [program_found(name, where)]
         found = tool_finding(words, i, where, written)
         if found:
             return found
@@ -1063,7 +1073,7 @@ def classify_segment(words: list[str], start: Where | None = None, raws: list[st
             if target >= len(words):
                 return []
             if basename(words[target]) == 'odoo-bin':
-                return [{'program': 'odoo-bin'}]
+                return [program_found('odoo-bin', where)]
             return tool_finding(words, target, where, written)
         if name in SHELLS:
             flag = next((k for k, w in enumerate(words) if k > i and SHELL_COMMAND_FLAG.fullmatch(w)), -1)
@@ -1155,14 +1165,18 @@ def findings_in(command: str, start: Where | None, once: bool = True) -> list[di
         i = command_index(words)
         if where is not None and at(words, i) in CHANGE_DIRECTORY:
             directory = changed_directory(words[i + 1:], where)
+            target = change_target(words[i + 1:])
+            searched = searched_target(target)
             if where.trace is not None:
                 where.trace.targets.append(directory)
-                if searched_target(change_target(words[i + 1:])):
+                if searched:
                     where.trace.searched = True
-            where = replace(where, dir=directory)
+            # A relative ./ or ../ target keeps a lookup made before it; an absolute one, ~ or none ends it.
+            looked_up = searched or (where.searched and target is not None and target.startswith('.'))
+            where = replace(where, dir=directory, searched=looked_up)
             continue
         if where is not None and at(words, i) == 'popd':
-            where = replace(where, dir=None)
+            where = replace(where, dir=None, searched=False)
             continue
         if words:
             findings.extend(classify_segment(words, where, raws[index] if written else None))
@@ -1175,19 +1189,26 @@ def findings_in(command: str, start: Where | None, once: bool = True) -> list[di
 def classify_bash(command: str, context: GuardContext | None = None) -> dict:
     """The tiers of a bash command: `programs`, the denied programs it runs in order, `program` the first or None, and
     `asks`, the ask commands it runs in order (a setting file once)."""
-    findings = findings_in(command, Where(context, context.cwd) if context is not None else None)
+    return classified(command, context)[0]
+
+
+def classified(command: str, context: GuardContext | None = None, trace: DirectoryChanges | None = None):
+    """(classify_bash's result, the directory each of its programs runs in, as program_found tells it)."""
+    findings = findings_in(command, Where(context, context.cwd, trace=trace) if context is not None else None)
     programs: list[str] = []
+    places: list = []  # (directory or None, searched), UNDEFINED without a context
     asks: list[dict] = []
     edited: set[str] = set()
     for found in findings:
         if 'ask' not in found:
             programs.append(found['program'])
+            places.append((found['directory'], found['searched']) if 'directory' in found else UNDEFINED)
         elif found['ask']['command'] != 'edit':
             asks.append(found['ask'])
         elif found['ask']['file'] not in edited:
             edited.add(found['ask']['file'])
             asks.append(found['ask'])
-    return {'program': programs[0] if programs else None, 'programs': programs, 'asks': asks}
+    return {'program': programs[0] if programs else None, 'programs': programs, 'asks': asks}, places
 
 
 def directory_changes(command: str, context: GuardContext) -> DirectoryChanges:
@@ -1195,6 +1216,17 @@ def directory_changes(command: str, context: GuardContext) -> DirectoryChanges:
     directories = DirectoryChanges()
     findings_in(command, Where(context, context.cwd, trace=directories))
     return directories
+
+
+def unknown_directory_reason(program: str) -> str:
+    """Why odoo-bin, dropdb or psql is denied from a session outside any Odoo project when the command does not tell
+    the directory it runs in (v0.35.0 S5): that directory may be one."""
+    return (f'Direct {program} is blocked here: it runs in a directory the guard cannot tell from the command (after '
+            '`cd "$DIR"`, `popd`, `builtin cd`, `eval`, `source`, a cd that CDPATH may redirect, or in a substitution '
+            'on a line that changes directory), which may be an Odoo project, where it bypasses the database prefix '
+            'guards. Use the oasis tools or `oasis --project <root> <command>` (test-module, update-module, '
+            'install-module, odoo-shell, create-database, drop-database), or name the directory literally. If the '
+            'user explicitly needs raw access, ask them to run it.')
 
 
 def block_reason(program: str, root: str) -> str:

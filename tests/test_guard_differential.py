@@ -229,6 +229,42 @@ def localized_answer(answer: dict, base: Path) -> dict:
     return json.loads(text)
 
 
+# v0.35.0 S5 (odd/tasks/v0.35.0.md L3): from a session outside any Odoo project, a denied program is judged in the
+# directory it runs in, and one in a directory the command does not tell is denied (it may be an Odoo project); the
+# TypeScript guard judged only the session's directory and let them run. Every frozen request where the two now differ,
+# by session and command: each is denied with the unknown-directory reason of its program, and no other request differs.
+# (The literal `cd <project> && psql -l` forms are not in the frozen corpus outside a project: tests/test_guard.py.)
+S5_SOURCED = ("source /dev/stdin <<'EOF'\ndropdb x\nEOF", "> /dev/null source /dev/stdin <<'EOF'\ndropdb x\nEOF",
+              'if true; then eval "$(cat)"; fi <<\'EOF\'\ndropdb x\nEOF')
+S5_SUBSTITUTED = 'cat <<EOF\n$(psql)\nEOF '  # the open heredoc leaves `$(psql)` as a command word: it may be cd
+S5_DIFFERENCES = {
+    **{(session, command): 'dropdb' for command in S5_SOURCED for session in (
+        'outside any project, unreadable setting', 'scratch with CDPATH, outside', 'plain')},
+    **{(session, S5_SUBSTITUTED): 'psql' for session in (
+        'outside any project, unreadable setting', 'scratch with CDPATH, outside')},
+    # CDPATH is set: bash may look `cd dev` up there.
+    ('scratch with CDPATH, outside', 'cd dev && PGPASSWORD=x psql -h localhost'): 'psql',
+}
+
+
+def s5_answer(program: str) -> dict:
+    return {'decision': 'deny', 'reason': bash.unknown_directory_reason(program), 'note': None}
+
+
+def split_intended(testcase, differences, session_of) -> list:
+    """The differences that are not S5_DIFFERENCES; each listed one must differ, as pinned."""
+    rest, found = [], set()
+    for request, mine, other in differences:
+        key = (session_of(request), request['command'])
+        if key in S5_DIFFERENCES:
+            testcase.assertEqual(mine, s5_answer(S5_DIFFERENCES[key]), key)
+            testcase.assertEqual(other['decision'], 'allow', key)
+            found.add(key)
+        else:
+            rest.append((request, mine, other))
+    return rest, found
+
+
 class GuardDifferentialTests(unittest.TestCase):
     maxDiff = 4000
 
@@ -237,10 +273,12 @@ class GuardDifferentialTests(unittest.TestCase):
         cls.base = recorded_corpus()
         cls.corpus = corpus_with_variants(cls.base)
 
-    def assert_same(self, requests, ours, theirs):
+    def assert_same(self, requests, ours, theirs, intended=frozenset()):
         theirs = [core_words(answer) for answer in theirs]
         self.assertEqual(len(ours), len(theirs))
         differences = [(request, mine, other) for request, mine, other in zip(requests, ours, theirs) if mine != other]
+        differences, found = split_intended(self, differences, lambda request: request.get('fake'))
+        self.assertEqual(found, set(intended))
         shown = '\n'.join(f'{json.dumps(request)}\n  python:     {json.dumps(mine)}\n  typescript: {json.dumps(other)}'
                           for request, mine, other in differences[:10])
         self.assertEqual(len(differences), 0, f'{len(differences)} of {len(requests)} differ:\n{shown}')
@@ -290,7 +328,8 @@ class GuardDifferentialTests(unittest.TestCase):
             ours.extend(python_answer(lambda command=command: gate_answer(guard.check(command, cwd, effects)))
                         for command in corpus)
         theirs = [answer for name, _cwd, _spec in SESSIONS for answer in frozen_answers(frozen()['fake'][name])]
-        self.assert_same(requests, ours, theirs)
+        names = {name for name, _cwd, _spec in SESSIONS}
+        self.assert_same(requests, ours, theirs, {key for key in S5_DIFFERENCES if key[0] in names})
 
     def test_the_one_known_difference_is_a_word_every_javascript_object_has(self):
         # pi/lib/bash-guard.ts took `constructor psql -l` for a wrapper running psql (or threw with an option
@@ -410,6 +449,8 @@ class GuardRealEffectsDifferentialTests(unittest.TestCase):
                   for indexes in frozen()['real']['sessions'] for answer in frozen_answers(indexes)]
         self.assertEqual(len(ours), len(theirs))
         differences = [(request, mine, other) for request, mine, other in zip(requests, ours, theirs) if mine != other]
+        differences, found = split_intended(self, differences, lambda request: Path(request['cwd']).name)
+        self.assertEqual(found, {key for key in S5_DIFFERENCES if key[0] == 'plain'})
         shown = '\n'.join(f'{json.dumps(request)}\n  python:     {json.dumps(mine)}\n  typescript: {json.dumps(other)}'
                           for request, mine, other in differences[:10])
         self.assertEqual(len(differences), 0, f'{len(differences)} of {len(requests)} differ:\n{shown}')

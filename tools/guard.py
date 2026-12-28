@@ -441,13 +441,41 @@ def ask_entry(action: dict, machine: set[str]) -> dict:
             'why': why, 'nothing': nothing, 'user': user}
 
 
+def program_directories(effects: Effects, cwd: str, command: str, programs: list[str], places: list):
+    """From a session outside any Odoo project, where its odoo-bin, dropdb and psql run (v0.35.0 S5): the first one
+    that runs in a project, or in a directory the command does not tell, as {'program', 'reason'}; else the distinct
+    directories they run in, the session's as cwd. A directory is unknown when the classifier lost it (`cd "$DIR"`,
+    `popd`, `builtin cd`, `eval`, `source`, a command word that is not literal, a substitution on a line that changes
+    directory) or bash may look its relative cd up in CDPATH (set, or named on the line): fail-safe, it may be a
+    project, as an ask command's unknown target counts as `ask`."""
+    session = bash.normalize(cwd)
+    cdpath = bool(effects.environment.get('CDPATH') or CDPATH.search(shown(command)))
+    seen: list[str] = []
+    for program, place in zip(programs, places):
+        if bash.blocked_everywhere(program):
+            continue
+        directory, searched = (cwd, False) if place is bash.UNDEFINED else place
+        if directory is None or (searched and cdpath):
+            return {'program': program, 'reason': bash.unknown_directory_reason(program)}
+        if bash.normalize(directory) == session:
+            directory = cwd
+        else:
+            project = effects.project_root(directory)
+            if project:
+                return {'program': program, 'reason': bash.block_reason(program, project)}
+        if directory not in seen:
+            seen.append(directory)
+    return seen
+
+
 def check(command: str, cwd: str, effects: Effects) -> dict:
     """The decision on one shell command run in cwd (the adapter's agentGate, then asker up to its dialog)."""
     context = bash.GuardContext(cwd=cwd, home=effects.home, exists=effects.exists,
                                 setting_file=setting_files(effects, cwd))
-    found = bash.classify_bash(command, context)
+    found, places = bash.classified(command, context)
     programs = found['programs']
     root = bash.UNDEFINED
+    ran_in = []
     if programs:
         first = programs[0]
         if bash.blocked_everywhere(first):
@@ -461,10 +489,20 @@ def check(command: str, cwd: str, effects: Effects) -> dict:
         if user_run:
             return decision('deny', bash.block_reason(user_run, ''), operation_name=user_run, program=first,
                             programs=programs)
+        denied = program_directories(effects, cwd, command, programs, places)
+        if isinstance(denied, dict):
+            return decision('deny', denied['reason'], operation_name=denied['program'], program=first,
+                            programs=programs)
+        ran_in = denied
     asks = checkout_files(effects, found['asks'])
     if not asks:
-        reason = ('no Tier B or Tier C operation of the oasis policy' if not programs else
-                  f'{programs[0]} is denied only in an Odoo project, and {cwd} is in none')
+        if not programs:
+            reason = 'no Tier B or Tier C operation of the oasis policy'
+        elif len(ran_in) == 1:
+            reason = f'{programs[0]} is denied only in an Odoo project, and {ran_in[0]} is in none'
+        else:
+            listed = ', '.join(ran_in)
+            reason = f'{programs[0]} is denied only in an Odoo project, and none of {listed} is in one'
         return decision('allow', reason, program=found['program'], programs=programs)
     directories = None
     if effects.scratch_allow == '1':
