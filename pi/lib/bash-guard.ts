@@ -1,8 +1,8 @@
 // The adapter's side of the bash guard (v0.34.0 S3): the core decides, the adapter presents. The rules (the
 // tiers of the policy table, the classifier, the project facts, [tooling].agent_destructive, OASIS_SCRATCH_ALLOW)
 // are in the core: `oasis guard check` (tools/guard.py, tools/guard_bash.py; docs/agent-contract.md "oasis guard
-// check"). This module runs it on one command, without a shell, reads its JSON decision, and words its two block
-// reasons that name the harness (presentedReason). lib/destructive.ts acts on the decision (the dialog, the
+// check"). This module runs it on one command, or on one edit or write tool call's path (`--edit`, v0.35.0 S2), without
+// a shell, reads its JSON decision, and words its two block reasons that name the harness (presentedReason). lib/destructive.ts acts on the decision (the dialog, the
 // decision record). No Pi imports.
 import { spawn } from "node:child_process";
 import { PROGRAMS } from "./policy.ts";
@@ -96,18 +96,25 @@ export interface CoreGuardOptions {
 }
 
 /**
- * GuardCheck through the bundled entry point, as the adapter runs every oasis command, without a shell:
- * `python3 -B <entry> guard check --cwd <cwd> [--scratch-dir <dir>] -`, the command on standard input as it is.
- * It rejects when the core exits non-zero, prints anything but a decision, does not answer within the timeout, or
- * the agent's turn is aborted.
+ * The core's decision on an agent's edit or write tool call of `path` (absolute: the adapter resolves the tool's path
+ * first) from a session in `cwd` (absolute). Rejects when the core cannot answer: the caller fails closed.
  */
-export function coreGuard(entry: string, options: CoreGuardOptions = {}): GuardCheck {
+export type EditCheck = (path: string, cwd: string, signal?: AbortSignal) => Promise<GuardDecision>;
+
+/**
+ * One run of the bundled entry point, as the adapter runs every oasis command, without a shell: `python3 -B <entry>
+ * <args>`, `input` on standard input. It resolves to the decision it printed and rejects when the core exits non-zero,
+ * prints anything but a decision or more than GUARD_STDOUT_MAX, does not answer within the timeout, or the agent's
+ * turn is aborted.
+ */
+function runCore(
+  entry: string, args: string[], input: string, options: CoreGuardOptions, signal?: AbortSignal,
+): Promise<GuardDecision> {
   const python = options.python ?? "python3";
   const timeoutMs = options.timeoutMs ?? GUARD_TIMEOUT_MS;
-  return (command, cwd, scratchDir, signal) => new Promise((resolve, reject) => {
-    const args = ["-B", entry, "guard", "check", "--cwd", cwd, ...(scratchDir === null ? [] : ["--scratch-dir", scratchDir]), "-"];
+  return new Promise((resolve, reject) => {
     // The core reads no directory but --cwd: it runs from `/`, which always exists.
-    const child = spawn(python, args, { cwd: "/", env: options.env ?? process.env, stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn(python, ["-B", entry, ...args], { cwd: "/", env: options.env ?? process.env, stdio: ["pipe", "pipe", "pipe"] });
     const stdoutChunks: Buffer[] = [];
     let stderr = "";
     let failure: string | null = null;
@@ -131,7 +138,7 @@ export function coreGuard(entry: string, options: CoreGuardOptions = {}): GuardC
     });
     // A core that exits before it reads its input closes the pipe: its exit decides.
     child.stdin.on("error", () => {});
-    child.stdin.end(command);
+    child.stdin.end(input);
     child.on("error", (error) => {
       failure ??= `could not start (${error.message})`;
     });
@@ -152,11 +159,36 @@ export function coreGuard(entry: string, options: CoreGuardOptions = {}): GuardC
   });
 }
 
+/**
+ * GuardCheck through the bundled entry point (runCore): `python3 -B <entry> guard check --cwd <cwd>
+ * [--scratch-dir <dir>] -`, the command on standard input as it is.
+ */
+export function coreGuard(entry: string, options: CoreGuardOptions = {}): GuardCheck {
+  return (command, cwd, scratchDir, signal) => runCore(entry,
+    ["guard", "check", "--cwd", cwd, ...(scratchDir === null ? [] : ["--scratch-dir", scratchDir]), "-"], command, options,
+    signal);
+}
+
+/**
+ * EditCheck through the bundled entry point (runCore), the same way (v0.35.0 S2): `python3 -B <entry> guard check
+ * --cwd <cwd> --edit <path>`, nothing on standard input. `--scratch-dir` changes no edit, so it is never given.
+ */
+export function coreEditGuard(entry: string, options: CoreGuardOptions = {}): EditCheck {
+  return (path, cwd, signal) => runCore(entry, ["guard", "check", "--cwd", cwd, "--edit", path], "", options, signal);
+}
+
 /** What the agent is told when the core could not decide: the command is blocked (the guard fails closed). */
 export function guardFailure(error: unknown): string {
   const why = error instanceof Error ? error.message : String(error);
   return `The oasis guard could not decide this command: \`oasis guard check\` ${why}. Nothing ran: the guard ` +
     "blocks what it cannot decide. Tell the user the guard failed; do not run the command another way.";
+}
+
+/** What the agent is told when the core could not decide an edit or write: it is blocked (the guard fails closed). */
+export function editGuardFailure(error: unknown): string {
+  const why = error instanceof Error ? error.message : String(error);
+  return `The oasis guard could not decide this edit: \`oasis guard check --edit\` ${why}. Nothing changed: the ` +
+    "guard blocks what it cannot decide. Tell the user the guard failed; do not make the change another way.";
 }
 
 // The two block reasons whose words name the harness (the core names none: "the oasis panel", "the oasis tools"), and
