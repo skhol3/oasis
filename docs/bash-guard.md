@@ -426,7 +426,10 @@ Nor are these forms of a program name, which bash runs but the guard does not re
 - `coproc psql ...` and `env -S "psql ..."`;
 - wrappers the guard does not know: `strace`, `flock`, `chrt`, `unbuffer`, `firejail`, `systemd-run`, `chroot`,
   `runuser` and `script -c "..."`;
-- `python3` on a tool's `.py` file (`adopt_database.py`, `copy_database.py`, `trash.py`, as above).
+- `python3` on a tool's `.py` file (`adopt_database.py`, `copy_database.py`, `trash.py`, as above);
+- quotes and brackets the guard's own reading of bash gets wrong (they predate v0.35.0): a subscript with a space in
+  an assignment before the program (`a[1 2]=x psql -l`), a quoted `)` inside `$(...)` (`x=$(echo ")") psql -l`)
+  and an escaped quote inside `$'...'` (`x=$'\'' psql -l`).
 
 To bypass it, run the command yourself or disable the package.
 

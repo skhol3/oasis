@@ -362,6 +362,8 @@ KNOWN_GAPS = (
     ('script -c "psql -l"', []),
     ('python3 tools/adopt_database.py x', []), ('python3 tools/copy_database.py a b', []),
     ('python3 tools/trash.py purge', []),
+    # v0.35.0 L13: quotes and brackets the guard's own reading of bash gets wrong (they predate v0.35.0).
+    ('a[1 2]=x psql -l', []), ('x=$(echo ")") psql -l', []), ("x=$'\\'' psql -l", []),
 )
 
 
