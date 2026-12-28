@@ -206,6 +206,48 @@ class GuardCheckTests(unittest.TestCase):
                 self.assertEqual(decision['reason'], self.psql_blocked(self.shop / 'addons').replace(
                     'psql', decision['operation']))
 
+    def test_a_function_defined_after_a_reserved_word_or_prefix_is_denied(self):
+        # v0.35.0 L8: a definition after a reserved word (if, then, do, while, until, !, time, ...) is one too.
+        shop = self.shop
+        lines = (f'if true; then f(){{ psql -l; }}; fi; cd {shop}; f',
+                 f'if true; then function f {{ psql -l; }}; fi; cd {shop}; f',
+                 f'if false; then :; else f(){{ psql -l; }}; fi; cd {shop}; f',
+                 f'if false; then :; elif f(){{ psql -l; }}; then :; fi; cd {shop}; f',
+                 f'! f(){{ psql -l; }}; cd {shop}; f',
+                 f'for i in 1; do f(){{ psql -l; }}; done; cd {shop}; f',
+                 f'time f(){{ psql -l; }}; cd {shop}; f',
+                 f'time -p f(){{ psql -l; }}; cd {shop}; f',
+                 f'until g(){{ psql -l; }}; do :; done; cd {shop}; g',
+                 f'while g(){{ psql -l; }}; false; do :; done; cd {shop}; g',
+                 f'while true; do f(){{ psql -l; }}; break; done; cd {shop}; f',
+                 f'{{ f(){{ psql -l; }}; }}; cd {shop}; f',
+                 # A quoted or escaped closer does not end the body.
+                 f'f() {{ echo "}}"; psql -l; }}; cd {shop}; f',
+                 f"f() {{ echo '}}'; psql -l; }}; cd {shop}; f",
+                 f'f() {{ echo \\}}; psql -l; }}; cd {shop}; f',
+                 f'f() ( echo ")"; psql -l ); cd {shop}; f',
+                 f"f() ( echo ')' \\); psql -l ); cd {shop}; f")
+        for command in lines:
+            with self.subTest(command=command):
+                decision = self.decide(command, self.plain)
+                self.assertEqual((decision['decision'], decision['operation'], decision['reason']),
+                                 ('deny', 'psql', bash.unknown_directory_reason('psql')))
+        # A body without a denied program still runs.
+        self.assertEqual(self.decide(f'if true; then f(){{ ls; }}; fi; cd {shop}; f', self.plain)['decision'], 'allow')
+        # A session inside a project denies them as before, naming the session's project.
+        for command in lines:
+            with self.subTest(command=command, session='project'):
+                self.assertEqual(self.decide(command)['reason'], self.psql_blocked(self.shop / 'addons'))
+
+    def test_the_unknown_directory_reason_reads_as_written(self):
+        self.assertEqual(bash.unknown_directory_reason('psql'), (
+            'Direct psql is blocked here: it runs in a directory the guard cannot tell from the command (after '
+            '`cd "$DIR"`, `popd`, `builtin cd`, `eval`, `source`, a cd that CDPATH may redirect, or in a substitution '
+            'on a line that changes directory), which may be an Odoo project, where it bypasses the database prefix '
+            'guards. Use the oasis tools or `oasis --project <root> <command>` (test-module, update-module, '
+            'install-module, odoo-shell, create-database, drop-database), or name the directory literally. If the '
+            'user explicitly needs raw access, ask them to run it.'))
+
     def test_a_write_to_a_setting_file_asks_whatever_the_setting(self):
         allow = self.project('open', 'allow')
         for cwd in (self.shop / 'addons', allow):

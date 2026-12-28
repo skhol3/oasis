@@ -399,18 +399,33 @@ FUNCTION_PARENS = re.compile(f'[{JS_SPACE}]*\\([{JS_SPACE}]*\\)[{JS_SPACE}]*([{{
 FUNCTION_KEYWORD = re.compile(f'[{JS_SPACE}]*(?:\\([{JS_SPACE}]*\\)[{JS_SPACE}]*)?([{{(])?')
 
 
+def defined_at(words: list[str]) -> int:
+    """Where a function definition's words start in a segment: past the reserved words and the wrappers the classifier
+    skips to find its command word (`if`, `then`, `do`, `while`, `!`, `time -p`, ...)."""
+    i = command_index(words)
+    while i < len(words):
+        following = unwrap(words, i)
+        if following is UNDEFINED or following is None:
+            return i
+        i = following + command_index(words[following:])
+    return i
+
+
 def function_bodies(parsed: 'list[Segment]', lines: list[list[str]]) -> set[int]:
     """The indexes of the segments inside a function definition's body (v0.35.0 L8): it runs where the function is
-    called, later on the line or not at all, not where it is written. A `{ ... }` body ends at its matching `}`, a
-    `( ... )` one at its matching `)` (a case pattern's `)` aside); any other body runs to the end of the line."""
+    called, later on the line or not at all, not where it is written. A definition may follow a reserved word or a
+    wrapper (defined_at). A `{ ... }` body ends at its matching `}`, a `( ... )` one at its matching `)` (a case
+    pattern's `)` aside; quoted and escaped closers are words, not operators); any other body runs to the end of the
+    line."""
     inside: set[int] = set()
     k = 0
     while k < len(parsed):
         words = lines[k]
+        name = defined_at(words) if len(parsed[k].words) == len(words) else -1
         match = None
-        if len(words) == 1 and len(parsed[k].words) == 1:
+        if name == len(words) - 1:
             match = FUNCTION_PARENS.match(parsed[k].after)
-        elif len(words) == 2 and words[0] == 'function':
+        elif name == len(words) - 2 and words[name] == 'function':
             match = FUNCTION_KEYWORD.match(parsed[k].after)
         if match is None:
             k += 1

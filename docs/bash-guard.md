@@ -200,7 +200,9 @@ session's and that directory's project decides:
 - a program inside a function definition's body (`f() { psql -l; }`, `function f { dropdb x; }`) runs where the
   function is called, not where it is written, so from a session outside any project it counts as running in a
   directory the text does not tell and is blocked with that reason: `f() { psql -l; }; cd /work/shop; f`, and the
-  definition alone. A body with no such program changes nothing; after a body that changes directory, the rest of the
+  definition alone. A definition after a reserved word or a wrapper counts the same (`if true; then f() { psql -l;
+  }; fi`, `! f() ...`, `do f() ...`, `while f() ...`, `time f() ...`), and a quoted or escaped `}` or `)` does not end
+  the body. A body with no such program changes nothing; after a body that changes directory, the rest of the
   line runs in a directory the text does not tell. Only programs the guard already finds in a body count: a command
   in `trap '...'` or an `alias` value is not read (see [What it does not catch](#what-it-does-not-catch)).
 
