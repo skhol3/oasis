@@ -190,13 +190,14 @@ class GuardCheckTests(unittest.TestCase):
         for command in (f'f(){{ cd {self.shop}; }}; f; psql -l', f'cd {self.shop}; f(){{ cd {self.plain}; }}; psql -l'):
             with self.subTest(command=command):
                 self.assertEqual(self.decide(command, self.plain)['reason'], unknown('psql'))
-        # A body without a denied program, or one that does not move, changes nothing for the rest of the line.
-        for command, decision in ((f'f(){{ git status; }}; cd {self.shop}; f', 'allow'),
-                                  ('f(){ git status; }; psql -l', 'allow'),
-                                  (f'cd {self.shop}; f(){{ :; }}; psql -l', 'deny')):
+        # A line with no denied program still runs. v0.35.0 L11: the guard does not look for a body's end, so a
+        # denied program anywhere after a definition counts as in an unknown directory, even past the body.
+        self.assertEqual(self.decide(f'f(){{ git status; }}; cd {self.shop}; f', self.plain)['decision'], 'allow')
+        for command in ('f(){ git status; }; psql -l', f'cd {self.shop}; f(){{ :; }}; psql -l'):
             with self.subTest(command=command):
-                self.assertEqual(self.decide(command, self.plain)['decision'], decision)
-        self.assertEqual(self.decide(f'cd {self.shop}; f(){{ :; }}; psql -l', self.plain)['reason'],
+                self.assertEqual(self.decide(command, self.plain)['reason'], unknown('psql'))
+        # A denied program before the definition is judged where it runs.
+        self.assertEqual(self.decide(f'cd {self.shop}; psql -l; f(){{ :; }}', self.plain)['reason'],
                          self.psql_blocked(self.shop))
         # A session inside a project denies it as before, naming the session's project.
         for command in (f'f(){{ psql -l; }}; cd {self.plain}; f', 'function f { dropdb x; }; f'):
@@ -226,7 +227,13 @@ class GuardCheckTests(unittest.TestCase):
                  f"f() {{ echo '}}'; psql -l; }}; cd {shop}; f",
                  f'f() {{ echo \\}}; psql -l; }}; cd {shop}; f',
                  f'f() ( echo ")"; psql -l ); cd {shop}; f',
-                 f"f() ( echo ')' \\); psql -l ); cd {shop}; f")
+                 f"f() ( echo ')' \\); psql -l ); cd {shop}; f",
+                 # v0.35.0 L11: a closer in an array, a [[ ]] pattern or an assignment does not end it either.
+                 f'f() {{ a=(}}); psql -l; }}; cd {shop}; f',
+                 f'f() {{ local -a a=( }} ); psql -l; }}; cd {shop}; f',
+                 f'f() {{ a=( x ) }}; psql -l; }}; cd {shop}; f',
+                 f'f() {{ [[ x =~ (}}) ]]; psql -l; }}; cd {shop}; f',
+                 f'f() {{ x=( }} ) psql -l; }}; cd {shop}; f')
         for command in lines:
             with self.subTest(command=command):
                 decision = self.decide(command, self.plain)

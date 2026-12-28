@@ -412,44 +412,24 @@ def defined_at(words: list[str]) -> int:
 
 
 def function_bodies(parsed: 'list[Segment]', lines: list[list[str]]) -> set[int]:
-    """The indexes of the segments inside a function definition's body (v0.35.0 L8): it runs where the function is
-    called, later on the line or not at all, not where it is written. A definition may follow a reserved word or a
-    wrapper (defined_at). A `{ ... }` body ends at its matching `}`, a `( ... )` one at its matching `)` (a case
-    pattern's `)` aside; quoted and escaped closers are words, not operators); any other body runs to the end of the
-    line."""
-    inside: set[int] = set()
-    k = 0
-    while k < len(parsed):
-        words = lines[k]
+    """The indexes of the segments a function definition may hold (v0.35.0 L8, L11): its body runs where the function
+    is called, later on the line or not at all, not where it is written. A definition may follow a reserved word or a
+    wrapper (defined_at). Every segment after the first definition counts: where a body ends depends on quoting,
+    arrays, `[[ ]]` patterns and case patterns, and a body judged too short let a denied program through, so the guard
+    does not try to find its end (a denied program after the body is judged as unknown too, the safe direction)."""
+    for k, words in enumerate(lines):
         name = defined_at(words) if len(parsed[k].words) == len(words) else -1
-        match = None
+        if name < 0:
+            continue
         if name == len(words) - 1:
             match = FUNCTION_PARENS.match(parsed[k].after)
         elif name == len(words) - 2 and words[name] == 'function':
             match = FUNCTION_KEYWORD.match(parsed[k].after)
-        if match is None:
-            k += 1
-            continue
-        if match.group(1) is None:
-            inside.update(range(k + 1, len(parsed)))
-            return inside
-        opener = match.group(1)
-        closer = '}' if opener == '{' else ')'
-        cases = 0
-
-        def nesting(text: str) -> int:
-            if opener == '(' and cases > 0:
-                return 0
-            return text.count(opener) - text.count(closer)
-        depth = nesting(parsed[k].after[match.start(1):])
-        k += 1
-        while k < len(parsed) and depth > 0:
-            inside.add(k)
-            word = at(lines[k], command_index(lines[k]))
-            cases += (word == 'case') - (word == 'esac')
-            depth += nesting(parsed[k].after)
-            k += 1
-    return inside
+        else:
+            match = None
+        if match is not None:
+            return set(range(k + 1, len(parsed)))
+    return set()
 
 
 def deferred(found: dict) -> dict:
