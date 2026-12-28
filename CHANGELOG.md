@@ -9,6 +9,35 @@ names) may still change in a minor release; every such change is listed here und
 
 ## [Unreleased]
 
+## [0.35.0] - 2026-12-28
+
+### Added
+
+- A Claude Code plugin: this repository is a plugin marketplace (`claude plugin marketplace add skhol3/oasis`, then
+  `claude plugin install oasis@oasis`). Its PreToolUse hook asks `oasis guard check` before every Bash and Monitor
+  call and `oasis guard check --edit` before every Edit, Write, MultiEdit and NotebookEdit call: a deny blocks the
+  call, an ask becomes Claude Code's permission prompt, an allow leaves Claude Code's own permissions in charge.
+  Any failure of the hook or the core blocks the call (`"onFailure": "block"`). It also ships the `odoo-*` skills.
+  Use the plugin or `./install.sh --claude`, not both. See docs/claude-code.md.
+- `oasis guard check --edit <absolute path>` classifies an agent's file edit or write with the rules of the edit
+  and write gate (a setting file asks; `agent_destructive = "deny"` denies).
+
+### Changed
+
+- The guard judges `odoo-bin`, `psql`, `dropdb` and the other denied programs in the directory they run in: from a
+  session outside an Odoo project, a literal `cd`, `pushd`, `env -C` or `sudo -D` into one denies them, and so does
+  a directory the command does not reveal (`cd "$DIR"`, `eval`, `source`) and everything after a function
+  definition on the line. `psql -l` with no directory change still runs there.
+- The guard finds the command word after an assignment prefix with a substitution (`x=$(...) psql -l`), `+=` or a
+  subscript; such lines ran before, also inside a project.
+- The Gentle Shell layer's edit and write gate asks `oasis guard check --edit` and keeps only its dialog; it blocks
+  the edit when the core fails.
+- `docs/bash-guard.md` names three forms the guard's reading of bash still gets wrong (a subscript with a space, a
+  quoted `)` inside `$(...)`, an escaped quote inside `$'...'`); tests pin them.
+- Recipes close the gaps of the 0.34.0 evals (a superuser-created loan refusal, a create without a required value,
+  the menu example's XML declaration, records created before a tour, finding skipped HttpCase tests, an add-on's
+  access CSV prefixes, one menus naming rule, the plain count display, a tour step on a widget cell's text).
+
 ## [0.34.0] - 2026-12-24
 
 ### Added
@@ -2299,7 +2328,8 @@ First tagged release: one project checkout per Odoo project.
 - The bash guard is a guard rail, not a sandbox: piping into a shell, scripts and `ssh` are
   not detected.
 
-[Unreleased]: https://github.com/skhol3/oasis/compare/v0.34.0...HEAD
+[Unreleased]: https://github.com/skhol3/oasis/compare/v0.35.0...HEAD
+[0.35.0]: https://github.com/skhol3/oasis/releases/tag/v0.35.0
 [0.34.0]: https://github.com/skhol3/oasis/releases/tag/v0.34.0
 [0.33.0]: https://github.com/skhol3/oasis/releases/tag/v0.33.0
 [0.32.0]: https://github.com/skhol3/oasis/releases/tag/v0.32.0
