@@ -295,16 +295,17 @@ class DirectoryChanges:
 
 class Where:
     """The session context and the directory the next command runs in (None when unknown); `unsure`: inside a
-    substitution of a line that changes directory; `trace` collects the line's directory changes."""
-    __slots__ = ('context', 'dir', 'unsure', 'trace')
+    substitution of a line that changes directory; `trace` collects the line's directory changes; `searched`: the
+    directory comes from a relative cd or pushd bash may look up in CDPATH (v0.35.0 S5)."""
+    __slots__ = ('context', 'dir', 'unsure', 'trace', 'searched')
 
-    def __init__(self, context: GuardContext, directory, unsure: bool = False, trace=None):
-        self.context, self.dir, self.unsure, self.trace = context, directory, unsure, trace
+    def __init__(self, context: GuardContext, directory, unsure: bool = False, trace=None, searched: bool = False):
+        self.context, self.dir, self.unsure, self.trace, self.searched = context, directory, unsure, trace, searched
 
 
 def replace(where: Where, **changes) -> Where:
     """`{ ...where, key: value }`: a copy that shares the context and the trace."""
-    copy = Where(where.context, where.dir, where.unsure, where.trace)
+    copy = Where(where.context, where.dir, where.unsure, where.trace, where.searched)
     for key, value in changes.items():
         setattr(copy, key, value)
     return copy
@@ -385,8 +386,60 @@ def changed_directory(args: list[str], where: Where) -> str | None:
     return literal_path(target, where)
 
 
+DOT_RELATIVE = re.compile(r'\.\.?(?:/|\Z)')  # `.`, `..`, `./...`, `../...`: bash looks them up in no CDPATH
+
+
 def searched_target(target: str | None) -> bool:
-    return target is not None and not re.match(r'(?:[/~]|\.\.?(?:/|\Z))', target)
+    return target is not None and not (target.startswith(('/', '~')) or DOT_RELATIVE.match(target))
+
+
+# A function definition's start up to its body's opening `{` or `(` (group 1; absent when the body is another
+# compound command), in the operators after `name` (FUNCTION_PARENS) or `function name` (FUNCTION_KEYWORD).
+FUNCTION_PARENS = re.compile(f'[{JS_SPACE}]*\\([{JS_SPACE}]*\\)[{JS_SPACE}]*([{{(])?')
+FUNCTION_KEYWORD = re.compile(f'[{JS_SPACE}]*(?:\\([{JS_SPACE}]*\\)[{JS_SPACE}]*)?([{{(])?')
+
+
+def function_bodies(parsed: 'list[Segment]', lines: list[list[str]]) -> set[int]:
+    """The indexes of the segments inside a function definition's body (v0.35.0 L8): it runs where the function is
+    called, later on the line or not at all, not where it is written. A `{ ... }` body ends at its matching `}`, a
+    `( ... )` one at its matching `)` (a case pattern's `)` aside); any other body runs to the end of the line."""
+    inside: set[int] = set()
+    k = 0
+    while k < len(parsed):
+        words = lines[k]
+        match = None
+        if len(words) == 1 and len(parsed[k].words) == 1:
+            match = FUNCTION_PARENS.match(parsed[k].after)
+        elif len(words) == 2 and words[0] == 'function':
+            match = FUNCTION_KEYWORD.match(parsed[k].after)
+        if match is None:
+            k += 1
+            continue
+        if match.group(1) is None:
+            inside.update(range(k + 1, len(parsed)))
+            return inside
+        opener = match.group(1)
+        closer = '}' if opener == '{' else ')'
+        cases = 0
+
+        def nesting(text: str) -> int:
+            if opener == '(' and cases > 0:
+                return 0
+            return text.count(opener) - text.count(closer)
+        depth = nesting(parsed[k].after[match.start(1):])
+        k += 1
+        while k < len(parsed) and depth > 0:
+            inside.add(k)
+            word = at(lines[k], command_index(lines[k]))
+            cases += (word == 'case') - (word == 'esac')
+            depth += nesting(parsed[k].after)
+            k += 1
+    return inside
+
+
+def deferred(found: dict) -> dict:
+    """A denied program in a function body: it runs in a directory the command does not tell (v0.35.0 L8)."""
+    return {**found, 'directory': None} if 'directory' in found else found
 
 
 def starts_comment(text: str, index: int, escaped_at: int) -> bool:
@@ -1019,6 +1072,15 @@ def wrapper_directory(words: list[str], index: int, following: int, where: Where
     return UNDEFINED if value is None else literal_path(value, where)
 
 
+def program_found(name: str, where: Where | None) -> dict:
+    """A denied program and the directory it runs in (v0.35.0 S5): `directory` is the tracked path, None when the text
+    does not tell it (a change the guard does not follow, or a substitution on a line that changes directory); absent
+    without a session context."""
+    if where is None:
+        return {'program': name}
+    return {'program': name, 'directory': None if where.unsure else where.dir, 'searched': where.searched}
+
+
 def classify_segment(words: list[str], start: Where | None = None, raws: list[str] | None = None) -> list[dict]:
     """What one simple command runs: at most one finding, or the findings of a command it runs (eval, sh -c)."""
     where = start
@@ -1036,7 +1098,7 @@ def classify_segment(words: list[str], start: Where | None = None, raws: list[st
             return findings_in(' '.join(words[i + 1:]), where, False)
         if name in ('source', '.') and i + 1 < len(words):
             sourced = basename(words[i + 1])
-            return [{'program': sourced}] if sourced in BLOCKED else []
+            return [program_found(sourced, where)] if sourced in BLOCKED else []
         if name == 'find':
             execute = next((k for k, w in enumerate(words) if k > i and w in ('-exec', '-execdir', '-ok')), -1)
             return classify_segment(words[execute + 1:], where) if execute > 0 else []
@@ -1052,7 +1114,7 @@ def classify_segment(words: list[str], start: Where | None = None, raws: list[st
             i = following
             continue
         if name in BLOCKED:
-            return [{'program': name}]
+            return [program_found(name, where)]
         found = tool_finding(words, i, where, written)
         if found:
             return found
@@ -1063,7 +1125,7 @@ def classify_segment(words: list[str], start: Where | None = None, raws: list[st
             if target >= len(words):
                 return []
             if basename(words[target]) == 'odoo-bin':
-                return [{'program': 'odoo-bin'}]
+                return [program_found('odoo-bin', where)]
             return tool_finding(words, target, where, written)
         if name in SHELLS:
             flag = next((k for k, w in enumerate(words) if k > i and SHELL_COMMAND_FLAG.fullmatch(w)), -1)
@@ -1147,7 +1209,17 @@ def findings_in(command: str, start: Where | None, once: bool = True) -> list[di
         findings.extend(findings_in(body, substituted, written))
     where = start
     carried = None
+    bodies = function_bodies(parsed, lines) if start is not None else set()
+    before_body = None  # the directory before a function body, which bash does not run there
     for index, words in enumerate(lines):
+        if index in bodies and before_body is None:
+            before_body, body_moves = where, False
+        elif index not in bodies and before_body is not None:
+            # After a body that changes directory, a call to the function may have moved the shell anywhere.
+            where = replace(before_body, dir=None, searched=False) if body_moves else before_body
+            before_body = None
+        if index in bodies and moving(words):
+            body_moves = True
         every = parsed[index].words
         target = carried
         carried = '' if re.fullmatch(r'[0-9]*>>?', every[-1]) else None
@@ -1155,17 +1227,22 @@ def findings_in(command: str, start: Where | None, once: bool = True) -> list[di
         i = command_index(words)
         if where is not None and at(words, i) in CHANGE_DIRECTORY:
             directory = changed_directory(words[i + 1:], where)
+            target = change_target(words[i + 1:])
+            searched = searched_target(target)
             if where.trace is not None:
                 where.trace.targets.append(directory)
-                if searched_target(change_target(words[i + 1:])):
+                if searched:
                     where.trace.searched = True
-            where = replace(where, dir=directory)
+            # A relative ./ or ../ target keeps a lookup made before it; an absolute one, ~ or none ends it.
+            looked_up = searched or (where.searched and target is not None and DOT_RELATIVE.match(target) is not None)
+            where = replace(where, dir=directory, searched=looked_up)
             continue
         if where is not None and at(words, i) == 'popd':
-            where = replace(where, dir=None)
+            where = replace(where, dir=None, searched=False)
             continue
         if words:
-            findings.extend(classify_segment(words, where, raws[index] if written else None))
+            found = classify_segment(words, where, raws[index] if written else None)
+            findings.extend(map(deferred, found) if index in bodies else found)
         findings.extend(setting_writes(own, where, None if target is None else every[0]))
         if where is not None and untracked_change(words, i):
             where = replace(where, dir=None)
@@ -1175,19 +1252,26 @@ def findings_in(command: str, start: Where | None, once: bool = True) -> list[di
 def classify_bash(command: str, context: GuardContext | None = None) -> dict:
     """The tiers of a bash command: `programs`, the denied programs it runs in order, `program` the first or None, and
     `asks`, the ask commands it runs in order (a setting file once)."""
-    findings = findings_in(command, Where(context, context.cwd) if context is not None else None)
+    return classified(command, context)[0]
+
+
+def classified(command: str, context: GuardContext | None = None, trace: DirectoryChanges | None = None):
+    """(classify_bash's result, the directory each of its programs runs in, as program_found tells it)."""
+    findings = findings_in(command, Where(context, context.cwd, trace=trace) if context is not None else None)
     programs: list[str] = []
+    places: list = []  # (directory or None, searched), UNDEFINED without a context
     asks: list[dict] = []
     edited: set[str] = set()
     for found in findings:
         if 'ask' not in found:
             programs.append(found['program'])
+            places.append((found['directory'], found['searched']) if 'directory' in found else UNDEFINED)
         elif found['ask']['command'] != 'edit':
             asks.append(found['ask'])
         elif found['ask']['file'] not in edited:
             edited.add(found['ask']['file'])
             asks.append(found['ask'])
-    return {'program': programs[0] if programs else None, 'programs': programs, 'asks': asks}
+    return {'program': programs[0] if programs else None, 'programs': programs, 'asks': asks}, places
 
 
 def directory_changes(command: str, context: GuardContext) -> DirectoryChanges:
@@ -1195,6 +1279,17 @@ def directory_changes(command: str, context: GuardContext) -> DirectoryChanges:
     directories = DirectoryChanges()
     findings_in(command, Where(context, context.cwd, trace=directories))
     return directories
+
+
+def unknown_directory_reason(program: str) -> str:
+    """Why odoo-bin, dropdb or psql is denied from a session outside any Odoo project when the command does not tell
+    the directory it runs in (v0.35.0 S5): that directory may be one."""
+    return (f'Direct {program} is blocked here: it runs in a directory the guard cannot tell from the command (after '
+            '`cd "$DIR"`, `popd`, `builtin cd`, `eval`, `source`, a cd that CDPATH may redirect, or in a substitution '
+            'on a line that changes directory), which may be an Odoo project, where it bypasses the database prefix '
+            'guards. Use the oasis tools or `oasis --project <root> <command>` (test-module, update-module, '
+            'install-module, odoo-shell, create-database, drop-database), or name the directory literally. If the '
+            'user explicitly needs raw access, ask them to run it.')
 
 
 def block_reason(program: str, root: str) -> str:

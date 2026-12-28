@@ -4,6 +4,7 @@ Synthetic projects under tests/fixturesroot (their workspace file says ask, allo
 scratch directory and HOME is scratch, so nothing reads this repository, the user's configuration or a database.
 """
 import oasis_test_env  # noqa: F401  first: XDG_CONFIG_HOME is scratch (tests/oasis_test_env.py)
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -18,6 +19,9 @@ CLI = ROOT / 'oasis'
 KEYS = ['asks', 'decision', 'note', 'operation', 'program', 'programs', 'reason']
 USAGE = ('guard check [--cwd <absolute directory>] [--scratch-dir <absolute directory>] (<command> | -)')
 SETTING_NOTE = ' (it holds [tooling].agent_destructive)'
+_spec = importlib.util.spec_from_file_location('oasis_guard_bash', ROOT / 'tools/guard_bash.py')
+bash = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(bash)
 
 
 class GuardCheckTests(unittest.TestCase):
@@ -99,6 +103,108 @@ class GuardCheckTests(unittest.TestCase):
         outside = self.decide('PGPASSWORD=x psql -h localhost -l', self.plain)
         self.assertEqual((outside['decision'], outside['program'], outside['operation'], outside['reason']),
                          ('allow', 'psql', None, f'psql is denied only in an Odoo project, and {self.plain} is in none'))
+
+    def psql_blocked(self, root) -> str:
+        return ('Direct psql is blocked in this Odoo project: it bypasses the database prefix guards. Use the oasis tools '
+                f'or `oasis --project {root} <command>` (test-module, update-module, install-module, odoo-shell, '
+                'create-database, drop-database). If the user explicitly needs raw access, ask them to run it.')
+
+    def test_a_blocked_program_is_judged_in_the_directory_it_runs_in(self):
+        # v0.35.0 S5: from a session outside any Odoo project, a literal cd, pushd, env -C or sudo -D into one denies
+        # it, naming that project's root.
+        for command in (f'cd {self.shop} && psql -l', f'pushd {self.shop} >/dev/null && psql -l',
+                        f'env -C {self.shop} psql -l', f'env --chdir={self.shop} psql -l',
+                        f'sudo -D {self.shop} psql -l', f'cd {self.base} && cd shop && psql -l',
+                        f'git status; cd {self.shop}; PGPASSWORD=x psql -l'):
+            with self.subTest(command=command):
+                decision = self.decide(command, self.plain)
+                self.assertEqual((decision['decision'], decision['operation'], decision['program'],
+                                  decision['programs'], decision['reason'], decision['note']),
+                                 ('deny', 'psql', 'psql', ['psql'], self.psql_blocked(self.shop), None))
+        # The first program that runs in a project decides; dropdb in the session's directory still runs.
+        mixed = self.decide(f'dropdb x; cd {self.shop} && psql -l', self.plain)
+        self.assertEqual((mixed['decision'], mixed['operation'], mixed['program'], mixed['programs']),
+                         ('deny', 'psql', 'dropdb', ['dropdb', 'psql']))
+        # A directory outside any project, and no cd at all, still run.
+        other = self.base / 'elsewhere'
+        other.mkdir()
+        for command, where in ((f'cd {other} && psql -l', other), (f'env -C {other} psql -l', other),
+                               ('psql -l', self.plain), (f'cd {self.plain} && psql -l', self.plain)):
+            with self.subTest(command=command):
+                decision = self.decide(command, self.plain)
+                self.assertEqual((decision['decision'], decision['operation'], decision['program'], decision['reason']),
+                                 ('allow', None, 'psql', f'psql is denied only in an Odoo project, and {where} is in none'))
+        both = self.decide(f'psql -l; cd {other} && psql -l', self.plain)
+        self.assertEqual((both['decision'], both['reason']),
+                         ('allow', f'psql is denied only in an Odoo project, and none of {self.plain}, {other} is in one'))
+        # The menu still decides first outside a project.
+        menu = self.decide(f'cd {self.shop} && psql -l; oasis menu', self.plain)
+        self.assertEqual((menu['decision'], menu['operation']), ('deny', 'menu'))
+
+    def test_a_session_inside_a_project_denies_a_blocked_program_as_before(self):
+        # The session's project is the stricter: a cd elsewhere changes nothing, and the reason names the session's.
+        other = self.project('other', 'ask')
+        for command in ('psql -l', f'cd {self.plain} && psql -l', f'cd {other} && psql -l', 'cd "$DIR" && psql -l'):
+            with self.subTest(command=command):
+                decision = self.decide(command)
+                self.assertEqual((decision['decision'], decision['reason']),
+                                 ('deny', self.psql_blocked(self.shop / 'addons')))
+
+    def test_a_blocked_program_in_a_directory_the_command_does_not_tell_is_denied(self):
+        # Fail-safe: from a session outside any project, a directory the guard cannot follow may be an Odoo project.
+        unknown = bash.unknown_directory_reason('psql')
+        for command in ('cd "$DIR" && psql -l', 'env -C "$DIR" psql -l', f'builtin cd {self.shop} && psql -l',
+                        f'pushd {self.shop} && popd && psql -l', 'eval "$GO"; psql -l', 'source ./env.sh && psql -l',
+                        '$CD /x && psql -l', f'cd {self.shop} && echo "$(psql -l)"',
+                        f'CDPATH={self.base}; cd shop && psql -l'):
+            with self.subTest(command=command):
+                decision = self.decide(command, self.plain)
+                self.assertEqual((decision['decision'], decision['operation'], decision['program'], decision['reason']),
+                                 ('deny', 'psql', 'psql', unknown))
+        # CDPATH in the environment counts too, for a relative cd bash may look up; ./shop is not looked up.
+        self.env['CDPATH'] = str(self.base)
+        self.assertEqual(self.decide('cd shop && psql -l', self.plain)['reason'], unknown)
+        self.assertEqual(self.decide('cd ./elsewhere && psql -l', self.plain)['decision'], 'allow')
+        # A substitution on a line without a cd runs in the session's directory.
+        self.assertEqual(self.decide('echo "$(psql -l)"', self.plain)['decision'], 'allow')
+        # Only ./ and ../ (and . and ..) skip the lookup: .hidden is looked up in CDPATH; ./shop keeps its directory.
+        self.assertEqual(self.decide('cd .hidden && psql -l', self.plain)['reason'], unknown)
+        self.assertEqual(self.decide('cd ./shop && psql -l', self.base)['reason'], self.psql_blocked(self.shop))
+
+    def test_a_function_defined_before_a_cd_into_a_project_is_denied(self):
+        # v0.35.0 L8: a function body runs where the function is called, not where it is written, so from a session
+        # outside any project its denied program runs in a directory the command does not tell.
+        unknown = bash.unknown_directory_reason
+        for command, program in ((f'f(){{ psql -l; }}; cd {self.shop}; f', 'psql'),
+                                 (f'function f {{ dropdb x; }}; cd {self.shop} && f', 'dropdb'),
+                                 (f'function f() {{ dropdb x; }}; cd {self.shop} && f', 'dropdb'),
+                                 (f'f ()\n{{\n  psql -l\n}}\ncd {self.shop}\nf', 'psql'),
+                                 (f'f() ( psql -l ); cd {self.shop}; f', 'psql'),
+                                 (f'f() {{ case $1 in a) :;; b) psql -l;; esac; }}; cd {self.shop}; f x', 'psql'),
+                                 ('f(){ psql -l; }; f', 'psql')):
+            with self.subTest(command=command):
+                decision = self.decide(command, self.plain)
+                self.assertEqual((decision['decision'], decision['operation'], decision['reason']),
+                                 ('deny', program, unknown(program)))
+        # A body that changes directory leaves the rest of the line in a directory the command does not tell.
+        for command in (f'f(){{ cd {self.shop}; }}; f; psql -l', f'cd {self.shop}; f(){{ cd {self.plain}; }}; psql -l'):
+            with self.subTest(command=command):
+                self.assertEqual(self.decide(command, self.plain)['reason'], unknown('psql'))
+        # A body without a denied program, or one that does not move, changes nothing for the rest of the line.
+        for command, decision in ((f'f(){{ git status; }}; cd {self.shop}; f', 'allow'),
+                                  ('f(){ git status; }; psql -l', 'allow'),
+                                  (f'cd {self.shop}; f(){{ :; }}; psql -l', 'deny')):
+            with self.subTest(command=command):
+                self.assertEqual(self.decide(command, self.plain)['decision'], decision)
+        self.assertEqual(self.decide(f'cd {self.shop}; f(){{ :; }}; psql -l', self.plain)['reason'],
+                         self.psql_blocked(self.shop))
+        # A session inside a project denies it as before, naming the session's project.
+        for command in (f'f(){{ psql -l; }}; cd {self.plain}; f', 'function f { dropdb x; }; f'):
+            with self.subTest(command=command):
+                decision = self.decide(command)
+                self.assertEqual(decision['decision'], 'deny')
+                self.assertEqual(decision['reason'], self.psql_blocked(self.shop / 'addons').replace(
+                    'psql', decision['operation']))
 
     def test_a_write_to_a_setting_file_asks_whatever_the_setting(self):
         allow = self.project('open', 'allow')
