@@ -190,13 +190,14 @@ class GuardCheckTests(unittest.TestCase):
         for command in (f'f(){{ cd {self.shop}; }}; f; psql -l', f'cd {self.shop}; f(){{ cd {self.plain}; }}; psql -l'):
             with self.subTest(command=command):
                 self.assertEqual(self.decide(command, self.plain)['reason'], unknown('psql'))
-        # A body without a denied program, or one that does not move, changes nothing for the rest of the line.
-        for command, decision in ((f'f(){{ git status; }}; cd {self.shop}; f', 'allow'),
-                                  ('f(){ git status; }; psql -l', 'allow'),
-                                  (f'cd {self.shop}; f(){{ :; }}; psql -l', 'deny')):
+        # A line with no denied program still runs. v0.35.0 L11: the guard does not look for a body's end, so a
+        # denied program anywhere after a definition counts as in an unknown directory, even past the body.
+        self.assertEqual(self.decide(f'f(){{ git status; }}; cd {self.shop}; f', self.plain)['decision'], 'allow')
+        for command in ('f(){ git status; }; psql -l', f'cd {self.shop}; f(){{ :; }}; psql -l'):
             with self.subTest(command=command):
-                self.assertEqual(self.decide(command, self.plain)['decision'], decision)
-        self.assertEqual(self.decide(f'cd {self.shop}; f(){{ :; }}; psql -l', self.plain)['reason'],
+                self.assertEqual(self.decide(command, self.plain)['reason'], unknown('psql'))
+        # A denied program before the definition is judged where it runs.
+        self.assertEqual(self.decide(f'cd {self.shop}; psql -l; f(){{ :; }}', self.plain)['reason'],
                          self.psql_blocked(self.shop))
         # A session inside a project denies it as before, naming the session's project.
         for command in (f'f(){{ psql -l; }}; cd {self.plain}; f', 'function f { dropdb x; }; f'):
@@ -205,6 +206,113 @@ class GuardCheckTests(unittest.TestCase):
                 self.assertEqual(decision['decision'], 'deny')
                 self.assertEqual(decision['reason'], self.psql_blocked(self.shop / 'addons').replace(
                     'psql', decision['operation']))
+
+    def test_a_function_defined_after_a_reserved_word_or_prefix_is_denied(self):
+        # v0.35.0 L8: a definition after a reserved word (if, then, do, while, until, !, time, ...) is one too.
+        shop = self.shop
+        lines = (f'if true; then f(){{ psql -l; }}; fi; cd {shop}; f',
+                 f'if true; then function f {{ psql -l; }}; fi; cd {shop}; f',
+                 f'if false; then :; else f(){{ psql -l; }}; fi; cd {shop}; f',
+                 f'if false; then :; elif f(){{ psql -l; }}; then :; fi; cd {shop}; f',
+                 f'! f(){{ psql -l; }}; cd {shop}; f',
+                 f'for i in 1; do f(){{ psql -l; }}; done; cd {shop}; f',
+                 f'time f(){{ psql -l; }}; cd {shop}; f',
+                 f'time -p f(){{ psql -l; }}; cd {shop}; f',
+                 f'until g(){{ psql -l; }}; do :; done; cd {shop}; g',
+                 f'while g(){{ psql -l; }}; false; do :; done; cd {shop}; g',
+                 f'while true; do f(){{ psql -l; }}; break; done; cd {shop}; f',
+                 f'{{ f(){{ psql -l; }}; }}; cd {shop}; f',
+                 # A quoted or escaped closer does not end the body.
+                 f'f() {{ echo "}}"; psql -l; }}; cd {shop}; f',
+                 f"f() {{ echo '}}'; psql -l; }}; cd {shop}; f",
+                 f'f() {{ echo \\}}; psql -l; }}; cd {shop}; f',
+                 f'f() ( echo ")"; psql -l ); cd {shop}; f',
+                 f"f() ( echo ')' \\); psql -l ); cd {shop}; f",
+                 # v0.35.0 L11: a closer in an array, a [[ ]] pattern or an assignment does not end it either.
+                 f'f() {{ a=(}}); psql -l; }}; cd {shop}; f',
+                 f'f() {{ local -a a=( }} ); psql -l; }}; cd {shop}; f',
+                 f'f() {{ a=( x ) }}; psql -l; }}; cd {shop}; f',
+                 f'f() {{ [[ x =~ (}}) ]]; psql -l; }}; cd {shop}; f',
+                 f'f() {{ x=( }} ) psql -l; }}; cd {shop}; f')
+        for command in lines:
+            with self.subTest(command=command):
+                decision = self.decide(command, self.plain)
+                self.assertEqual((decision['decision'], decision['operation'], decision['reason']),
+                                 ('deny', 'psql', bash.unknown_directory_reason('psql')))
+        # A body without a denied program still runs.
+        self.assertEqual(self.decide(f'if true; then f(){{ ls; }}; fi; cd {shop}; f', self.plain)['decision'], 'allow')
+        # A session inside a project denies them as before, naming the session's project.
+        for command in lines:
+            with self.subTest(command=command, session='project'):
+                self.assertEqual(self.decide(command)['reason'], self.psql_blocked(self.shop / 'addons'))
+
+    def test_a_function_keyword_with_any_compound_body_is_a_definition(self):
+        # v0.35.0 L12: `function NAME` is a definition whatever compound command follows it (and whatever the name), so
+        # the rest of the line counts as running in a directory the command does not tell (L11).
+        shop = self.shop
+        lines = (f'function f if true; then psql -l; fi; cd {shop}; f',
+                 f'function f while true; do psql -l; break; done; cd {shop}; f',
+                 f'function f until psql -l; do :; done; cd {shop}; f',
+                 f'function f for i in 1; do psql -l; done; cd {shop}; f',
+                 f'function f case x in x) psql -l;; esac; cd {shop}; f',
+                 f'function f [[ -n x ]]; cd {shop}; psql -l',
+                 f'function a-b {{ psql -l; }}; cd {shop}; a-b',
+                 f'function é if true; then psql -l; fi; cd {shop}; é',
+                 f'if true; then function f while :; do psql -l; done; fi; cd {shop}; f')
+        for command in lines:
+            with self.subTest(command=command):
+                decision = self.decide(command, self.plain)
+                self.assertEqual((decision['decision'], decision['operation'], decision['reason']),
+                                 ('deny', 'psql', bash.unknown_directory_reason('psql')))
+            with self.subTest(command=command, session='project'):
+                self.assertEqual(self.decide(command)['reason'], self.psql_blocked(self.shop / 'addons'))
+        # A body without a denied program still runs.
+        self.assertEqual(self.decide(f'function f if true; then ls; fi; cd {shop}; f', self.plain)['decision'],
+                         'allow')
+
+    def test_an_assignment_prefix_never_hides_the_command_word(self):
+        # v0.35.0 L12: the command word after assignments is found whatever their values hold: substitutions, quotes,
+        # arrays, `+=`, subscripts, several of them.
+        prefixes = ('x=$( : )', 'x=`:`', 'x=$(true)', 'x=$(:)$(:)', 'x=$(:)y', "x='a b'$(:)", 'x="$(:)"',
+                    'a=(1 2)', 'a+=x', 'a+=$(:)', 'a[0]=x', 'a[$(:)]=x', 'a=1 b=$(:) c=`:`', 'env x=$(:)')
+        for prefix in prefixes:
+            for program, command in (('psql', f'{prefix} psql -l'), ('dropdb', f'{prefix} dropdb x')):
+                with self.subTest(command=command, session='project'):
+                    decision = self.decide(command)
+                    self.assertEqual((decision['decision'], decision['operation'], decision['reason']),
+                                     ('deny', program, self.psql_blocked(self.shop / 'addons').replace('psql', program)))
+            command = f'cd {self.shop}; {prefix} psql -l'
+            with self.subTest(command=command):
+                decision = self.decide(command, self.plain)
+                self.assertEqual((decision['decision'], decision['operation'], decision['reason']),
+                                 ('deny', 'psql', self.psql_blocked(self.shop)))
+        # An ask command after such a prefix still asks.
+        ask = self.decide(f'x=$(:) oasis --project {self.shop} stop --postgres', self.plain)
+        self.assertEqual((ask['decision'], ask['operation']), ('ask', 'stop --postgres'))
+        # OASIS_PROJECT_ROOT appended to names a target the text does not tell.
+        for prefix, project in ((f'OASIS_PROJECT_ROOT+={self.shop}', None), (f'OASIS_PROJECT_ROOT={self.shop}',
+                                                                            str(self.shop))):
+            with self.subTest(prefix=prefix):
+                ask = self.decide(f'{prefix} {ROOT}/tools/stop --postgres', self.plain)
+                self.assertEqual((ask['decision'], ask['asks'][0]['project']), ('ask', project))
+        # The substitution's own commands are still classified.
+        self.assertEqual(self.decide('x=$(psql -l) ls')['reason'], self.psql_blocked(self.shop / 'addons'))
+        self.assertEqual(self.decide(f'cd {self.shop}; x=$(psql -l) ls', self.plain)['reason'],
+                         bash.unknown_directory_reason('psql'))
+        # Assignments before a program that is not denied still run.
+        for command in ('x=1 ls', 'x=$(date) ls', 'a=(1 2) ls', 'a+=x ls', 'x=$(:)'):
+            for cwd in (self.shop / 'addons', self.plain):
+                with self.subTest(command=command, cwd=cwd):
+                    self.assertEqual(self.decide(command, cwd)['decision'], 'allow')
+
+    def test_the_unknown_directory_reason_reads_as_written(self):
+        self.assertEqual(bash.unknown_directory_reason('psql'), (
+            'Direct psql is blocked here: it runs in a directory the guard cannot tell from the command (after '
+            '`cd "$DIR"`, `popd`, `builtin cd`, `eval`, `source`, a cd that CDPATH may redirect, or in a substitution '
+            'on a line that changes directory), which may be an Odoo project, where it bypasses the database prefix '
+            'guards. Use the oasis tools or `oasis --project <root> <command>` (test-module, update-module, '
+            'install-module, odoo-shell, create-database, drop-database), or name the directory literally. If the '
+            'user explicitly needs raw access, ask them to run it.'))
 
     def test_a_write_to_a_setting_file_asks_whatever_the_setting(self):
         allow = self.project('open', 'allow')
