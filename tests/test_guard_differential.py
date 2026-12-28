@@ -254,15 +254,84 @@ def s5_answer(program: str) -> dict:
     return {'decision': 'deny', 'reason': bash.unknown_directory_reason(program), 'note': None}
 
 
-def split_intended(testcase, differences, session_of) -> list:
-    """The differences that are not S5_DIFFERENCES; each listed one must differ, as pinned."""
+# v0.36.0 (odd/tasks/v0.36.0.md S1-S5): the guard refuses what it cannot read with certainty. Each frozen request whose
+# answer changes is one of these intended differences, checked exactly (v036_kind), and their number per test is pinned
+# (V036_COUNTS), so no other change hides among them:
+# - S2: the line holds a form the TypeScript reader misread and the core now reads as bash does (a backslash-newline, an
+#   escaped quote inside `$'...'` or double quotes); it decides exactly as the same line written without that form
+#   (S2_REWRITES), which bash runs alike.
+# - S3: a command word with an expansion the line does not tell (`$CD`, `c?`, `{cd,/x}`, `"$(echo cd)"`, `eval "$GO"`,
+#   `$HOME/...`): the TypeScript guard allowed or asked; the core denies with the reason of that word, a word of the line.
+# - S1: a line the core cannot read with certainty that names something protected (`echo $(...) | sh`, an unterminated
+#   quote, a backslash inside backquotes, a here-document delimiter it does not read): denied with the reason of that
+#   construct and the name the line holds.
+# - S4: a write to a target the text does not tell on a line that names a setting file: the frozen dialogs, then one more
+#   for each such target (`tee -a log.txt < ../oasis-workspace.toml "$x"`).
+S2_REWRITES = (('\\\n', ''), ("$'it\\'s'", '"it\'s"'),
+               ('eval "oasis --project /p create-database --plan --answers \\"$f\\""',
+                'eval \'oasis --project /p create-database --plan --answers "$f"\''))
+V036_CONSTRUCTS = (bash.SHELL_INPUT, bash.SOURCED_INPUT, 'an unterminated $(...)', 'an unterminated single quote',
+                   'an unterminated double quote', 'an unterminated backquote', 'a backslash inside backquotes',
+                   "a here-document delimiter in a form it does not read (write it as EOF or 'EOF')")
+V036_COUNTS = {
+    'test_the_classification_without_a_context_is_the_same': {'S2': 249},
+    'test_the_classification_in_a_session_is_the_same': {'S2': 725},
+    'test_the_decision_with_fake_effects_is_the_same': {'S1': 2320, 'S2': 735, 'S3': 1410, 'S4': 554},
+    'test_the_decision_with_the_real_effects_is_the_same': {'S1': 1, 'S3': 40, 'S4': 3},
+}
+
+
+def s2_rewritten(command: str) -> str:
+    for form, plain in S2_REWRITES:
+        command = command.replace(form, plain)
+    return command
+
+
+def v036_kind(command: str, mine: dict, other: dict, recompute) -> str | None:
+    """The v0.36.0 difference a request shows (S1, S2, S3, S4), checked exactly, or None when it is none of them."""
+    plain = s2_rewritten(command)
+    if plain != command and mine == recompute(plain):
+        return 'S2'
+    if 'decision' not in other or other['decision'] == 'deny':
+        return None
+    if mine.get('decision') == 'deny' and mine['note'] is None:
+        reason = mine['reason']
+        if reason.startswith('oasis guard check cannot tell which program the command word '):
+            word = reason[len('oasis guard check cannot tell which program the command word '):].split(' runs: ')[0]
+            if reason == guard.word_refusal(word) and (word in command or word == '$(...)'):
+                return 'S3'
+        for construct in V036_CONSTRUCTS:
+            prefix = f'oasis guard check cannot read this command with certainty ({construct}) and it names '
+            if reason.startswith(prefix):
+                name = reason[len(prefix):].split('; nothing ran.')[0]
+                if reason == guard.unread_refusal(construct, name) and name.strip('`') in command:
+                    return 'S1'
+    if mine.get('decision') == 'ask':
+        before = other.get('prompts', [])
+        prompts = mine['prompts']
+        added = [prompt for prompt in prompts if prompt not in before]
+        if [prompt for prompt in prompts if prompt in before] == before and added and all(
+                re.fullmatch(r'Type yes to allow editing (\S+) \(.*\)', prompt)
+                and guard.not_literal(prompt.split(' ')[5]) for prompt in added):
+            return 'S4'
+    return None
+
+
+def split_intended(testcase, differences, session_of, recompute=None) -> list:
+    """The differences that are not S5_DIFFERENCES nor a v0.36.0 one; each listed one must differ, as pinned. With
+    recompute(request, command), the answer to the same request for another command, the v0.36.0 differences (v036_kind)
+    are counted in testcase.v036."""
     rest, found = [], set()
     for request, mine, other in differences:
         key = (session_of(request), request['command'])
+        kind = None if recompute is None or key in S5_DIFFERENCES else v036_kind(
+            request['command'], mine, other, lambda command, request=request: recompute(request, command))
         if key in S5_DIFFERENCES:
             testcase.assertEqual(mine, s5_answer(S5_DIFFERENCES[key]), key)
             testcase.assertEqual(other['decision'], 'allow', key)
             found.add(key)
+        elif kind is not None:
+            testcase.v036[kind] = testcase.v036.get(kind, 0) + 1
         else:
             rest.append((request, mine, other))
     return rest, found
@@ -276,12 +345,16 @@ class GuardDifferentialTests(unittest.TestCase):
         cls.base = recorded_corpus()
         cls.corpus = corpus_with_variants(cls.base)
 
-    def assert_same(self, requests, ours, theirs, intended=frozenset()):
+    def setUp(self):
+        self.v036 = {}
+
+    def assert_same(self, requests, ours, theirs, intended=frozenset(), recompute=None):
         theirs = [core_words(answer) for answer in theirs]
         self.assertEqual(len(ours), len(theirs))
         differences = [(request, mine, other) for request, mine, other in zip(requests, ours, theirs) if mine != other]
-        differences, found = split_intended(self, differences, lambda request: request.get('fake'))
+        differences, found = split_intended(self, differences, lambda request: request.get('fake'), recompute)
         self.assertEqual(found, set(intended))
+        self.assertEqual(self.v036, V036_COUNTS[self._testMethodName])
         shown = '\n'.join(f'{json.dumps(request)}\n  python:     {json.dumps(mine)}\n  typescript: {json.dumps(other)}'
                           for request, mine, other in differences[:10])
         self.assertEqual(len(differences), 0, f'{len(differences)} of {len(requests)} differ:\n{shown}')
@@ -303,7 +376,8 @@ class GuardDifferentialTests(unittest.TestCase):
         requests = [{'mode': 'classify', 'command': command, 'context': None} for command in self.corpus]
         ours = [python_answer(lambda command=command: {'result': bash.classify_bash(command)})
                 for command in self.corpus]
-        self.assert_same(requests, ours, frozen_answers(frozen()['classify']))
+        self.assert_same(requests, ours, frozen_answers(frozen()['classify']),
+                         recompute=lambda _request, command: {'result': bash.classify_bash(command)})
 
     def test_the_classification_in_a_session_is_the_same(self):
         sessions = {f'context {k}': spec for k, spec in enumerate(CONTEXTS)}
@@ -318,7 +392,7 @@ class GuardDifferentialTests(unittest.TestCase):
                                     'searched': changes.searched}}
         ours = [python_answer(lambda request=request: answer(request)) for request in requests]
         theirs = [answer for name in sessions for answer in frozen_answers(frozen()['context'][name])]
-        self.assert_same(requests, ours, theirs)
+        self.assert_same(requests, ours, theirs, recompute=lambda request, command: answer({**request, 'command': command}))
 
     def test_the_decision_with_fake_effects_is_the_same(self):
         short = list(dict.fromkeys([*self.base, *EDGES]))
@@ -332,7 +406,12 @@ class GuardDifferentialTests(unittest.TestCase):
                         for command in corpus)
         theirs = [answer for name, _cwd, _spec in SESSIONS for answer in frozen_answers(frozen()['fake'][name])]
         names = {name for name, _cwd, _spec in SESSIONS}
-        self.assert_same(requests, ours, theirs, {key for key in S5_DIFFERENCES if key[0] in names})
+        effects = {name: (cwd, fake_effects(spec)) for name, cwd, spec in SESSIONS}
+
+        def recompute(request, command):
+            cwd, session = effects[request['fake']]
+            return gate_answer(guard.check(command, cwd, session))
+        self.assert_same(requests, ours, theirs, {key for key in S5_DIFFERENCES if key[0] in names}, recompute)
 
     def test_the_one_known_difference_is_a_word_every_javascript_object_has(self):
         # pi/lib/bash-guard.ts took `constructor psql -l` for a wrapper running psql (or threw with an option
@@ -352,19 +431,23 @@ class GuardDifferentialTests(unittest.TestCase):
 # Forms bash runs that neither the TypeScript guard nor the Python one catches (v0.34.0 L8; docs/bash-guard.md "What it
 # does not catch"): pinned with what the classifier finds today, so a change to any of them shows up here.
 KNOWN_GAPS = (
-    ('psql\\\n -l', []),  # a backslash-newline right after the program name
-    ('ps\\\nql -l', []),  # a backslash-newline inside the program name
-    ("$'psql' -l", []), ('$"psql" -l', []), ("$'oasis' drop-database x", []),
-    ('x=psql; $x -l', []), ('$(echo psql) -l', []),
     ('coproc psql -l', []), ('env -S "psql -l"', []),
     ('strace psql -l', []), ('flock /tmp/l psql -l', []), ('chrt 1 psql -l', []), ('unbuffer psql -l', []),
     ('firejail psql -l', []), ('systemd-run psql -l', []), ('chroot / psql -l', []), ('runuser -u u psql -l', []),
     ('script -c "psql -l"', []),
     ('python3 tools/adopt_database.py x', []), ('python3 tools/copy_database.py a b', []),
     ('python3 tools/trash.py purge', []),
-    # v0.35.0 L13: quotes and brackets the guard's own reading of bash gets wrong (they predate v0.35.0).
-    ('a[1 2]=x psql -l', []), ('x=$(echo ")") psql -l', []), ("x=$'\\'' psql -l", []),
+    # Text a shell runs that the line builds without naming it (v0.36.0 S1 needs the name in the text).
+    ("printf 'ps%sl -l' q | sh", []),
 )
+# Gaps of v0.35.0 closed in v0.36.0: the classifier reads them as bash does (S2, S3: the program it finds), or `oasis
+# guard check` refuses them (S1, S3: `deny` in an Odoo project and outside one).
+CLOSED_GAPS = (
+    ('psql\\\n -l', ['psql']), ('ps\\\nql -l', ['psql']), ("$'psql' -l", ['psql']), ('$"psql" -l', ['psql']),
+    ('x=psql; $x -l', ['psql']), ('a[1 2]=x psql -l', ['psql']), ('x=$(echo ")") psql -l', ['psql']),
+    ("x=$'\\'' psql -l", ['psql']),
+)
+REFUSED_GAPS = ('$(echo psql) -l', "echo 'oasis drop-database x' | sh", "bash <(echo 'psql -l')", 'eval "$(echo psql) -l"')
 
 
 class GuardKnownGapTests(unittest.TestCase):
@@ -377,6 +460,22 @@ class GuardKnownGapTests(unittest.TestCase):
         self.assertEqual(bash.classify_bash('psql -l')['programs'], ['psql'])
         self.assertEqual(bash.classify_bash('psql \\\n -l')['programs'], ['psql'])
         self.assertEqual(bash.classify_bash('oasis drop-database x')['asks'], [{'command': 'drop-database', 'database': 'x'}])
+        # A shell's input that names what it runs is refused (v0.36.0 S1); one that builds the name runs.
+        self.assertEqual(guard.check("printf 'psql -l' | sh", '/work/shop', fake_effects(fake_spec()))['decision'],
+                         'deny')
+        self.assertEqual(guard.check("printf 'ps%sl -l' q | sh", '/work/shop', fake_effects(fake_spec()))['decision'],
+                         'allow')
+
+    def test_the_gaps_closed_in_v0_36_0_are_read_or_refused(self):
+        for command, programs in CLOSED_GAPS:
+            with self.subTest(command=command):
+                self.assertEqual(bash.classify_bash(command)['programs'], programs)
+        self.assertEqual(bash.classify_bash("$'oasis' drop-database x")['asks'],
+                         [{'command': 'drop-database', 'database': 'x'}])
+        for command in REFUSED_GAPS:
+            for cwd in ('/work/shop/addons', '/srv/plain'):
+                with self.subTest(command=command, cwd=cwd):
+                    self.assertEqual(guard.check(command, cwd, fake_effects(fake_spec()))['decision'], 'deny')
 
 
 class GuardRealEffectsDifferentialTests(unittest.TestCase):
@@ -454,8 +553,15 @@ class GuardRealEffectsDifferentialTests(unittest.TestCase):
                   for indexes in frozen()['real']['sessions'] for answer in frozen_answers(indexes)]
         self.assertEqual(len(ours), len(theirs))
         differences = [(request, mine, other) for request, mine, other in zip(requests, ours, theirs) if mine != other]
-        differences, found = split_intended(self, differences, lambda request: Path(request['cwd']).name)
+        scratch_of = dict(sessions)
+
+        def recompute(request, command):
+            with mock.patch.dict(os.environ, self.env, clear=True):
+                return gate_answer(guard.check(command, request['cwd'], guard.real_effects(scratch_of[request['cwd']])))
+        self.v036 = {}
+        differences, found = split_intended(self, differences, lambda request: Path(request['cwd']).name, recompute)
         self.assertEqual(found, {key for key in S5_DIFFERENCES if key[0] == 'plain'})
+        self.assertEqual(self.v036, V036_COUNTS[self._testMethodName])
         shown = '\n'.join(f'{json.dumps(request)}\n  python:     {json.dumps(mine)}\n  typescript: {json.dumps(other)}'
                           for request, mine, other in differences[:10])
         self.assertEqual(len(differences), 0, f'{len(differences)} of {len(requests)} differ:\n{shown}')

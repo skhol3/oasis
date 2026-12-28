@@ -1142,7 +1142,8 @@ test("OASIS_SCRATCH_ALLOW=1 keeps asking for a real, unknown, non-literal or out
     ["oasis --project $P stop --postgres", OUTSIDE_CWD, "stop --postgres"],
     ["oasis --project $P stop --postgres", `${SCRATCH_A}/addons`, "stop --postgres"],
     ["cd \"$DIR\" && oasis stop --postgres", `${SCRATCH_A}/addons`, "stop --postgres"],
-    [`cd ${SCRATCH_A} && eval "$GO" && oasis stop --postgres`, OUTSIDE_CWD, "stop --postgres"],
+    // A change of directory the guard does not follow (`eval "$GO"` is refused since v0.36.0 S3: its command word).
+    [`cd ${SCRATCH_A} && source ./env.sh && oasis stop --postgres`, OUTSIDE_CWD, "stop --postgres"],
     [`export OASIS_PROJECT_ROOT=${SCRATCH_A}; ~/.agents/skills/oasis/tools/stop --postgres`, OUTSIDE_CWD,
       "stop --postgres"],
     [`export OASIS_PROJECT_ROOT=${SCRATCH_A}; ~/.agents/skills/oasis/tools/stop --postgres`, `${SCRATCH_A}/addons`,
