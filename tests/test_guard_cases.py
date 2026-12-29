@@ -4,7 +4,8 @@ written beside it, grouped by the rule of docs/bash-guard.md it shows.
 It replaces the comparison with the TypeScript guard of v0.34.0 and its frozen answers. Each expected decision is the
 documented rule's and today's (v0.36.0 froze the guard). Cases already in tests/test_guard.py (through `oasis guard
 check`), tests/test_guard_unreadable.py (v0.36.0: what the guard cannot read, the misread forms, the variables a line
-tells, the gaps closed or refused in v0.36.0) and tests/test_guard_edit.py (`--edit`) are not repeated here.
+tells, the gaps closed or refused in v0.36.0) and tests/test_guard_edit.py (`--edit`) are not repeated here. TARGETS
+and REASONS show what a decision's summary does not: the project each ask targets and the words of a reason.
 
 The sessions are fake facts, decided in process (tools/guard.py check): SESSIONS. A few cases run with the real facts
 (git, tools/config.py, the file system) on synthetic projects, and through the real `oasis guard check`
@@ -29,28 +30,49 @@ _spec.loader.exec_module(guard)
 bash = guard.bash
 
 # The fake machine: Odoo projects (by path) and the directories and files that exist. /tmp/scratch/q is a link to
-# /work/shop; /work/oasis is an oasis tree (its `oasis` and tools/actions.py exist), outside any project.
-PROJECTS = ('/work/shop', '/work/other', '/tmp/scratch/p', '/tmp/scratch/q', '/tmpx/p')
-EXISTING = {'/work/shop', '/work/shop/addons', '/work/other', '/srv/plain', '/tmp/scratch/p', '/tmp/scratch/p/addons',
-            '/tmp/scratch/q', '/tmpx/p', '/work/oasis', '/work/oasis/tools', '/work/oasis/oasis',
-            '/work/oasis/tools/actions.py'}
-LINKS = {'/tmp/scratch/q': '/work/shop'}
+# /work/shop, /work/link one to /tmp/scratch/p, /tmplink one to /tmp and /tmp/machine-link one to the machine file;
+# /work/oasis is an oasis tree (its `oasis` and tools/actions.py exist), outside any project.
+PROJECTS = ('/work/shop', '/work/other', '/work/link', '/tmp/scratch/p', '/tmp/scratch/q', '/tmpx/p', '/home/u/p',
+            '/home/u/tmp/clone')
+EXISTING = {'/work/shop', '/work/shop/addons', '/work/other', '/work/link', '/srv/plain', '/tmp/scratch',
+            '/tmp/scratch/p', '/tmp/scratch/p/addons', '/tmp/scratch/q', '/tmpx/p', '/tmplink', '/home/u', '/home/u/p',
+            '/home/u/tmp', '/home/u/tmp/clone', '/tmp/machine-link', '/work/oasis', '/work/oasis/tools',
+            '/work/oasis/oasis', '/work/oasis/tools/actions.py'}
+LINKS = {'/tmp/scratch/q': '/work/shop', '/work/link': '/tmp/scratch/p', '/tmplink': '/tmp',
+         '/tmp/machine-link': '/home/u/.config/oasis/config.toml'}
 SCRATCH = {'scratch_allow': '1', 'tmpdir': '/tmp'}  # Gentle Shell started with OASIS_SCRATCH_ALLOW=1, TMPDIR /tmp
 # name: (session directory, its facts). agent_destructive is `ask` unless settings say otherwise.
 SESSIONS = {
     'shop': ('/work/shop/addons', {}),
     'shop allow': ('/work/shop/addons', {'settings': {'/work/shop': 'allow', '/work/other': 'deny'}}),
     'shop deny': ('/work/shop', {'settings': {'/work/shop': 'deny'}}),
+    'shop, setting ALLOW': ('/work/shop', {'settings': {'/work/shop': 'ALLOW'}}),  # not a value: ask
     'plain': ('/srv/plain', {}),
     'plain, CDPATH set': ('/srv/plain', {'environment': {'CDPATH': '/x'}}),
     'oasis tree': ('/work/oasis', {}),
     'scratch': ('/tmp/scratch/p', SCRATCH),
     'scratch, home in tmp': ('/tmp/scratch/p', {**SCRATCH, 'home': '/tmp/u'}),
+    'plain, scratch': ('/srv/plain', SCRATCH),
+    'plain, scratch, relative home': ('/srv/plain', {**SCRATCH, 'home': 'relative'}),
+    'shop, scratch': ('/work/shop/addons', SCRATCH),
+    'scratch allow': ('/tmp/scratch/p/addons', {**SCRATCH, 'settings': {'/tmp/scratch/p': 'allow'}}),
+    'plain, scratch, p deny': ('/srv/plain', {**SCRATCH, 'settings': {'/tmp/scratch/p': 'deny'}}),
+    'plain, scratch, CDPATH set': ('/srv/plain', {**SCRATCH, 'environment': {'CDPATH': '/work'}}),
+    # The temporary directory the layer passes with OASIS_SCRATCH_ALLOW=1.
+    'plain, tmp /': ('/srv/plain', {'scratch_allow': '1', 'tmpdir': '/'}),
+    'plain, tmp home': ('/srv/plain', {'scratch_allow': '1', 'tmpdir': '/home/u'}),
+    'plain, tmp above home': ('/srv/plain', {'scratch_allow': '1', 'tmpdir': '/home'}),
+    'plain, tmp in home': ('/srv/plain', {'scratch_allow': '1', 'tmpdir': '/home/u/tmp'}),
+    'plain, tmp linked': ('/srv/plain', {'scratch_allow': '1', 'tmpdir': '/tmplink'}),
+    'plain, tmp is p': ('/srv/plain', {'scratch_allow': '1', 'tmpdir': '/tmp/scratch/p'}),
+    'plain, XDG set': ('/srv/plain', {'environment': {'XDG_CONFIG_HOME': '/xdg'}}),
+    # A linked worktree whose workspace file git finds outside its directories.
+    'worktree': ('/work/wt/addons', {'workspace': '/work/ws/oasis-workspace.toml'}),
     'linked': ('/tmp/scratch/q', {}),
 }
 
 
-def fake_effects(home='/home/u', settings=None, environment=None, **scratch) -> guard.Effects:
+def fake_effects(home='/home/u', settings=None, environment=None, workspace=None, **scratch) -> guard.Effects:
     def under(path, base):
         return path == base or path.startswith(f'{base}/')
 
@@ -63,7 +85,8 @@ def fake_effects(home='/home/u', settings=None, environment=None, **scratch) -> 
         link = next((source for source in LINKS if under(path, source)), None)
         return path if link is None else LINKS[link] + path[len(link):]
     return guard.Effects(
-        home=home, exists=exists, realpath=realpath, workspace_file=lambda cwd: None, environment=environment or {},
+        home=home, exists=exists, realpath=realpath, workspace_file=lambda cwd: workspace,
+        environment=environment or {},
         project_root=lambda directory: max((p for p in PROJECTS if under(directory, p)), key=len, default=None),
         agent_destructive=lambda root: (settings or {}).get(root, 'ask'), **scratch)
 
@@ -117,6 +140,18 @@ CASES = {
         ('oasis --project /p drop-database cc_dev_x', 'shop', 'ask drop-database cc_dev_x'),
         ('oasis --project /p menu', 'plain', 'deny menu'),
         ('constructor psql -l', 'shop', 'allow'),  # bash runs a program named constructor
+        ('oasis --project /p stop --postgres=x', 'shop', 'ask stop --postgres'),
+        ('oasis --project /p drop-database', 'shop', 'deny (name not literal)'),
+        ('oasis --project /work/shop drop-database $NAME', 'shop', 'deny (name not literal)'),
+        ('oasis --project /p copy-database cc_dev_x cc_dev_y --confirm cc_dev_y', 'shop', 'ask copy-database'),
+        ('oasis --project /p adopt-database cc15_dev_x --confirm cc15_dev_x', 'shop', 'ask adopt-database'),
+        ('oasis --project /p create-database coffee cc_dev_x --confirm cc_dev_x', 'shop', 'allow'),
+        ('~/.agents/skills/oasis/tools/setup --apply', 'shop', 'allow'),
+        # Every denied program of a line counts: the menu outside a project, the first one inside.
+        ('psql -l; oasis --project /p menu', 'plain', 'deny menu'),
+        ('dropdb x && oasis --project /p menu', 'plain', 'deny menu'),
+        ('psql -l; oasis --project /p menu', 'shop', 'deny psql in /work/shop'),
+        ('oasis --project /p menu; psql -l', 'shop', 'deny menu'),
     ),
     "Any command's --help or -h alone runs": (
         ('oasis --project /p menu --help', 'plain', 'allow'),
@@ -131,6 +166,8 @@ CASES = {
         ('oasis --project=~/p drop-database x', 'shop', 'ask drop-database x'),
         ('oasis --project ~/shop stop --postgres', 'shop', 'ask stop --postgres'),
         ('oasis --foo status create-worktree feat feature/x', 'shop', 'ask create-worktree'),
+        ('oasis -v menu', 'plain', 'deny menu'),
+        ('oasis --foo bar drop-database cc_dev_x', 'shop', 'deny (name not literal)'),  # bar may be the command
     ),
     'An argument that is not literal takes the strictest row; a quoted variable that cannot be an option does not': (
         ('oasis --project /p stop {--postgres,}', 'shop', 'ask stop --postgres'),
@@ -145,6 +182,11 @@ CASES = {
         ('oasis --project /p stop "--$x"', 'shop', 'ask stop --postgres'),
         ('oasis --project /p trash e"$x" --confirm /p', 'shop', 'ask trash empty --confirm'),
         ('oasis --project /p trash empty --confirm "$c"', 'shop', 'ask trash empty --confirm'),
+        ('oasis --project /p create-worktree "$x" feature/x --dry-run', 'shop', 'ask create-worktree'),
+        ('oasis --project /p create-database --plan $ARGS', 'shop', 'allow'),
+        ('oasis --project /p create-database --plan "$x"', 'shop', 'allow'),
+        ('for x in lib demo; do oasis --project /p create-database --plan --answers "$f" library "db_$x"; done', 'shop',
+         'allow'),
     ),
     'An abbreviated option counts as the full one': (
         ('oasis trash empty --conf /p', 'shop', 'ask trash empty --confirm'),
@@ -158,6 +200,8 @@ CASES = {
         ('>&2 psql -l', 'shop', 'deny psql in /work/shop'),
         ('>| /tmp/f psql -l', 'shop', 'deny psql in /work/shop'),
         ('A=1 > /tmp/x env B=2 dropdb x', 'shop', 'deny dropdb in /work/shop'),
+        ('&> /tmp/x psql -l', 'shop', 'deny psql in /work/shop'),
+        ('oasis --project /p trash empty ">" --confirm /p', 'shop', 'ask trash empty --confirm'),
     ),
     "oasis's tool scripts: the bundle's anywhere, an oasis tree's when the path resolves to it": (
         ('tools/menu', 'shop', 'allow'),
@@ -170,6 +214,8 @@ CASES = {
         ('cd $(mktemp -d) && tools/menu', 'oasis tree', 'deny menu'),
         ('cd $DIR && tools/menu', 'shop', 'allow'),
         ('$HOME/.agents/skills/odoo19/tools/actions.py --catalog', 'shop', 'allow'),
+        ('python3 -I -B ~/.agents/skills/oasis/tools/actions.py', 'plain', 'deny menu'),
+        ('python3 -I -B tools/worktree_init.py feat x --dry-run $MORE', 'shop', 'ask create-worktree'),
     ),
     'Wrappers, eval and shells run the command they are given': (
         ('timeout 60 oasis --project /p menu', 'plain', 'deny menu'),
@@ -189,6 +235,8 @@ CASES = {
         ('timeout 5 xargs oasis --project /p stop "cc_$x"', 'shop', 'ask stop --postgres'),
         ('command -V odoo-bin', 'shop', 'allow'),
         ("sh -ec 'dropdb x'", 'shop', 'deny dropdb in /work/shop'),
+        ('stdbuf -o L dropdb x', 'shop', 'deny dropdb in /work/shop'),
+        ("watch -n 5 psql -c 'select 1'", 'shop', 'deny psql in /work/shop'),
     ),
     'A heredoc body is checked only when a command on its opening line runs what it reads': (
         ("git commit -F - <<'EOF'\npsql -l\nEOF", 'shop', 'allow'),
@@ -200,6 +248,7 @@ CASES = {
         ("time su postgres <<'EOF'\ndropdb x\nEOF", 'plain', 'allow'),
         ('git commit -m "fix ssh" -F - <<\'EOF\'\ndropdb x\nEOF', 'shop', 'allow'),
         ("cat <<'EOF' \\\n| sh\npsql -l\nEOF", 'oasis tree', 'allow'),
+        ("cat <<'EOF' \\\n| sh\npsql -l\nEOF", 'shop', 'deny psql in /work/shop'),
         ("bash \\\n<<'EOF'\npsql -l\nEOF", 'shop', 'deny psql in /work/shop'),
         ("podman exec -i db bash <<'EOF'\ndropdb x\nEOF", 'shop', 'deny dropdb in /work/shop'),
         ("cat <<-EOF\n\tx\n\tEOF\necho 'psql", 'shop', 'refuse unreadable `psql`'),
@@ -237,6 +286,19 @@ CASES = {
         ('OASIS_PROJECT_ROOT= ODOO19_PROJECT_ROOT=/work/other '
          'bash ~/.agents/skills/oasis/tools/trash empty --confirm /p', 'shop allow',
          'ask trash empty --confirm'),
+        ('cd /work/other && echo $(oasis stop --postgres)', 'shop allow', 'ask stop --postgres'),  # unsure: unknown
+        ('oasis --project /work/other stop --postgres', 'shop deny', 'deny (setting): stop --postgres'),
+        ('oasis --project /work/shop stop --postgres', 'shop allow', 'allow (setting)'),
+        ('cd /work/shop && oasis stop --postgres', 'shop allow', 'allow (setting)'),
+        ('oasis --project /tmpx/p stop --postgres', 'shop allow', 'ask stop --postgres'),
+        ('sudo -D /work/other oasis stop --postgres', 'shop allow', 'deny (setting of /work/other): stop --postgres'),
+        ('env -C /work/other oasis stop --postgres', 'shop allow', 'deny (setting of /work/other): stop --postgres'),
+        ('pushd /work/other; popd; oasis stop --postgres', 'shop allow', 'ask stop --postgres'),
+        ('cd $DIR && oasis stop --postgres', 'shop allow', 'ask stop --postgres'),
+        ('oasis create-worktree feat feature/x', 'shop allow', 'allow (setting)'),
+        ('oasis create-worktree feat feature/x', 'shop deny', 'deny (setting): create-worktree'),
+        ('oasis create-worktree feat feature/x --dry-run', 'shop deny', 'allow'),
+        ('oasis stop --postgres', 'shop, setting ALLOW', 'ask stop --postgres'),
     ),
     'A write to a setting file asks: a redirection, tee, sed -i, cp or mv onto it, through the real path too': (
         ('sed --in-place s/a/b/ ../oasis-workspace.toml', 'shop', SHOP_WORKSPACE),
@@ -251,6 +313,27 @@ CASES = {
          'ask editing $XDG_CONFIG_HOME/oasis/config.toml'),
         ('echo x > "$ROOT"/oasis-checkout.toml', 'shop', 'ask editing $ROOT/oasis-checkout.toml'),
         ('cp -t /work /tmp/oasis-workspace.toml', 'shop', 'ask editing /work/oasis-workspace.toml'),
+        ('cat new | sudo tee ../../oasis-workspace.toml >/dev/null', 'shop', 'ask editing /work/oasis-workspace.toml'),
+        ('mv new.toml /work/other/oasis-checkout.toml', 'shop', 'ask editing /work/other/oasis-checkout.toml'),
+        ('sed -n 1p ../oasis-workspace.toml', 'shop', 'allow'),  # read, not written
+        ('../oasis-workspace.toml', 'shop', 'allow'),  # run, not written
+        ('cd /work/other && sed -i s/a/b/ oasis-checkout.toml', 'shop', 'ask editing /work/other/oasis-checkout.toml'),
+        ('cd /work/shop && tee oasis-checkout.toml < x', 'shop', 'ask editing /work/shop/oasis-checkout.toml'),
+        ('cp new/oasis-checkout.toml /work/other/', 'shop', 'ask editing /work/other/oasis-checkout.toml'),
+        ('cp /work/shop/oasis-checkout.toml /tmp/copy.toml', 'shop', 'allow'),
+        ('echo x > /tmp/oasis-checkout.toml', 'shop', 'allow'),  # no checkout's root
+        # Through a linked directory: at the checkout's root only, named as written.
+        ('echo x > /tmp/scratch/q/oasis-checkout.toml', 'shop', 'ask editing /tmp/scratch/q/oasis-checkout.toml'),
+        ('echo x > /tmp/scratch/q/addons/oasis-checkout.toml', 'shop', 'allow'),
+        ('tee -a /xdg/oasis/config.toml < x', 'plain, XDG set', 'ask editing /xdg/oasis/config.toml'),
+        ('sed -i s/a/b/ /tmp/machine-link', 'plain', 'ask editing /home/u/.config/oasis/config.toml'),  # a link to it
+        ('echo x > ~/.config/oasis/config.toml', 'plain, XDG set', 'ask editing /home/u/.config/oasis/config.toml'),
+        ('cat ~/.config/oasis/config.toml; cp /xdg/oasis/config.toml /tmp/copy.toml', 'plain, XDG set', 'allow'),
+        # The workspace file a linked worktree reads, found through git, from its sessions only.
+        ('echo x >> /work/ws/oasis-workspace.toml', 'worktree', 'ask editing /work/ws/oasis-workspace.toml'),
+        ('cp new.toml /work/ws/oasis-workspace.toml', 'worktree', 'ask editing /work/ws/oasis-workspace.toml'),
+        ('echo x >> /work/ws/notes.toml', 'worktree', 'allow'),
+        ('echo x >> /work/ws/oasis-workspace.toml', 'plain', 'allow'),
     ),
     'Scratch projects run an ask command without a dialog only when every project is under the temporary directory': (
         ('oasis --project /tmp/scratch/p stop --postgres', 'scratch', 'allow (scratch)'),
@@ -261,8 +344,108 @@ CASES = {
         ('cd /tmp/scratch/p/typo && oasis --project /tmp/scratch/p stop --postgres', 'scratch', 'ask stop --postgres'),
         ('echo | cat; cd /tmp/scratch/p && oasis stop --postgres', 'scratch', 'ask stop --postgres'),
         ('CDPATH=/x; cd addons && oasis stop --postgres', 'scratch', 'ask stop --postgres'),
+        ('cd /tmp/scratch/p && cd addons && oasis stop --postgres', 'plain, scratch', 'allow (scratch)'),
+        ('! cd /tmp/scratch/p && oasis stop --postgres', 'plain, scratch', 'ask stop --postgres'),
+        ('cd /tmp/scratch/p && source ./env.sh && oasis stop --postgres', 'plain, scratch', 'ask stop --postgres'),
+        ('cd /tmp/scratch/p && popd; oasis --project /tmp/scratch/p stop --postgres', 'plain, scratch',
+         'ask stop --postgres'),
+        ('eval "cd /work/other && (cd /tmp/scratch/p && true); oasis stop --postgres"', 'plain, scratch',
+         'ask stop --postgres'),
+        ('oasis --project /tmp/scratch/p stop --postgres', 'shop, scratch', 'ask stop --postgres'),  # session: shop
+        ('export OASIS_PROJECT_ROOT=/tmp/scratch/p; ~/.agents/skills/oasis/tools/stop --postgres', 'scratch',
+         'ask stop --postgres'),
+        ('oasis --project /tmp/scratch/p stop --postgres', 'plain, scratch, relative home', 'ask stop --postgres'),
+        ('oasis --project /tmp/scratch stop --postgres', 'plain, scratch', 'ask stop --postgres'),  # no project
+        ('oasis --project /tmp/scratch/p stop --postgres', 'plain, scratch', 'allow (scratch)'),
+        ('oasis --project /work/link stop --postgres', 'plain, scratch', 'allow (scratch)'),  # its real path: in /tmp
+        ('oasis --project /tmp/scratch/none stop --postgres', 'plain, scratch', 'ask stop --postgres'),
+        ('oasis stop --postgres', 'plain, scratch', 'ask stop --postgres'),  # the session is no project
+        ('oasis --project /work/other stop --postgres', 'plain, scratch', 'ask stop --postgres'),
+        ('cd /work/shop && oasis stop --postgres', 'scratch', 'ask stop --postgres'),
+        ('oasis --project $P stop --postgres', 'plain, scratch', 'ask stop --postgres'),
+        ('cd "$DIR" && oasis stop --postgres', 'scratch', 'ask stop --postgres'),
+        ('oasis --project /tmp/scratch/p stop --postgres; oasis --project /work/other trash empty --confirm /x',
+         'plain, scratch', 'ask stop --postgres; trash empty --confirm'),
+        ('ln -s /work/other /tmp/scratch/p/link && oasis --project /tmp/scratch/p/link stop --postgres',
+         'plain, scratch', 'ask stop --postgres'),  # the link does not exist yet when the guard decides
+        ('ln -s /work/other /tmp/scratch/p/link && cd /tmp/scratch/p/link && oasis stop --postgres', 'plain, scratch',
+         'ask stop --postgres'),
+        # Only a line whose every cd, pushd or popd is followed directly by `&&`, with no subshell, group, pipe, `||`
+        # or bare `&`, nested lines included.
+        ('cd /tmp/scratch/p; oasis stop --postgres', 'plain, scratch', 'ask stop --postgres'),
+        ('cd /tmp/scratch/p\noasis stop --postgres', 'plain, scratch', 'ask stop --postgres'),
+        ('(cd /tmp/scratch/p && oasis stop --postgres)', 'plain, scratch', 'ask stop --postgres'),
+        ('{ cd /tmp/scratch/p && oasis stop --postgres; }', 'plain, scratch', 'ask stop --postgres'),
+        ('cd /tmp/scratch/p && oasis stop --postgres || true', 'plain, scratch', 'ask stop --postgres'),
+        ('cd /tmp/scratch/p && oasis stop --postgres &', 'plain, scratch', 'ask stop --postgres'),
+        ('cd /tmp/scratch/p && oasis stop --postgres && cd', 'plain, scratch', 'ask stop --postgres'),
+        ('if cd /tmp/scratch/p && oasis stop --postgres; then :; fi', 'plain, scratch', 'ask stop --postgres'),
+        ('cd /work/other && (cd /tmp/scratch/p && true); oasis stop --postgres', 'plain, scratch',
+         'ask stop --postgres'),
+        ('bash -c "cd /work/other; cd /tmp/scratch/p | cat; oasis stop --postgres"', 'plain, scratch',
+         'ask stop --postgres'),
+        ('echo $(cd /work/other; cd /tmp/scratch/p & oasis stop --postgres)', 'plain, scratch', 'ask stop --postgres'),
+        ('cd /tmp/scratch/p &&\n  oasis stop --postgres', 'plain, scratch', 'allow (scratch)'),
+        ('ls; cd /tmp/scratch/p && oasis stop --postgres', 'plain, scratch', 'allow (scratch)'),
+        # A relative cd CDPATH may send elsewhere.
+        ('cd /tmp/scratch/p && cd addons && oasis stop --postgres', 'plain, scratch, CDPATH set',
+         'ask stop --postgres'),
+        ('export CDPATH=/work; cd /tmp/scratch/p && cd addons && oasis stop --postgres', 'plain, scratch',
+         'ask stop --postgres'),
+        # The temporary directory: `/`, the home, one above it or a project itself holds no scratch; inside the home it
+        # narrows the area; it is compared by its real path.
+        ('oasis --project /tmp/scratch/p stop --postgres', 'plain, tmp /', 'ask stop --postgres'),
+        ('oasis --project /home/u/p stop --postgres', 'plain, tmp home', 'ask stop --postgres'),
+        ('oasis --project /home/u/p stop --postgres', 'plain, tmp above home', 'ask stop --postgres'),
+        ('oasis --project /tmp/scratch/p stop --postgres', 'plain, tmp is p', 'ask stop --postgres'),
+        ('oasis --project /home/u/tmp/clone stop --postgres', 'plain, tmp in home', 'allow (scratch)'),
+        ('oasis --project /home/u/p stop --postgres', 'plain, tmp in home', 'ask stop --postgres'),
+        ('oasis --project /tmp/scratch/p stop --postgres', 'plain, tmp in home', 'ask stop --postgres'),
+        ('oasis --project /tmp/scratch/p stop --postgres', 'plain, tmp linked', 'allow (scratch)'),
+        # Nothing else loosens: deny, allow, a name not literal, the deny tier, a setting file.
+        ('oasis --project /tmp/scratch/p stop --postgres', 'plain, scratch, p deny',
+         'deny (setting of /tmp/scratch/p): stop --postgres'),
+        ('oasis stop --postgres', 'scratch allow', 'allow (setting)'),
+        ('oasis --project /tmp/scratch/p drop-database $NAME', 'plain, scratch', 'deny (name not literal)'),
+        ('psql -l', 'scratch', 'deny psql in /tmp/scratch/p'),
+        ('echo x > /tmp/scratch/p/oasis-workspace.toml', 'scratch', 'ask editing /tmp/scratch/p/oasis-workspace.toml'),
     ),
 }
+
+# The project each ask names, which the decision text does not show: (command, session cwd or None for no session
+# context) -> the denied programs, then each ask `in` its target: `session` (the session's project), `unknown` (a
+# project the text does not tell) or a path.
+TARGETS = (
+    ('oasis --project /p stop --postgres>/dev/null', '/work/shop', 'stop --postgres in /p'),
+    ('oasis --project ~/shop stop --postgres', '/work/shop', 'stop --postgres in /home/u/shop'),
+    ('oasis --project=~/shop stop --postgres', '/work/shop', 'stop --postgres in unknown'),  # bash keeps the ~
+    ('command -- popd; oasis stop --postgres', '/work/shop', 'stop --postgres in unknown'),
+    ('cd - && oasis stop --postgres', '/work/shop', 'stop --postgres in unknown'),
+    ('. ./go.sh; oasis stop --postgres', '/work/shop', 'stop --postgres in unknown'),
+    ('{cd,/work/other} && oasis stop --postgres', '/work/shop', 'stop --postgres in unknown'),
+    ('command -pv cd && oasis stop --postgres', '/work/shop', 'stop --postgres in session'),
+    ('ODOO19_PROJECT_ROOT=/work/other ~/.agents/skills/oasis/tools/drop-database cc_dev_x', '/work/shop',
+     'drop-database in session'),  # only OASIS_PROJECT_ROOT names the target
+    ('./tools/menu', None, ''),
+)
+
+
+def targets(command: str, cwd: str | None) -> str:
+    context = None if cwd is None else bash.GuardContext(cwd=cwd, home='/home/u', exists=fake_effects().exists)
+    result = bash.classify_bash(command, context)
+    return '; '.join([*result['programs'], *(
+        f"{ask['command']} in {(ask['project'] or 'unknown') if 'project' in ask else 'session'}"
+        for ask in result['asks'])])
+
+
+# The words of a decision the table does not show: (command, session, reason).
+REASONS = (
+    ('[ -d addons ] && oasis stop --postgres', 'shop allow',
+     'stop --postgres is allowed to agents by [tooling].agent_destructive = "allow"'),
+    ('oasis --project /p drop-database $NAME', 'shop',
+     'drop-database needs the database name written literally as its first argument, so the user can confirm it; '
+     'nothing ran. Rewrite the command with the name, or ask the user to run it.'),
+)
 
 # Forms bash runs that the guard does not catch (docs/bash-guard.md "What it does not catch"): pinned with what the
 # classifier finds today, so a change to any of them shows up here.
@@ -284,6 +467,19 @@ class GuardCaseTests(unittest.TestCase):
             for command, session, expected in cases:
                 with self.subTest(rule=rule, command=command, session=session):
                     self.assertEqual(decide(command, session), expected)
+
+    def test_each_ask_targets_the_project_written(self):
+        for command, cwd, expected in TARGETS:
+            with self.subTest(command=command, cwd=cwd):
+                self.assertEqual(targets(command, cwd), expected)
+
+    def test_the_reasons_name_the_rule(self):
+        for command, session, expected in REASONS:
+            with self.subTest(command=command):
+                cwd, facts = SESSIONS[session]
+                self.assertEqual(guard.check(command, cwd, fake_effects(**facts))['reason'], expected)
+        self.assertEqual(bash.block_reason('type a password', '/work/coffee'), 'type a password is not in the oasis '
+                         'policy table (oasis policy --json); only the user runs it.')
 
     def test_the_documented_gaps_are_what_the_classifier_finds_today(self):
         for command in KNOWN_GAPS:
