@@ -546,8 +546,9 @@ Source: `addons/web/static/src/model/relational_model/record.js:311-316`.
   and a read-only cell without a widget by `.o_data_cell[name=<field>]`, which has no `.o_field_widget`
   inside (15.0 `addons/web/static/src/legacy/js/views/list/list_renderer.js:562-564`, `:584`; 19.0
   `addons/web/static/src/views/list/list_renderer.xml:290-300`).
-- A `widget` key no module registers fails nothing: the web client only logs "Missing widget: <key> for field of
-  type <type>" in the browser console and the field falls back to its default widget, the one of its type
+- A `widget` key no module registers fails nothing: the web client only logs
+  `Missing widget: <key> for field of type <type>` in the browser console and the field falls back to its default
+  widget, the one of its type
   (`addons/web/static/src/views/fields/field.js:140`, `:142`). The install and a tour that only finds the cell
   pass with a wrong key; a step that waits for what the widget itself shows catches it.
 - `oasis --project <root> view-info library.book` confirms which views name `widget="library_copies"`.
