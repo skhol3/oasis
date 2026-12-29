@@ -543,10 +543,6 @@ class GuardCheckEntryPointTests(unittest.TestCase):
                                      self.base / 'plain')['decision'], 'ask')
 
 
-if __name__ == '__main__':
-    unittest.main()
-
-
 class L9Tests(unittest.TestCase):
     """odd/tasks/v0.36.0.md L9: arrays, case clauses, the cost of reading variables, builtin chains, names set through
     an expansion, and refusals whose reason says how to rewrite the line."""
@@ -630,3 +626,7 @@ class L9Tests(unittest.TestCase):
         self.assertIn('write the calls out', check('run() { "$@"; }; run psql -l')['reason'].lower())
         self.assertIn('assign it literally earlier on the same line', check('$PYTHON -m pytest')['reason'])
         self.assertIn('run the command it prints', check('eval "$(get-cmd)"')['reason'].lower())
+
+
+if __name__ == '__main__':
+    unittest.main()
