@@ -51,24 +51,6 @@ test_prefix = 'shop15_test_'
 logs = 'logs/15.0'
 data_dir = 'data/15.0'
 '''
-# The version 1 file of earlier setups, which only setup's conversion reads (v0.22.0 T8).
-VERSION1 = '''workspace_version = 1
-odoo_version = '19.0'
-
-[tooling]
-community = '{source}'
-config = '.oasis/config/odoo.conf'
-env_file = '.oasis/config/.env'
-compose = '.oasis/config/compose.yml'
-requirements = '.oasis/config/requirements'
-addons_paths = ['.']
-db_service = 'db'
-dev_prefix = 'shop_dev_'
-test_prefix = 'shop_test_'
-
-[environments.default]
-path = 'envs/shop'
-'''
 
 
 @unittest.skipUnless(shutil.which('git'), 'git is required')
@@ -347,16 +329,6 @@ class EnvironmentQuestionTests(unittest.TestCase):
         self.assertIn(f"environment = '{environment}'\n", (self.checkout / 'oasis-workspace.toml').read_text())
         self.assertIn(f'kept the environment {environment}\n', result.stdout)
         self.assertFalse(self.log.exists())
-
-    def test_a_named_environment_of_a_version_1_file_without_python_converts_to_its_path(self):
-        # Since v0.22.0 S5 a named environment of a version 1 or 2 file may omit python; its conversion keeps the
-        # path and drops nothing (tests/test_setup_convert.py has the rest).
-        (self.checkout / 'oasis-workspace.toml').write_text(VERSION1.format(source=self.source))
-        (self.checkout / 'oasis-workspace.toml').chmod(0o600)
-        result = self.setup_cmd('--plan')
-        self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
-        self.assertIn("\n  [environments.default]\n  path = 'envs/shop'\n", result.stdout)
-        self.assertNotIn('python', result.stdout)
 
 
 @unittest.skipUnless(shutil.which('git'), 'git is required')

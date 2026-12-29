@@ -2,8 +2,8 @@
 
 The plan appends a `[series."x.y"]` section with every path answered (tests/test_setup_version3.py) to the existing
 file, every other section unchanged, and creates only the files that are missing: a path answered to an existing
-file keeps it. `--exception <module>` writes series_exceptions. A version 1 or 2 file is converted first
-(tests/test_setup_convert.py): setup no longer adds a section to one, nor adopts a series folder (--config-dir).
+file keeps it. `--exception <module>` writes series_exceptions. A version 1 or 2 file is refused
+(tests/test_workspace_v2.py), and setup no longer adopts a series folder (--config-dir).
 
 Every directory lives in a fresh system temp directory: git runs with an empty configuration and a ceiling at the
 scratch directory, XDG_CONFIG_HOME and HOME are scratch and uv is a fake (tests/test_setup.py), so nothing reads or

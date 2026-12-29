@@ -681,8 +681,8 @@ class Version3WorkspaceDirectoryTests(unittest.TestCase):
                                          *args], capture_output=True, text=True, env=self.env,
                                         stdin=subprocess.DEVNULL, cwd=self.scratch)
                 self.assertEqual((result.returncode, result.stdout, result.stderr),
-                                 (2, '', f'ERROR: {self.workspace} is already workspace_version 3: setup converts only '
-                                         'versions 1 and 2.\n'))
+                                 (2, '', f'ERROR: {self.workspace} is already workspace_version 3: nothing to '
+                                         'convert.\n'))
                 self.assertEqual(self.workspace.read_bytes(), original)
 
 

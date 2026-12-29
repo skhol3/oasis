@@ -203,7 +203,7 @@ class WorkspaceVersion3Tests(unittest.TestCase):
         return dict(items[:at] + [('ENTERPRISE_SOURCE', '/srv/odoo/15.0/enterprise')] + items[at:])
 
     def origins(self, odoo_from, enterprise=''):
-        # v0.22.0 T8: no machine file keys (only setup's conversion reads that file).
+        # v0.22.0 T8: no machine file keys (v0.37.0 S2: no command reads that file).
         return {'ODOO_SOURCE_FROM': 'workspace',
                 'ENTERPRISE_SOURCE_FROM': enterprise, 'PROJECT_ENVIRONMENT_FROM': 'workspace',
                 'CHECKOUT_SLUG_FROM': '', 'ODOO_VERSION_FROM': odoo_from}
@@ -242,7 +242,7 @@ class WorkspaceVersion3Tests(unittest.TestCase):
         machine.chmod(0o600)
         shop = self.checkout('shop')
         self.assert_output(shop, self.expected(shop), self.origins('workspace'))
-        # Not even checked: a machine file that v1 and v2 refuse does not stop a v3 workspace.
+        # Not even checked: an invalid machine file does not stop a v3 workspace.
         machine.write_text('other = 1\n')
         self.assert_output(shop, self.expected(shop), self.origins('workspace'))
         # Without community in the section the machine file does not fill it in.

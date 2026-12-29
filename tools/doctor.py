@@ -5,8 +5,7 @@ One `PASS|WARN|FAIL <check>[=<value>]` line per check on stdout, then `doctor_fa
 exit 1 when n > 0, else 0 (a WARN does not count). Every FAIL line is followed by
 `  fix: <command or action>`, what fixes it (v0.14.0 S1). After the configuration lines, one
 `PASS <value>_from=<origin>` line per layered value says where it came from (`workspace:<file>`,
-`checkout:<file>` or `derived`; S2; the machine file of earlier releases is read only by setup's conversion,
-v0.22.0 T8). A workspace_version 3 checkout also gets
+`checkout:<file>` or `derived`; S2). A workspace_version 3 checkout also gets
 `PASS series=<x.y> from=<origin>`, its series exceptions and the isolation of the workspace's
 series (v0.15.0 S3, S4). Doctor never starts a service and never
 prints file contents: files are tested for existence or parsed for the one fact a check needs (the
@@ -242,8 +241,8 @@ def isolation_fix(check: str, group: list[str], facts: dict, workspace: Path) ->
 
 
 def check_series_isolation(report: Report, values: dict, config):
-    """A workspace with series sections (version 2 or 3) and several series: one FAIL per group of series that
-    share what ISOLATION names, else `PASS series_isolation=<series>`; no line for one series or version 1."""
+    """A workspace of several series: one FAIL per group of series that share what ISOLATION names, else
+    `PASS series_isolation=<series>`; no line for one series."""
     if not config.sectioned(values):
         return True
     workspace = Path(values['WORKSPACE_ROOT']) / config.WORKSPACE_NAME
@@ -274,8 +273,7 @@ def check_series_isolation(report: Report, values: dict, config):
 
 
 def show_series(report: Report, values: dict, found: dict, config):
-    """A checkout of a workspace with series sections (version 2 or 3): its series and where it came from, its
-    exceptions and the isolation."""
+    """A checkout of a workspace: its series and where it came from, its exceptions and the isolation."""
     if not config.sectioned(values):
         return
     report.check('series', f'{values["ODOO_VERSION"]} from={found.get("ODOO_VERSION_FROM", "")}')
@@ -584,9 +582,8 @@ and the HTTP port, and that Odoo's database account logs in to the PostgreSQL od
 account names its fix; a service that does not answer is a WARN whose fix is start-postgres). When the
 enterprise source has the ai module: whether that service offers the PostgreSQL extension vector (pgvector), a
 WARN whose fix names the image pgvector/pgvector:pg<major> and start-postgres, never a change to the compose
-file. With workspace_version 2 or 3: the checkout's series and where it came from, its
-series exceptions, and that the workspace's series share no database port, prefixes, compose
-project or env file.
+file. The checkout's series and where it came from, its series exceptions, and that the workspace's
+series share no database port, prefixes, compose project or env file.
 Prints PASS|WARN|FAIL <check>[=<value>] per check, `  fix: <command or action>` after each FAIL,
 and doctor_failures=<n>; exit 1 when n > 0.
 Never starts services or prints file contents or values; it connects only to check that account and pgvector.
@@ -605,18 +602,14 @@ environment_mode=<quick|full> and environment_failures=<n>; exit 1 when n > 0.
 
 def configuration_fix(config, root: Path, message: str, error: Exception | None = None) -> str:
     """What fixes a configuration that does not load: setup for a missing workspace file or series
-    section, the plan of its conversion for a workspace_version 1 or 2 file, else the setting the error
-    names."""
+    section, the conversion of a workspace_version 1 or 2 file by oasis setup of oasis v0.36.0 (v0.37.0 S2), else
+    the setting the error names."""
     program = config.program_name()
     if isinstance(error, config.NotACheckout):
-        # v0.22.1 S1: the workspace directory itself; doctor runs in a checkout of it, and the conversion of a
-        # workspace_version 1 or 2 file is setup's plan there (v0.22.2 S1).
-        if error.version in config.CONVERTED_VERSIONS:
-            return f'cd {error.example} && {program} {config.CONVERSION_PLAN}'
+        # v0.22.1 S1: the workspace directory itself; doctor runs in a checkout of it.
         return f'cd {error.example} && {program} doctor'
     if isinstance(error, config.ConvertedVersion):
-        # v0.22.0 T8: the conversion of a workspace_version 1 or 2 file is setup's plan for it.
-        return f'{program} --project {root} setup --plan'
+        return config.CONVERSION
     if config.workspace_file(root) is None or isinstance(error, config.MissingSeries):
         return f'{program} setup --apply'
     return f'correct the setting the error names, then run {program} doctor again'

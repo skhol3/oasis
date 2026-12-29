@@ -8,9 +8,8 @@ without --json prints the same next command last (`--next` prints it alone, v0.3
 
 The checks, in order, each {"ready": bool, "detail": ...}: workspace, environment, database_service, databases,
 server; `next` is the command of the first one that is not ready (null when all are), shell-quoted:
-  workspace         setup --plan --json (no workspace file, or a workspace_version 1 or 2 file: its conversion; in
-                    the workspace directory of one, in the first checkout below it or /path/to/a/checkout),
-                    doctor (a configuration that does not load)
+  workspace         setup --plan --json (no workspace file), doctor (a configuration that does not load, a
+                    workspace_version 1 or 2 file included: its detail names the conversion, v0.37.0 S2)
   environment       doctor, whose fix says to create it with the user's own tool (oasis never creates one)
   database_service  start-postgres, which starts it (stopped or starting) and names no env file (an agent harness
                     may refuse a command that does; list-databases would start it too, but the policy says it only
@@ -109,17 +108,6 @@ def report(root: Path) -> dict:
         return done(command('setup', '--plan', '--json'))
     try:
         values = config.load(root)
-    except config.ConvertedVersion as exc:
-        # A workspace_version 1 or 2 file: its conversion is setup's plan (v0.22.0 T8).
-        checks['workspace']['detail'] = str(exc)
-        return done(command('setup', '--plan', '--json'))
-    except config.NotACheckout as exc:
-        checks['workspace']['detail'] = str(exc)
-        if exc.version not in config.CONVERTED_VERSIONS:
-            return done(command('doctor'))
-        # v0.22.2 S1: the workspace directory of a workspace_version 1 or 2 file: the plan of its conversion in the
-        # first checkout found below it, else in the placeholder doctor names (setup refuses the folder itself).
-        return done(shlex.join([config.program_name(), '--project', str(exc.example), 'setup', '--plan', '--json']))
     except config.InvalidConfig as exc:
         checks['workspace']['detail'] = str(exc)
         return done(command('doctor'))
