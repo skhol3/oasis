@@ -11,7 +11,7 @@ names) may still change in a minor release; every such change is listed here und
 
 ### Removed
 
-- The conversion of a `workspace_version` 1 or 2 file and the reading of the machine file
+- **Contract:** the conversion of a `workspace_version` 1 or 2 file and the reading of the machine file
   (`$XDG_CONFIG_HOME/oasis/config.toml`, else `~/.config/oasis/config.toml`) that only the conversion used. Every
   command, `setup` included, refuses such a file with exit 2 and changes nothing: `<file> is workspace_version <v>;
   oasis reads only workspace_version 3: convert the file by running oasis setup of oasis v0.36.0.` `setup --plan
