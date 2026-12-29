@@ -1,6 +1,6 @@
 {
   "name": "oasis",
-  "version": "0.35.0",
+  "version": "0.36.0",
   "description": "Odoo development toolkit for coding agents: the six odoo-* skills and the oasis guard (a PreToolUse hook that asks before Tier B oasis commands and setting-file edits and blocks raw odoo-bin, psql and dropdb in an Odoo project).",
   "author": {
     "name": "skhol3"

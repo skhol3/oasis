@@ -9,6 +9,35 @@ names) may still change in a minor release; every such change is listed here und
 
 ## [Unreleased]
 
+## [0.36.0] - 2026-12-28
+
+### Added
+
+- The Claude Code plugin brings the `oasis` command: Claude Code puts the plugin's `bin/` on its Bash tool's PATH, so
+  a user with only the plugin can follow the skills there. `./install.sh` is still needed for the terminal, Gentle
+  Shell and other agents. claude.ai and Cowork do not install a plugin with a `bin/` directory.
+
+### Changed
+
+- The guard refuses a command it cannot read with certainty when the text names something it protects, with a reason
+  that says what it could not read and how to rewrite the line. Such lines ran before.
+- A program held in a variable is read when the same line assigns it (`O=/x/oasis; $O drop-database y` asks, `x=psql;
+  $x -l` is judged as `psql -l`), or judged by its name when the last path part is spelled out. Any other command word
+  with an expansion (`${P}ql`, `$(echo psql)`, `"${cmd[@]}"`, an untold `$PYTHON`) is refused. Over 2,825 commands
+  agents ran in this repository 21 are newly refused and 11 newly asked (`stop --postgres`, `create-worktree`).
+- A write to a target held in a variable asks when the line names a setting file.
+- `oasis --project <relative path>` stays refused; when the directory exists, a `fix:` line gives the command with its
+  absolute path.
+- Recipes close the gaps of the 0.35.0 evals (testing a view and an action, `mail.blacklist`'s write, a loan's company,
+  when creating a loan needs to read the book, a tour step on a widget's text, where a member model's rules are).
+
+### Fixed
+
+- The guard reads escaped quotes, `$'...'`, a quoted `)` inside `$(...)`, array assignments, every `case` clause and
+  `builtin` as bash does, and no longer denies text inside a string or a here-document that only mentions a program.
+- docs/release-gate.md: the 0.34.0 and 0.35.0 rows claimed a person's confirmation of `create-worktree` that the guard
+  never asked for.
+
 ## [0.35.0] - 2026-12-28
 
 ### Added
@@ -2328,7 +2357,8 @@ First tagged release: one project checkout per Odoo project.
 - The bash guard is a guard rail, not a sandbox: piping into a shell, scripts and `ssh` are
   not detected.
 
-[Unreleased]: https://github.com/skhol3/oasis/compare/v0.35.0...HEAD
+[Unreleased]: https://github.com/skhol3/oasis/compare/v0.36.0...HEAD
+[0.36.0]: https://github.com/skhol3/oasis/releases/tag/v0.36.0
 [0.35.0]: https://github.com/skhol3/oasis/releases/tag/v0.35.0
 [0.34.0]: https://github.com/skhol3/oasis/releases/tag/v0.34.0
 [0.33.0]: https://github.com/skhol3/oasis/releases/tag/v0.33.0
