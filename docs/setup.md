@@ -496,6 +496,9 @@ what is missing.`):
 setup never creates an environment and reads no Python: `--python`, the question `python` and the answer
 `environment=create` are refused. Odoo itself refuses a Python it does not support when it starts.
 
+<!-- The files v0.36.0 converted link to this name. -->
+<a id="converting-to-workspace_version-3"></a>
+
 ## workspace_version 1 and 2
 
 Since v0.37.0 setup, like every command, refuses a `workspace_version` 1 or 2 file of an earlier release (exit 2,
