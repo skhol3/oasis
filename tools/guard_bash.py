@@ -5,7 +5,9 @@ deny tier, Tier C) or need a person's confirmation first (the ask tier, Tier B),
 A port of the adapter's TypeScript classifier (classifyBash) and what it needs (tokenizing, quotes, heredocs, substitutions, program
 and oasis command detection, setting-file writes, `cd` tracking), with the same names in snake_case;
 tests/test_guard_differential.py runs both on the same corpus and requires identical results while the TypeScript
-classifier exists. It reads no file but through the context's `exists` and runs nothing. Only programs in command
+classifier exists, but for the differences v0.36.0 pins (it reads as bash does what that reader misread, and reports
+what it cannot read: an expanded command word, a shell reading commands the text does not show; tools/guard_scan.py
+reports the rest). It reads no file but through the context's `exists` and runs nothing. Only programs in command
 position count, so searching or printing their names stays allowed. This is a guard rail for agents, not a sandbox.
 
 JavaScript semantics kept on purpose, so both classifiers agree: `\\s` is JavaScript's whitespace (JS_SPACE), `$` in
@@ -22,6 +24,8 @@ import re
 _spec = importlib.util.spec_from_file_location('oasis_siblings', Path(__file__).with_name('siblings.py'))
 _spec.loader.exec_module(siblings := importlib.util.module_from_spec(_spec))
 policy = siblings.load('policy', 'oasis_guard_policy')
+# The strict scanner (v0.36.0 S1, S2): the end of a `$(...)` and the text of a `$'...'`, read alike by both.
+scan = siblings.load('guard_scan', 'oasis_guard_scan')
 
 # JavaScript's `\s` (WhiteSpace and LineTerminator): Python's differs (it has \x1c-\x1f, not ﻿).
 JS_SPACE = '\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff'
@@ -241,6 +245,8 @@ OPERATOR_PREFIX = re.compile(r'(?:[0-9]*|&)[<>]*')
 LITERAL_PATH = re.compile(r'/[A-Za-z0-9_./-]*')
 # A variable assignment before a command word, or as an argument (`x=1`, `x+=1`, `a[0]=1`; v0.35.0 L12).
 ASSIGNMENT = re.compile(r'[A-Za-z_][A-Za-z0-9_]*(?:\[[^\]]*\])?\+?=')
+# A subscripted assignment's name and subscript, spaces included (`a[1 2]=`; v0.36.0 S2).
+SUBSCRIPTED = re.compile(r'([A-Za-z_][A-Za-z0-9_]*\[[^\]\n]*\])\+?=')
 # A word that has begun as an assignment (its name, a subscript or `=` written): a substitution in it stays in it.
 ASSIGNING = re.compile(r'[A-Za-z_][A-Za-z0-9_]*(?:\[|\+?=)')
 # What a substitution inside an assignment's value leaves: one word that is not literal (NOT_LITERAL).
@@ -262,6 +268,7 @@ WRAPPERS = {
     'stdbuf': frozenset(('-i', '-o', '-e')),
     'ionice': frozenset(('-c', '-n', '-p')),
     'doas': frozenset(('-u', '-C')),
+    'builtin': frozenset(),  # `builtin command psql`, `builtin exec psql` (v0.36.0 L9)
 }
 CHANGE_DIRECTORY_OPTIONS = {'env': ('-C', '--chdir'), 'sudo': ('-D', '--chdir')}
 DOCKER_VALUE_OPTIONS = frozenset((
@@ -468,6 +475,9 @@ def substitutions(command: str, quotes: bool = True) -> tuple[str, list[str]]:
             i += 1
             outer.append(c + command[i])
             escaped_at = i
+        elif not quotes and c == '\\' and at(command, i + 1) in ('$', '`', '\\'):
+            i += 1  # in a here-document's text `\$`, `` \` `` and `\\` are escapes (v0.36.0 L8)
+            outer.append(c + command[i])
         elif quotes and not in_double and c == '#' and starts_comment(command, i, escaped_at):
             end = command.find('\n', i)
             i = (n if end < 0 else end) - 1
@@ -486,14 +496,18 @@ def substitutions(command: str, quotes: bool = True) -> tuple[str, list[str]]:
             outer.append(command[i:stop + 1])
             i = stop
         elif c == '$' and at(command, i + 1) == '(':
-            depth = 1
-            j = i + 2
-            while j < n and depth:
-                if command[j] == '(':
-                    depth += 1
-                elif command[j] == ')':
-                    depth -= 1
-                j += 1
+            # Its end as bash finds it, quotes and comments inside included (v0.36.0 S2); counting the parentheses
+            # only where the scanner cannot tell, which first_unreadable reports.
+            j = scan.substitution_end(command, i)
+            if j < 0:
+                depth = 1
+                j = i + 2
+                while j < n and depth:
+                    if command[j] == '(':
+                        depth += 1
+                    elif command[j] == ')':
+                        depth -= 1
+                    j += 1
             inner.append(command[i + 2:j - 1])
             outer.append(IN_WORD if not in_double and ASSIGNING.match(word) else ' _ ')
             i = j - 1
@@ -525,6 +539,9 @@ def heredocs_opened(line: str) -> list[tuple[str, bool, bool]]:
                 quote = ''
             elif c == '\\' and quote == '"':
                 i += 1
+        elif c == '$' and at(line, i + 1) == "'":
+            end = scan.ansi_end(line, i + 2)  # `$'...'` with its escapes (v0.36.0 S2)
+            i = len(line) if end < 0 else end
         elif c in ("'", '"'):
             quote = c
         elif c == '\\':
@@ -616,11 +633,65 @@ class Segment:
         self.words, self.raws, self.redirections, self.before, self.after = words, raws, redirections, before, ''
 
 
+ARRAY_START = re.compile(r'[A-Za-z_][A-Za-z0-9_]*(?:\[[^\]]*\])?\+?=')
+
+
+def array_end(command: str, start: int) -> int:
+    """The index of the `)` that closes the compound assignment opened at start (quotes honored), or the last index."""
+    depth = 0
+    i = start
+    while i < len(command):
+        c = command[i]
+        if c == '\\':
+            i += 1
+        elif c == "'":
+            end = command.find("'", i + 1)
+            i = len(command) - 1 if end < 0 else end
+        elif c == '"':
+            j = i + 1
+            while j < len(command) and command[j] != '"':
+                j += 2 if command[j] == '\\' else 1
+            i = j
+        elif c == '(':
+            depth += 1
+        elif c == ')':
+            depth -= 1
+            if depth == 0:
+                return i
+        i += 1
+    return len(command) - 1
+
+
+def brace_end(command: str, start: int) -> int:
+    """The index after the `}` that closes the `${` at start, as the scanner reads it; past `${` when it cannot."""
+    try:
+        return scan._brace(command, start + 2)
+    except scan.Unreadable:
+        return start + 2
+
+
+def pattern_end(command: str, start: int) -> int:
+    """The index of the `)` that ends a case pattern starting at start (quotes and escapes honored), or the last one."""
+    i = start
+    while i < len(command) and command[i] != ')':
+        if command[i] == '\\':
+            i += 1
+        elif command[i] in ('"', "'"):
+            end = command.find(command[i], i + 1)
+            i = len(command) if end < 0 else end
+        i += 1
+    return min(i, len(command) - 1)
+
+
 def parse_segments(command: str) -> list[Segment]:
     """Split into simple commands, honoring quotes and control operators (the adapter's parseSegments)."""
     result: list[Segment] = []
     state = {'words': [], 'raws': [], 'redirections': set(), 'word': '', 'raw': '', 'in_word': False, 'plain': 0,
              'operators': ''}
+    # The case commands open around the reader (v0.36.0 L9): 'word' (its subject and `in` to come), 'pattern' (a
+    # clause's pattern comes: no command word) or 'body' (a clause's commands); `in` just read (patterns follow).
+    cases: list[str] = []
+    opened = [False]
 
     def end_word():
         if state['in_word']:
@@ -629,6 +700,14 @@ def parse_segments(command: str) -> list[Segment]:
                 state['redirections'].add(len(state['words']))
             state['words'].append(state['word'])
             state['raws'].append(state['raw'])
+            words = state['words']
+            leading = all(word in KEYWORDS for word in words[:-1])
+            if words[-1] == 'case' and leading:
+                cases.append('word')
+            elif words[-1] == 'esac' and leading and cases:
+                cases.pop()
+            elif words[-1] == 'in' and cases and cases[-1] == 'word' and len(words) >= 3 and words[-3] == 'case':
+                opened[0] = True
         state['word'] = ''
         state['raw'] = ''
         state['in_word'] = False
@@ -655,15 +734,65 @@ def parse_segments(command: str) -> list[Segment]:
     def operator_so_far():
         return state['plain'] == len(state['word']) and OPERATOR_PREFIX.fullmatch(state['word']) is not None
 
+    def assigning():
+        return not state['in_word'] and all(ASSIGNMENT.match(word) or word in KEYWORDS for word in state['words'])
+
     n = len(command)
     i = 0
     while i < n:
         c = command[i]
-        if c in ("'", '"'):
+        if opened[0]:
+            end_segment()  # `case x in` is a command of its own; the patterns follow
+            cases[-1] = 'pattern'
+            opened[0] = False
+        if cases and cases[-1] == 'pattern' and not state['in_word'] and c not in ' \t\n':
+            cases[-1] = 'body'
+            if not (command.startswith('esac', i) and WORD_END.fullmatch(at(command, i + 4))):
+                i = pattern_end(command, i + 1 if c == '(' else i) + 1  # `a|b*)`, `(*)`: no command word
+                continue
+        subscript = SUBSCRIPTED.match(command, i) if assigning() else None
+        if subscript:
+            # `a[1 2]=x` is one assignment word: bash reads its subscript to the `]` (v0.36.0 S2).
+            add(subscript.group(1), True)
+            i += len(subscript.group(1)) - 1
+        elif c == "'":
             end = command.find(c, i + 1)
             stop = n if end < 0 else end
             add(command[i + 1:stop], True, command[i:stop + 1])
             i = stop
+        elif c == '"' or (c == '$' and at(command, i + 1) == '"'):
+            # `\"`, `\\`, `\$` and `` \` `` are escapes inside double quotes, a backslash-newline is removed (v0.36.0
+            # S2); `$"..."` reads as `"..."`.
+            j = i + (2 if c == '$' else 1)
+            text = []
+            while j < n and command[j] != '"':
+                if command[j] == '\\' and j + 1 < n and command[j + 1] in '"\\$`\n':
+                    if command[j + 1] != '\n':
+                        text.append(command[j + 1])
+                    j += 2
+                else:
+                    text.append(command[j])
+                    j += 1
+            stop = min(j, n)
+            add(''.join(text), True, command[i:stop + 1])
+            i = stop
+        elif c == '(' and ARRAY_START.fullmatch(state['word']):
+            # `M=(a "b c")`, `declare -A M=([k]="v")`: a compound assignment is one word (v0.36.0 L8).
+            stop = array_end(command, i)
+            add(command[i:stop + 1], True)
+            i = stop
+        elif c == '$' and at(command, i + 1) == '{':
+            # `${x%% *}`: a parameter expansion is part of its word, blanks and all (v0.36.0 L8).
+            stop = brace_end(command, i)
+            add(command[i:stop], True)
+            i = stop - 1
+        elif c == '$' and at(command, i + 1) == "'":
+            end = scan.ansi_end(command, i + 2)  # `$'...'`, decoded as bash does (v0.36.0 S2)
+            stop = n if end < 0 else end
+            add(scan.ansi_c(command[i + 2:stop]), True, command[i:stop + 1])
+            i = stop
+        elif c == '\\' and at(command, i + 1) == '\n':
+            i += 1  # a line continuation: bash removes it, inside a word too (`ps\<newline>ql`; v0.36.0 S2)
         elif c == '\\' and i + 1 < n:
             i += 1
             add(command[i], True, f'\\{command[i]}')
@@ -679,6 +808,12 @@ def parse_segments(command: str) -> list[Segment]:
         elif c == '|' and state['in_word'] and state['plain'] == len(state['word']) \
                 and re.fullmatch(r'[0-9]*>', state['word']):
             add(c, False)
+        elif c == ';' and cases and cases[-1] == 'body' and at(command, i + 1) in (';', '&'):
+            operator = ';;&' if command.startswith(';;&', i) else command[i:i + 2]  # a clause ends: `;;`, `;&`, `;;&`
+            end_segment()
+            state['operators'] += operator
+            cases[-1] = 'pattern'
+            i += len(operator) - 1
         elif (c in ';&|\n()'
               or (c == '{' and not state['in_word'] and WORD_END.fullmatch(at(command, i + 1)))
               or (c == '}' and not state['in_word']
@@ -969,6 +1104,39 @@ def operands(args: list[str]) -> list[str]:
     return before if end < 0 else [*before, *args[end + 1:]]
 
 
+SED_VALUE_LONG = ('--expression', '--file', '--line-length')
+
+
+def sed_files(args: list[str]) -> list[str]:
+    """The files sed edits (v0.36.0 L8): its file operands, not its script (the first operand when no -e or -f gives
+    one, and the values of -e, -f and -l)."""
+    files: list[str] = []
+    scripted = False
+    ended = False
+    k = 0
+    while k < len(args):
+        word = args[k]
+        if not ended and word == '--':
+            ended = True
+        elif not ended and word.startswith('--'):
+            option, equals, _value = word.partition('=')
+            if option in SED_VALUE_LONG:
+                scripted = scripted or option != '--line-length'
+                k += 0 if equals else 1
+        elif not ended and word.startswith('-') and word != '-':
+            for j in range(1, len(word)):
+                if word[j] == 'i':
+                    break  # -i[SUFFIX]: the rest is its suffix
+                if word[j] in 'efl':
+                    scripted = scripted or word[j] != 'l'
+                    k += 1 if j == len(word) - 1 else 0
+                    break
+        else:
+            files.append(word)
+        k += 1
+    return files if scripted else files[1:]
+
+
 def written_files(words: list[str], index: int) -> list[str]:
     """The files `tee`, `sed -i`, `mv` and `cp` at words[index] write."""
     name = basename(words[index])
@@ -977,7 +1145,7 @@ def written_files(words: list[str], index: int) -> list[str]:
         return operands(args)
     if name == 'sed':
         in_place = any(re.match(r'-[A-Za-z]*i', word) or word.startswith('--in-place') for word in args)
-        return operands(args) if in_place else []
+        return sed_files(args) if in_place else []
     if name not in ('mv', 'cp'):
         return []
     target = None
@@ -985,7 +1153,11 @@ def written_files(words: list[str], index: int) -> list[str]:
     k = 0
     while k < len(args):
         word = args[k]
-        if word in ('-t', '--target-directory'):
+        if word in ('-S', '--suffix'):
+            k += 1  # the backup suffix, no file (v0.36.0 L8)
+        elif word.startswith(('--suffix=', '-S')) and word != '-S':
+            pass
+        elif word in ('-t', '--target-directory'):
             k += 1
             target = args[k] if k < len(args) else None
         elif word.startswith('--target-directory='):
@@ -1094,10 +1266,263 @@ def program_found(name: str, where: Where | None) -> dict:
     return {'program': name, 'directory': None if where.unsure else where.dir, 'searched': where.searched}
 
 
-def classify_segment(words: list[str], start: Where | None = None, raws: list[str] | None = None) -> list[dict]:
-    """What one simple command runs: at most one finding, or the findings of a command it runs (eval, sh -c)."""
+def expanded(word: str, raw: str | None) -> bool:
+    """Whether bash may run a command word other than its text: a variable, a substitution, a glob or a brace
+    expansion that is not quoted (v0.36.0 S3); raw is the word as written (None: judged by its text)."""
+    if SUBSTITUTED.search(word):
+        return True
+    if raw is None:
+        return unknown_command(word)
+    if raw in ('[', '[['):
+        return False
+    quote = ''
+    i = 0
+    while i < len(raw):
+        c = raw[i]
+        if quote == "'":
+            quote = '' if c == "'" else quote
+        elif quote == '"':
+            if c == '"':
+                quote = ''
+            elif c == '\\':
+                i += 1
+            elif c in '$`':
+                return True
+        elif c == '\\':
+            i += 1
+        elif c == '$' and at(raw, i + 1) in ("'", '"'):
+            quote = at(raw, i + 1)
+            i += 1
+            if quote == "'":
+                end = scan.ansi_end(raw, i + 1)
+                i = len(raw) if end < 0 else end
+                quote = ''
+        elif c in ("'", '"'):
+            quote = c
+        elif c in '$`*?[{}':
+            return True
+        i += 1
+    return False
+
+
+USED_VARIABLE = re.compile(r'"?\$(?:([A-Za-z_][A-Za-z0-9_]*)|\{([A-Za-z_][A-Za-z0-9_]*)\})"?')
+VARIABLE = re.compile(r'\$(?:([A-Za-z_][A-Za-z0-9_]*)|\{([A-Za-z_][A-Za-z0-9_]*)\})')
+# In an expanded word: a part the line does not tell (a substitution, a variable it does not give, `$1`, ...).
+UNKNOWN = '\x00'
+IN_DIRECTORY = '$_'  # the directory of a command word the line does not tell (v0.36.0 L7)
+SPLIT_UNKNOWN = '\x00IFS'  # in the variables of a line that names IFS: no expanded command word is told
+
+
+def _tool_name_asks(name: str) -> bool:
+    command = 'setup' if name == 'setup.py' else MENU if name in MENU_NAMES else name
+    return any(row['tier'] != 'A' for row in BY_COMMAND.get(command, ()))
+
+
+# The oasis tool scripts whose name asks or is denied: in a directory the line does not tell, they are oasis's own.
+ASKING_TOOLS = frozenset(name for name in (*SCRIPT_NAMES, *MENU_NAMES) if _tool_name_asks(name))
+
+
+class Expanded(list):
+    """expand_raw's characters: next to each other, parts the line does not tell are one (doubling values stay small)."""
+
+    def append(self, char):
+        if not (char[1] == 'unk' and self and self[-1][1] == 'unk'):
+            super().append(char)
+
+    def extend(self, chars):
+        for char in chars:
+            self.append(char)
+
+
+def expand_raw(raw: str, variables, assignment: bool = False) -> list | None:
+    """A word as written, expanded as far as the line tells it (v0.36.0 L7): (char, kind, splits, globs) for each
+    character, kind 'lit' (written), 'told' (a variable's value the line gives) or 'unk' (UNKNOWN: a part it does not
+    tell); splits and globs: an unquoted variable's blank or glob character, an unquoted written glob. None when it
+    holds a brace expansion. assignment: an assignment's value (no splitting, globbing or brace expansion)."""
+    out = Expanded()
+    unknown = (UNKNOWN, 'unk', False, False)
+    if raw == '_':
+        return [unknown]
+
+    def value(name, quoted):
+        chars = variables.get(name)
+        if chars is None:
+            out.append(unknown)
+            return
+        loose = not quoted and not assignment
+        for char, kind in chars:
+            out.append(unknown if kind == 'unk' else (char, 'told', loose and char in ' \t\n', loose and char in '*?['))
+
+    def dollar(i, quoted):
+        match = VARIABLE.match(raw, i)
+        if match:
+            value(match.group(1) or match.group(2), quoted)
+            return match.end()
+        if at(raw, i + 1) == '{':
+            end = raw.find('}', i)
+            out.append(unknown)
+            return len(raw) if end < 0 else end + 1
+        if at(raw, i + 1) and at(raw, i + 1) in '0123456789@*#?$!-':
+            out.append(unknown)
+            return i + 2
+        out.append(('$', 'lit', False, False))
+        return i + 1
+    quote = ''
+    i = 0
+    n = len(raw)
+    while i < n:
+        c = raw[i]
+        if quote:
+            if c == '"':
+                quote = ''
+                i += 1
+            elif c == '\\' and i + 1 < n and raw[i + 1] in '"\\$`\n':
+                out.append((raw[i + 1], 'lit', False, False))
+                i += 2
+            elif raw.startswith(' _ ', i):  # a substitution's placeholder (substitutions())
+                out.append(unknown)
+                i += 3
+            elif c == '$':
+                i = dollar(i, True)
+            elif c == '`':
+                out.append(unknown)
+                i = n
+            else:
+                out.append((c, 'lit', False, False))
+                i += 1
+        elif c == "'":
+            end = raw.find("'", i + 1)
+            end = n if end < 0 else end
+            out.extend((char, 'lit', False, False) for char in raw[i + 1:end])
+            i = end + 1
+        elif c == '$' and at(raw, i + 1) == "'":
+            end = scan.ansi_end(raw, i + 2)
+            end = n if end < 0 else end
+            out.extend((char, 'lit', False, False) for char in scan.ansi_c(raw[i + 2:end]))
+            i = end + 1
+        elif c == '$' and at(raw, i + 1) == '"':
+            quote = '"'
+            i += 2
+        elif c == '"':
+            quote = '"'
+            i += 1
+        elif c == '\\':
+            out.append((at(raw, i + 1), 'lit', False, False))
+            i += 2
+        elif c == '$':
+            i = dollar(i, False)
+        elif c in '{}' and not assignment:
+            return None
+        elif c == '`':
+            out.append(unknown)
+            i = n
+        elif c == '~' and i == 0 and (n == 1 or raw[1] == '/'):
+            value('HOME', True)  # `~` is the home the line tells (v0.36.0 L7)
+            i += 1
+        else:
+            out.append((c, 'lit', False, not assignment and c in '*?['))
+            i += 1
+    return out
+
+
+def judged_word(raw: str, variables: dict) -> list[str] | None:
+    """The words a command word with an expansion stands for, as far as the text tells them (v0.36.0 S3, L7), or
+    None when it does not tell the program. A word that is one variable the line gives is its value, split as bash
+    splits it unquoted (`S="psql -l /x"; $S/oasis` runs psql). Any other word may expand only before its last `/`:
+    its literal last part names the program, in a directory the line does not tell (IN_DIRECTORY; an oasis tool
+    script name that asks or is denied there is oasis's own: `$X/tools/drop-database`). `${P}ql`, `$S/$T`,
+    `$S/ps${q}l`, `p?ql`, `$S/{psql,x}` and a glob in the last part tell no program."""
+    if SPLIT_UNKNOWN in variables:
+        return None
+    single = USED_VARIABLE.fullmatch(raw) is not None and raw.startswith('"') == raw.endswith('"') and raw != '"'
+    if not single:
+        tail = raw[raw.rfind('/') + 1:]
+        if '/' not in raw or re.search(r'[$`*?\[\]{}]', tail) or tail == '_' or ' _ ' in tail:
+            return None
+    chars = expand_raw(raw, variables)
+    if chars is None:
+        return None
+    words: list[list] = [[]]
+    for char in chars:
+        if char[2]:
+            if words[-1]:
+                words.append([])
+        else:
+            words[-1].append(char)
+    words = [word for word in words if word]
+    if not words:
+        return []
+    rest = [''.join(IN_DIRECTORY if kind == 'unk' else char for char, kind, _s, _g in word) for word in words[1:]]
+    first = words[0]
+    if not any(kind == 'unk' or globs for _c, kind, _s, globs in first):
+        return [''.join(char for char, *_ in first), *rest]
+    slash = max((k for k, (char, kind, _s, _g) in enumerate(first) if char == '/' and kind != 'unk'), default=-1)
+    last = first[slash + 1:]
+    if slash < 0 or not last or any(kind == 'unk' or globs for _c, kind, _s, globs in last):
+        return None
+    name = ''.join(char for char, *_ in last)
+    return [f'{IN_DIRECTORY}/skills/oasis/tools/{name}' if name in ASKING_TOOLS else f'{IN_DIRECTORY}/{name}', *rest]
+
+
+def unread_word(raw: str) -> dict:
+    """A command word with an expansion (v0.36.0 S3): the text does not tell which program it runs."""
+    return {'unreadable': 'command word', 'word': '$(...)' if SUBSTITUTED.search(raw) else raw}
+
+
+def unread_input(construct: str) -> dict:
+    """Commands the text does not show, run by a shell or `source` (v0.36.0 S1)."""
+    return {'unreadable': construct}
+
+
+STDIN_SCRIPTS = re.compile(r'-|/dev/stdin|/dev/fd/[0-9]+|/proc/(?:self|[0-9]+)/fd/[0-9]+')
+SHELL_INPUT = 'a shell that reads its commands from standard input, a pipe or a process substitution'
+SOURCED_INPUT = 'source or . of a file the text does not tell'
+
+
+def maybe_names(raw: str | None, variables: dict) -> list[str]:
+    """The variables a command word uses whose assignment may not have run (MAYBE)."""
+    maybe = variables.get(MAYBE) or {}
+    if raw is None or not maybe:
+        return []
+    used = {match.group(1) or match.group(2) for match in VARIABLE.finditer(raw)}
+    return sorted(name for name in used if name in maybe and name not in variables)
+
+
+MAYBE_MOST = 3  # the most variables that may not be set one command word is judged through (2**n readings)
+
+
+def both_ways(words, start, raws, sources, variables, fed, i, unsure) -> list[dict]:
+    """The findings of a command whose word i uses variables that may not be set (v0.36.0 L8): those of every reading,
+    each such variable its value or empty (the word then gone, so the next is the command), without repeats; the
+    stricter decision follows from them."""
+    maybe = variables[MAYBE]
+    if len(unsure) > MAYBE_MOST:
+        return [*classify_segment(words, start, raws, sources, variables, fed, i), unread_word(sources[i])]
+    found: list[dict] = []
+    for mask in range(2 ** len(unsure)):
+        reading = Reading(variables, {name: maybe[name] if mask >> k & 1 else [] for k, name in enumerate(unsure)})
+        judged = judged_word(sources[i], reading)
+        if judged is None:
+            results = [*classify_segment(words, start, raws, sources, reading, fed, i), unread_word(sources[i])]
+        else:
+            results = classify_segment([*words[:i], *judged, *words[i + 1:]], start,
+                                       None if raws is None else [*raws[:i], *judged, *raws[i + 1:]],
+                                       [*sources[:i], *judged, *sources[i + 1:]], reading, fed)
+        found.extend(result for result in results if result not in found)
+    return found
+
+
+def classify_segment(words: list[str], start: Where | None = None, raws: list[str] | None = None,
+                     sources: list[str] | None = None, variables: dict | None = None, fed: bool = False,
+                     unread_at: int = -1) -> list[dict]:
+    """What one simple command runs: at most one finding, or the findings of a command it runs (eval, sh -c).
+    sources: its words as written (the command word's expansions, v0.36.0 S3); variables: the literal values the
+    line gives here; fed: a here-document the classifier reads is its standard input. A command word with an
+    expansion the line does not tell adds an unreadable finding to what the classifier finds without it (a bundled
+    tool's path after `$HOME` is still that tool); unread_at: the index already judged so."""
     where = start
     written = raws
+    variables = {} if variables is None else variables
     i = 0
     while True:
         while i < len(words) and (ASSIGNMENT.match(words[i]) or words[i] in KEYWORDS):
@@ -1108,17 +1533,37 @@ def classify_segment(words: list[str], start: Where | None = None, raws: list[st
             # A definition's body may start in its own segment (`function f if psql -l; then ...`: v0.35.0 L12).
             i += 2
             continue
+        source = sources[i] if sources is not None and i < len(sources) else None
+        if i != unread_at and expanded(words[i], source):
+            unsure = maybe_names(source, variables)
+            if unsure:
+                return both_ways(words, start, raws, sources, variables, fed, i, unsure)
+            judged = judged_word(source, variables) if source is not None else None
+            if judged is None:
+                return [*classify_segment(words, start, raws, sources, variables, fed, i),
+                        unread_word(source if source is not None else words[i])]
+            words = [*words[:i], *judged, *words[i + 1:]]
+            sources = [*sources[:i], *judged, *sources[i + 1:]]
+            if written is not None:
+                written = [*written[:i], *judged, *written[i + 1:]]
+            if not judged:
+                unread_at = -1
+                continue  # an empty value: the next word is the command word
         name = basename(words[i])
         if name == 'command' and any(w in ('-v', '-V') for w in words[i + 1:]):
             return []
         if name == 'eval':
             return findings_in(' '.join(words[i + 1:]), where, False)
-        if name in ('source', '.') and i + 1 < len(words):
+        if name in ('source', '.'):
+            if i + 1 >= len(words) or STDIN_SCRIPTS.fullmatch(words[i + 1]) or expanded(
+                    words[i + 1], sources[i + 1] if sources is not None and i + 1 < len(sources) else None):
+                return [] if fed else [unread_input(SOURCED_INPUT)]
             sourced = basename(words[i + 1])
             return [program_found(sourced, where)] if sourced in BLOCKED else []
         if name == 'find':
             execute = next((k for k, w in enumerate(words) if k > i and w in ('-exec', '-execdir', '-ok')), -1)
-            return classify_segment(words[execute + 1:], where) if execute > 0 else []
+            rest = sources[execute + 1:] if sources is not None else None
+            return classify_segment(words[execute + 1:], where, None, rest, variables) if execute > 0 else []
         following = unwrap(words, i)
         if following is None:
             return []
@@ -1149,6 +1594,11 @@ def classify_segment(words: list[str], start: Where | None = None, raws: list[st
             if flag > 0:
                 return findings_in(words[flag + 1], where, False) if flag + 1 < len(words) else []
             script = skip_options(words, i + 1, frozenset())
+            reads_input = script >= len(words) or STDIN_SCRIPTS.fullmatch(words[script]) is not None \
+                or '-s' in words[i + 1:script] or any(re.fullmatch(r'-[A-Za-z]*s[A-Za-z]*', word)
+                                                       for word in words[i + 1:script])
+            if reads_input and not fed:
+                return [unread_input(SHELL_INPUT)]
             return tool_finding(words, script, where, written) if script < len(words) else []
         return []
 
@@ -1171,6 +1621,12 @@ def unknown_command(word: str) -> bool:
                 or ('[' in word and word not in ('[', '[[')))
 
 
+def named_path(word: str) -> bool:
+    """Whether a command word is a path with a literal last part (`$S/bin/x`): a program, never the cd builtin."""
+    tail = word[word.rfind('/') + 1:]
+    return '/' in word and tail != '' and not SUBSTITUTED.search(tail) and not re.search(r'[$`*?{}\[\]]', tail)
+
+
 def untracked_change(words: list[str], index: int) -> bool:
     i = index
     behind = False
@@ -1187,7 +1643,7 @@ def untracked_change(words: list[str], index: int) -> bool:
     word = words[i]
     if behind and (word in CHANGE_DIRECTORY or word == 'popd'):
         return True
-    return word in SHELL_RUNNERS or unknown_command(word)
+    return word in SHELL_RUNNERS or (unknown_command(word) and not named_path(word))
 
 
 def followable(parsed: list[Segment], lines: list[list[str]]) -> bool:
@@ -1201,6 +1657,184 @@ def followable(parsed: list[Segment], lines: list[list[str]]) -> bool:
         if not (i == 0 and AND_ONLY.fullmatch(parsed[k].after) and k + 1 < len(parsed)):
             return False
     return True
+
+
+PLAIN_ASSIGNMENT = re.compile(r'([A-Za-z_][A-Za-z0-9_]*)=(.*)', re.S)
+# Commands that may set a variable the line does not name at all.
+HIDDEN_SETTERS = frozenset(('eval', 'source', '.'))
+OPENERS = frozenset(('if', 'then', 'else', 'elif', 'while', 'until', 'for', 'select', 'case', 'do', 'function', '!',
+                     'time', 'coproc'))
+
+
+def bare_names(name: str, command: str) -> list[str]:
+    """The places a line names a variable as a word of its own or a word's start, where it may be assigned or
+    declared (not `$x`, `${x}`, nor the `x` of `/x/`)."""
+    return re.findall(f'(?<![^\\s;&|(){{}}<>!`"\'=])(?<!\\$\\{{){name}(?![A-Za-z0-9_])', command)
+
+
+# Variables the shell sets itself (cd sets PWD, read sets REPLY, ...): an assignment on the line does not hold.
+DYNAMIC = frozenset(('PWD', 'OLDPWD', 'REPLY', 'OPTARG', 'OPTIND', 'RANDOM', 'SRANDOM', 'SECONDS', 'LINENO', 'MAPFILE',
+                     'PIPESTATUS', 'BASHPID', 'PPID', 'UID', 'EUID', 'GROUPS', 'FUNCNAME', 'BASH_REMATCH',
+                     'EPOCHSECONDS', 'EPOCHREALTIME', 'COPROC', '_', 'IFS'))
+# In the variables of a segment: those whose assignment may not have run there (name -> value), judged both ways.
+MAYBE = '\x00maybe'
+
+
+# Bounds on what a line tells (v0.36.0 L9), so reading its variables stays linear: past them a variable is not told
+# by the line, and a command word that uses it is refused.
+VALUE_MOST = 1024  # characters of one value
+NAMES_MOST = 1000  # variables one line tells
+# A variable named as a word of its own or a word's start (bare_names, for every name at once).
+BARE_NAME = re.compile('(?<![^\\s;&|(){}<>!`"\'=])(?<!\\$\\{)([A-Za-z_][A-Za-z0-9_]*)(?![A-Za-z0-9_])')
+BRACED_NAME = re.compile(r'\$\{([A-Za-z_][A-Za-z0-9_]*)[^}]')
+# Commands that set or unset the variables they name (`declare "$n"=x` may set any name: v0.36.0 L9).
+NAME_SETTERS = frozenset(('declare', 'typeset', 'local', 'export', 'readonly', 'read', 'mapfile', 'readarray',
+                          'getopts', 'unset', 'let', 'printf'))
+
+
+class Told:
+    """The variables a line tells at one segment (literal_variables), as a read-only mapping: a view of one table of
+    (segment, value, sure) per name, so a line of n assignments costs n, not n * n. sure False: the view of the
+    variables whose assignment may not have run (MAYBE)."""
+    __slots__ = ('table', 'at', 'sure', 'first_maybe')
+
+    def __init__(self, table: dict, at: int, sure: bool = True, first_maybe: list | None = None):
+        self.table, self.at, self.sure = table, at, sure
+        self.first_maybe = first_maybe if first_maybe is not None else [1 << 30]
+
+    def get(self, name, default=None):
+        if name == MAYBE:
+            return Told(self.table, self.at, False, self.first_maybe) if self.sure and self.first_maybe[0] < self.at \
+                else default
+        entry = self.table.get(name)
+        return entry[1] if entry is not None and entry[0] < self.at and entry[2] == self.sure else default
+
+    def __contains__(self, name):
+        return self.get(name) is not None
+
+    def __getitem__(self, name):
+        value = self.get(name)
+        if value is None:
+            raise KeyError(name)
+        return value
+
+    def items(self):
+        return [(name, entry[1]) for name, entry in self.table.items() if entry[0] < self.at and entry[2] == self.sure]
+
+
+class Reading:
+    """Told with some variables given a value (both_ways): those first, then the table's sure ones; no MAYBE."""
+    __slots__ = ('base', 'given')
+
+    def __init__(self, base, given: dict):
+        self.base, self.given = base, given
+
+    def get(self, name, default=None):
+        if name == MAYBE:
+            return default
+        if name in self.given:
+            return self.given[name]
+        return self.base.get(name, default)
+
+    def __contains__(self, name):
+        return self.get(name) is not None
+
+    def items(self):
+        return [*self.given.items(), *((name, value) for name, value in self.base.items() if name not in self.given)]
+
+
+def name_from_expansion(lines: list[list[str]], raws: list[list[str]]) -> bool:
+    """Whether a command of the line sets or unsets a variable whose name is itself an expansion (`declare "$n"=x`,
+    `printf -v "$n"`, `read "$n"`, `unset "$n"`): it may be any variable of the line."""
+    for words, written in zip(lines, raws):
+        i = 0
+        while i < len(words) and (words[i] in KEYWORDS or words[i] in ('builtin', 'command')):
+            i += 1
+        if i >= len(words) or words[i] not in NAME_SETTERS:
+            continue
+        args = written[i + 1:]
+        if words[i] == 'printf':
+            names = [args[k + 1] for k, arg in enumerate(args[:-1]) if arg == '-v'] + \
+                [arg[2:] for arg in args if arg.startswith('-v') and arg != '-v']
+        else:
+            names = [arg.split('=', 1)[0] for arg in args]
+        if any(re.search(r'[$`*?]', name) or name.strip('"\'') == '_' or ' _ ' in name for name in names):
+            return True
+    return False
+
+
+def literal_variables(command: str, parsed: 'list[Segment]', lines: list[list[str]], raws: list[list[str]],
+                      bodies: set[int], home: str | None = None) -> list:
+    """The variables whose value the line tells, per segment (v0.36.0 S3, L7, L8, L9): `x=psql; $x -l` runs psql, and
+    `S=$(cat f); O=$S/oasis; $O` runs a program named oasis. The value is its characters as expand_raw reads the
+    assignment, with the parts it does not tell as UNKNOWN; HOME is home (`$HOME`, `~`) unless the line names it.
+
+    A variable counts only when the line assigns it once, by a plain `NAME=value` command (not an array `x=(...)`),
+    and names it nowhere else as a word (no second assignment, prefix `x=1 cmd`, `x+=`, `for x`, `read x`, `export x`,
+    `unset x`, `printf -v x`, no `${x:=...}`), the line runs no eval, source or `.` and no `declare`, `read`, `printf
+    -v`, `unset`, ... whose name is an expansion (they may set any variable unseen), names no IFS (bash may then split a
+    value anywhere), and the shell does not set the name itself (DYNAMIC). It is told from the segment after the
+    assignment on, wherever that is (a subshell, loop, pipe or function body included); before it, never. When the
+    assignment may not have run there (it is after `&&`, `||` or `|`, in a pipe, the background, a group, a subshell,
+    a compound command or a function body, or after one of them), the value is under MAYBE: either that value or
+    empty. Past VALUE_MOST characters or NAMES_MOST variables the line tells no more."""
+    if bare_names('IFS', command) or re.search(r'\$\{IFS[^}]', command):
+        return [{SPLIT_UNKNOWN: []} for _ in parsed]  # bash may split a value anywhere
+    hidden = any(word in HIDDEN_SETTERS for words in lines for word in words) or name_from_expansion(lines, raws)
+    bare = {}
+    for name in BARE_NAME.findall(command):
+        bare[name] = bare.get(name, 0) + 1
+    braced = set(BRACED_NAME.findall(command))
+    table: dict = {}
+    first_maybe = [len(parsed) + 1]
+    # HOME is the home everywhere on the line, unless the line names it or runs what may set it unseen.
+    if home and not hidden and 'HOME' not in bare and 'HOME' not in braced:
+        table['HOME'] = (-1, [(char, 'lit') for char in home], True)
+    found = [Told(table, k, True, first_maybe) for k in range(len(parsed))]
+    if hidden:
+        return found
+    first_body = min(bodies) if bodies else len(parsed)
+    top = True  # no group, subshell, compound command or function body yet: an assignment here always runs
+    for k, segment in enumerate(parsed):
+        if k >= first_body or re.search(r'[(){}]', segment.before) or (lines[k] and lines[k][0] in OPENERS):
+            top = False
+        words = lines[k]
+        lead = 0
+        while lead < len(words) and words[lead] in KEYWORDS:  # `then x=1`, `do x=1`
+            lead += 1
+        if len(segment.words) != len(words):
+            continue  # a redirection: not a plain assignment
+        assigned = [PLAIN_ASSIGNMENT.fullmatch(raw) for raw in raws[k][lead:]]
+        if not assigned or not all(assigned):
+            continue  # not a command of assignments only (`x=1 cmd` is a prefix)
+        # It always runs: at the top, not after `&&`, `||` or `|`, not in a pipe or the background (a subshell).
+        after = segment.after.replace('||', '').replace('&&', '')
+        sure = top and lead == 0 and not re.search(r'[&|]', segment.before) and not re.search(r'[&|]', after)
+        for match in assigned:  # left to right: `a=1 b=$a` gives b the new a
+            name, value = match.group(1), match.group(2)
+            if name in DYNAMIC or bare.get(name) != 1 or name in braced or value.startswith('('):
+                continue  # named again, set by the shell, or an array
+            if len(table) >= NAMES_MOST or len(value) > VALUE_MOST:
+                continue  # past the bounds
+            # Told before this one (on this segment too); one that may not be set reads as a part it does not tell.
+            chars = expand_raw(value, Told(table, k + 1, True, first_maybe), assignment=True)
+            if chars is None or len(chars) > VALUE_MOST:
+                continue
+            table[name] = (k, [(char, kind) for char, kind, _s, _g in chars], sure)
+            if not sure:
+                first_maybe[0] = min(first_maybe[0], k)
+    return found
+
+
+def known_at(command: str, home: str | None = None) -> dict[str, str]:
+    """The variables a line tells at its end, as text (UNKNOWN for a part it does not tell): for tests."""
+    text, _data, _read = heredocs(command)
+    parsed = parse_segments(substitutions(text)[0])
+    lines = [command_words(segment) for segment in parsed]
+    raws = [command_raws(segment) for segment in parsed]
+    every = literal_variables(command, [*parsed, Segment([], [], set(), ';')], [*lines, []], [*raws, []],
+                              function_bodies(parsed, lines), home)
+    return {name: ''.join(char for char, _kind in chars) for name, chars in every[-1].items() if name != MAYBE}
 
 
 def findings_in(command: str, start: Where | None, once: bool = True) -> list[dict]:
@@ -1226,7 +1860,15 @@ def findings_in(command: str, start: Where | None, once: bool = True) -> list[di
         findings.extend(findings_in(body, substituted, written))
     where = start
     carried = None
-    bodies = function_bodies(parsed, lines) if start is not None else set()
+    defined = function_bodies(parsed, lines)
+    bodies = defined if start is not None else set()
+    variables = literal_variables(command, parsed, lines, raws, defined, start.context.home if start else None)
+
+    def heredoc_fed(k):
+        segment = parsed[k]
+        return any(re.match(r'(?:[0-9]*)<<-?(?!<)', segment.words[r]) for r in segment.redirections)
+    fed = [heredoc_fed(k) or (k > 0 and parsed[k].before.strip() == '|' and heredoc_fed(k - 1))
+           for k in range(len(parsed))]
     before_body = None  # the directory before a function body, which bash does not run there
     for index, words in enumerate(lines):
         if index in bodies and before_body is None:
@@ -1258,7 +1900,8 @@ def findings_in(command: str, start: Where | None, once: bool = True) -> list[di
             where = replace(where, dir=None, searched=False)
             continue
         if words:
-            found = classify_segment(words, where, raws[index] if written else None)
+            found = classify_segment(words, where, raws[index] if written else None, raws[index], variables[index],
+                                     fed[index])
             findings.extend(map(deferred, found) if index in bodies else found)
         findings.extend(setting_writes(own, where, None if target is None else every[0]))
         if where is not None and untracked_change(words, i):
@@ -1279,8 +1922,11 @@ def classified(command: str, context: GuardContext | None = None, trace: Directo
     places: list = []  # (directory or None, searched), UNDEFINED without a context
     asks: list[dict] = []
     edited: set[str] = set()
+    unread: list[dict] = []
     for found in findings:
-        if 'ask' not in found:
+        if 'unreadable' in found:
+            unread.append(found)
+        elif 'ask' not in found:
             programs.append(found['program'])
             places.append((found['directory'], found['searched']) if 'directory' in found else UNDEFINED)
         elif found['ask']['command'] != 'edit':
@@ -1288,7 +1934,7 @@ def classified(command: str, context: GuardContext | None = None, trace: Directo
         elif found['ask']['file'] not in edited:
             edited.add(found['ask']['file'])
             asks.append(found['ask'])
-    return {'program': programs[0] if programs else None, 'programs': programs, 'asks': asks}, places
+    return {'program': programs[0] if programs else None, 'programs': programs, 'asks': asks}, places, unread
 
 
 def directory_changes(command: str, context: GuardContext) -> DirectoryChanges:

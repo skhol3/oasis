@@ -100,6 +100,10 @@ permission mode, `bypassPermissions` included: Claude Code's mode decides who an
 the CLI. `[tooling].agent_destructive = "allow"` lets a Tier B command run with no prompt from the guard (a
 setting-file edit still asks). `OASIS_SCRATCH_ALLOW` is not read: the hook passes no `--scratch-dir`.
 
+Checked with Claude Code 2.1.358 (v0.36.0): in `bypassPermissions` mode an edit of `oasis-workspace.toml` still showed the
+prompt, and choosing "Yes, and always allow access to <directory> for this session" did not skip it: the next edit of
+the same file asked again. Claude Code's documentation does not promise either.
+
 The guard fails closed. When it cannot decide (an input it cannot read, a tool it does not check, a relative or
 missing path, a core that exits non-zero, prints anything but a decision, more than 1 MiB, or does not answer within
 10 s) the hook exits 2 with `oasis guard: Claude Code's call was not checked: <why>. ...` on standard error, which

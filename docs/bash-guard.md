@@ -10,7 +10,8 @@ tier](agent-contract.md#what-enforces-a-tier)).
 
 ## In the core: `oasis guard check`
 
-The rules of this page are in the core: `tools/guard_bash.py` classifies a command and `oasis guard check` prints the
+The rules of this page are in the core: `tools/guard_bash.py` classifies a command (`tools/guard_scan.py` says what it
+cannot read with certainty, since v0.36.0) and `oasis guard check` prints the
 decision with the project facts ([Agent contract](agent-contract.md#oasis-guard-check)), so any harness can apply them.
 Since v0.34.0 the Gentle Shell layer classifies nothing itself: for every agent shell command it runs `oasis guard
 check --cwd <session directory> -` through the bundled entry point (without a shell, the command on standard input as
@@ -37,7 +38,13 @@ threw); bash runs a program of that name, and the core judges that one. And sinc
 judged in the directory it runs in (see [Where a denied program runs](#where-a-denied-program-runs)), where the
 TypeScript guard judged only the session's: the test lists each frozen request that now differs (from a session
 outside any project, `dropdb` in a heredoc that `source` or `eval` runs, `$(psql)` on a line whose command word is a
-substitution, a relative `cd` with `CDPATH` set, `psql` in a function body), and every other one still agrees.
+substitution, a relative `cd` with `CDPATH` set, `psql` in a function body), and every other one still agrees. Since
+v0.36.0 the guard refuses what it cannot read with certainty (see [What it cannot read](#what-it-cannot-read)); the test
+checks each frozen request that changed with it against the rule that changed it, and pins how many each rule changed:
+a form the TypeScript reader misread decides as the same line written without it (S2), a command word with an
+expansion is denied with that word's reason (S3), a line it cannot read that names something protected is denied with
+that construct's reason (S1), a write to a variable target on a line that names a setting file adds its dialog (S4),
+and a command word that expands only before its last `/` decides as the same line with that directory written in.
 
 ## Guarded tools
 
@@ -58,7 +65,9 @@ agent tool calls and are not checked. In the rest of this page, a bash command i
 flowchart TD
     A["Agent bash, bash_background<br/>or monitor command"] --> B{"Text bash would run?"}
     B -->|"no: single-quoted text, a comment,<br/>a heredoc body no command reads"| OK["Runs"]
-    B -->|yes| C{"An oasis command of Tier C<br/>(menu), not only --help or -h?"}
+    B -->|yes| R{"A command word with an expansion,<br/>or a construct it cannot read on a line<br/>that names something protected?"}
+    R -->|yes| W["Blocked: write it so the<br/>guard can read it"]
+    R -->|no| C{"An oasis command of Tier C<br/>(menu), not only --help or -h?"}
     C -->|yes| X["Blocked in every session:<br/>only the user runs it"]
     C -->|no| E{"odoo-bin, dropdb or psql in an Odoo project:<br/>the session's, the directory it runs in,<br/>or a directory the text does not tell?"}
     E -->|yes| Y["Blocked: use the guarded<br/>oasis command instead"]
@@ -95,7 +104,8 @@ words, so `oasis trash empty {--confirm,/p}` and `oasis trash empty{,} --confirm
 --confirm /p`) and `oasis stop {--postgres,}` ask. Only a `{` that is a word of its own (followed by a
 blank) and a `}` where a command starts (after `;`, a line break, `)` or `done`) are a group: `{ oasis --project /p
 status; }` runs and `{ oasis --project /p stop --postgres; }` asks, as before. Quoted or escaped braces are text
-(`'{a,b}'`), and a command word with a brace expansion (`{cd,/x}`) is not known, as `$CD` is.
+(`'{a,b}'`), and a command word with a brace expansion (`{cd,/x}`) is not known, as `$CD` is: since v0.36.0 both are refused
+([What it cannot read](#what-it-cannot-read)).
 
 Except for quoted variables the command cannot read as options: when every argument that is not literal is
 such a word, the command is judged by its words as for a literal line and by the selectors its parser reads, and when
@@ -216,6 +226,70 @@ session's and that directory's project decides:
   guard already finds count: a command
   in `trap '...'` or an `alias` value is not read (see [What it does not catch](#what-it-does-not-catch)).
 
+### What it cannot read
+
+Since v0.36.0 the guard refuses a line it cannot read with certainty instead of guessing, in every session (inside an
+Odoo project and outside one). The refusal is a `deny` with `note` null whose reason says what it could not read and
+how to write the line so it can, so the agent rewrites it without asking anyone. A line already denied for another
+reason keeps that reason.
+
+- A command word with an expansion: bash runs what the expansion gives, which the text does not show (`$CMD -l`,
+  `"$PYTHON" -m unittest`, `${P}ql`, `p?ql`, `{psql,-l}`, `$(echo psql) -l`, `` `echo psql` ``, `$S/$T`,
+  `$S/ps${q}l`, `$S/{psql,x}`, `$S/p*ql`, and the same after a wrapper, `eval`, `bash -c` or in a loop:
+  `for p in psql; do $p -l; done`, `eval "$GO"`). It is refused whatever the line names; name the program
+  literally (`~/.agents/skills/oasis/tools/trash`, `python3`).
+- Unless the text still names the program: a command word that expands only before its last `/` and whose last
+  part is written literally is judged by that last part, in a directory the text does not tell
+  (`$S/skills/oasis/oasis drop-database x` asks, `$S/skills/oasis/oasis doctor` runs, `$P/bin/psql -l` is judged
+  as `psql -l`, `$V/bin/python odoo-bin ...` as python on odoo-bin, `$F/run.sh` runs as `/x/run.sh` does). In such
+  a directory a tool script whose name asks or is denied (`drop-database`, `stop`, `trash`, `menu`,
+  `actions.py`, ...) counts as oasis's own: `$X/tools/drop-database x` asks. `$HOME`, `${HOME}` and `~` are the
+  home the guard knows, unless the line names HOME or runs `eval`, `source` or `.`: so
+  `$HOME/.agents/skills/oasis/tools/trash empty --confirm /p` asks as the `~/...` form does. A substitution right
+  before the `/` is judged so only when quoted (`"$(dirname x)"/psql`; unquoted, `$(dirname x)/psql` is refused).
+- Or the line tells the value: a variable the line assigns once, by a plain `NAME=value` command, is read as that
+  value wherever it is used after the assignment (in a subshell, loop, `if`, group, pipe or function body too), as
+  far as the line tells it and through other variables of the line (`x=psql; $x -l` is judged as `psql -l`,
+  `O=/x/oasis; "$O" drop-database y` asks as `/x/oasis drop-database y` does, `S=$(cat f); O=$S/skills/oasis/oasis;
+  (cd $S/x && $O scaffold m)` runs, by the last part). Unquoted, a value with blanks is split as bash splits it, and
+  the first word is the program (`S="psql -l /x"; $S/oasis` is judged as `psql -l /x/oasis`, `O="python3 -B
+  /x/oasis"; $O doctor` runs). When the assignment may not have run there (after `&&`, `||` or `|`, in a pipe, the
+  background, a subshell, a group, a compound command or a function body, or after one of them), the line is judged
+  both ways, with the value and with the word gone (the next word is then the command), and the stricter decision
+  holds: `false && O=/x/oasis; $O psql -l` is blocked like `psql -l`, `cd X && O=/x/oasis; $O doctor` runs, `...;
+  $O drop-database y` asks. A variable counts only when nothing else on the line names it as a word (another
+  assignment, a prefix `x=1 cmd`, `for x`, `read x`, `export x`, `unset x`, `printf -v x`, `${x:=...}`), the line
+  runs no `eval`, `source` or `.` (they may set any variable unseen) and names no `IFS`, and the shell does not set it
+  itself (`PWD`, `REPLY`, ...). So `x=psql $x` (a prefix applies after the expansion), `x=psql; read x; $x`,
+  `export x=psql; $x`, `x=$(echo psql); $x`, an array (`x=(psql -l); $x`, `${x[0]}`, `"${x[@]}"`), a line with
+  `declare "$n"=...`, `printf -v "$n"`, `read "$n"` or `unset "$n"` (the name is an expansion, so any variable may be
+  set), a use before the assignment and a use inside `$(...)` or `bash -c` are refused. Reading stays linear and
+  bounded: a value longer than 1024 characters, or a variable past the line's first 1000, is not told (its use as a
+  command word is refused), and a command word is judged through at most 3 variables that may not be set.
+- The rewrite each refusal asks for: `$PYTHON -m pytest` -> `PY=python3; $PY -m pytest` on the same line, or
+  `python3 -m pytest`; `"${cmd[@]}"` -> the command written out (`psql -l`); a function that runs `"$@"` (`run() {
+  "$@"; }; run oasis ...`) -> the calls written out (`oasis --project /p doctor`); `eval "$(...)"` or `$(...) args` ->
+  the command it prints, run as its own written-out command. The deny reason names the one that fits its word.
+- When the text names something the guard protects (a denied program such as `psql`, `dropdb` or `odoo-bin`, the
+  `oasis` entry point or one of its tool scripts such as `tools/stop` or `create-worktree`, or a setting file), it
+  also refuses a line where a shell or `source` runs commands the text does not show (`echo 'psql -l' | sh`,
+  `... | bash -s`, `bash <(echo 'psql -l')`, `bash <<< 'psql -l'`, `source <(...)`, `source /dev/stdin`), and a
+  line with a construct its reader does not read as bash does: an unterminated quote or `$(...)`, a backslash
+  inside backquotes, `case` inside `$(...)`, a here-document delimiter other than a name (`EOF`, `'EOF'`, `"EOF"`,
+  `\EOF`), an array subscript with quotes or an expansion. A name counts as a word of its own or a path's last
+  part (`psql`, `/usr/bin/psql`, `./oasis`): `/home/x/Projects/oasis/README.md`, the session's project path (an
+  existing directory named `oasis`) and `psql-notes` name nothing. A line that names nothing protected keeps its
+  decision (`echo hi | sh` runs). A shell that reads a here-document is read as before (`bash <<'EOF' ... EOF`).
+
+The reader also reads as bash does, since v0.36.0, the forms it got wrong before: `\"` inside double quotes
+(`echo "a\"b" && psql -l` is blocked like `psql -l`, and `echo "\"; psql -l; echo \""` runs: the `psql` is in the
+string), `$'...'` with its escapes and `$"..."` (`$'psql' -l`, `x=$'\'' psql -l`), a quoted `)` or `(` and a comment
+inside `$(...)` (`x=$(echo ")") psql -l`), a subscript with a space in an assignment (`a[1 2]=x psql -l`) and a
+backslash-newline, inside a word too (`ps\<newline>ql -l`), a `case` clause's pattern after the first (`*)`, `(*)`, `a|b*)`, `;&`, `;;&`, inside `$(...)` too: no command
+word, and every clause's commands are judged), `builtin command psql` and `builtin exec psql`, a compound array assignment (`declare -A M=([k]="a b")`, `a=(psql -l)`
+assigns, runs nothing), a parameter expansion with blanks (`${x%% *}`) and, in a here-document, the escapes `\$`,
+`` \` `` and `\\` (`` \`\${cwd} `` is text).
+
 ## The dialog
 
 In an interactive session (TUI or RPC) the layer shows, before anything runs:
@@ -279,7 +353,8 @@ agent_destructive = 'ask'    # default: the dialog; 'deny' blocks them; 'allow' 
   `time` (`builtin cd /work/other && oasis stop --postgres --confirm <p>`), `eval`, `source` or `.` (whatever
   they run: `eval "$GO"`, `source ./env.sh`), and a command word that is not literal (`$CD
   /work/other`, a glob or a substitution), which may be `cd`; the session's project is never
-  assumed after them. `command -v` only looks a program up and changes nothing. Nothing is
+  assumed after them (since v0.36.0 such a command word is refused outright, and so is `eval "$GO"`: [What it cannot
+  read](#what-it-cannot-read)). `command -v` only looks a program up and changes nothing. Nothing is
   loosened: a command that asked before still asks.
 - `deny` turns the ask tier into deny; `allow` lets those commands run without a dialog (each run
   is still recorded). Neither changes the allow or deny tiers.
@@ -354,7 +429,12 @@ the checkout `--project /work/other` names), and a linked worktree outside the w
 whose main checkout's workspace file is found through git. Its dialog says `(it sets checkout_slug,
 the database namespace, and the environment)`. An `oasis-checkout.toml` below a checkout's root
 (`addons/x/oasis-checkout.toml`) or outside any Odoo project is never read and does not ask; a bash
-write whose target the text does not tell (`> "$ROOT"/oasis-checkout.toml`) counts by its name.
+write whose target the text does not tell (`> "$ROOT"/oasis-checkout.toml`) counts by its name, and since v0.36.0
+a write to a target held in a variable asks too when the line names a setting file anywhere, unless the target's
+last part is spelled out and is another file's name (`> "$dir/out.log"`) (only a
+write target counts: sed's script, `-e` and `-f` values and cp's or mv's `-S` suffix are not files) (`f=../oasis-checkout.toml;
+sed -i s/a/b/ "$f"` asks with the checkout file's note, `tee -a log.txt < ../oasis-workspace.toml "$x"` asks for
+`$x`).
 
 The [machine file](workspace-file.md#machine-file) is in the same tier. No command reads
 it but `oasis setup`, whose conversion of a `workspace_version` 1 or 2 file copies its Odoo source paths
@@ -379,7 +459,8 @@ they are refused. `deny` blocks them.
   `--in-place`), and `mv` or `cp` onto it or into its directory (`cp new oasis-workspace.toml`,
   `cp -t <dir> oasis-workspace.toml`), also behind wrappers and inside `bash -c`. A target the text
   does not tell (`> "$ROOT"/oasis-workspace.toml`, `> "$XDG_CONFIG_HOME"/oasis/config.toml`) counts
-  by its file name. Reading the file
+  by its file name, and one held in a variable (`> "$f"`) counts when the line names a setting file
+  (`f=/work/shop/oasis-workspace.toml; echo y >> "$f"`, since v0.36.0). Reading the file
   (`cat`, `grep`, `sed -n`, `cp` from it) is not a change.
 
 The dialog names the file:
@@ -410,26 +491,33 @@ How the guard changed from release to release is in the README's [Contract chang
 
 ## What it does not catch
 
-It is a guard rail, not a sandbox: scripts, commands piped into a shell (`echo 'oasis ... --confirm ...' | sh`), an
+It is a guard rail, not a sandbox: scripts, commands piped into a shell that the line builds without naming what they
+run (`printf 'ps%sl' q | sh`, `base64 -d <<< ... | sh`, `curl ... | sh`; a line that names it is refused: [What it
+cannot read](#what-it-cannot-read)), an
 alias (`alias o=oasis`, then `o drop-database ...`), a command `trap` runs later (`trap 'psql -l' EXIT`), arguments that arrive on standard input (`xargs oasis stop <<<
 --postgres`, `... | xargs oasis ...`: xargs adds words the text does not show), a tool's Python file called directly
 (`python3 ~/.agents/skills/oasis/tools/trash.py purge ...`; only `worktree_init.py`, `dev_users.py` and
 `dev_users_runtime.py` are classified), a copy of oasis's tools outside an oasis tree or a link to a tool under
-another name (`./stop-link`), `ssh`, `su -c` or `python3 -m odoo` are not caught, and neither are a project's own copies of the earlier project wrappers in `dev/scripts/` (`dev/scripts/drop-database`, `dev/scripts/stop`; oasis ships no templates): to the guard they are plain programs. Writes to a setting file by other programs (a Python or Node one-liner, `dd`, `install`, `ln`), by a target held in a variable (`> "$f"`), or moving or removing the file (`mv oasis-workspace.toml x`, `rm`) are not caught either.
+another name (`./stop-link`), `ssh`, `su -c` or `python3 -m odoo` are not caught, and neither are a project's own copies of the earlier project wrappers in `dev/scripts/` (`dev/scripts/drop-database`, `dev/scripts/stop`; oasis ships no templates): to the guard they are plain programs. Writes to a setting file by other programs (a Python or Node one-liner, `dd`, `install`, `ln`), by a target held in a variable on a line that does not name the file (`> "$f"` with `f` set elsewhere), or moving or removing the file (`mv oasis-workspace.toml x`, `rm`) are not caught either.
 
 Nor are these forms of a program name, which bash runs but the guard does not read as one (pinned by
 `tests/test_guard_differential.py` `KNOWN_GAPS`, so a change to them shows):
 
-- a backslash-newline inside or right after a program name (`ps\<newline>ql -l`, `psql\<newline> -l`);
-- a program name in `$'...'` or `$"..."` quotes (`$'psql' -l`, `$'oasis' drop-database ...`);
-- a program held in a variable or printed by a substitution (`x=psql; $x -l`, `$(echo psql) -l`);
 - `coproc psql ...` and `env -S "psql ..."`;
 - wrappers the guard does not know: `strace`, `flock`, `chrt`, `unbuffer`, `firejail`, `systemd-run`, `chroot`,
   `runuser` and `script -c "..."`;
 - `python3` on a tool's `.py` file (`adopt_database.py`, `copy_database.py`, `trash.py`, as above);
-- quotes and brackets the guard's own reading of bash gets wrong (they predate v0.35.0): a subscript with a space in
-  an assignment before the program (`a[1 2]=x psql -l`), a quoted `)` inside `$(...)` (`x=$(echo ")") psql -l`)
-  and an escaped quote inside `$'...'` (`x=$'\'' psql -l`).
+- text a shell runs that the line builds without naming the program (`printf 'ps%sl -l' q | sh`);
+- text piped to a shell or given to one by `<<<` whose program name is split by quotes or hidden in an expansion
+  (`echo "ps""ql -l" | sh`, `bash <<< '${y:-psql} -l'`): the name is not in the text as a word, so the line is not
+  refused;
+- a directory part whose value the line does not tell, which bash splits when it holds blanks: `S=$(cat f);
+  $S/oasis` is judged by `oasis`, while bash runs `psql` when `f` holds `psql -l /x` (when the line tells the value,
+  it is split as bash splits it).
+
+The forms listed here before v0.36.0 (a backslash-newline in a program name, `$'...'` and `$"..."` quotes, a program
+held in a variable or printed by a substitution, `a[1 2]=x psql -l`, a quoted `)` inside `$(...)`, an escaped quote
+inside `$'...'`) are read or refused since then ([What it cannot read](#what-it-cannot-read)).
 
 To bypass it, run the command yourself or disable the package.
 

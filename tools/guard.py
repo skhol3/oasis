@@ -25,6 +25,7 @@ import sys
 _spec = importlib.util.spec_from_file_location('oasis_siblings', Path(__file__).with_name('siblings.py'))
 _spec.loader.exec_module(siblings := importlib.util.module_from_spec(_spec))
 bash = siblings.load('guard_bash', 'oasis_guard_bash')
+scan = bash.scan
 
 WORKSPACE_NAME = 'oasis-workspace.toml'
 CHECKOUT_NAME = 'oasis-checkout.toml'
@@ -363,9 +364,24 @@ def machine_files(effects: Effects) -> set[str]:
     return {path for file in files for path in (bash.normalize(file), real(file))}
 
 
-def setting_files(effects: Effects, cwd: str):
+def setting_name(word: str) -> str | None:
+    """The setting file a word names by its name, whatever its directory: WORKSPACE_NAME or CHECKOUT_NAME (its last
+    part), MACHINE_TAIL (its last two parts), else None."""
+    name = bash.posix_basename(word)
+    if name in SETTING_NAMES or name == CHECKOUT_NAME:
+        return name
+    return MACHINE_TAIL if word == MACHINE_TAIL or word.endswith(f'/{MACHINE_TAIL}') else None
+
+
+def not_literal(word: str) -> bool:
+    """Whether a word holds an expansion (a variable, a substitution, a glob): its value is not in the text."""
+    return bool(bash.NOT_LITERAL.search(word) or bash.SUBSTITUTED.search(word))
+
+
+def setting_files(effects: Effects, cwd: str, named: str | None = None):
     """The setting file a write reaches from a session in cwd (the adapter's settingFiles), computed when first
-    asked: most commands write no file."""
+    asked: most commands write no file. named: the setting file the command's text names (named_setting); a write
+    to a target the text does not tell (`> "$f"`) then reaches it too (v0.36.0 S4)."""
     known = {}
 
     def facts():
@@ -388,10 +404,10 @@ def setting_files(effects: Effects, cwd: str):
 
     def setting_file(path, word):
         if path is None:
-            name = bash.posix_basename(word)
-            named = (name in SETTING_NAMES or name == CHECKOUT_NAME or word == MACHINE_TAIL
-                     or word.endswith(f'/{MACHINE_TAIL}'))
-            return word if named else None
+            # A last part spelled out tells the file's name whatever its directory is; the machine file's is common.
+            last = bash.posix_basename(word)
+            unknown = not_literal(last) or last == bash.posix_basename(MACHINE_TAIL)
+            return word if setting_name(word) or (named is not None and not_literal(word) and unknown) else None
         found = facts()
         candidates = [path, found['real'](path)]
         for candidate in candidates:
@@ -430,13 +446,18 @@ def decision(kind: str, reason: str, *, operation_name=None, program=None, progr
             'programs': list(programs), 'asks': list(asks), 'note': note}
 
 
-def ask_entry(action: dict, machine: set[str]) -> dict:
-    """An ask action with what a dialog shows: the operation, the answer that allows it, its label and its note."""
+def ask_entry(action: dict, machine: set[str], named: str | None = None) -> dict:
+    """An ask action with what a dialog shows: the operation, the answer that allows it, its label and its note. A
+    write to a target the text does not tell gets the note of the setting file the text names (named)."""
+    file = action.get('file', '')
+    if action['command'] == 'edit' and named is not None and not file.startswith('/') and not_literal(file) \
+            and setting_name(file) is None:
+        file = named
     if action['command'] != 'edit':
         why = ''
-    elif action['file'] in machine or (not action['file'].startswith('/') and action['file'].endswith(MACHINE_TAIL)):
+    elif file in machine or (not file.startswith('/') and file.endswith(MACHINE_TAIL)):
         why = MACHINE_NOTE
-    elif bash.posix_basename(action['file']) == CHECKOUT_NAME:
+    elif bash.posix_basename(file) == CHECKOUT_NAME:
         why = CHECKOUT_NOTE
     else:
         why = NOTE
@@ -472,11 +493,110 @@ def program_directories(effects: Effects, cwd: str, command: str, programs: list
     return seen
 
 
+# ---------------------------------------------------------------------------------------------------------------
+# What the guard cannot read (v0.36.0 S1, S3): a refusal the agent can act on.
+
+# The oasis tool scripts a line names as `tools/<name>`, and those it names anywhere (guard_bash.script_command).
+TOOL_SCRIPTS = frozenset((*bash.SCRIPT_NAMES, *bash.MENU_NAMES))
+ANYWHERE_SCRIPTS = frozenset((*bash.WORKTREE_SCRIPTS, *bash.CREATE_DATABASE_SCRIPTS))
+
+
+def named_setting(command: str) -> str | None:
+    """The first setting file the command's text names: WORKSPACE_NAME, CHECKOUT_NAME or MACHINE_TAIL, or None."""
+    return next((name for name in map(setting_name, scan.tokens(command)) if name), None)
+
+
+def protected_name(command: str, cwd: str, effects: Effects) -> str | None:
+    """The first thing the guard protects that the command's text names as a word of its own (v0.36.0 S1): a denied
+    program (`psql`, `/usr/bin/psql`), the `oasis` entry point or one of its tool scripts (`tools/stop`,
+    `create-worktree`), or a setting file; None when it names none. A path is judged by its last component, so
+    `/x/oasis/README.md` names nothing, and `oasis` as a directory (the session's project path or one of its parents,
+    or an existing directory) is no entry point."""
+    session = bash.normalize(cwd)
+
+    def directory(token):
+        path = effects.home + token[1:] if token == '~' or token.startswith('~/') else token
+        path = bash.normalize(path if path.startswith('/') else bash.join(cwd, path))
+        stem = re.sub(r'/+\Z', '', path) or '/'
+        return (token.endswith('/') or stem == session or session.startswith(f'{stem}/')
+                or effects.exists(f'{stem}/.'))
+    for token in scan.tokens(command):
+        name = bash.basename(token)
+        if name in bash.BLOCKED:
+            return f'`{name}`'
+        if name in bash.ENTRY_POINTS and not directory(token):
+            return f'`{token}`'
+        if name in ANYWHERE_SCRIPTS or (name in TOOL_SCRIPTS and bash.spelled_in(token, 'tools')):
+            return f'`{token}`'
+        if setting_name(token):
+            return f'`{token}`'
+    return None
+
+
+ARGUMENTS_WORD = re.compile(r'"?\$(?:[@*0-9]|\{[@*0-9]\})"?')
+ARRAY_WORD = re.compile(r'"?\$\{[A-Za-z_][A-Za-z0-9_]*\[[^]]*\]\}"?')
+
+
+def word_refusal(word: str) -> str:
+    """Why a command word with an expansion is refused (v0.36.0 S3), and how to rewrite it: the rewrite that fits the
+    word (v0.36.0 L9): an array's command written out, a function's calls written out, the printed command run as
+    written, else the program named or assigned literally on the line."""
+    if ARRAY_WORD.fullmatch(word):
+        rewrite = 'write the command out instead of running an array (`psql -l`, not `"${cmd[@]}"`)'
+    elif ARGUMENTS_WORD.fullmatch(word):
+        rewrite = ('write the calls out instead of a function or script that runs its arguments (`oasis --project /p '
+                   'doctor`, not `run() { "$@"; }; run oasis ...`)')
+    elif word == '$(...)':
+        rewrite = 'run the command it prints as its own written-out command (not `eval "$(...)"` or `$(...) args`)'
+    else:
+        rewrite = ('name the program literally (`psql`, `/x/oasis`), or assign it literally earlier on the same line '
+                   '(`O=/x/oasis; $O status` is read as `/x/oasis status`)')
+    return (f'oasis guard check cannot tell which program the command word {word} runs: it is an expansion (a '
+            'variable, a substitution, a glob or a brace expansion), so the text does not show what runs; nothing '
+            f'ran. {rewrite[0].upper()}{rewrite[1:]}, or ask the user to run it.')
+
+
+def unread_refusal(construct: str, name: str) -> str:
+    """Why a line the guard cannot read with certainty is refused when it names something protected (v0.36.0 S1)."""
+    return (f'oasis guard check cannot read this command with certainty ({construct}) and it names {name}; nothing '
+            'ran. Write it as separate commands without that construct, with the program, the oasis command and any '
+            'setting file named literally and run directly (not piped into a shell), or ask the user to run it.')
+
+
+def refusal(command: str, cwd: str, effects: Effects, unread: list[dict]) -> str | None:
+    """The reason to deny a line the guard cannot read with certainty, or None: a command word with an expansion in
+    any case (S3); a construct the classifier or the scanner does not read when the text names something protected
+    (S1)."""
+    for item in unread:
+        if item['unreadable'] == 'command word':
+            return word_refusal(item['word'])
+    constructs = [item['unreadable'] for item in unread]
+    constructs.append(scan.first_unreadable(command, bash.heredocs(command)[2]))
+    constructs = [construct for construct in constructs if construct]
+    if not constructs:
+        return None
+    name = protected_name(command, cwd, effects)
+    return None if name is None else unread_refusal(constructs[0], name)
+
+
 def check(command: str, cwd: str, effects: Effects) -> dict:
-    """The decision on one shell command run in cwd (the adapter's agentGate, then asker up to its dialog)."""
+    """The decision on one shell command run in cwd (the adapter's agentGate, then asker up to its dialog); a line
+    the guard cannot read with certainty is denied instead of an allow or an ask (refusal: v0.36.0 S1, S3)."""
+    named = named_setting(command)
     context = bash.GuardContext(cwd=cwd, home=effects.home, exists=effects.exists,
-                                setting_file=setting_files(effects, cwd))
-    found, places = bash.classified(command, context)
+                                setting_file=setting_files(effects, cwd, named))
+    found, places, unread = bash.classified(command, context)
+    result = decided(command, cwd, effects, found, places, named)
+    if result['decision'] == 'deny':
+        return result
+    reason = refusal(command, cwd, effects, unread)
+    if reason is None:
+        return result
+    return decision('deny', reason, program=found['program'], programs=found['programs'])
+
+
+def decided(command: str, cwd: str, effects: Effects, found: dict, places: list, named: str | None) -> dict:
+    """The decision on a classified command, as before v0.36.0."""
     programs = found['programs']
     root = bash.UNDEFINED
     ran_in = []
@@ -519,7 +639,7 @@ def check(command: str, cwd: str, effects: Effects) -> dict:
     first = label(asks[0])
     nothing, user = outcome(asks[0])
     machine = machine_files(effects)
-    entries = [ask_entry(action, machine) for action in asks]
+    entries = [ask_entry(action, machine, named) for action in asks]
     common = {'operation_name': operation(asks[0]), 'program': found['program'], 'programs': programs, 'asks': entries}
     if mode == 'allow' and not any(action['command'] == 'edit' for action in asks):
         return decision('allow', f'{first} is allowed to agents by [tooling].agent_destructive = "allow"',

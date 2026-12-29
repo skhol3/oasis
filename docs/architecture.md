@@ -107,7 +107,7 @@ From `COMMANDS` in the entry point. Every file is under `tools/`.
 | Maintenance and interface | `prune-test-databases` | `prune-test-databases`, `gc.py`, `test_temp.py` |
 | | `trash` (`trash empty`) | `trash`, `trash.py` |
 | | `policy` | `policy`, `policy.py` |
-| | `guard` (`guard check`) | `guard`, `guard.py` (the decision and the project facts), `guard_bash.py` (the classifier; loads `policy.py`), `config.py` (`agent_destructive`, loaded only for a Tier B line) |
+| | `guard` (`guard check`) | `guard`, `guard.py` (the decision and the project facts), `guard_bash.py` (the classifier; loads `policy.py`), `guard_scan.py` (what the guard cannot read with certainty), `config.py` (`agent_destructive`, loaded only for a Tier B line) |
 | | `menu` | `menu`, `actions.py` |
 
 `recipe_evals.py`, `recipe_module.py` and `render_recipes.py` sit in `tools/` but no command runs them.
