@@ -9,6 +9,19 @@ names) may still change in a minor release; every such change is listed here und
 
 ## [Unreleased]
 
+### Removed
+
+- The conversion of a `workspace_version` 1 or 2 file and the reading of the machine file
+  (`$XDG_CONFIG_HOME/oasis/config.toml`, else `~/.config/oasis/config.toml`) that only the conversion used. Every
+  command, `setup` included, refuses such a file with exit 2 and changes nothing: `<file> is workspace_version <v>;
+  oasis reads only workspace_version 3: convert the file by running oasis setup of oasis v0.36.0.` `setup --plan
+  --json` prints no plan for it. `doctor` still answers, its fix `convert the file by running oasis setup of oasis
+  v0.36.0`; `status --json` still answers, its `next` `doctor` (was `setup --plan --json`); `policy` is unchanged. In
+  the workspace directory of such a file the same refusal replaces the one that named a checkout below it. To
+  convert a file, install v0.36.0, run its `oasis setup --plan` and `oasis setup --apply` in a checkout, then
+  install this version again. `--answer workspace_version=3` on a version 3 file with no section to add is refused
+  with `<file> is already workspace_version 3: nothing to convert.`
+
 ## [0.36.0] - 2026-12-28
 
 ### Added

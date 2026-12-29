@@ -18,8 +18,8 @@ the reference of every key is [Workspace file](workspace-file.md).
 
 The workspace file is [workspace_version 3](workspace-file.md#one-section-per-series-workspace_version-3)
 (v0.22.0): one `[series."<x.y>"]` section per Odoo series with every path of that series, its Odoo source
-included. A `workspace_version` 1 or 2 file of an earlier release is converted by setup
-([Converting to workspace_version 3](setup.md#converting-to-workspace_version-3)); no other command reads it.
+included. A `workspace_version` 1 or 2 file of an earlier release is refused by every command, setup included:
+oasis setup of oasis v0.36.0 converts it ([workspace_version 1 and 2](setup.md#workspace_version-1-and-2)).
 
 ## Before you start
 

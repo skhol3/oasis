@@ -56,7 +56,7 @@ FAIL python=missing
 | Failure | `fix:` |
 | --- | --- |
 | `configuration`: no workspace file (`Missing tooling configuration: ...`) or no section for the checkout's series (`... has no [series."<x.y>"] section: ...`); `odoo_conf=missing`, `compose=missing` | `oasis setup --apply` |
-| `configuration`: a `workspace_version` 1 or 2 file (`<file> is workspace_version <v>; oasis reads only workspace_version 3: ...`, v0.22.0) | `oasis --project <checkout> setup --plan`: the plan of its [conversion](setup.md#converting-to-workspace_version-3) |
+| `configuration`: a `workspace_version` 1 or 2 file (`<file> is workspace_version <v>; oasis reads only workspace_version 3: ...`) | `convert the file by running oasis setup of oasis v0.36.0` (v0.37.0; [workspace_version 1 and 2](setup.md#workspace_version-1-and-2)) |
 | `env_file=missing` | `create <env file> with ODOO_DB_USER and ODOO_DB_PASSWORD set, or run oasis setup --apply, which creates it with generated values (or those odoo.conf sets)`: the user sets the account, else setup generates it ([The database account](setup.md#the-database-account)) |
 | `configuration`: any other error | `correct the setting the error names, then run oasis doctor again` |
 | `git` | `install git 2.31 or newer on PATH` |

@@ -10,7 +10,7 @@
 #   acme/logs/19.0/                  compact runs and browser evidence
 #
 # oasis finds this file by walking up from the checkout, as git finds .git. `oasis setup` writes it
-# (docs/setup.md), asking each path; it converts a workspace_version 1 or 2 file of an earlier release.
+# (docs/setup.md), asking each path; a workspace_version 1 or 2 file of an earlier release is refused.
 workspace_version = 3
 
 # Optional: what the Gentle Shell layer does when an agent runs a Tier B command (drop-database,

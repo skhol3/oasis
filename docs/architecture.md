@@ -66,9 +66,8 @@ follow-ups, not plans.
 | Project `.env` | the series section's `env_file` | `db_account.py`, docker compose |
 | `odoo.conf` | the series section's `config` | `odoo_addons_path.py`, `db_account.py`, Odoo |
 
-`config.py` reads the two TOML files (`workspace_version = 3` only) and resolves the paths of the others. Since v0.22.0
-no command reads the machine file `config.toml` but `setup`, whose conversion of a `workspace_version` 1 or 2 file copies
-its Odoo source paths (`setup.py`). It prints shell assignments,
+`config.py` reads the two TOML files (`workspace_version = 3` only; since v0.37.0 a version 1 or 2 file is refused,
+`setup` included) and resolves the paths of the others. It prints shell assignments,
 which `common.sh` evaluates; Python tools load it as a module. See [Workspace file](workspace-file.md).
 
 ## Commands by job
