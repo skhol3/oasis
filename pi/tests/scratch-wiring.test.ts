@@ -83,7 +83,7 @@ test("the layer reads OASIS_SCRATCH_ALLOW when it loads, and the guard decides w
       [["oasis-agent-decision", "OASIS_SCRATCH_ALLOW = 1"]]);
     assert.equal((await asked.gate(command, outside) as { block?: boolean })?.block, true);
     assert.deepEqual(asked.entries.map((entry) => entry.data.note), ["no dialog"]);
-    // A missing path still asks with the setting on (the boundary itself is pinned in destructive.test.ts).
+    // A missing path still asks with the setting on (the boundary itself is pinned in tests/test_guard_cases.py).
     assert.equal((await allowed.gate("oasis --project /nonexistent-oasis-s7 stop --postgres", outside) as
       { block?: boolean })?.block, true);
   } finally {

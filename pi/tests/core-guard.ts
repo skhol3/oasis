@@ -1,10 +1,10 @@
-// The core guard for the Gentle Shell tests (v0.34.0 S3): the adapter classifies nothing itself, so the guard tests
-// ask the core (tools/guard.py, tools/guard_bash.py) through pi/tests/core-guard.py, never a stub.
+// The core guard for the Gentle Shell tests (v0.34.0 S3): the adapter classifies nothing itself, so the gate tests
+// ask the core (tools/guard.py, tools/guard_bash.py) through pi/tests/core-guard.py, never a stub. Which decision the
+// core takes is pinned by its own tests (tests/test_guard*.py); these helpers give the adapter's tests real decisions.
 //
-// - classifyBash(command, context?): the core's classification, synchronous like the TypeScript one it replaced
-//   (a worker holds the Python process; the test waits on it), with a session context given as data (ContextSpec).
-// - blockReason(program, root): a deny-tier block as the agent reads it: the core's reason in the adapter's words;
-//   blockedEverywhere(program): whether the core blocks it in every session.
+// - classifyBash(command): the core's classification, synchronous (a worker holds the Python process; the test waits
+//   on it): policy.test.ts runs the policy table's examples through it.
+// - blockReason(program, root): a deny-tier block as the agent reads it: the core's reason in the adapter's words.
 // - coreCheck(facts): a GuardCheck that runs the core's decision (what `oasis guard check` prints) with the test's
 //   facts: each one the decision reads is asked of `facts` while it runs; coreEditCheck(facts): the same EditCheck
 //   (what `oasis guard check --edit` prints, v0.35.0 S2).
@@ -19,16 +19,6 @@ import { type EditCheck, type GuardCheck, type GuardDecision, presentedReason } 
 const BRIDGE = fileURLToPath(new URL("./core-guard.py", import.meta.url));
 /** The bundled entry point the layer runs. */
 export const OASIS = fileURLToPath(new URL("../../oasis", import.meta.url));
-
-/** A session context as data: every path in `files` exists (`true`: every path); the setting files a write reaches. */
-export interface ContextSpec {
-  cwd: string;
-  home: string;
-  files?: readonly string[] | true;
-  /** The setting files a bash write reaches by path, and by name when the text does not tell the path. */
-  settingFiles?: readonly string[];
-  settingNames?: readonly string[];
-}
 
 export interface Classification {
   program: string | null;
@@ -74,20 +64,15 @@ function ask(request: unknown): unknown {
   return answer.result;
 }
 
-/** The core's classification of a command (tools/guard_bash.py classify_bash). */
-export function classifyBash(command: string, context?: ContextSpec): Classification {
-  return ask({ classify: command, context: context ?? null }) as Classification;
+/** The core's classification of a command (tools/guard_bash.py classify_bash, without a session context). */
+export function classifyBash(command: string): Classification {
+  return ask({ classify: command }) as Classification;
 }
 
 /** A deny-tier block of `program` as the agent reads it: the core's reason, presented by the adapter. */
 export function blockReason(program: string, root: string): string {
   const reason = ask({ reason: [program, root] }) as string;
   return presentedReason({ decision: "deny", reason, operation: program, program, programs: [program], asks: [], note: null });
-}
-
-/** Whether the core blocks `program` in every session (a Tier C oasis command), not only in Odoo projects. */
-export function blockedEverywhere(program: string): boolean {
-  return ask({ everywhere: program }) as boolean;
 }
 
 /** The facts the core's decision reads, faked by a test (the adapter's GateEffects, as they were before S3). */
@@ -97,7 +82,6 @@ export interface GuardFacts {
   projectRoot(dir: string): Promise<string | null>;
   agentDestructive(root: string): Promise<string | undefined>;
   realpath?(path: string): string;
-  workspaceFile?(cwd: string): string | null;
   /** The environment (XDG_CONFIG_HOME, CDPATH); default process.env. */
   environment?: Record<string, string | undefined>;
 }
@@ -166,7 +150,7 @@ export function coreCheck(facts: GuardFacts): GuardCheck {
   return (command, cwd, scratchDir) => {
     const request = {
       check: command, cwd, scratchDir, home: facts.home, environment: facts.environment ?? process.env,
-      realpath: facts.realpath !== undefined, workspaceFile: facts.workspaceFile !== undefined,
+      realpath: facts.realpath !== undefined,
     };
     const result = queue.then(() => run(request, facts));
     queue = result.catch(() => undefined);
@@ -179,7 +163,7 @@ export function coreEditCheck(facts: GuardFacts): EditCheck {
   return (path, cwd) => {
     const request = {
       edit: path, cwd, home: facts.home, environment: facts.environment ?? process.env,
-      realpath: facts.realpath !== undefined, workspaceFile: facts.workspaceFile !== undefined,
+      realpath: facts.realpath !== undefined,
     };
     const result = queue.then(() => run(request, facts));
     queue = result.catch(() => undefined);

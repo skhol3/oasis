@@ -14,6 +14,9 @@ names) may still change in a minor release; every such change is listed here und
 - The README and the install, architecture and guard pages say first that oasis needs no particular agent or harness: the
   Gentle Shell and Claude Code adapters are optional. `docs/architecture.md` no longer says that only Gentle Shell has
   a guard.
+- The Gentle Shell tests no longer repeat the core guard's decisions: `pi/tests/bash-guard.test.ts` and the decision
+  cases of `pi/tests/destructive.test.ts` and `pi/tests/policy.test.ts` are gone, and the cases only they covered are
+  rows of `tests/test_guard_cases.py`. The adapter's tests keep how the layer applies a decision.
 
 ## [0.37.0] - 2026-12-29
 

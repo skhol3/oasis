@@ -78,8 +78,8 @@ function session(options: {
   };
 }
 
-const PSQL = (root: string) =>
-  "Direct psql is blocked in this Odoo project: it bypasses the database prefix guards. Use the oasis tools " +
+const BLOCKED = (program: string, root: string) =>
+  `Direct ${program} is blocked in this Odoo project: it bypasses the database prefix guards. Use the oasis tools ` +
   `(oasis_test_module, oasis_module_state) or \`oasis --project ${root} <command>\` (test-module, update-module, ` +
   "install-module, odoo-shell, create-database, drop-database). If the user explicitly needs raw access, ask them to run it.";
 const MENU = "menu is the user's interactive action menu; ask the user to run `oasis --project <root> menu` in a " +
@@ -96,10 +96,15 @@ test("a Tier A command runs, without a dialog or an entry", async () => {
 test("the deny tier blocks in every shell tool with the layer's words, without a dialog or an entry", async () => {
   for (const tool of ["bash", "bash_background", "monitor"]) {
     const run = session();
-    assert.deepEqual(await run.run("psql -l", tool), { block: true, reason: PSQL(SHOP) }, tool);
+    assert.deepEqual(await run.run("psql -l", tool), { block: true, reason: BLOCKED("psql", SHOP) }, tool);
     assert.deepEqual(await run.run(`oasis --project ${SHOP} menu`, tool), { block: true, reason: MENU }, tool);
     assert.deepEqual([run.prompts, run.entries], [[], []]);
   }
+  // dropdb and odoo-bin read the same, with their names.
+  const others = session();
+  assert.deepEqual(await others.run("dropdb shop_dev_old"), { block: true, reason: BLOCKED("dropdb", SHOP) });
+  assert.deepEqual(await others.run("odoo-bin -c dev/odoo.conf"), { block: true, reason: BLOCKED("odoo-bin", SHOP) });
+  assert.deepEqual([others.prompts, others.entries], [[], []]);
   // Outside an Odoo project psql runs, the menu does not.
   const outside = session({ cwd: PLAIN });
   assert.equal(await outside.run("psql -l"), undefined);
@@ -187,7 +192,7 @@ test("with OASIS_SCRATCH_ALLOW=1 the core gets the temporary directory and decid
 
 test("the core reads the command as it is: lines, leading dashes and control sequences", async () => {
   const run = session({ answers: ["yes"] });
-  assert.deepEqual(await run.run("--x\npsql -l"), { block: true, reason: PSQL(SHOP) });
+  assert.deepEqual(await run.run("--x\npsql -l"), { block: true, reason: BLOCKED("psql", SHOP) });
   assert.equal(await run.run("-- echo $(printf x)"), undefined);
   const stop = `oasis --project ${SHOP} stop --postgres`;
   assert.equal(await run.run(`${stop} \u001b[31m# red\u001b[0m`), undefined);
