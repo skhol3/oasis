@@ -156,6 +156,7 @@ CASES = {
     "Any command's --help or -h alone runs": (
         ('oasis --project /p menu --help', 'plain', 'allow'),
         ('oasis --project /p menu --help --catalog', 'plain', 'deny menu'),
+        ('oasis --project /p create-worktree -h', 'shop', 'allow'),
     ),
     "The entry point's command word comes after its own options (--project and its prefixes, --help, --)": (
         ('oasis --proj /p drop-database cc_dev_x', 'shop', 'ask drop-database cc_dev_x'),
@@ -168,6 +169,7 @@ CASES = {
         ('oasis --foo status create-worktree feat feature/x', 'shop', 'ask create-worktree'),
         ('oasis -v menu', 'plain', 'deny menu'),
         ('oasis --foo bar drop-database cc_dev_x', 'shop', 'deny (name not literal)'),  # bar may be the command
+        ('oasis --project', 'shop', 'allow'),
     ),
     'An argument that is not literal takes the strictest row; a quoted variable that cannot be an option does not': (
         ('oasis --project /p stop {--postgres,}', 'shop', 'ask stop --postgres'),
@@ -191,6 +193,7 @@ CASES = {
     'An abbreviated option counts as the full one': (
         ('oasis trash empty --conf /p', 'shop', 'ask trash empty --confirm'),
         ('oasis create-worktree f b --dry', 'shop', 'ask create-worktree'),
+        ('oasis --project /p stop --p', 'shop', 'ask stop --postgres'),
     ),
     'A redirection is no argument and hides no program; an escaped one is an argument': (
         ('oasis --project /p drop-database cc_dev_x 2>&1', 'shop', 'ask drop-database cc_dev_x'),
@@ -202,6 +205,7 @@ CASES = {
         ('A=1 > /tmp/x env B=2 dropdb x', 'shop', 'deny dropdb in /work/shop'),
         ('&> /tmp/x psql -l', 'shop', 'deny psql in /work/shop'),
         ('oasis --project /p trash empty ">" --confirm /p', 'shop', 'ask trash empty --confirm'),
+        ('2>&1 odoo-bin -d x', 'shop', 'deny odoo-bin in /work/shop'),
     ),
     "oasis's tool scripts: the bundle's anywhere, an oasis tree's when the path resolves to it": (
         ('tools/menu', 'shop', 'allow'),
@@ -216,6 +220,9 @@ CASES = {
         ('$HOME/.agents/skills/odoo19/tools/actions.py --catalog', 'shop', 'allow'),
         ('python3 -I -B ~/.agents/skills/oasis/tools/actions.py', 'plain', 'deny menu'),
         ('python3 -I -B tools/worktree_init.py feat x --dry-run $MORE', 'shop', 'ask create-worktree'),
+        ('python3 /tmp/x/dev_users_runtime.py /p coffee cc_dev_x', 'shop', 'ask create-database'),
+        ('cd ../oasis && ./tools/menu', 'shop', 'allow'),
+        ('cd /work/shop/../oasis && ./tools/menu', 'shop', 'deny menu'),
     ),
     'Wrappers, eval and shells run the command they are given': (
         ('timeout 60 oasis --project /p menu', 'plain', 'deny menu'),
@@ -237,6 +244,10 @@ CASES = {
         ("sh -ec 'dropdb x'", 'shop', 'deny dropdb in /work/shop'),
         ('stdbuf -o L dropdb x', 'shop', 'deny dropdb in /work/shop'),
         ("watch -n 5 psql -c 'select 1'", 'shop', 'deny psql in /work/shop'),
+        ('ionice -c 3 odoo-bin -d x', 'shop', 'deny odoo-bin in /work/shop'),
+        ('setsid psql -l', 'shop', 'deny psql in /work/shop'),
+        ('doas -u postgres psql', 'shop', 'deny psql in /work/shop'),
+        ('docker compose -f dev/compose.yaml exec -T db psql -U odoo', 'shop', 'deny psql in /work/shop'),
     ),
     'A heredoc body is checked only when a command on its opening line runs what it reads': (
         ("git commit -F - <<'EOF'\npsql -l\nEOF", 'shop', 'allow'),
@@ -252,6 +263,10 @@ CASES = {
         ("bash \\\n<<'EOF'\npsql -l\nEOF", 'shop', 'deny psql in /work/shop'),
         ("podman exec -i db bash <<'EOF'\ndropdb x\nEOF", 'shop', 'deny dropdb in /work/shop'),
         ("cat <<-EOF\n\tx\n\tEOF\necho 'psql", 'shop', 'refuse unreadable `psql`'),
+        ("sudo ssh host <<'EOF'\npsql -l\nEOF", 'shop', 'deny psql in /work/shop'),
+        ('bash<<EOF\npsql -l\nEOF', 'shop', 'deny psql in /work/shop'),
+        ("fish <<'EOF'\npsql -l\nEOF", 'shop', 'deny psql in /work/shop'),
+        ('true # <<EOF\npsql -l\nEOF', 'shop', 'deny psql in /work/shop'),  # a comment opens no heredoc
     ),
     'A substitution is judged as a command; a line already denied keeps its reason': (
         ("echo hi;# don't\necho $(psql -l)", 'shop', 'deny psql in /work/shop'),
@@ -261,6 +276,7 @@ CASES = {
         ('echo $(psql', 'shop', 'refuse unreadable `psql`'),
         ('echo "it\'s $(dropdb x)"', 'shop', 'deny dropdb in /work/shop'),
         ("true &&# don't\necho $(dropdb x)", 'plain', 'allow'),
+        ('echo ${#items} $(psql -l)', 'shop', 'deny psql in /work/shop'),
     ),
     'A command is judged in the directory it runs in; one the text does not tell may be a project': (
         ('pushd +1 && psql -l', 'plain', 'deny psql (unknown directory)'),
@@ -299,6 +315,9 @@ CASES = {
         ('oasis create-worktree feat feature/x', 'shop deny', 'deny (setting): create-worktree'),
         ('oasis create-worktree feat feature/x --dry-run', 'shop deny', 'allow'),
         ('oasis stop --postgres', 'shop, setting ALLOW', 'ask stop --postgres'),
+        ('sudo --chdir=/work/other oasis stop --postgres', 'shop allow',
+         'deny (setting of /work/other): stop --postgres'),
+        ('[[ -d addons ]] && oasis stop --postgres', 'shop allow', 'allow (setting)'),
     ),
     'A write to a setting file asks: a redirection, tee, sed -i, cp or mv onto it, through the real path too': (
         ('sed --in-place s/a/b/ ../oasis-workspace.toml', 'shop', SHOP_WORKSPACE),
