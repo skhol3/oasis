@@ -11,14 +11,11 @@ import { OASIS } from "./core-guard.ts";
 
 // v0.35.0 S2: the layer's edit and write gate asks the real `oasis guard check --edit` (the bundled entry point,
 // without a shell) on the path the tool writes, and applies its decision with the dialog, wording and records it always
-// had. The proof: the answers of the TypeScript gate it replaced, frozen in
-// tests/fixtures/guard/typescript-edit-decisions.json (tests/test_guard_edit.py records them, on the same synthetic
-// layout: build_layout there, layout here), are reached end to end through the router. Scratch directories only; HOME
-// and XDG_CONFIG_HOME point into them, so the core never reads the user's configuration. A core that cannot answer
-// blocks the call (it fails closed).
+// had. The core's decisions on edits are tests/test_guard_edit.py's (on the same synthetic layout: build_layout there,
+// layout here); this file covers the adapter: how it resolves the path, its dialog and records, and that a core that
+// cannot answer blocks the call (it fails closed). Scratch directories only; HOME and XDG_CONFIG_HOME point into them,
+// so the core never reads the user's configuration.
 const SECONDS = ASK_TIMEOUT_MS / 1000;
-const FIXTURE = new URL("../../tests/fixtures/guard/typescript-edit-decisions.json", import.meta.url);
-// {fixtures}: the parent of {base} (tests/fixturesroot when it was recorded).
 const fixtures = realpathSync(mkdtempSync(join(tmpdir(), "oasis-edit-core-")));
 const base = join(fixtures, "base");
 const ENV: Record<string, string | undefined> = {
@@ -61,8 +58,6 @@ function layout() {
 }
 layout();
 
-const localized = (text: string) => text.replaceAll("{base}", base).replaceAll("{fixtures}", fixtures);
-
 /** A session in cwd whose edit and write tool calls the real core decides (or `editCheck`), with dialog answers. */
 function session(options: {
   cwd?: string; hasUI?: boolean; answers?: (string | undefined)[]; editCheck?: EditCheck; core?: CoreGuardOptions;
@@ -93,64 +88,6 @@ function session(options: {
     file: (tool: string, path: string) => route({ toolName: tool, input: { path, content: "x" } }, ctx),
   };
 }
-
-// What tests/fixtures/guard/edit-oracle.ts reported of the TypeScript gate, for an `edit` call answered as asked.
-const PROMPT = /\n\n(Type (.+?) to allow [^]*?)\. Esc, another answer or no answer within \d+ s refuses\.$/;
-
-async function gateAnswer(cwd: string, path: string) {
-  const entries: MenuEntry[] = [];
-  const prompts: string[] = [];
-  const route = toolCallRouter({
-    home: ENV.HOME!, appendEntry: (entry) => entries.push(entry), guardCheck: coreGuard(OASIS, { env: ENV }),
-    editCheck: coreEditGuard(OASIS, { env: ENV }),
-  });
-  const result = await route({ toolName: "edit", input: { path } }, {
-    cwd, hasUI: true,
-    ui: {
-      input: async (title) => {
-        const match = PROMPT.exec(title);
-        if (!match) throw new Error(`unexpected dialog: ${title}`);
-        prompts.push(match[1]);
-        return match[2];
-      },
-    },
-  });
-  if (prompts.length > 0) {
-    // Answered as asked: approved and recorded, as the TypeScript gate did.
-    assert.equal(result, undefined);
-    assert.deepEqual(entries.map((entry) => [entry.label, entry.command, entry.note]),
-      [["Agent command approved", `edit ${path}`, `typed ${prompts.map(() => "yes").join(", ")}`]]);
-    return { decision: "ask", prompts };
-  }
-  const note = entries.at(-1)?.note ?? null;
-  if (result) return { decision: "deny", reason: result.reason, note };
-  return { decision: "allow", note };
-}
-
-test("the edit gate reaches every frozen decision of the TypeScript gate, end to end through the real core", async () => {
-  const frozen = JSON.parse(readFileSync(FIXTURE, "utf8")) as {
-    sessions: string[]; paths: string[]; answers: Record<string, unknown>[][];
-  };
-  const cases = frozen.sessions.flatMap((name, row) => frozen.paths.map((path, column) => ({
-    cwd: join(base, name), path: localized(path), expected: JSON.parse(localized(JSON.stringify(frozen.answers[row][column]))),
-  })));
-  assert.equal(cases.length, 387);
-  const started = Date.now();
-  const ours: unknown[] = new Array(cases.length);
-  let next = 0;
-  await Promise.all(Array.from({ length: 8 }, async () => {
-    while (next < cases.length) {
-      const index = next++;
-      ours[index] = await gateAnswer(cases[index].cwd, cases[index].path);
-    }
-  }));
-  const differences = cases.filter((one, index) => JSON.stringify(ours[index]) !== JSON.stringify(one.expected))
-    .map((one) => `${one.cwd} ${one.path}\n  core:       ${JSON.stringify(ours[cases.indexOf(one)])}\n  typescript: ${JSON.stringify(one.expected)}`);
-  assert.equal(differences.length, 0, `${differences.length} of ${cases.length} differ:\n${differences.slice(0, 10).join("\n")}`);
-  assert.deepEqual(new Set(ours.map((answer) => (answer as { decision: string }).decision)), new Set(["allow", "ask", "deny"]));
-  console.log(`edit gate differential: ${cases.length} cases identical, ${((Date.now() - started) / cases.length).toFixed(1)} ms ` +
-    "per edit (8 at a time)");
-});
 
 test("the tool's path is resolved as Pi resolves it before the core judges it; the dialog shows it as written", async () => {
   const shop = join(base, "shop/oasis-workspace.toml");

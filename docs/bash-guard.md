@@ -25,26 +25,11 @@ run: ``The oasis guard could not decide this command: `oasis guard check`
 <why>. Nothing ran: ...``. It adds about 65 ms to each agent shell command. The edits of Pi's `edit` and `write` tools on
 the setting files are still judged in the layer, by the same rules (`pi/lib/destructive.ts`); since v0.35.0 the core
 gives the same decision on an edit or write of a path, `oasis guard check --edit <absolute path>`
-([Agent contract](agent-contract.md#an-edit-or-write---edit)), and `tests/test_guard_edit.py` compares it with that
-gate, whose decisions are frozen in `tests/fixtures/guard/typescript-edit-decisions.json`.
+([Agent contract](agent-contract.md#an-edit-or-write---edit)).
 
-`tests/test_guard_differential.py` compares the core with the TypeScript classifier it replaced, whose decisions are
-frozen in `tests/fixtures/guard/typescript-decisions.json.gz` (recorded before the layer called the core): every
-command the Gentle Shell guard tests used then and variants of each (quoting, redirections, heredocs, `cd` chains,
-prefixes, wrappers, pipes, substitutions), with the same decisions. Two differences are known. `bash-guard.ts` looked
-its wrappers up in a plain object, so a command word that names a property every JavaScript object has (`constructor`,
-`toString`, ...) counted there as a wrapper (`constructor psql -l` was blocked like `psql -l`, and `toString -x psql`
-threw); bash runs a program of that name, and the core judges that one. And since v0.35.0 (S5) a denied program is
-judged in the directory it runs in (see [Where a denied program runs](#where-a-denied-program-runs)), where the
-TypeScript guard judged only the session's: the test lists each frozen request that now differs (from a session
-outside any project, `dropdb` in a heredoc that `source` or `eval` runs, `$(psql)` on a line whose command word is a
-substitution, a relative `cd` with `CDPATH` set, `psql` in a function body), and every other one still agrees. Since
-v0.36.0 the guard refuses what it cannot read with certainty (see [What it cannot read](#what-it-cannot-read)); the test
-checks each frozen request that changed with it against the rule that changed it, and pins how many each rule changed:
-a form the TypeScript reader misread decides as the same line written without it (S2), a command word with an
-expansion is denied with that word's reason (S3), a line it cannot read that names something protected is denied with
-that construct's reason (S1), a write to a variable target on a line that names a setting file adds its dialog (S4),
-and a command word that expands only before its last `/` decides as the same line with that directory written in.
+The rules of this page are pinned case by case in `tests/test_guard_cases.py`: a table of commands, each with the
+session it runs in and its decision written beside it, grouped by rule (with `tests/test_guard.py`,
+`tests/test_guard_unreadable.py` and, for edits, `tests/test_guard_edit.py`).
 
 ## Guarded tools
 
@@ -487,7 +472,7 @@ the command moves into: [Where a denied program runs](#where-a-denied-program-ru
 
 In every session it also blocks the Tier C oasis commands: `menu` (through `oasis`, or its scripts `tools/menu` and `tools/actions.py` when they are oasis's, `--catalog` included; see [Action menu](action-menu.md) for how a script is recognized), which only the user runs; asking only for its help (`--help` or `-h` as the single argument) is allowed.
 
-How the guard changed from release to release is in the README's [Contract changes](../README.md#contract-changes).
+How the guard changed from release to release is in the [changelog](../CHANGELOG.md).
 
 ## What it does not catch
 
@@ -501,7 +486,7 @@ alias (`alias o=oasis`, then `o drop-database ...`), a command `trap` runs later
 another name (`./stop-link`), `ssh`, `su -c` or `python3 -m odoo` are not caught, and neither are a project's own copies of the earlier project wrappers in `dev/scripts/` (`dev/scripts/drop-database`, `dev/scripts/stop`; oasis ships no templates): to the guard they are plain programs. Writes to a setting file by other programs (a Python or Node one-liner, `dd`, `install`, `ln`), by a target held in a variable on a line that does not name the file (`> "$f"` with `f` set elsewhere), or moving or removing the file (`mv oasis-workspace.toml x`, `rm`) are not caught either.
 
 Nor are these forms of a program name, which bash runs but the guard does not read as one (pinned by
-`tests/test_guard_differential.py` `KNOWN_GAPS`, so a change to them shows):
+`tests/test_guard_cases.py` `KNOWN_GAPS`, so a change to them shows):
 
 - `coproc psql ...` and `env -S "psql ..."`;
 - wrappers the guard does not know: `strace`, `flock`, `chrt`, `unbuffer`, `firejail`, `systemd-run`, `chroot`,

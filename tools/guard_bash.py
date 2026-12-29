@@ -4,13 +4,12 @@ deny tier, Tier C) or need a person's confirmation first (the ask tier, Tier B),
 
 A port of the adapter's TypeScript classifier (classifyBash) and what it needs (tokenizing, quotes, heredocs, substitutions, program
 and oasis command detection, setting-file writes, `cd` tracking), with the same names in snake_case;
-tests/test_guard_differential.py runs both on the same corpus and requires identical results while the TypeScript
-classifier exists, but for the differences v0.36.0 pins (it reads as bash does what that reader misread, and reports
-what it cannot read: an expanded command word, a shell reading commands the text does not show; tools/guard_scan.py
-reports the rest). It reads no file but through the context's `exists` and runs nothing. Only programs in command
+tests/test_guard_cases.py shows its decisions as a table. Since v0.36.0 it reads as bash does what that classifier
+misread, and reports what it cannot read: an expanded command word, a shell reading commands the text does not show; tools/guard_scan.py
+reports the rest. It reads no file but through the context's `exists` and runs nothing. Only programs in command
 position count, so searching or printing their names stays allowed. This is a guard rail for agents, not a sandbox.
 
-JavaScript semantics kept on purpose, so both classifiers agree: `\\s` is JavaScript's whitespace (JS_SPACE), `$` in
+JavaScript semantics kept from that classifier: `\\s` is JavaScript's whitespace (JS_SPACE), `$` in
 a pattern is the end of the text (`\\Z`), `\\d` is ASCII, an index outside a text reads as nothing (at()), and paths
 are normalized as node's path.posix does (normalize, join, dirname, basename).
 """
@@ -1957,7 +1956,7 @@ def unknown_directory_reason(program: str) -> str:
 
 def block_reason(program: str, root: str) -> str:
     """Why a denied program is denied. The core names no harness: where the adapter's message names its panel and its
-    tools, this one says `the oasis panel` and `the oasis tools` (tests/test_guard_differential.py HARNESS_WORDS)."""
+    tools, this one says `the oasis panel` and `the oasis tools`."""
     if program == MENU:
         return ("menu is the user's interactive action menu; ask the user to run `oasis --project <root> menu` in a "
                 'terminal or to open the oasis panel.')
