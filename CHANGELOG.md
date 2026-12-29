@@ -9,6 +9,8 @@ names) may still change in a minor release; every such change is listed here und
 
 ## [Unreleased]
 
+## [0.37.0] - 2026-12-29
+
 ### Removed
 
 - **Contract:** the conversion of a `workspace_version` 1 or 2 file and the reading of the machine file
@@ -32,6 +34,15 @@ names) may still change in a minor release; every such change is listed here und
   as the recipe's own rule on copying the values asks.
 - Recipes: the 19.0 widget recipe (`owl-component`) says that an unknown `widget` key only logs "Missing widget"
   and the field falls back to the widget of its type.
+
+### Changed
+
+- The README no longer keeps a table of contract changes nor a copy of the docs index: this changelog has the first,
+  `docs/README.md` the second. The note on the removed `odoo19` names is in `docs/install.md`.
+- AGENTS.md: a new command, option, setting or guard rule names the real project case that needs it, and the guard is
+  frozen since v0.36.0.
+- The guard's tests are a readable table of decisions (`tests/test_guard_cases.py`) instead of the frozen answers of the
+  removed TypeScript guard. No guard decision changes.
 
 ## [0.36.0] - 2026-12-28
 
@@ -2381,7 +2392,8 @@ First tagged release: one project checkout per Odoo project.
 - The bash guard is a guard rail, not a sandbox: piping into a shell, scripts and `ssh` are
   not detected.
 
-[Unreleased]: https://github.com/skhol3/oasis/compare/v0.36.0...HEAD
+[Unreleased]: https://github.com/skhol3/oasis/compare/v0.37.0...HEAD
+[0.37.0]: https://github.com/skhol3/oasis/releases/tag/v0.37.0
 [0.36.0]: https://github.com/skhol3/oasis/releases/tag/v0.36.0
 [0.35.0]: https://github.com/skhol3/oasis/releases/tag/v0.35.0
 [0.34.0]: https://github.com/skhol3/oasis/releases/tag/v0.34.0

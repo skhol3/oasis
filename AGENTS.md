@@ -65,7 +65,7 @@ Versions follow Semantic Versioning and are tagged on `main` only:
 0. Run the agent field run of [docs/release-gate.md](docs/release-gate.md) and add its row: the
    release is blocked when the human handoffs grow over the previous release.
 1. In the release pull request, move the `[Unreleased]` entries of `CHANGELOG.md` under the
-   new version and set the same `version` in `package.json` (patch: fixes; minor: additions,
+   new version and set the same `version` in `package.json` and `.claude-plugin/plugin.json` (patch: fixes; minor: additions,
    or contract changes while `0.x`; major: contract changes after `1.0.0`). Commit as
    `chore(release): vX.Y.Z`. Update the compare links at the bottom of the changelog:
    `[Unreleased]` compares `vX.Y.Z...HEAD` and the new `[X.Y.Z]` points to its release.
