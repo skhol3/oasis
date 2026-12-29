@@ -46,13 +46,11 @@ HYBRID = {('odoo-backend', 'controllers.md'), ('odoo-backend', 'wizards.md'), ('
           ('odoo-testing', 'tours.md'), ('odoo-views-frontend', 'actions-menus.md'),
           ('odoo-views-frontend', 'owl-component.md'), ('odoo-views-frontend', 'view-inheritance.md'),
           ('odoo-views-frontend', 'views.md')}
-# v0.19.0 S2: the last section is the one the renderer writes, `## Changed from <previous series>`.
+# v0.37.0 S7: the renderer appends no section after Verify.
 SECTIONS = ('When to use', 'Files', 'Example', 'Mistakes', 'Verify')
 # recipes-v2 S5: one-line conventions, as bullets, in an optional section right before Mistakes.
 CONVENTIONS = 'Conventions'
 CITATION = re.compile(r'\.(py|xml|js|csv|rng|scss):\d+|`:\d+')
-CHANGED = re.compile(r'Changed from (earlier series|\d+\.0)')
-OLDEST = 'Oldest supported series.'
 FENCE = re.compile(r'^```([a-z]*)\n(.*?)^```$', re.M | re.S)
 
 
@@ -169,20 +167,6 @@ def convention_problems(body):
         else ['conventions are not bullets']
 
 
-def changed_problems(title, body, listed):
-    """S2: the generated last section: the oldest series says so, a later one names its previous series
-    and lists what differs from it, or says nothing does."""
-    previous = CHANGED.fullmatch(title)[1]
-    if previous == 'earlier series':
-        return [] if body.strip() == OLDEST else ['changed-from body']
-    if not listed or any(series_key(previous) >= series_key(series) for series in listed):
-        return [f'changed from {previous}']
-    lines = [line for line in body.strip().splitlines() if line.strip()]
-    if lines == [f'No change from {previous}.'] or (lines and all(line.startswith('- ') for line in lines)):
-        return []
-    return ['changed-from body']
-
-
 def recipe_problems(text, supported, hybrid=False):
     """What a rendered recipe misses: its sections (S2), parsable snippets (v0.18.0 S7), its series'
     `Checked against:` and official page (v0.18.0 S8), the rules of its Mistakes (S3) and, in a hybrid
@@ -194,7 +178,7 @@ def recipe_problems(text, supported, hybrid=False):
     if hybrid and CONVENTIONS in found:
         expected = SECTIONS[:3] + (CONVENTIONS,) + SECTIONS[3:]
         problems += convention_problems(found[CONVENTIONS])
-    if titles[:-1] != expected or not titles or not CHANGED.fullmatch(titles[-1]):
+    if titles != expected:
         problems.append(f'sections {list(found)}')
     checked = re.search(r'^Checked against: (.+)\.$', text, re.M)
     listed = [item.strip() for item in checked[1].split(',')] if checked else []
@@ -209,8 +193,6 @@ def recipe_problems(text, supported, hybrid=False):
         problems += snippet_problems(language, code)
     if 'Mistakes' in found:
         problems += rule_problems(found['Mistakes'], hybrid)
-    if titles and CHANGED.fullmatch(titles[-1]):
-        problems += changed_problems(titles[-1], found[titles[-1]], listed)
     return problems
 
 
@@ -371,10 +353,6 @@ class Thing(models.Model):
 ## Verify
 
 `oasis test-module --compact x_thing`
-
-## Changed from 15.0
-
-- `list`: `<list>`
 '''
 
 
@@ -391,15 +369,6 @@ class RecipeCheckTests(unittest.TestCase):
     def test_a_complete_recipe_has_no_problem(self):
         self.assertEqual(recipe_problems(GOOD, ['19.0']), [])
 
-    def test_no_change_and_the_oldest_series_are_said_in_the_changed_from_section(self):
-        unchanged = GOOD.replace('- `list`: `<list>`', 'No change from 15.0.')
-        self.assertEqual(recipe_problems(unchanged, ['19.0']), [])
-        oldest = GOOD.replace('## Changed from 15.0\n\n- `list`: `<list>`', f'## Changed from earlier series\n\n{OLDEST}')
-        self.assertEqual(recipe_problems(oldest, ['19.0']), [])
-        self.assertEqual(recipe_problems(GOOD.replace('- `list`', 'Some text'), ['19.0']), ['changed-from body'])
-        self.assertEqual(recipe_problems(GOOD.replace('Changed from 15.0', 'Changed from 19.0'), ['19.0']),
-                         ['changed from 19.0'])
-
     def test_a_file_rendered_for_another_series_is_flagged(self):
         self.assertEqual(recipe_problems(GOOD, ['17.0']), ['not checked against 17.0', 'no official 17.0 page'])
 
@@ -410,12 +379,12 @@ class RecipeCheckTests(unittest.TestCase):
         self.assertEqual([problem.split(':')[0] for problem in problems], ['python', 'xml', 'csv rows differ in length'])
 
     def test_missing_sections_are_named(self):
-        text = GOOD.replace('## Verify\n\n`oasis test-module --compact x_thing`\n\n', '')
+        text = GOOD.replace('\n## Verify\n\n`oasis test-module --compact x_thing`\n', '')
         self.assertEqual(recipe_problems(text, ['19.0']),
-                         ["sections ['When to use', 'Files', 'Example', 'Mistakes', 'Changed from 15.0']"])
-        text = GOOD.replace('## Changed from 15.0\n\n- `list`: `<list>`\n', '')
+                         ["sections ['When to use', 'Files', 'Example', 'Mistakes']"])
+        text = GOOD + '\n## Changed from 15.0\n\n- `list`: `<list>`\n'
         self.assertEqual(recipe_problems(text, ['19.0']),
-                         ["sections ['When to use', 'Files', 'Example', 'Mistakes', 'Verify']"])
+                         ["sections ['When to use', 'Files', 'Example', 'Mistakes', 'Verify', 'Changed from 15.0']"])
 
     def test_a_mistake_needs_a_rule_with_why_exceptions_and_a_bad_and_a_good_block(self):
         rule = GOOD[GOOD.index('### Give'):GOOD.index('## Verify')]
@@ -466,10 +435,10 @@ class RecipeCheckTests(unittest.TestCase):
         self.assertEqual(recipe_problems(prose, ['19.0'], hybrid=True), ['conventions are not bullets'])
         moved = HYBRID_GOOD.replace(CONVENTION_SECTION, '').replace('## Verify', f'{CONVENTION_SECTION}## Verify')
         self.assertEqual(recipe_problems(moved, ['19.0'], hybrid=True), [
-            "sections ['When to use', 'Files', 'Example', 'Mistakes', 'Conventions', 'Verify', 'Changed from 15.0']"])
+            "sections ['When to use', 'Files', 'Example', 'Mistakes', 'Conventions', 'Verify']"])
         # A recipe not yet moved to the hybrid format keeps the old sections.
         self.assertEqual(recipe_problems(HYBRID_GOOD, ['19.0']), [
-            "sections ['When to use', 'Files', 'Example', 'Conventions', 'Mistakes', 'Verify', 'Changed from 15.0']"])
+            "sections ['When to use', 'Files', 'Example', 'Conventions', 'Mistakes', 'Verify']"])
 
 
 class SelfContainmentTests(unittest.TestCase):
@@ -650,55 +619,6 @@ class Thing:
 ## Verify
 
 `oasis test-module --compact x`
-
-## Changed from 17.0
-
-- When to use: new
-- Example: adds `New`; drops `Old`
-'''
-
-
-# A synthetic source whose 19.0 blocks change in ways the Changed from section describes (render_recipes.describe).
-LABELS = '''# Recipe: labels
-
-Checked against: every series.
-
-Official docs: {docs}
-
-## Example
-
-```python id=manifest since=15.0
-{
-    'name': 'Thing',
-    'version': '15.0.1.0.0',
-}
-```
-
-```python id=manifest since=19.0
-{
-    'name': 'Thing',
-    'version': '19.0.1.0.0',
-}
-```
-
-```xml id=view since=19.0
-<?xml version="1.0" encoding="utf-8"?>
-<odoo>
-    <list/>
-</odoo>
-```
-
-```python id=imports since=19.0
-from datetime import timedelta
-
-import json
-```
-
-```xml id=template since=19.0
-<templates xml:space="preserve">
-    <t t-name="x.Thing"/>
-</templates>
-```
 '''
 
 
@@ -712,7 +632,7 @@ class RenderTests(unittest.TestCase):
     def render(self, series, text=None, supported=THREE):
         return self.renderer.render(text or SOURCE.format(docs=docs_map(supported)), series, supported)
 
-    def test_a_series_renders_its_blocks_its_lines_and_what_changed(self):
+    def test_a_series_renders_its_blocks_and_its_lines(self):
         self.assertEqual(self.render('19.0'), RENDERED_19)
 
     def test_a_since_block_applies_until_a_later_block_of_its_id_replaces_it(self):
@@ -726,10 +646,6 @@ class RenderTests(unittest.TestCase):
         self.assertNotIn('HELPER', old)
         self.assertIn('HELPER = 1', middle)
         self.assertIn('HELPER = 1', new)
-        # Without the middle series, 19.0 changes from 15.0 and lists the helper too.
-        self.assertTrue(self.render('19.0', supported=['15.0', '19.0']).endswith(
-            '## Changed from 15.0\n\n- When to use: new\n- Example, `class New: pass`: adds `New`; drops `Old`\n'
-            '- Example, `HELPER = 1`: new; adds `HELPER`\n'))
 
     def test_shared_text_and_blocks_render_unchanged_in_every_series(self):
         for series in THREE:
@@ -745,36 +661,13 @@ class RenderTests(unittest.TestCase):
         self.assertNotIn('Only from 19.0.', self.render('17.0'))
         removed = SOURCE.replace('```xml', '<!-- since=19.0 id=helper -->\n<!-- end -->\n\n```xml')
         text = self.render('19.0', removed.format(docs=docs_map(THREE)))
-        self.assertNotIn('HELPER', text[:text.index('## Changed from')])
+        self.assertNotIn('HELPER', text)
         self.assertNotIn('<!--', text.replace('<odoo><!-- since=19.0 id=kept --></odoo>', ''))
-        self.assertTrue(text.endswith('- Example, `class New: pass`: adds `New`; drops `Old`\n'
-                                      '- Example, `HELPER = 1`: removed; drops `HELPER`\n'))
-
-    def test_a_changed_fence_lists_the_names_it_adds_or_drops(self):
-        # v0.26.0 S3: an entry names its place and the names the change adds or drops, never a block id or a truncated
-        # line. An XML declaration and a root <odoo> or <templates> tag say nothing; an import is listed whole.
-        source = LABELS.replace('{docs}', docs_map(['15.0', '19.0']))
-        text = self.render('19.0', source, ['15.0', '19.0'])
-        self.assertEqual(text[text.index('## Changed from'):], (
-            '## Changed from 15.0\n\n'
-            "- Example, `'name': 'Thing', 'version': '19.0.1.0.0',`: adds `'version': '19.0.1.0.0'`; "
-            "drops `'version': '15.0.1.0.0'`\n"
-            '- Example, `<list/>`: new; adds `<list>`\n'
-            '- Example, `from datetime import timedelta import...`: new; adds `from datetime import timedelta`, '
-            '`import json`\n'
-            '- Example, `<t t-name="x.Thing"/>`: new; adds `t-name="x.Thing"`, `<t>`\n'))
 
     def test_checked_and_official_lines_name_the_rendered_series(self):
         text = self.render('17.0')
         self.assertIn('\nChecked against: 17.0.\n', text)
         self.assertIn('\nOfficial docs: [17.0](https://www.odoo.com/documentation/17.0/a.html)\n', text)
-
-    def test_the_oldest_series_and_an_unchanged_series_say_so(self):
-        self.assertTrue(self.render('15.0').endswith(f'## Changed from earlier series\n\n{OLDEST}\n'))
-        unchanged = re.sub(r'<!-- since=19.0 id=intro -->.*?<!-- end -->\n|```python since=19.0 id=model.*?```\n',
-                           '', SOURCE, flags=re.S)
-        text = self.render('19.0', unchanged.format(docs=docs_map(THREE)))
-        self.assertTrue(text.endswith('## Changed from 17.0\n\nNo change from 17.0.\n'))
 
     def test_source_errors_name_their_line(self):
         source = SOURCE.format(docs=docs_map(THREE))
@@ -787,7 +680,6 @@ class RenderTests(unittest.TestCase):
             source.replace('<!-- end -->\n', ''):
                 'x.md:20: a fence inside the prose block of line 11 takes no attributes (is its <!-- end --> missing?)',
             source + '<!-- since=19.0 id=tail -->\nTail.\n': 'x.md:60: unclosed block',
-            source + '\n## Changed from 15.0\n': 'x.md:61: the renderer writes the Changed from section',
         }
         for text, message in cases.items():
             with self.subTest(message=message), self.assertRaises(self.renderer.RecipeError) as raised:

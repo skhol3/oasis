@@ -12,12 +12,14 @@ git without configuration); the terminal ones run on a pseudo-terminal (tests/te
 """
 import oasis_test_env  # noqa: F401  first: XDG_CONFIG_HOME is scratch (tests/oasis_test_env.py)
 import json
+import os
 from pathlib import Path
 import re
 import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 
 import test_setup
@@ -594,6 +596,94 @@ class Version3SeriesTests(unittest.TestCase):
         self.assertTrue((self.directory / 'config/15.0/compose.yml').is_file())
         # The 19.0 series is unchanged.
         self.assertEqual(self.reader(self.checkout), before19)
+
+
+def series_section(series, prefix):
+    """A complete [series."<series>"] section of a version 3 file whose paths need not exist."""
+    paths = layout('', series)
+    return section(f'/srv/odoo/{series}/odoo', paths, f'environments/{series}', series, prefix)
+
+
+ONE_SERIES = 'workspace_version = 3\n\n' + series_section('19.0', 'acme')
+TWO_SERIES = ONE_SERIES + '\n' + series_section('15.0', 'acme15')
+
+
+class Version3WorkspaceDirectoryTests(unittest.TestCase):
+    """setup in the workspace directory of a version 3 file, and --answer workspace_version on one (moved from the
+    conversion's tests, v0.37.0 S2). Every directory is scratch, outside git (a ceiling)."""
+
+    def setUp(self):
+        previous = os.umask(0o022)
+        self.addCleanup(os.umask, previous)
+        self.scratch = Path(tempfile.mkdtemp(prefix='oasis-v3-folder-')).resolve()
+        self.addCleanup(shutil.rmtree, self.scratch, ignore_errors=True)
+        (self.scratch / 'home').mkdir()
+        self.env = {key: value for key, value in os.environ.items() if not key.startswith(('GIT_', 'OASIS_'))}
+        self.env.update({'GIT_CEILING_DIRECTORIES': str(self.scratch), 'PYTHONDONTWRITEBYTECODE': '1',
+                         'HOME': str(self.scratch / 'home'), 'XDG_CONFIG_HOME': str(self.scratch / 'xdg'),
+                         'XDG_DATA_HOME': str(self.scratch / 'share')})
+        self.project = self.scratch / 'acme'
+        self.project.mkdir()
+        self.workspace = self.project / 'oasis-workspace.toml'
+
+    def write(self, text):
+        self.workspace.write_text(text)
+        self.workspace.chmod(0o600)
+
+    def checkout(self, name, module, version):
+        root = self.project / 'codigo' / name
+        (root / module).mkdir(parents=True)
+        (root / module / '__manifest__.py').write_text(MANIFEST.replace('19.0.1.0.0', version))
+        return root
+
+    def assert_folder_refused(self, checkout, found, arguments=((), ('--plan',), ('--apply',), ('--plan', '--json'))):
+        """setup in the workspace directory (from it and with --project to it) refuses it, naming checkout and what
+        it found below it; the file is unchanged."""
+        original = self.workspace.read_bytes()
+        refusal = (f'ERROR: {self.project} is the workspace directory of {self.workspace}, not a checkout of it: run '
+                   f'setup from a checkout of that workspace: cd {checkout} && oasis setup --plan; {found}.\n')
+        for args in arguments:
+            for command in (['setup', *args], ['--project', str(self.project), 'setup', *args]):
+                with self.subTest(command=command):
+                    result = subprocess.run([sys.executable, '-B', str(test_setup.CLI), *command], capture_output=True,
+                                            text=True, env=self.env, stdin=subprocess.DEVNULL, cwd=self.project)
+                    self.assertEqual((result.returncode, result.stdout, result.stderr), (2, '', refusal))
+                    self.assertEqual(self.workspace.read_bytes(), original)
+
+    def test_the_workspace_directory_of_two_series_is_not_a_checkout_and_setup_names_the_checkouts_below_it(self):
+        # v0.22.1 S1, the field case: setup run in the workspace folder itself (no module, no oasis-checkout.toml) of a
+        # file of two series says to run it from a checkout, naming those it finds below the folder.
+        self.write(TWO_SERIES)
+        (self.project / 'logs' / '19.0').mkdir(parents=True)
+        self.assert_folder_refused('/path/to/a/checkout', 'no checkout found below it')
+        cafe = self.checkout('cafe', 'cafe_sale', '15.0.1.0.0')
+        main = self.checkout('main', 'acme_sale', '19.0.1.0.0')
+        self.assert_folder_refused(cafe, f'checkouts found below it: {cafe}, {main}')
+        # A git checkout (its .git entry) is one too; three are named.
+        for name in ('one', 'two'):
+            (self.project / 'repos' / name / '.git').mkdir(parents=True)
+        self.assert_folder_refused(cafe, f'checkouts found below it: {cafe}, {main}, {self.project / "repos/one"} and '
+                                         'more')
+
+    def test_the_workspace_directory_of_one_series_is_not_a_checkout_when_a_checkout_is_below_it(self):
+        # v0.22.1 L3: the folder (no module, no oasis-checkout.toml, outside git) with a checkout below it is refused.
+        self.write(ONE_SERIES)
+        main = self.checkout('main', 'acme_sale', '19.0.1.0.0')
+        self.assert_folder_refused(main, f'checkouts found below it: {main}', ((), ('--plan',), ('--apply',)))
+
+    def test_the_answer_workspace_version_on_a_version3_file_with_no_section_to_add_is_refused(self):
+        self.write(ONE_SERIES)
+        main = self.checkout('main', 'acme_sale', '19.0.1.0.0')
+        original = self.workspace.read_bytes()
+        for args in (V3, (*V3, '--apply'), (*V3, '--plan', '--json')):
+            with self.subTest(args=args):
+                result = subprocess.run([sys.executable, '-B', str(test_setup.CLI), '--project', str(main), 'setup',
+                                         *args], capture_output=True, text=True, env=self.env,
+                                        stdin=subprocess.DEVNULL, cwd=self.scratch)
+                self.assertEqual((result.returncode, result.stdout, result.stderr),
+                                 (2, '', f'ERROR: {self.workspace} is already workspace_version 3: nothing to '
+                                         'convert.\n'))
+                self.assertEqual(self.workspace.read_bytes(), original)
 
 
 if __name__ == '__main__':

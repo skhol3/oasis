@@ -146,14 +146,17 @@ installed one. Without the link (an install before v0.22.1, or a file of yours a
 
 What a project configured with an older version still runs, once:
 
-- A workspace file older than `workspace_version = 3` (before v0.22.0): `oasis setup --plan`, then `oasis setup
-  --apply`, run in one of its checkouts; see [Converting to workspace_version 3](setup.md#converting-to-workspace_version-3).
+- A workspace file older than `workspace_version = 3` (before v0.22.0): install v0.36.0 (`git checkout v0.36.0 &&
+  ./install.sh` in this repository), run `oasis setup --plan`, then `oasis setup --apply`, in one of its checkouts,
+  then install this version again; see [workspace_version 1 and 2](setup.md#workspace_version-1-and-2).
 - A checkout that still has `.odoo19-agent.toml`: install v0.20.0 (`git checkout v0.20.0 && ./install.sh` in this
   repository), run `oasis --project <checkout> migrate --plan` and the `migrate --apply --confirm <workspace file>`
   it names, then install this version again; or create the workspace file with `oasis setup` and delete the old file.
 - Project wrappers in `dev/scripts/` that call `~/.agents/skills/odoo19/tools`: replace `.agents/skills/odoo19/`
   with `.agents/skills/oasis/` in each, or call `oasis --project <checkout> <command>` and delete them. An install
   before 0.17.0 still in `~/.agents/skills/odoo19` is never read: move it out of `~/.agents/skills` yourself.
+- Anything else that names `odoo19`: the skills are `odoo-<topic>`, the Gentle Shell tools `oasis_*`, the command
+  `/oasis` and the variables `OASIS_*`; the old names, and logs left in `dev/logs/odoo19/`, are not read.
 - Scripts that use the command names before v0.25.0: `module-status` is `module-state`, `setup-postgres` is
   `start-postgres`, `gc` is `prune-test-databases`, `stop --database` is `stop --postgres`, and the removed `gc --trash` is
   `trash empty`; an overlay or allowlist naming `oasis_module_status` or `oasis_check_environment` needs
@@ -183,10 +186,9 @@ run without a workspace file: [`setup`](setup.md) creates one, and `doctor` repo
 
 Each series section of the workspace file declares its Odoo source: `community`, and `enterprise` when the
 project uses it. `oasis setup` asks both when it writes the section, recommending a source it finds
-near the checkout; projects of one series may point at the same folder. The machine file of earlier
-releases (`~/.config/oasis/config.toml`) is read only by setup's conversion of a `workspace_version` 1 or 2
-file, which copies its sources into each section; remove it once no old workspace file is left to convert
-(see [Machine file](workspace-file.md#machine-file)).
+near the checkout; projects of one series may point at the same folder. No command reads the machine file of
+earlier releases (`~/.config/oasis/config.toml`) since v0.37.0; remove it once no old workspace file is left to
+convert (see [Machine file](workspace-file.md#machine-file)).
 
 ```toml
 # Excerpt of a section of oasis-workspace.toml: its other keys left out.

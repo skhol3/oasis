@@ -454,28 +454,3 @@ Source: `odoo/orm/models.py:918`, `odoo/addons/base/models/ir_fields.py:546-549`
 - `oasis --project <root> verify-module --compact library` (fresh install, update, tests) and
   `oasis --project <root> test-module --compact library` with tests that use a non-admin user of each group
   (`with_user`), for allowed and denied operations.
-
-## Changed from 15.0
-
-- Example, `library/__manifest__.py`: adds `'version': '19.0.1.0.0'`; drops `'version': '15.0.1.0.0'`, `'web.assets_qweb'`
-- Example, "`library/security/library_groups.xml`: a group's application is...": adds `privilege_id`, `res.groups.privilege`, `res.groups`, `user_ids`; drops `Library`, `parent_id`, `users`
-- Example, `library/security/library_groups.xml`: adds `id="res_groups_privilege_library"`, `model="res.groups.privilege"`, `<field name="sequence">10</field>`, `name="privilege_id"`, `ref="res_groups_privilege_library"`, `<field name="sequence">20</field>`, `name="user_ids"`; drops `id="module_category_library"`, `model="ir.module.category"`, `name="parent_id"`, `ref="module_category_library"`, `name="users"`
-- Example, "The rows of a user's...": reworded; its `path:line` sources change
-- Example, "A group specification such as...": adds `self.env.user.has_groups(spec)`, `user_has_groups`; drops `self.user_has_groups(spec)`, `res.users`, `has_groups`
-- Example, "`sequence` orders the groups of...": adds `_order = 'privilege_id, sequence, name, id'`; drops `res.groups`, `_order = 'name'`, `"Invalid field 'sequence' on model 'res.groups'"`
-- Example, "A group's users are `user_ids`,...": adds `user_ids`; drops `users`
-- Example, "A user's groups are `group_ids`,...": reworded; its `path:line` sources change
-- Example, "A group name is unique...": adds `UNIQUE (privilege_id, name)`; drops `unique (category_id, name)`
-- Example, "The groups a group implies,...": adds `all_implied_ids`, `implied_by_ids`; drops `trans_implied_ids`
-- Example, "A row without group that...": adds `"Rule ... has no group, this is a deprecated feature"`
-- Conventions: only its `path:line` sources change
-- Rule "List the groups before the CSV that names them": only its `path:line` sources change
-- Rule "Write the model XML id in `model_id:id`": only its `path:line` sources change
-- Rule "Write the group fields of the checkout's series": good form adds `name="privilege_id"`, `ref="res_groups_privilege_library"`, `name="user_ids"`; drops `name="category_id"`, `ref="module_category_library"`, `name="users"`
-- Rule "Write the user groups field of the checkout's series": good form adds `'group_ids'`; drops `'groups_id'`
-- Rule "Give every row a group": only its `path:line` sources change
-- Rule "Make the manager group imply the user group": reworded; its `path:line` sources change
-- Rule "Grant each group only the operations of its matrix": only its `path:line` sources change
-- Rule "Test access as a user of each group, not as admin": only its `path:line` sources change
-- Rule "Check a group by its full XML id": explanation drops `"External ID ... must be fully qualified"`
-- Rule "Prefix the groups and models of `library` in an add-on's CSV": only its `path:line` sources change

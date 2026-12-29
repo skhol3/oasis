@@ -458,7 +458,3 @@ Source: `odoo/tests/__init__.py:2`, `odoo/tests/common.py:1884`.
 - `oasis --project <root> model-info library.book`: the fields and constraints the test relies on.
 - `oasis --project <root> verify-module --compact library`: lint, update and test when stored fields,
   data or security changed with the test.
-
-## Changed from earlier series
-
-Oldest supported series.

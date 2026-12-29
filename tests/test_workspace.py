@@ -350,7 +350,7 @@ class WorkspaceTests(unittest.TestCase):
 
     def test_unsupported_workspace_version_is_refused(self):
         main = self.layout()
-        # 1 and 2 are refused naming their conversion (tests/test_workspace_v2.py); 4 is not a version.
+        # 1 and 2 are refused naming their conversion by oasis v0.36.0 (tests/test_workspace_v2.py); 4 is not a version.
         for line, shown in (('workspace_version = 4\n', '4'), ('workspace_version = "1"\n', '"1"'),
                             ('workspace_version = true\n', 'true'), ('', '(missing)')):
             with self.subTest(shown=shown):

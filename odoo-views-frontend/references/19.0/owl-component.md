@@ -546,6 +546,11 @@ Source: `addons/web/static/src/model/relational_model/record.js:311-316`.
   and a read-only cell without a widget by `.o_data_cell[name=<field>]`, which has no `.o_field_widget`
   inside (15.0 `addons/web/static/src/legacy/js/views/list/list_renderer.js:562-564`, `:584`; 19.0
   `addons/web/static/src/views/list/list_renderer.xml:290-300`).
+- A `widget` key no module registers fails nothing: the web client only logs
+  `Missing widget: <key> for field of type <type>` in the browser console and the field falls back to its default
+  widget, the one of its type
+  (`addons/web/static/src/views/fields/field.js:140`, `:142`). The install and a tour that only finds the cell
+  pass with a wrong key; a step that waits for what the widget itself shows catches it.
 - `oasis --project <root> view-info library.book` confirms which views name `widget="library_copies"`.
 - For the add-on, `oasis --project <root> test-module --compact library_member` installs it on top of `library`;
   its inherited list view fails the install when the parent has no `copies` field. A tour step on the add-on
@@ -554,34 +559,3 @@ Source: `addons/web/static/src/model/relational_model/record.js:311-316`.
   `.o_data_row:has(.o_data_cell[name=name]:contains(Hyperion)) .o_field_widget[name=copies]:contains("3 copies")`.
   The tour goes in the add-on's own files, with its own tour name and start URL, as that recipe's add-on tour
   does.
-
-## Changed from 15.0
-
-- Introduction: adds `addons/web/static/src/views/fields/badge/badge_field.js`, `addons/web/static/src/views/fields/boolean_toggle/boolean_toggle_field.js`; drops `addons/account/static/src/js/account_resequence_field.js`, `addons/account/static/src/xml/account_resequence.xml`, `web.field_registry`, `web.field_registry_owl`, `web.AbstractFieldOwl`
-- Example, `library/static/src/copies_field/copies_field.js`: adds `import { Component } from "@odoo/owl";`, `import { _t } from "@web/core/l10n/translation";`, `import { registry } from "@web/core/registry";`, `import { standardFieldProps } from "@web/views/fields/standard_field_props";`, `"library.CopiesField"`, `this.props.record.data`, `this.props.name`, `this.props.record.update`, `_t`, `"integer"`, `"fields"`, `"library_copies"`, `registry.category`; drops `'library.CopiesField'`, `odoo.define`, `'web.AbstractFieldOwl'`, `'web.field_registry_owl'`, `this._setValue`, `this.copies`, `CopiesField.template`, `'integer'`, `CopiesField.supportedFieldTypes`, `CopiesField.description`, `'library_copies'`, `fieldRegistryOwl.add`
-- Example, `library/static/src/copies_field/copies_field.xml`: adds `class="d-flex align-items-center gap-2"`, `t-if="!props.readonly"`, `t-on-click="() => this.increment(-1)"`, `t-out="value"`, `t-on-click="() => this.increment(1)"`; drops `owl="1"`, `class="d-flex align-items-center"`, `t-if="mode === 'edit'"`, `t-on-click="increment(-1)"`, `class="mx-2"`, `t-esc="copies"`, `t-on-click="increment(1)"`
-- Example, `library/__manifest__.py`: adds `'version': '19.0.1.0.0'`; drops `'version': '15.0.1.0.0'`, `'web.assets_qweb'`
-- Example, `library/views/library_book_views.xml`: adds `bg_color="text-bg-danger"`, `invisible="active"`, `invisible="state != 'borrowed'"`, `required="state == 'borrowed'"`, `<list>`, `column_invisible="context.get('hide_borrower')"`; drops `bg_color="bg-danger"`, `attrs="{'invisible': [('active', '=', True)]}"`, `attrs="{'invisible': [('state', '!=', 'borrowed')], 'required': [('state', '=', 'borrowed')]}"`, `<tree>`, `invisible="context.get('hide_borrower')"`
-- Example, "Owl is version 2.8.4 (`addons/web/static/lib/owl/owl.js:5869`),...": adds `static template`, `static props`; drops `owl`, `const { Component } = owl;`, `owl.hooks`, `CopiesField.template = '...'`
-- Example, "Registration: `registry.category("fields")` holds entries `{ component, displayName, supportedTypes, extractProps, ... }`,...": adds `registry.category("fields")`, `{ component, displayName, supportedTypes, extractProps, ... }`, `extractProps(fieldInfo, dynamicInfo)`, `options`; drops `odoo.define`, `require`, `web.AbstractFieldOwl`, `web.field_registry_owl`, `web.field_registry`
-- Example, "The value: the field component...": adds `name`, `record`, `id`, `readonly`, `this.props.record.data[this.props.name]`, `await this.props.record.update({...})`; drops `this.value`, `record.data[name]`, `this._setValue(value)`, `this.mode`, `'edit'`, `'readonly'`, `String(...)`
-- Example, "Every file under `<module>/static/src` or...": adds `<module>/static/src`, `static/tests`, `/** @odoo-module ignore **/`; drops `import`, `export`, `/** @odoo-module **/`, `odoo.define`
-- Example, "Templates: the XML goes in...": adds `t-name`, `markup`; drops `web.assets_qweb`, `owl="1"`, `<templates>`, `t-esc`, `t-raw`, `t-on-click="increment(-1)"`
-- Example, "In a list the same...": adds `readonly`; drops `label`, `noLabel`
-- Example, "A widget of a module...": adds `add`, `'web.assets_backend': ['library_member/static/src/**/*']`, `@library/copies_field/copies_field`, `"Template ... already exists"`; drops `odoo.define`, `'web.assets_backend': ['library_member/static/src/**/*.js']`, `'web.assets_qweb': ['library_member/static/src/**/*.xml']`, `"Template ... already defined"`, `"Service ... already defined"`
-- Example, "`addons/base_iban` does the same for...": only its `path:line` sources change
-- Example, `import { Component } from...`: adds `import { Component } from "@odoo/owl";`, `import { _t } from "@web/core/l10n/translation";`, `import { registry } from "@web/core/registry";`, `import { standardFieldProps } from "@web/views/fields/standard_field_props";`, `"library_member.CopiesTextField"`, `this.props.record.data`, `this.props.name`, `"fields"`, `"library_member_copies"`, `registry.category`, `"integer"`; drops `'library_member.CopiesTextField'`, `odoo.define`, `'web.AbstractFieldOwl'`, `'web.core'`, `'web.field_registry_owl'`, `this.value`, `_.str.sprintf`, `CopiesTextField.template`, `'integer'`, `CopiesTextField.supportedFieldTypes`, `'library_member_copies'`, `fieldRegistryOwl.add`
-- Example, `<t t-name="library_member.CopiesTextField"> <span t-out="copiesText"/>`: adds `t-out="copiesText"`; drops `owl="1"`, `t-esc="copiesText"`
-- Example, "`position="attributes"` sets each `<attribute>` to...": only its `path:line` sources change
-- Example, "The `_t` of this series...": only its `path:line` sources change
-- Example, `from lxml import etree from...`: adds `'list'`, `'views'`, `view.id`; drops `view_type='tree'`
-- Example, "`get_views` returns each view with...": adds `['views'][<type>]`, `list`; drops `tree`
-- Rule "Register an entry object, not the component class" (was "Register a form widget in the legacy Owl registry"): good form adds `"fields"`, `"library_copies"`, `registry.category`, `"integer"`; drops `'library.CopiesField'`, `odoo.define`, `'web.AbstractFieldOwl'`, `'web.field_registry_owl'`, `CopiesField`, `CopiesField.template`, `'library_copies'`, `fieldRegistryOwl.add`
-- Rule "Prefix the widget key with the module name": good form adds `"fields"`, `"library_copies"`, `registry.category`; drops `'library_copies'`, `fieldRegistryOwl.add`
-- Rule "Load the template where the series' Owl reads it": good form adds `'assets'`, `'web.assets_backend'`; drops `t-name="library.CopiesField"`, `owl="1"`, `<t>`, `t-esc="copies"`, `<span>`
-- Rule "Write the output directive of the series' Owl": good form adds `t-out="value"`; drops `t-esc="copies"`
-- Rule "Name no getter `label` or `noLabel` on a widget class": removed
-- Rule "Translate the text, then put the value in": good form adds `import { _t } from "@web/core/l10n/translation";`; drops `'web.core'`, `_.str.sprintf`
-- Rule "Translate a singular and a plural as two terms": good form drops `_.str.sprintf`
-- Rule "Read and write the value through the series' field API": good form adds `this.props.record.update`, `this.props.name`, `this.value`; drops `this._setValue`, `this.copies`
-- Verify: adds `node --input-type=module --check < library/static/src/copies_field/copies_field.js`, `import`, `SyntaxError`; drops `node --check library/static/src/copies_field/copies_field.js`, `odoo.define`

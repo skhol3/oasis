@@ -543,11 +543,11 @@ class GlobalCliTests(unittest.TestCase):
         for text, error in (
                 ('workspace_version = 3\n[series."18.0"]\n',
                  f'ERROR: Unknown series "18.0" in {workspace}; supported: {oasis_test_env.SUPPORTED_TEXT}.\n'),
-                # v0.22.0 T8: a version 1 or 2 file is refused, naming its conversion.
+                # v0.37.0 S2: a version 1 or 2 file is refused, naming its conversion by oasis v0.36.0.
                 ('workspace_version = 1\nodoo_version = "19.0"\n[tooling]\n'
                  'dev_prefix = "unsafe"\ntest_prefix = "unsafe"\n',
-                 f'ERROR: {workspace} is workspace_version 1; oasis reads only workspace_version 3: run oasis '
-                 f'--project {self.project} setup --plan to see its conversion, then setup --apply.\n')):
+                 f'ERROR: {workspace} is workspace_version 1; oasis reads only workspace_version 3: convert the '
+                 'file by running oasis setup of oasis v0.36.0.\n')):
             workspace.write_text(text)
             self.assert_no_calls(self.invoke('--project', str(self.project), 'status'), error)
 

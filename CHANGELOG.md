@@ -9,6 +9,41 @@ names) may still change in a minor release; every such change is listed here und
 
 ## [Unreleased]
 
+## [0.37.0] - 2026-12-29
+
+### Removed
+
+- **Contract:** the conversion of a `workspace_version` 1 or 2 file and the reading of the machine file
+  (`$XDG_CONFIG_HOME/oasis/config.toml`, else `~/.config/oasis/config.toml`) that only the conversion used. Every
+  command, `setup` included, refuses such a file with exit 2 and changes nothing: `<file> is workspace_version <v>;
+  oasis reads only workspace_version 3: convert the file by running oasis setup of oasis v0.36.0.` `setup --plan
+  --json` prints no plan for it. `doctor` still answers, its fix `convert the file by running oasis setup of oasis
+  v0.36.0`; `status --json` still answers, its `next` `doctor` (was `setup --plan --json`); `policy` is unchanged. In
+  the workspace directory of such a file the same refusal replaces the one that named a checkout below it. To
+  convert a file, install v0.36.0, run its `oasis setup --plan` and `oasis setup --apply` in a checkout, then
+  install this version again. `--answer workspace_version=3` on a version 3 file with no section to add is refused
+  with `<file> is already workspace_version 3: nothing to convert.`
+- The generated `## Changed from <series>` section at the end of each rendered recipe, with the renderer code
+  that built it: it was about 50 KB of the 19.0 recipes and served no task on one series. The rest of each
+  rendered recipe is unchanged but for the fixes below.
+
+### Fixed
+
+- Recipes: the `create` example of `compute-constraint` and `inheritance` (and the same `res_partner.py` copy in
+  `view-inheritance`) builds new dicts with `dict(vals, ...)` instead of changing the caller's `vals` in place,
+  as the recipe's own rule on copying the values asks.
+- Recipes: the 19.0 widget recipe (`owl-component`) says that an unknown `widget` key only logs "Missing widget"
+  and the field falls back to the widget of its type.
+
+### Changed
+
+- The README no longer keeps a table of contract changes nor a copy of the docs index: this changelog has the first,
+  `docs/README.md` the second. The note on the removed `odoo19` names is in `docs/install.md`.
+- AGENTS.md: a new command, option, setting or guard rule names the real project case that needs it, and the guard is
+  frozen since v0.36.0.
+- The guard's tests are a readable table of decisions (`tests/test_guard_cases.py`) instead of the frozen answers of the
+  removed TypeScript guard. No guard decision changes.
+
 ## [0.36.0] - 2026-12-28
 
 ### Added
@@ -2357,7 +2392,8 @@ First tagged release: one project checkout per Odoo project.
 - The bash guard is a guard rail, not a sandbox: piping into a shell, scripts and `ssh` are
   not detected.
 
-[Unreleased]: https://github.com/skhol3/oasis/compare/v0.36.0...HEAD
+[Unreleased]: https://github.com/skhol3/oasis/compare/v0.37.0...HEAD
+[0.37.0]: https://github.com/skhol3/oasis/releases/tag/v0.37.0
 [0.36.0]: https://github.com/skhol3/oasis/releases/tag/v0.36.0
 [0.35.0]: https://github.com/skhol3/oasis/releases/tag/v0.35.0
 [0.34.0]: https://github.com/skhol3/oasis/releases/tag/v0.34.0

@@ -343,20 +343,3 @@ Source: `odoo/tools/convert.py:292-297`.
   missing XML id stops it with the file and record.
 - `oasis --project <root> test-module --compact library` runs the module's tests, including a tour that opens
   the menu (the `tours` recipe of `odoo-testing`).
-
-## Changed from 15.0
-
-- Example, `library/__manifest__.py`: adds `'version': '19.0.1.0.0'`; drops `'version': '15.0.1.0.0'`, `'web.assets_qweb'`
-- Example, `library/security/library_groups.xml`: adds `id="res_groups_privilege_library"`, `model="res.groups.privilege"`, `<field name="sequence">10</field>`, `name="privilege_id"`, `ref="res_groups_privilege_library"`, `<field name="sequence">20</field>`, `name="user_ids"`; drops `id="module_category_library"`, `model="ir.module.category"`, `name="parent_id"`, `ref="module_category_library"`, `name="users"`
-- Example, `library/views/library_menus.xml`: adds `<field name="path">library-books</field>`, `<field name="view_mode">list,form</field>`; drops `<field name="view_mode">tree,form</field>`
-- Example, "`view_mode` lists the modes the...": adds `list`, `list,form`; drops `tree`, `tree,form`
-- Example, "`path` is the readable URL...": adds `/odoo/library-books`, `_`, `-`, `new`, `m-`, `action-`
-- Example, "Written as a field of...": adds `group_ids`; drops `groups_id`
-- Example, "`target` is `current` (the default),...": reworded; its `path:line` sources change
-- Conventions: removed; drops `view_mode`, `tree`, `tree,form`
-- Rule "Declare the action before the menu that opens it": only its `path:line` sources change
-- Rule "Write the list mode as `list`": new
-- Rule "Write a `path` the action accepts" (was "Leave `path` out of an action"): good form adds `<field name="path">library-books</field>`; drops `id="library_book_action"`, `model="ir.actions.act_window"`, `<record>`, `<field name="name">Books</field>`, `<field name="res_model">library.book</field>`
-- Rule "Write the groups field of the checkout's series": good form adds `name="group_ids"`; drops `name="groups_id"`
-- Rule "Give the menu's group read access to the action's model": only its `path:line` sources change
-- Rule "Put `web_icon` on the root menu only": only its `path:line` sources change

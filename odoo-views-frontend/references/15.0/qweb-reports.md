@@ -435,7 +435,3 @@ class TestLibraryReport(TransactionCase):
 - On a running server, open a book, choose Print > Book Card, and check the PDF; `/report/html/library.report_book/<id>`
   shows the same report as HTML without wkhtmltopdf.
 - `oasis --project <root> verify-module --compact library` before handing over.
-
-## Changed from earlier series
-
-Oldest supported series.

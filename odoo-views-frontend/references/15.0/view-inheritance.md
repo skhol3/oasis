@@ -42,9 +42,12 @@ class ResPartner(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
-        for vals in vals_list:
-            if vals.get('library_card') and not vals.get('library_member_since'):
-                vals['library_member_since'] = fields.Date.context_today(self)
+        today = fields.Date.context_today(self)
+        vals_list = [
+            dict(vals, library_member_since=today)
+            if vals.get('library_card') and not vals.get('library_member_since') else vals
+            for vals in vals_list
+        ]
         return super().create(vals_list)
 ```
 
@@ -262,7 +265,3 @@ Source: `odoo/tools/convert.py:663-672`, `odoo/addons/base/models/ir_model.py:19
 - `oasis --project <root> update-module --compact library <database>` applies the inheritance; a missing target
   or an invalid attribute stops the update.
 - `oasis --project <root> test-module --compact library` runs the module's tests.
-
-## Changed from earlier series
-
-Oldest supported series.

@@ -329,7 +329,3 @@ Source: `odoo/tools/convert.py:443-448`.
   missing XML id stops it with the file and record.
 - `oasis --project <root> test-module --compact library` runs the module's tests, including a tour that opens
   the menu (the `tours` recipe of `odoo-testing`).
-
-## Changed from earlier series
-
-Oldest supported series.

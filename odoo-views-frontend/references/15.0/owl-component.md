@@ -622,7 +622,3 @@ Source: `addons/web/static/src/legacy/js/fields/abstract_field_owl.js:550-560`.
   `.o_data_row:has(.o_data_cell[name=name]:contains(Hyperion)) .o_field_widget[name=copies]:contains("3 copies")`.
   The tour goes in the add-on's own files, with its own tour name and start URL, as that recipe's add-on tour
   does.
-
-## Changed from earlier series
-
-Oldest supported series.

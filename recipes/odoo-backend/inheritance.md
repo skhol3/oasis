@@ -135,9 +135,12 @@ class ResPartner(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
-        for vals in vals_list:
-            if vals.get('library_card') and not vals.get('library_member_since'):
-                vals['library_member_since'] = fields.Date.context_today(self)
+        today = fields.Date.context_today(self)
+        vals_list = [
+            dict(vals, library_member_since=today)
+            if vals.get('library_card') and not vals.get('library_member_since') else vals
+            for vals in vals_list
+        ]
         return super().create(vals_list)
 ```
 

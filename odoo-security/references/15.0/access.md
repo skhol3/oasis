@@ -454,7 +454,3 @@ Source: `odoo/models.py:1085`, `odoo/addons/base/models/ir_fields.py:395-398`, `
 - `oasis --project <root> verify-module --compact library` (fresh install, update, tests) and
   `oasis --project <root> test-module --compact library` with tests that use a non-admin user of each group
   (`with_user`), for allowed and denied operations.
-
-## Changed from earlier series
-
-Oldest supported series.

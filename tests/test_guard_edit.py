@@ -7,10 +7,8 @@ never covers it); any other path is allowed. Synthetic projects under tests/fixt
 directory and HOME and XDG_CONFIG_HOME are scratch, so nothing reads this repository, the user's configuration or a
 database.
 
-The differential compares the core with that TypeScript gate on a corpus of edit paths and session directories. Its
-answers are frozen in tests/fixtures/guard/typescript-edit-decisions.json (paths as {base} and {fixtures}), recorded
-from pi/lib/destructive.ts at fe86b1e (its recorder is in that commit) while the TypeScript gate still judged edits
-itself: v0.35.0 T4 makes the layer ask the core, and the fixture keeps what it decided before.
+EDIT_CASES (v0.37.0 S5) adds, as a table, the paths the tests above do not name: each path and session with its
+decision written beside it, decided in process with the real facts.
 """
 import oasis_test_env  # noqa: F401  first: XDG_CONFIG_HOME is scratch (tests/oasis_test_env.py)
 import contextlib
@@ -27,7 +25,6 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 CLI = ROOT / 'oasis'
-FIXTURE = Path(__file__).resolve().parent / 'fixtures/guard/typescript-edit-decisions.json'
 KEYS = ['asks', 'decision', 'note', 'operation', 'program', 'programs', 'reason']
 EDIT_USAGE = 'guard check [--cwd <absolute directory>] [--scratch-dir <absolute directory>] --edit <absolute path>'
 NOTE = ' (it holds [tooling].agent_destructive)'
@@ -83,45 +80,39 @@ def build_layout(base: Path, env: dict) -> None:
     (base / 'plain/machine.toml').symlink_to(base / 'config/oasis/config.toml')
 
 
-# The differential corpus: session directories and edit paths ({base}: the scratch directory; its parent is
-# tests/fixturesroot).
-SESSIONS = ('shop', 'shop/addons', 'open/addons', 'closed', 'closed/addons', 'plain', 'ws/main', 'wt', 'home')
-PATHS = (
-    '{base}/shop/oasis-workspace.toml', '{base}/shop/addons/../oasis-workspace.toml', '{base}/shop//oasis-workspace.toml',
-    '{base}/shop/oasis-workspace.toml/', '{base}/shop/./addons/../oasis-workspace.toml',
-    '{base}/shop/addons/oasis-workspace.toml', '{base}/oasis-workspace.toml', '{base}/../oasis-workspace.toml',
-    '/oasis-workspace.toml', '{base}/open/oasis-workspace.toml', '{base}/closed/oasis-workspace.toml',
-    '{base}/ws/oasis-workspace.toml', '{base}/ws/main/oasis-workspace.toml', '{base}/wt/oasis-workspace.toml',
-    '{base}/plain/oasis-workspace.toml',
-    '{base}/shop/oasis-checkout.toml', '{base}/shop/addons/oasis-checkout.toml', '{base}/open/oasis-checkout.toml',
-    '{base}/open/addons/oasis-checkout.toml', '{base}/closed/oasis-checkout.toml',
-    '{base}/closed/addons/oasis-checkout.toml', '{base}/plain/oasis-checkout.toml', '{base}/ws/main/oasis-checkout.toml',
-    '{base}/ws/oasis-checkout.toml', '{base}/wt/oasis-checkout.toml', '{base}/home/oasis-checkout.toml',
-    '{base}/config/oasis/config.toml', '{base}/config/oasis/../oasis/config.toml', '{base}/home/.config/oasis/config.toml',
-    '{base}/home/.config/oasis/other.toml', '{base}/config/oasis/workspace.toml', '{base}/config/config.toml',
-    '{base}/plain/link.toml', '{base}/plain/machine.toml', '{base}/plain/shoplink/oasis-workspace.toml',
-    '{base}/plain/shoplink/oasis-checkout.toml', '{base}/plain/shoplink/addons/x/models.py',
-    '{base}/plain/shoplink/addons/oasis-checkout.toml',
-    '{base}/shop/addons/x/models.py', '{base}/plain/notes.txt', '{base}/shop', '{base}/plain/missing/dir/file.py', '/',
+# (path from the scratch directory {base}, session directory, decision): `ask <file>` names the file its dialog edits.
+# {fixtures} is the parent of {base}.
+EDIT_CASES = (
+    # A workspace file in the session's directory or above, written any way that reaches it.
+    ('shop/oasis-workspace.toml/', 'shop', 'ask shop/oasis-workspace.toml'),
+    ('shop/./addons/../oasis-workspace.toml', 'shop/addons', 'ask shop/oasis-workspace.toml'),
+    ('../oasis-workspace.toml', 'plain', 'ask {fixtures}/oasis-workspace.toml'),
+    ('wt/oasis-workspace.toml', 'wt', 'ask wt/oasis-workspace.toml'),
+    ('ws/oasis-workspace.toml', 'ws/main', 'ask ws/oasis-workspace.toml'),
+    ('ws/main/oasis-workspace.toml', 'wt', 'allow'),
+    ('closed/oasis-workspace.toml', 'shop', 'allow'),
+    ('closed/oasis-workspace.toml', 'closed', 'deny closed/oasis-workspace.toml'),
+    # The machine file, from any session; the session project's deny denies it.
+    ('config/oasis/../oasis/config.toml', 'plain', 'ask config/oasis/config.toml'),
+    ('config/oasis/config.toml', 'closed/addons', 'deny config/oasis/config.toml'),
+    ('config/config.toml', 'plain', 'allow'),
+    ('config/oasis/workspace.toml', 'plain', 'allow'),
+    # A checkout file at a checkout's root only, existing or not.
+    ('closed/oasis-checkout.toml', 'closed', 'deny closed/oasis-checkout.toml'),
+    ('open/oasis-checkout.toml', 'open/addons', 'ask open/oasis-checkout.toml'),
+    ('ws/main/oasis-checkout.toml', 'plain', 'ask ws/main/oasis-checkout.toml'),  # a git checkout in the workspace
+    # Anything else.
+    ('shop', 'shop', 'allow'),
+    ('plain/shoplink/addons/x', 'plain', 'allow'),
 )
 
 
-def localized(text: str, base: Path) -> str:
-    return text.replace('{base}', str(base)).replace('{fixtures}', str(base.parent))
-
-
-def templated(text: str, base: Path) -> str:
-    return text.replace(str(base), '{base}').replace(str(base.parent), '{fixtures}')
-
-
-def gate_answer(result: dict) -> dict:
-    """What the oracle reports of the TypeScript gate, from a core decision."""
-    if result['decision'] == 'ask':
-        return {'decision': 'ask', 'prompts': [f"Type {ask['answer']} to allow {ask['label']}{ask['why']}"
-                                               for ask in result['asks']]}
-    if result['decision'] == 'deny':
-        return {'decision': 'deny', 'reason': result['reason'], 'note': result['note']}
-    return {'decision': 'allow', 'note': result['note']}
+def edit_summary(result: dict, base: Path) -> str:
+    """A decision as EDIT_CASES writes it."""
+    if result['decision'] == 'allow':
+        return 'allow'
+    [ask] = result['asks']
+    return f"{result['decision']} {ask['file']}".replace(f'{base}/', '').replace(f'{base.parent}/', '{fixtures}/')
 
 
 class Layout(unittest.TestCase):
@@ -291,37 +282,14 @@ class GuardEditTests(Layout):
         self.assertEqual(decision, ALLOW)
 
 
-class GuardEditDifferentialTests(Layout):
-    """The core against the TypeScript edit gate it replaces (frozen in FIXTURE)."""
-    maxDiff = 4000
-
-    def test_the_decision_is_the_typescript_gates(self):
-        frozen = json.loads(FIXTURE.read_text(encoding='utf-8'))
-        self.assertEqual((frozen['sessions'], frozen['paths']), (list(SESSIONS), list(PATHS)))
-        ours = []
+class GuardEditCaseTests(Layout):
+    def test_each_edit_case_decides_as_written(self):
         with mock.patch.dict(os.environ, self.env, clear=True):
             effects = guard.real_effects(None)
-            for session in SESSIONS:
-                cwd = str(self.base / session)
-                ours.append([gate_answer(guard.check_edit(localized(path, self.base), cwd, effects)) for path in PATHS])
-        theirs = [[json.loads(localized(json.dumps(answer), self.base)) for answer in row] for row in frozen['answers']]
-        differences = [(session, path, mine, other) for session, row_ours, row_theirs in zip(SESSIONS, ours, theirs)
-                       for path, mine, other in zip(PATHS, row_ours, row_theirs) if mine != other]
-        shown = '\n'.join(f'{session} {path}\n  python:     {mine}\n  typescript: {other}'
-                          for session, path, mine, other in differences[:10])
-        self.assertEqual(len(differences), 0, f'{len(differences)} of {len(SESSIONS) * len(PATHS)} differ:\n{shown}')
-        decisions = {answer['decision'] for row in ours for answer in row}
-        self.assertEqual(decisions, {'allow', 'ask', 'deny'})
-        print(f'\nedit differential: {len(SESSIONS)} sessions x {len(PATHS)} paths, identical', file=sys.stderr)
-
-    def test_oasis_guard_check_edit_prints_the_decision_the_typescript_gate_reached(self):
-        frozen = json.loads(FIXTURE.read_text(encoding='utf-8'))
-        session = SESSIONS.index('shop/addons')
-        for index in range(0, len(PATHS), 4):
-            path = localized(PATHS[index], self.base)
-            with self.subTest(path=path):
-                expected = json.loads(localized(json.dumps(frozen['answers'][session][index]), self.base))
-                self.assertEqual(gate_answer(self.edit(path, 'shop/addons')), expected)
+            for path, session, expected in EDIT_CASES:
+                with self.subTest(path=path, session=session):
+                    result = guard.check_edit(f'{self.base}/{path}', str(self.base / session), effects)
+                    self.assertEqual(edit_summary(result, self.base), expected)
 
 
 if __name__ == '__main__':

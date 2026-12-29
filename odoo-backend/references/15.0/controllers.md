@@ -434,7 +434,3 @@ class TestLibraryController(HttpCase):
 - On a running server, `oasis --project <root> restart` loads the new routes; then open `/library/books.csv` as
   a logged-in user and `/library/catalog` logged out.
 - `oasis --project <root> verify-module --compact library` before handing over.
-
-## Changed from earlier series
-
-Oldest supported series.

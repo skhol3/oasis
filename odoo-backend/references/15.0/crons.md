@@ -355,7 +355,3 @@ class TestLibraryCron(TransactionCase):
 - On a running server, in developer mode, open Settings > Technical > Scheduled Actions, find "Library: Mark
   Long-Borrowed Books as Lost" and use "Run Manually"; the server log shows the run and any error.
 - `oasis --project <root> verify-module --compact library` before handing over.
-
-## Changed from earlier series
-
-Oldest supported series.
