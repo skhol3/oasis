@@ -1,8 +1,8 @@
 # Install or update
 
-oasis has three installs, each with its own job: `install.sh`, and the adapter of your harness (the package for
-Gentle Shell, the plugin for Claude Code); none brings what another does. With Claude Code alone, the plugin is enough
-(since v0.36.0): `install.sh` is still needed for the terminal, Gentle Shell and the other agents.
+One install is enough to start: `install.sh`, for the terminal and any agent. The other two are optional adapters, each
+for its own harness: the package for Gentle Shell and the plugin for Claude Code. If you only use Claude Code, the plugin
+is enough by itself (since v0.36.0); the terminal and every other agent use `install.sh`.
 
 | Install | What you get | Where it works |
 | --- | --- | --- |
