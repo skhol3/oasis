@@ -25,18 +25,20 @@ Built with Gentle Shell (`github.com/Gentleman-Programming/gentle-shell`).
 
 ## Install or update
 
-Three installs, each with its own job. Install `install.sh` and the one of your harness.
+Three installs, each with its own job. Install `install.sh` and the one of your harness; with Claude Code alone, the
+plugin is enough.
 
 | Install | What you get | Where it works |
 | --- | --- | --- |
 | `./install.sh` from this repository | The six `odoo-<topic>` skills and the `oasis` CLI in `~/.agents/skills/oasis` | Any agent (Codex, Gentle Shell; Claude Code with `--claude`) and the terminal, at [level 1](docs/agent-contract.md#guarantee-levels) |
 | The package from a release tag | The `oasis_*` agent tools, `/oasis`, the `alt+o` panel and the bash guard (the oasis adapter, level 2) | Gentle Shell |
-| The plugin from a release tag | The six skills (`oasis:odoo-<topic>`) and the oasis guard, a PreToolUse hook (the oasis adapter, level 2) | Claude Code |
+| The plugin from a release tag | The six skills (`oasis:odoo-<topic>`), the oasis guard, a PreToolUse hook (the oasis adapter, level 2), and `oasis` on the PATH of Claude Code's Bash tool (from v0.36.0) | Claude Code |
 
 The package does not bring the skills; `install.sh` does not add the tools, `/oasis` or the panel
 to Gentle Shell. For Claude Code the plugin is the recommended way: use it or `./install.sh --claude` (skill copies
-in `~/.claude/skills`, no guard), not both, or Claude Code lists each skill twice; run `./install.sh` without
-`--claude` for the CLI ([Claude Code plugin](docs/claude-code.md)).
+in `~/.claude/skills`, no guard), not both, or Claude Code lists each skill twice. The plugin runs its own copy of
+`oasis` in Claude Code, so `./install.sh` (without `--claude`) is still needed only for the terminal, Gentle Shell
+and the other agents ([Claude Code plugin](docs/claude-code.md#the-oasis-command)).
 
 ```bash
 # Skills and CLI: from this repository, after the test suite passes
@@ -217,6 +219,7 @@ The [changelog](CHANGELOG.md) has each change in full, and
 
 | Version | What changed |
 | --- | --- |
+| v0.36.0 | `oasis --project <relative path>` stays refused (exit 2); when the path is an existing directory a second line, `fix: oasis --project <absolute path> <command> ...`, follows. The Claude Code plugin puts `oasis` on the PATH of Claude Code's Bash tool (`bin/oasis`); `./install.sh` is still needed for the terminal, Gentle Shell and other agents, and its `~/.local/bin/oasis` comes first when both exist. claude.ai and Cowork do not install a plugin with a `bin/` directory. |
 | v0.35.0 | `oasis guard check` judges `odoo-bin`, `psql`, `dropdb` and the other denied programs in the directory they run in: from a session outside an Odoo project, a literal `cd`, `pushd`, `env -C` or `sudo -D` into one denies them, and so does a directory the command does not reveal (`cd "$DIR"`, `eval`, `source`); `psql -l` with no directory change still runs there, and from the first function definition on a line (`f() { ...; }`, `function f if ...; fi`) on, a denied program counts as in a directory the command does not reveal. In every session an assignment before a program no longer hides it (`x=$(date) psql -l`, `a+=x psql -l`). The repository is a Claude Code plugin marketplace (`oasis`) with the plugin `oasis` (new, nothing changes for an existing install): the six skills and a PreToolUse hook that applies `oasis guard check` to Claude Code's Bash and file-edit calls; `claude plugin marketplace add skhol3/oasis#<tag>` and `claude plugin install oasis@oasis` install it, `claude plugin disable oasis@oasis` turns it off. `./install.sh --claude` is unchanged; use it or the plugin, not both (each skill would be listed twice). |
 | v0.34.0 | `test-module --compact` and `update-module --compact` no longer end the `result:` line with a space. `install.sh --target <dir>` keeps its staging and backups in `.oasis-state` beside the target's skills directory instead of `~/.local/state/oasis`. |
 | v0.33.0 | The six `odoo-*` skills install beside the bundle, as `~/.agents/skills/odoo-*`, instead of inside `~/.agents/skills/oasis`, which keeps the entry point, `tools/` and `docs/`, so wrappers calling `~/.agents/skills/oasis/oasis` keep working. Run `./install.sh` again: it moves the old nested skills to the backups. `./install.sh --claude` also copies the skills to `~/.claude/skills`. `test-module --compact` and `update-module --compact` end with the report the Gentle Shell tools showed (`result:`, `stats:`, `problems:`, `warnings:`, `log:`, `skipped:`, the no-tests note, `logs:`), and take `--max-failures <n>` and `--trace-lines <n>`; the earlier lines keep their text and place, so a reader that assumed nothing follows `stderr_log=` stops at the first `result: ` or `problems: ` line. Help texts that named the Gentle Shell layer name an adapter instead (`menu`, `find-module`, `test-module`, `update-module`). `oasis worktree-init` and `/oasis worktree` are gone (exit 2 like any unknown command): run `create-worktree`. Every `--confirm` line says `--confirm repeats what the operation changes`. |
