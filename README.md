@@ -227,6 +227,10 @@ older release runs once.
 
 [docs/README.md](docs/README.md) lists every page by reader: new user, daily user, agent and skill author, contributor.
 
+## Credits
+
+Built with Gentle Shell (`github.com/Gentleman-Programming/gentle-shell`), which oasis does not need to run.
+
 ## License
 
 Apache-2.0 ([LICENSE](LICENSE)). The recipes link to the official Odoo documentation and cite Odoo source lines; they copy no Odoo text.
