@@ -155,6 +155,28 @@ def test_list_hides_archived_books(self):
     self.assertEqual(books.search([('active', '=', False), ('name', '=', 'Emma')]), archived)
 ```
 
+A test that the module's window action and views exist, without a browser, reads them by XML id: `self.env.ref`
+raises `ValueError` for an id no record has (15.0 `odoo/api.py:589`, `odoo/addons/base/models/ir_model.py:1968`;
+19.0 `odoo/orm/environments.py:158-164`, `odoo/addons/base/models/ir_model.py:2306`). It then asks for the views
+as the action does, which names no view (the `actions-menus` recipe of `odoo-views-frontend`), so it also proves
+that the action opens the module's own list and form. A method of `TestLibraryBook` above:
+
+```python
+def test_book_action_opens_the_book_views(self):
+    action = self.env.ref('library.library_book_action')
+    self.assertEqual((action.res_model, action.view_mode), ('library.book', 'list,form'))
+    views = self.env['library.book'].get_views([(False, 'list'), (False, 'form')])['views']
+    self.assertEqual(views['list']['id'], self.env.ref('library.library_book_view_list').id)
+    self.assertEqual(views['form']['id'], self.env.ref('library.library_book_view_form').id)
+```
+
+- `get_views` with `False` as the view id returns, per type, the model's default view, the one the action
+  opens, with its id under `id` (`odoo/addons/base/models/ir_ui_view.py:2926`, `:3046`, `:3148`); the list
+  type is `list`. `fields_view_get` no longer exists on this series.
+
+- What an inherited view changes is tested on the same call's `arch`, as the add-on test of the Owl widget
+  recipe of `odoo-views-frontend` checks its widget.
+
 The official 15.0 testing page writes `odoo.tests.common.TransactionCase`, the 19.0 page
 `odoo.tests.TransactionCase`; `odoo.tests` re-exports `common` in both series (15.0 `odoo/tests/__init__.py:2`;
 19.0 `odoo/tests/__init__.py:9`), so the example's import works on both. The same holds for
@@ -446,6 +468,8 @@ Source: `odoo/tests/__init__.py:10`, `odoo/tests/common.py:92-104`.
 - Example, "`--test-tags` implies `--stop-after-init` (`odoo/tools/config.py:725-726`).": reworded; its `path:line` sources change
 - Example, "A new database loads no...": adds `--with-demo`; drops `--without-demo=all`
 - Example, "The second server port of...": adds `--gevent-port`; drops `--longpolling-port`
+- Example, `def test_book_action_opens_the_book_views(self): action = self.env.ref('library.library_book_action')...`: adds `'list'`, `'form'`, `'views'`, `'id'`; drops `view_type='tree'`, `'view_id'`, `books.fields_view_get`, `view_type='form'`
+- Example, "`get_views` with `False` as the...": adds `False`, `id`, `list`, `fields_view_get`; drops `fields_view_get(view_type=...)`, `view_id`, `tree`
 - Rule "Name test files `test_*.py` and import them": only its `path:line` sources change
 - Rule "Tag a class `post_install` and remove `at_install`": only its `path:line` sources change
 - Rule "Call `super().setUpClass()` first": only its `path:line` sources change

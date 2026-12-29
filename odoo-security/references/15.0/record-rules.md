@@ -305,6 +305,17 @@ install, `post_init_hook(cr, registry)` (`odoo/modules/loading.py:237-240`); a n
 the existing rows (`odoo/models.py:2760`, `:2766-2767`); and the ORM drops a `create_uid` value unless
 `env.uid == SUPERUSER_ID and not self.pool.ready` (`odoo/models.py:3795-3797`, `:4020-4024`).
 
+A loan's company is its book's: the loan of `compute-constraint.md` of `odoo-backend` declares
+`company_id = fields.Many2one(related='book_id.company_id', store=True)`, so a create never passes a company, and a
+multi-company rule on loans, `[('company_id', 'in', company_ids + [False])]` as the book's above, filters the
+company the book gave. The ORM computes a related field and a stored computed field as the superuser (15.0
+`odoo/fields.py:401`, `:409`; 19.0 `odoo/orm/fields.py:448`, `:456`), so filling `company_id` and `duration` from
+the book reads it whatever the user's rules.
+
+Creating a loan as a user still reads its book as that user: `_check_copies` runs as the user and reads the
+book's `copies`, so a user who may create loans also needs the book's read row and a rule that shows it (the
+paragraph on what the creator test needs, above).
+
 A complete add-on with a creator rule: `library_loan_creator` lets library users change only the loans they
 created, and managers every loan. `library` has no rule on `library.loan`, so its access rows alone decided
 until now (the user row allows read, write and create, not delete). The add-on depends on `library` and names its

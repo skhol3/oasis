@@ -269,6 +269,45 @@ def test_list_hides_archived_books(self):
     self.assertEqual(books.search([('active', '=', False), ('name', '=', 'Emma')]), archived)
 ```
 
+A test that the module's window action and views exist, without a browser, reads them by XML id: `self.env.ref`
+raises `ValueError` for an id no record has (15.0 `odoo/api.py:589`, `odoo/addons/base/models/ir_model.py:1968`;
+19.0 `odoo/orm/environments.py:158-164`, `odoo/addons/base/models/ir_model.py:2306`). It then asks for the views
+as the action does, which names no view (the `actions-menus` recipe of `odoo-views-frontend`), so it also proves
+that the action opens the module's own list and form. A method of `TestLibraryBook` above:
+
+```python id=views-exist-test since=15.0
+def test_book_action_opens_the_book_views(self):
+    action = self.env.ref('library.library_book_action')
+    self.assertEqual((action.res_model, action.view_mode), ('library.book', 'tree,form'))
+    books = self.env['library.book']
+    self.assertEqual(books.fields_view_get(view_type='tree')['view_id'], self.env.ref('library.library_book_view_list').id)
+    self.assertEqual(books.fields_view_get(view_type='form')['view_id'], self.env.ref('library.library_book_view_form').id)
+```
+
+```python id=views-exist-test since=19.0
+def test_book_action_opens_the_book_views(self):
+    action = self.env.ref('library.library_book_action')
+    self.assertEqual((action.res_model, action.view_mode), ('library.book', 'list,form'))
+    views = self.env['library.book'].get_views([(False, 'list'), (False, 'form')])['views']
+    self.assertEqual(views['list']['id'], self.env.ref('library.library_book_view_list').id)
+    self.assertEqual(views['form']['id'], self.env.ref('library.library_book_view_form').id)
+```
+
+<!-- since=15.0 id=views-exist-method -->
+- `fields_view_get(view_type=...)` without a `view_id` returns the model's default view of that type, the one
+  the action opens, with its id under `view_id` (`odoo/models.py:1681`, `:1689`, `:1704`); the list type is
+  `tree`. `get_views` does not exist on this series.
+<!-- end -->
+
+<!-- since=19.0 id=views-exist-method -->
+- `get_views` with `False` as the view id returns, per type, the model's default view, the one the action
+  opens, with its id under `id` (`odoo/addons/base/models/ir_ui_view.py:2926`, `:3046`, `:3148`); the list
+  type is `list`. `fields_view_get` no longer exists on this series.
+<!-- end -->
+
+- What an inherited view changes is tested on the same call's `arch`, as the add-on test of the Owl widget
+  recipe of `odoo-views-frontend` checks its widget.
+
 The official 15.0 testing page writes `odoo.tests.common.TransactionCase`, the 19.0 page
 `odoo.tests.TransactionCase`; `odoo.tests` re-exports `common` in both series (15.0 `odoo/tests/__init__.py:2`;
 19.0 `odoo/tests/__init__.py:9`), so the example's import works on both. The same holds for
