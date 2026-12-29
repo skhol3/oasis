@@ -6,6 +6,10 @@ holds the six odoo-* skills and a PreToolUse hook (hooks/hooks.json) that runs c
 `hookSpecificOutput.permissionDecision`, an allow as no output (Claude Code's own permission flow applies). Every
 failure is exit 2 with the reason on stderr, which blocks the call.
 
+v0.36.0 S7: the plugin's `bin/oasis`, a relative link to its own entry point, puts `oasis` on the PATH of Claude Code's
+Bash tool while the plugin is enabled. The tests run it from a scratch copy laid out as Claude Code's plugin cache, on a
+PATH holding no other `oasis`.
+
 The hook runs as a subprocess with a crafted PreToolUse input on stdin. Synthetic projects live in a fresh system temp
 directory (git stops below it; HOME and XDG_CONFIG_HOME are scratch), so nothing reads this repository's own
 workspace, the user's configuration, ~/.claude or a database. The core failures run a copy of the hook beside a fake
@@ -265,6 +269,59 @@ class CoreFailureTest(Scratch):
         path = str(self.base / 'shop/oasis-workspace.toml')
         self.decided(self.run_hook(self.event('Edit', {'file_path': path}), hook=hook), 'deny',
                      json.dumps([['guard', 'check', '--cwd', cwd, '--edit', path], '']))
+
+
+class PluginCommandTest(Scratch):
+    """v0.36.0 S7: `oasis` on the PATH runs the plugin's own copy of the bundle."""
+
+    def setUp(self):
+        super().setUp()
+        self.plugin = self.base / 'home/.claude/plugins/cache/oasis/oasis/0.36.0'
+        for name in ('oasis', 'tools', 'bin'):
+            source = ROOT / name
+            if source.is_dir() and not source.is_symlink():
+                shutil.copytree(source, self.plugin / name, symlinks=True)
+            else:
+                self.plugin.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(source, self.plugin / name, follow_symlinks=False)
+        # The user's PATH entries first, as Claude Code puts a plugin's bin/ after them; none holds another oasis.
+        entries = [entry for entry in os.environ.get('PATH', '').split(os.pathsep)
+                   if entry and not os.path.lexists(os.path.join(entry, 'oasis'))]
+        self.env['PATH'] = os.pathsep.join([*entries, str(self.plugin / 'bin')])
+
+    def shell(self, command, cwd='plain'):
+        result = subprocess.run(['bash', '-c', command], capture_output=True, text=True, env=self.env,
+                                cwd=self.base / cwd, timeout=60)
+        return result.returncode, result.stdout, result.stderr
+
+    def test_bin_oasis_is_a_relative_link_to_the_entry_point(self):
+        self.assertEqual(sorted(os.listdir(ROOT / 'bin')), ['oasis'])
+        self.assertTrue((ROOT / 'bin/oasis').is_symlink())
+        self.assertEqual(os.readlink(ROOT / 'bin/oasis'), '../oasis')
+        self.assertEqual((ROOT / 'bin/oasis').resolve(), CLI)
+        self.assertTrue(os.access(CLI, os.X_OK))
+
+    def test_oasis_on_the_path_runs_the_plugins_copy_and_names_a_command_that_works(self):
+        entry = self.plugin / 'oasis'
+        self.assertEqual(self.shell('command -v oasis'), (0, f"{self.plugin / 'bin/oasis'}\n", ''))
+        usage = f'Usage: {entry} doctor [--environment [--quick|--full]]\n'
+        # OASIS_ENTRYPOINT, which a usage line names, is the copy's entry point through the link, and it runs.
+        self.assertEqual(self.shell('oasis doctor --bogus'), (2, '', usage))
+        self.assertEqual(self.shell(f'{entry} doctor --bogus'), (2, '', usage))
+        # A printed command names `oasis`, which this PATH runs.
+        code, out, err = self.shell('oasis --project . doctor --bogus')
+        fix = f"oasis --project {self.base / 'plain'} doctor --bogus"
+        self.assertEqual((code, out, err), (2, '', 'ERROR: --project requires an absolute existing project '
+                                                   f'directory.\nfix: {fix}\n'))
+        self.assertEqual(self.shell(fix), (2, '', usage))
+
+    def test_the_guard_asks_for_a_tier_b_command_by_the_bare_word_and_by_the_plugin_path(self):
+        for program in ('oasis', str(self.plugin / 'bin/oasis'), str(self.plugin / 'oasis'), str(ROOT / 'bin/oasis')):
+            command = f'{program} drop-database cc_dev_old'
+            with self.subTest(command=command):
+                core = self.core('shop', '-', command=command)
+                self.assertEqual((core['decision'], core['operation']), ('ask', 'drop-database'))
+                self.decided(self.run_hook(self.event('Bash', {'command': command})), 'ask', ask_reason(core))
 
 
 class ManifestTest(unittest.TestCase):

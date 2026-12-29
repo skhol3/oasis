@@ -1,15 +1,15 @@
 # Claude Code plugin
 
-The oasis plugin is the Claude Code adapter of oasis (since v0.35.0): it brings the six `odoo-<topic>` skills and the
-oasis guard into Claude Code, the way the [Gentle Shell layer](gentle-shell-layer.md) brings oasis into Gentle Shell.
+The oasis plugin is the Claude Code adapter of oasis (since v0.35.0): it brings the six `odoo-<topic>` skills, the
+oasis guard and (since v0.36.0) the `oasis` command into Claude Code, the way the [Gentle Shell layer](gentle-shell-layer.md) brings oasis into Gentle Shell.
 With it, Claude Code is a harness with an oasis adapter ([guarantee level 2](agent-contract.md#guarantee-levels)).
 The guard has no rules of its own: it asks the core, [`oasis guard check`](agent-contract.md#oasis-guard-check), and
 passes its decision to Claude Code.
 
 This repository is the plugin marketplace (`.claude-plugin/marketplace.json`, marketplace `oasis`) and the plugin
 (`.claude-plugin/plugin.json`, plugin `oasis`, its version the one of `package.json`). The plugin holds the whole
-bundle at a commit: the skills, `hooks/hooks.json`, the adapter `claude/hook.py` and the `oasis` entry point the hook
-runs. oasis writes no Claude Code settings file: Claude Code's own plugin commands install, update, disable and remove
+bundle at a commit: the skills, `hooks/hooks.json`, the adapter `claude/hook.py`, the `oasis` entry point the hook
+runs and `bin/oasis`, a link to it. oasis writes no Claude Code settings file: Claude Code's own plugin commands install, update, disable and remove
 it.
 
 ## Install
@@ -28,11 +28,32 @@ PreToolUse hooks) and its trust warning: a plugin runs code on your machine. The
 <plugin>/claude/hook.py`, which runs `python3 -B <plugin>/oasis guard check`; read those two files in the tag you
 install. The hook needs `python3` (3.11 or later, as the CLI) on the PATH Claude Code starts it with.
 
-The plugin brings no CLI on the PATH: the skills run `oasis` (or `~/.agents/skills/oasis/oasis`), which
-[`./install.sh`](install.md#installing-the-skills-and-the-cli-with-installsh) installs. Use the plugin or
-`./install.sh --claude`, not both: `--claude` copies the same six skills into `~/.claude/skills`, and with the plugin
-Claude Code would list each skill twice (`odoo-backend` and `oasis:odoo-backend`). For Claude Code the plugin is the
-recommended way, since only it brings the guard: run `./install.sh` without `--claude` for the CLI.
+Use the plugin or `./install.sh --claude`, not both: `--claude` copies the same six skills into `~/.claude/skills`,
+and with the plugin Claude Code would list each skill twice (`odoo-backend` and `oasis:odoo-backend`). For Claude Code
+the plugin is the recommended way, since only it brings the guard.
+
+## The oasis command
+
+The skills run `oasis`. While the plugin is enabled, Claude Code puts the plugin's `bin/` directory on the PATH of its
+Bash tool's shell ([Plugin components: Executables](https://code.claude.com/docs/en/plugins/components#executables),
+Claude Code v2.1.91 or later), so `oasis` runs there with no `./install.sh`. `bin/oasis` is a relative link to the
+plugin's own entry point (`<plugin>/oasis`), which Claude Code keeps as a link in its plugin cache; it runs the
+plugin's copy of the bundle, at the plugin's version. Its usage lines name that entry point, and the commands it prints
+(`fix:`, `next:`, `--confirm`) name `oasis`, which that PATH runs. The guard reads `oasis ...`, `<plugin>/bin/oasis
+...` and `<plugin>/oasis ...` alike: a Tier B command asks by any of them.
+
+The plugin's `oasis` is only on the PATH of Claude Code's Bash tool: not in your terminal, Gentle Shell or another
+agent, and not at `~/.agents/skills/oasis/oasis`. Run
+[`./install.sh`](install.md#installing-the-skills-and-the-cli-with-installsh) (without `--claude`) for those.
+
+With both, the `./install.sh` copy wins in Claude Code too: Claude Code puts plugin `bin/` directories after your own
+PATH entries, so `~/.local/bin/oasis` (the link `./install.sh` creates) comes first when it is on your PATH. The two
+copies can be at different versions (the install is the commit you installed, the plugin the tag you added); `oasis
+--version` does not exist, so compare `~/.agents/skills/oasis/.oasis-install.json` with `claude plugin list`, and
+update both. The guard always runs the plugin's own copy, whichever `oasis` the Bash tool finds.
+
+`claude plugin validate` notes that claude.ai and Cowork refuse a plugin with a top-level `bin/`: the plugin installs
+in Claude Code only.
 
 ## Pin and update
 

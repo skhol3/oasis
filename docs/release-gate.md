@@ -25,6 +25,9 @@ under `$TMPDIR` because `OASIS_SCRATCH_ALLOW=1` covers only projects under the s
 4. `oasis test-module --compact <module>` (expect `exit=0`, the disposable database dropped).
 5. `oasis create-worktree <feature> <branch> --dry-run`, then the same with `--confirm <path>` (the one
    genuine decision: Tier B).
+   Run the `--confirm` command by itself, with the entry point's path written out, and wait for the dialog: the
+   0.34.0 and 0.35.0 runs held it in a variable inside a long script, so the guard asked nobody. The row counts this
+   handoff only when a person answered the dialog; when none appeared, the guard failed and the release is blocked.
 6. In the worktree: `oasis setup --plan --json`, answer what it asks, `--apply`, `oasis doctor`, and
    `oasis test-module --compact <module>`.
 7. Recipes (since 0.18.0; per series since 0.19.0), on the checkout of every series with recipes (not 20.0,

@@ -9,6 +9,7 @@ import argparse
 import importlib.util
 import os
 from pathlib import Path
+import shlex
 import sys
 
 # v0.22.0 S5: bootstrap and audit-dependencies are gone (oasis never manages the Python environment).
@@ -154,6 +155,10 @@ def main() -> int:
     if args.project is not None and (not args.project or not Path(args.project).is_absolute()
                                      or not Path(args.project).is_dir()):
         print('ERROR: --project requires an absolute existing project directory.', file=sys.stderr)
+        # v0.36.0 S6: a relative path to an existing directory stays refused; the line names the absolute one to use.
+        if args.project and Path(args.project).is_dir():
+            fix = shlex.join([PROGRAM, '--project', str(Path(args.project).resolve()), args.command, *arguments])
+            print(f'fix: {fix}', file=sys.stderr)
         return 2
     projectless = args.command in PROJECTLESS_COMMANDS
     config = None if projectless else configuration_reader(tools)
