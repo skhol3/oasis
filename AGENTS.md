@@ -38,6 +38,10 @@ entry in the changelog and, when a project has to run something, a line in
 
 - A new command, option, setting or guard rule names, in its plan, the real project case that needs it: something that
   happened, not something that could. Without one it is not built.
+- When another tool already does it (`uv`, `pip`, git, Docker), oasis uses it or checks it and never replaces it.
+- The plan writes the limit before the work starts: what it covers, what it leaves out and how much work it is worth.
+- Work that reaches twice what its plan expected stops, and the user decides whether it goes on.
+- A review finding is not an order: one that breaks a real use is fixed; a contrived one is written down as a known limit.
 - The guard is a rail, not a sandbox, and is frozen since v0.36.0: a shell form it misses is written down as a known
   limit unless it caused damage in a real project.
 - Each minor release looks at what no real project used in the last 60 days and proposes what to remove.
