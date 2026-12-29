@@ -543,27 +543,3 @@ Source: `odoo/modules/module.py:428-430`, `:432-434`.
   databases; `oasis --project <root> test-module --compact library` runs the tests on a fresh install.
 - On an existing database, `oasis --project <root> update-module --compact library <database>` reports
   install errors and the "no access rules" warning.
-
-## Changed from 15.0
-
-- Example, `library/__manifest__.py`: adds `'version': '19.0.1.0.0'`; drops `'version': '15.0.1.0.0'`, `'web.assets_qweb'`
-- Example, "`assets` on this series: the...": drops `*.xml`, `web.assets_qweb`, `owl="1"`, `<templates>`, `owl-component`
-- Example, "`version` starts with the series,...": adds `installable=False`, `"incompatible version"`; drops `15.0.`, `15.0.19.0.1.0.0`
-- Example, "A missing `author` logs "Missing...": adds `['base']`, `` "Missing `author` key in manifest" ``; drops `'Odoo S.A.'`
-- Example, "Python: 3.10 to 3.14 (`odoo/release.py:39-40`);...": drops `match`, `X | Y`
-- Example, "An install hook is a...": adds `pre_init_hook(env)`, `post_init_hook(env)`, `uninstall_hook(env)`; drops `pre_init_hook(cr)`, `post_init_hook(cr, registry)`, `uninstall_hook(cr, registry)`, `from odoo import SUPERUSER_ID, api`, `api.Environment`
-- Example, "A controller lives in `library/controllers/`,...": adds `type='jsonrpc'`, `"Since 19.0, @route(type='json') is a deprecated alias to @route(type='jsonrpc')"`; drops `'http'`, `'json'`
-- Example, `'name': 'Library Lost Filter', 'version':...`: adds `'version': '19.0.1.0.0'`; drops `'version': '15.0.1.0.0'`
-- Rule "Write the version of the checkout's series": good form adds `'version': '19.0.1.0.0'`; drops `'version': '15.0.1.0.0'`
-- Rule "Depend on every module whose models, groups or views you use": only its `path:line` sources change
-- Rule "List each data file after the files it refers to": only its `path:line` sources change
-- Rule "Create every file `data` lists before the first test run": only its `path:line` sources change
-- Rule "Leave the access row of a model not written yet out of the failing run": only its `path:line` sources change
-- Rule "Import every model file": only its `path:line` sources change
-- Rule "Give every new model an access row": only its `path:line` sources change
-- Rule "Write the hook signature of the checkout's series": good form drops `from odoo import SUPERUSER_ID, api`, `api.Environment`
-- Rule "Write the route type of the checkout's series": good form adds `type='jsonrpc'`; drops `type='json'`
-- Rule "Prefix the XML ids of other modules": only its `path:line` sources change
-- Rule "Write `auto_install`, not `active`": only its `path:line` sources change
-- Rule "Set `license` and `author`": only its `path:line` sources change
-- Rule "Write Python the series' interpreter runs": removed

@@ -114,9 +114,10 @@ class LibraryLoan(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
-        for vals in vals_list:
-            if vals.get('note'):
-                vals['note'] = vals['note'].strip()
+        vals_list = [
+            dict(vals, note=vals['note'].strip()) if vals.get('note') else vals
+            for vals in vals_list
+        ]
         return super().create(vals_list)
 
     def write(self, vals):
@@ -342,9 +343,10 @@ class LibraryLoan(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
-        for vals in vals_list:
-            if vals.get('note'):
-                vals['note'] = vals['note'].strip()
+        vals_list = [
+            dict(vals, note=vals['note'].strip()) if vals.get('note') else vals
+            for vals in vals_list
+        ]
         return super().create(vals_list)
 ```
 
@@ -683,7 +685,3 @@ Source: `odoo/models.py:5668`, `addons/lunch/models/lunch_supplier.py:201`.
   changing a stored field, a SQL constraint or an index: it reports a constraint that existing rows
   violate.
 - `oasis --project <root> verify-module --compact library` before handing over.
-
-## Changed from earlier series
-
-Oldest supported series.

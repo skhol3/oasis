@@ -42,9 +42,12 @@ class ResPartner(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
-        for vals in vals_list:
-            if vals.get('library_card') and not vals.get('library_member_since'):
-                vals['library_member_since'] = fields.Date.context_today(self)
+        today = fields.Date.context_today(self)
+        vals_list = [
+            dict(vals, library_member_since=today)
+            if vals.get('library_card') and not vals.get('library_member_since') else vals
+            for vals in vals_list
+        ]
         return super().create(vals_list)
 ```
 
@@ -262,15 +265,3 @@ Source: `odoo/tools/convert.py:588-596`, `odoo/addons/base/models/ir_model.py:23
 - `oasis --project <root> update-module --compact library <database>` applies the inheritance; a missing target
   or an invalid attribute stops the update.
 - `oasis --project <root> test-module --compact library` runs the module's tests.
-
-## Changed from 15.0
-
-- Example, `library/views/res_partner_views.xml`: adds `name="required"`, `add="is_company and library_card"`, `separator="or"`, `<attribute>`; drops `<attribute name="attrs">{'readonly': [('parent_id', '!=', False)], 'required': [('is_company', '=', True), ('library_card', '!=', False)]}</attribute>`
-- Example, "Positions (`odoo/tools/template_inheritance.py:109-343`): `inside` (the default)...": adds `add`, `separator="or"`; drops `<attribute name="attrs">`
-- Example, "`add` and `remove` on `invisible`,...": adds `invisible`, `readonly`, `required`, `column_invisible`, `t-if`, `t-elif`, `decoration-*`, `and`, `or`, `name`, `data-oe-*`, `states`; drops `vat`, `attrs="{'readonly': [('parent_id','!=',False)]}"`, `<attribute name="attrs">`, `parent_id`, `is_company`, `,`
-- Example, "The specs of one view...": only its `path:line` sources change
-- Rule "Target a repeated field with a full XPath": reworded; its `path:line` sources change
-- Rule "Read the parent arch of the series before targeting it": only its `path:line` sources change
-- Rule "Change attributes instead of replacing a node": only its `path:line` sources change
-- Rule "Keep the parent's condition when adding one": good form adds `expr="//field[@name='email']"`, `name="required"`, `add="library_card"`, `separator="or"`, `<attribute>`; drops `expr="//field[@name='vat']"`, `<attribute name="attrs">{'readonly': [('parent_id', '!=', False)], 'required': [('library_card', '!=', False)]}</attribute>`
-- Rule "Depend on the module that owns the parent view": only its `path:line` sources change

@@ -15,8 +15,7 @@ module lifecycle skills only: it has no recipes yet, and `recipe_module.py` and 
 is common to every series. The code skills (backend, views and frontend, security, testing) send the agent
 to task recipes, such as a new model, a view, an access rule or a tour, written for each series in
 `references/<series>/`: on a 15.0 checkout the agent follows the 15.0 recipe, whose example
-works as written there. Each recipe ends with what changed from the previous series and links the official
-Odoo page of its series. The recipes are rendered from one source per recipe in `recipes/`
+works as written there. Each recipe links the official Odoo page of its series. The recipes are rendered from one source per recipe in `recipes/`
 ([format](recipes/README.md)). The environment and module lifecycle skills keep a `references/<series>.md`.
 
 *Odoo Agent Skills & Infrastructure Scripts.* This repository is the source of the reusable global package installed at `~/.agents/skills/oasis`, **not a seventh skill** and not a project staging directory. Contributor rules are in `AGENTS.md` in the source repository (not installed).

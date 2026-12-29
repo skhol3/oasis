@@ -363,7 +363,3 @@ class TestBorrowWizard(TransactionCase):
 - On a running server, select books in the Library list and run Action > Borrow as a library user, then as an
   employee, who has no row: Odoo must refuse the second with an access error.
 - `oasis --project <root> verify-module --compact library` before handing over.
-
-## Changed from earlier series
-
-Oldest supported series.

@@ -366,7 +366,3 @@ Source: `odoo/models.py:4484-4489`, `addons/web/static/src/legacy/js/views/actio
   ids; `oasis --project <root> view-info library.author` the author form.
 - `oasis --project <root> test-module --compact library` runs the module's tests, including a tour that opens
   the views (the `tours` recipe of `odoo-testing`).
-
-## Changed from earlier series
-
-Oldest supported series.

@@ -40,36 +40,14 @@ nothing.
 - `Checked against: <anything>` renders as `Checked against: <series>.`
 - `Official docs: 15.0=<url>, 19.0=<url>` maps each series to its page; it needs an entry for every
   supported series and renders as `Official docs: [<series>](<url>)`.
-- Do not write `## Changed from`: the renderer appends it. The oldest series gets
-  `## Changed from earlier series` with `Oldest supported series.`; a later one gets
-  `## Changed from <previous supported series>` with one `- <place>: <change>` entry per block whose
-  content differs from that series, else `No change from <previous>.` Ids never show there:
-  - The place is the block's section (`Example`, or `Introduction` before the first one), with the
-    `` `library/<path>` `` that opens the paragraph before a fence; a block in a Mistakes rule makes one
-    entry for the whole rule, `Rule "<title>"`, with `(was "<old title>")` when its title changed.
-  - The change lists the names the block adds and drops, `adds <names>; drops <names>`: in prose its
-    code spans and quoted messages, but not a `path:line` citation; in code, from the changed lines, a
-    whole `<tag ...>text</tag>` element, an `attribute=value` or `'key': 'value'` pair, a tag, a quoted
-    symbol, a defined name and a dotted, `_` or `@` name. A rule compares its good form (its last fence),
-    else its bad forms, else its explanation: `good form adds ...`, `bad form ...`, `explanation ...`.
-  - Otherwise the change is `new` or `removed` (with the names of a block outside a rule),
-    `` only its `path:line` sources change ``, or `reworded; no name added or dropped`.
-  - Entries with the same place name their block after the place by its first words, as many as tell
-    them apart (five at least): `Example, "A list shows its records..."` for prose (without its list
-    marker), `` Example, `class Book(models.Model): ...` `` for a fence (its code, without an XML
-    declaration, a root tag line, a blank line or a line that only closes, such as `}` or `</t>`); a
-    removed block by its words on the previous series. Entries still alike add their ordinal,
-    `(1 of 2)`. An entry alone in its place, or a block without words, keeps the place only:
-    `Example: ...`, or `Example (1 of 2): ...` when other blocks without words share it.
-
-  Choose ids that name the change (`display-name`, `list-tag`); they stay in the source only.
+- Ids stay in the source only: choose ones that name the change (`display-name`, `list-tag`).
 - Links are relative to the rendered file: `[model](model.md)` is the same series' recipe,
   `../../SKILL.md` the skill.
 
 ## Sections
 
-A rendered recipe has `## When to use`, `## Files`, `## Example`, `## Mistakes`, `## Verify` and the
-generated `## Changed from ...`, in that order (`tests/test_skill_recipes.py`). Each mistake is a rule:
+A rendered recipe has `## When to use`, `## Files`, `## Example`, `## Mistakes` and `## Verify`, in that
+order (`tests/test_skill_recipes.py`); the renderer adds no section. Each mistake is a rule:
 
 ````markdown
 ### <rule>

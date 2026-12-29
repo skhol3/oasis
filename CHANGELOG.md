@@ -21,6 +21,17 @@ names) may still change in a minor release; every such change is listed here und
   convert a file, install v0.36.0, run its `oasis setup --plan` and `oasis setup --apply` in a checkout, then
   install this version again. `--answer workspace_version=3` on a version 3 file with no section to add is refused
   with `<file> is already workspace_version 3: nothing to convert.`
+- The generated `## Changed from <series>` section at the end of each rendered recipe, with the renderer code
+  that built it: it was about 50 KB of the 19.0 recipes and served no task on one series. The rest of each
+  rendered recipe is unchanged but for the fixes below.
+
+### Fixed
+
+- Recipes: the `create` example of `compute-constraint` and `inheritance` (and the same `res_partner.py` copy in
+  `view-inheritance`) builds new dicts with `dict(vals, ...)` instead of changing the caller's `vals` in place,
+  as the recipe's own rule on copying the values asks.
+- Recipes: the 19.0 widget recipe (`owl-component`) says that an unknown `widget` key only logs "Missing widget"
+  and the field falls back to the widget of its type.
 
 ## [0.36.0] - 2026-12-28
 

@@ -100,9 +100,12 @@ class ResPartner(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
-        for vals in vals_list:
-            if vals.get('library_card') and not vals.get('library_member_since'):
-                vals['library_member_since'] = fields.Date.context_today(self)
+        today = fields.Date.context_today(self)
+        vals_list = [
+            dict(vals, library_member_since=today)
+            if vals.get('library_card') and not vals.get('library_member_since') else vals
+            for vals in vals_list
+        ]
         return super().create(vals_list)
 ```
 
@@ -483,7 +486,3 @@ Source: `addons/mail/static/src/widgets/form_renderer/form_renderer.js:133`, `ad
 - `oasis --project <root> verify-module --compact library` installs on a fresh database (so a missing
   `depends` shows), updates and tests; `oasis --project <root> test-module --compact library` with a test that
   creates an author and reads `partner_id.name`.
-
-## Changed from earlier series
-
-Oldest supported series.

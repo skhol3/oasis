@@ -870,7 +870,3 @@ Source: `odoo/tests/common.py:1723`, `odoo/addons/base/models/ir_model.py:1786`.
   on.
 - `oasis --project <root> verify-module --compact library`: the separate update check after a manifest
   `assets` or `data` change.
-
-## Changed from earlier series
-
-Oldest supported series.

@@ -589,7 +589,3 @@ Source: `odoo/__init__.py:19-20`.
   databases; `oasis --project <root> test-module --compact library` runs the tests on a fresh install.
 - On an existing database, `oasis --project <root> update-module --compact library <database>` reports
   install errors and the "no access rules" warning.
-
-## Changed from earlier series
-
-Oldest supported series.

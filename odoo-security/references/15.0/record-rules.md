@@ -840,7 +840,3 @@ Source: `odoo/tests/common.py:832`, `odoo/addons/base/models/ir_rule.py:128-129`
 - `oasis --project <root> verify-module --compact library`: fresh install (noupdate rules created), update
   and tests.
 - `oasis --project <root> test-module --compact library` runs the allowed and denied tests per group.
-
-## Changed from earlier series
-
-Oldest supported series.

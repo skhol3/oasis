@@ -97,9 +97,12 @@ class ResPartner(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
-        for vals in vals_list:
-            if vals.get('library_card') and not vals.get('library_member_since'):
-                vals['library_member_since'] = fields.Date.context_today(self)
+        today = fields.Date.context_today(self)
+        vals_list = [
+            dict(vals, library_member_since=today)
+            if vals.get('library_card') and not vals.get('library_member_since') else vals
+            for vals in vals_list
+        ]
         return super().create(vals_list)
 ```
 
@@ -475,21 +478,3 @@ Source: `addons/mail/static/src/chatter/web/form_compiler.js:46-49`, `addons/lun
 - `oasis --project <root> verify-module --compact library` installs on a fresh database (so a missing
   `depends` shows), updates and tests; `oasis --project <root> test-module --compact library` with a test that
   creates an author and reads `partner_id.name`.
-
-## Changed from 15.0
-
-- Example, `library/__manifest__.py`: adds `'version': '19.0.1.0.0'`; drops `'version': '15.0.1.0.0'`, `'web.assets_qweb'`
-- Example, `library/views/library_author_views.xml`: adds `<chatter>`; drops `class="oe_chatter"`, `<div>`, `name="message_follower_ids"`, `name="activity_ids"`, `name="message_ids"`
-- Example, "The chatter of a `mail.thread`...": adds `<chatter/>`; drops `<div class="oe_chatter">`, `message_follower_ids`, `activity_ids`, `message_ids`
-- Example, "Only a string `_inherit` sets...": adds `"Class ... has no _name, please make it explicit"`; drops `_inherit[0]`
-- Example, "`_inherits` without its `Many2one` field,...": adds `TypeError`
-- Example, "A delegation field gets `bypass_search_access=True`...": adds `bypass_search_access=True`, `Many2one`, `auto_join`; drops `auto_join=True`
-- Rule "Write an extension with a string `_inherit`": explanation adds `"has no _name, please make it explicit"`
-- Rule "Extend a model instead of copying it when its users must see the change": only its `path:line` sources change
-- Rule "Depend on the module of every inherited model": only its `path:line` sources change
-- Rule "Extend an abstract model with an abstract class": only its `path:line` sources change
-- Rule "Add selection values with `selection_add`": only its `path:line` sources change
-- Rule "Call `super()` and keep the signature in an override": only its `path:line` sources change
-- Rule "Keep the parent's field names off a delegating model": only its `path:line` sources change
-- Rule "Track fields only on `mail.thread` models": only its `path:line` sources change
-- Rule "Write the chatter of the checkout's series": good form adds `<chatter>`; drops `class="oe_chatter"`, `<div>`, `name="message_follower_ids"`, `<field>`, `name="activity_ids"`, `name="message_ids"`

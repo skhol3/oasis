@@ -528,7 +528,3 @@ Source: `odoo/models.py:620-637`.
 - `oasis --project <root> verify-module --compact library` installs on a fresh database, updates and runs
   the tests; a new stored field also needs `oasis --project <root> update-module --compact library <database>`
   on an existing database.
-
-## Changed from earlier series
-
-Oldest supported series.

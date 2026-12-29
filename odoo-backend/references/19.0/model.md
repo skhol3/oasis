@@ -513,24 +513,3 @@ Source: `odoo/orm/model_classes.py:172-189`.
 - `oasis --project <root> verify-module --compact library` installs on a fresh database, updates and runs
   the tests; a new stored field also needs `oasis --project <root> update-module --compact library <database>`
   on an existing database.
-
-## Changed from 15.0
-
-- Example, `library/models/library_book.py`: adds `from odoo import api, fields, models`, `_rec_names_search`, `index='btree_not_null'`, `aggregator='avg'`, `_name_unique`, `models.Constraint`, `book.display_name`, `self.env._`, `self.search_count`, `'ir.cron'`, `self.env`, `_commit_progress`; drops `import threading`, `from odoo import _, api, fields, models`, `from odoo.osv import expression`, `group_operator='avg'`, `_sql_constraints`, `'name_unique'`, `name_get`, `book.id`, `_name_search`, `args=None`, `operator='ilike'`, `limit=100`, `name_get_uid=None`, `'ilike'`, `'like'`, `expression.AND`, `self._search`, `_`, `'testing'`, `threading.current_thread`, `self.env.cr.commit`
-- Example, "The ORM lives in `odoo/orm/`...": adds `odoo/orm/`, `models.py`, `fields*.py`, `decorators.py`, `environments.py`, `commands.py`, `odoo/fields`, `odoo/models`, `odoo/api`; drops `odoo/models.py`, `odoo/fields.py`, `odoo/api.py`
-- Example, "The label of a record...": adds `_compute_display_name`, `@api.depends`; drops `(id, label)`, `@api.depends('isbn')`
-- Example, "Name search looks in the...": adds `_rec_names_search`, `_search_display_name`, `_search_display_name(operator, value)`, `_name_search`; drops `name_search`, `_rec_name`, `_name_search(name, args, operator, limit, name_get_uid)`, `_search`
-- Example, "`aggregator='avg'` sets how a grouped...": adds `aggregator='avg'`, `group_operator`; drops `group_operator='avg'`
-- Example, "`index` names a kind: `True`...": adds `True`, `'btree'`, `'btree_not_null'`, `'trigram'`; drops `index=True`
-- Example, "`_name_unique` (a `models.Constraint`) and `_check_pages`...": adds `_name_unique`, `models.Constraint`, `self.env._`; drops `_sql_constraints`, `_`, `odoo`
-- Example, "Code that must check the...": adds `check_access(operation)`, `has_access(operation)`, `check_access_rights`, `check_access_rule`; drops `check_access_rights(operation)`, `check_access_rule(operation)`, `check_access`
-- Rule "Give every model a description and an access row": only its `path:line` sources change
-- Rule "Set `_rec_name` on a model without `name`": explanation adds `"Cannot search on display_name, no _rec_name or _rec_names_search defined"`; drops `"Cannot execute name_search, no _rec_name defined"`
-- Rule "Build the label with the method of the checkout's series": good form adds `from odoo import api, models`, `'name'`, `'isbn'`, `@api.depends`, `_compute_display_name`, `book.display_name`; drops `from odoo import models`, `name_get`, `book.id`
-- Rule "Depend on every field the label reads": good form adds `'name'`, `book.display_name`; drops `name_get`, `book.id`
-- Rule "Write the field attributes of the checkout's series": good form adds `aggregator='avg'`, `index='btree_not_null'`; drops `group_operator='avg'`, `index=True`
-- Rule "Check access with the methods of the checkout's series": good form adds `self.check_access`; drops `self.check_access_rights`, `self.check_access_rule`
-- Rule "Point a `Monetary` field to a currency field of the model": only its `path:line` sources change
-- Rule "Keep `ondelete='set null'` off required many2one fields": only its `path:line` sources change
-- Rule "Give a `One2many` the `Many2one` it is the inverse of": explanation adds `"'book_id' declared in ... does not exist on 'library.loan'"`; drops `KeyError`
-- Rule "Give a new model a name of its own": only its `path:line` sources change
