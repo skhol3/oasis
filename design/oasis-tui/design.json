@@ -1,0 +1,27 @@
+{
+  "title": "oasis tui",
+  "brief": "Full-screen terminal UI (Go, Bubble Tea) to operate oasis by hand without an agent: all checkouts of a workspace, grouped actions (server, modules, tests, databases), live server log, a command log that teaches the exact oasis commands, forms and confirmations. Mockups at a 180x50 terminal.",
+  "artboards": [
+    {
+      "file": "01-numbered-panels.html",
+      "title": "Numbered panels (lazydocker)",
+      "tradeoff": "Everything visible at once and familiar from lazydocker; the left rail is dense and each list is short, so long module lists scroll inside a small panel. Shows the start/restart form.",
+      "width": 1460,
+      "height": 960
+    },
+    {
+      "file": "02-tree-inline-commands.html",
+      "title": "Workspace tree with inline commands",
+      "tradeoff": "One navigation model that scales to many worktrees, and every action shows the command it runs next to it, so you learn by reading; actions sit one level deeper in the tree.",
+      "width": 1460,
+      "height": 960
+    },
+    {
+      "file": "03-overview-palette.html",
+      "title": "Checkout overview with action palette",
+      "tradeoff": "Least chrome and the best comparison across checkouts; actions live behind space / a filterable palette, so they are less discoverable until you open it.",
+      "width": 1460,
+      "height": 960
+    }
+  ]
+}
