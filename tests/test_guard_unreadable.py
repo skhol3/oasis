@@ -18,6 +18,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -147,7 +148,6 @@ UNREADABLE = (
     ("echo $'ps\\x71l -l' | sh", bash.SHELL_INPUT, '`psql`'),
     ('echo `echo \\`psql -l\\``', 'a backslash inside backquotes', '`psql`'),
     # The classifier finds no denied program in these (it would decide on it first): the name is in what they print.
-    ('x=$(case a in a) echo psql;; esac)', 'a case command inside $(...)', '`psql`'),
     ('bash <<E"O"F\necho psql\nEOF', "a here-document delimiter in a form it does not read (write it as EOF or 'EOF')",
      '`psql`'),
     ('a["x y"]=1 echo psql', 'an array subscript with quotes, an expansion or no closing bracket', '`psql`'),
@@ -429,7 +429,7 @@ class UnreadableLineTests(unittest.TestCase):
                 self.assertIsNone(scan.first_unreadable(text))
         self.assertEqual(scan.substitution_end('$(echo ")") x', 0), 11)
         self.assertEqual(scan.substitution_end('$(printf "%s" "a)b") x', 0), 20)
-        self.assertEqual(scan.substitution_end('$(case a in a) x;; esac)', 0), -1)
+        self.assertEqual(scan.substitution_end('$(case a in a) x;; esac) y', 0), 24)  # L9: case patterns read
         self.assertEqual(scan.first_unreadable('echo $(a'), 'an unterminated $(...)')
         self.assertEqual(scan.first_unreadable('echo "a'), 'an unterminated double quote')
         self.assertEqual(scan.first_unreadable('echo `a'), 'an unterminated backquote')
@@ -545,3 +545,88 @@ class GuardCheckEntryPointTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class L9Tests(unittest.TestCase):
+    """odd/tasks/v0.36.0.md L9: arrays, case clauses, the cost of reading variables, builtin chains, names set through
+    an expansion, and refusals whose reason says how to rewrite the line."""
+
+    def test_an_array_assignment_tells_no_command_word(self):
+        for command in ('x=(psql -l); $x', 'x=(oasis); $x menu', 'x=($(echo oasis)); $x menu', 'x=(a); x+=(psql); $x -l',
+                        'x=(psql); ${x[0]} -l', 'x=(psql); "${x[@]}" -l', 'declare -a x=(psql); $x -l',
+                        'x=([0]=psql); $x -l'):
+            for cwd in (INSIDE, OUTSIDE):
+                with self.subTest(command=command, cwd=cwd):
+                    self.assertEqual(check(command, cwd)['decision'], 'deny')
+
+    CASES_ALLOWED = (
+        'case "$1" in start) echo a;; *) echo b;; esac',
+        'case x in (*) echo b;; esac',
+        'case x in a|*) echo b;; esac',
+        'case x in b*) echo;; ?) echo;; [yY]*) echo y;; esac',
+        'case $1 in\n  a)\n    echo a\n    ;;\n  *)\n    echo b\n    ;;\nesac',
+        'case a in a) case b in *) echo;; esac;; *) echo;; esac',
+        'case a in a) echo;& *) echo;;& b) echo;; esac',
+        'x=$(case a in a) echo y;; *) echo z;; esac); echo "$x"',
+        'f() { case "$1" in *) echo;; esac; }; f a',
+        'case a in *) echo;esac; echo done',
+        'echo case x in; ls',  # `case` as an argument opens no case command
+    )
+    CASES_DENIED = (
+        'case x in a) :;; *) psql -l;; esac',
+        'case x in *) psql -l;; esac',
+        'x=$(case a in *) psql -l;; esac)',
+        'case a in a) echo;& *) psql -l;; esac',
+        'case $1 in\n  a)\n    echo a\n    ;;\n  *)\n    psql -l\n    ;;\nesac',
+        'case a in a) case b in *) psql -l;; esac;; esac',
+        'case a in a) echo;; esac; psql -l',
+    )
+
+    def test_case_patterns_are_no_command_words_and_every_clause_is_judged(self):
+        for command in self.CASES_ALLOWED:
+            for cwd in (INSIDE, OUTSIDE):
+                with self.subTest(command=command, cwd=cwd):
+                    self.assertEqual(check(command, cwd)['decision'], 'allow', check(command, cwd)['reason'])
+        for command in self.CASES_DENIED:
+            with self.subTest(command=command):
+                self.assertEqual(check(command), check('psql -l'))
+                self.assertEqual(bash.classify_bash(command)['programs'], ['psql'])
+
+    def test_reading_variables_is_bounded(self):
+        # Generous limits: each input takes well under a second where it is bounded, minutes where it is not.
+        cases = (
+            ('; '.join(f'v{k}=/x/{k}' for k in range(10000)) + '; $v9999 doctor', '$v9999'),
+            ('v0=ab; ' + '; '.join(f'v{k}=$v{k - 1}$v{k - 1}' for k in range(1, 501)) + '; $v500 -l', '$v500'),
+        )
+        for command, word in cases:
+            with self.subTest(size=len(command)):
+                started = time.perf_counter()
+                result = check(command, OUTSIDE)
+                self.assertLess(time.perf_counter() - started, 10)
+                self.assertEqual(result['reason'], guard.word_refusal(word))
+        # Below the bounds the line still tells its variables.
+        short = '; '.join(f'v{k}=/x/{k}' for k in range(100)) + '; $v99/oasis drop-database y'
+        self.assertEqual(check(short)['decision'], 'ask')
+        self.assertEqual(check('v0=/x; v1=$v0$v0; v2=$v1$v1; $v2/oasis drop-database y')['decision'], 'ask')
+
+    def test_builtin_and_command_chains_are_read(self):
+        for command in ('builtin command psql -l', 'builtin exec psql -l', 'command builtin exec psql -l',
+                        'builtin command -p psql -l', 'command builtin eval psql -l'):
+            with self.subTest(command=command):
+                self.assertEqual(bash.classify_bash(command)['programs'], ['psql'])
+                self.assertEqual(check(command)['decision'], 'deny')
+
+    def test_a_name_set_through_an_expansion_makes_no_variable_certain(self):
+        for setter in ('declare "$n"=x', 'typeset ${n}=x', 'local "$n"', 'export $n=1', 'readonly "$n"=1',
+                       'printf -v "$n" %s x', 'read "$n"', 'declare "$(echo O)=psql"', 'builtin declare "$n"=x',
+                       'mapfile -t "$n" < f', 'unset "$n"'):
+            command = f'O=/x/oasis; {setter}; $O drop-database y'
+            with self.subTest(command=command):
+                self.assertEqual(check(command)['reason'], guard.word_refusal('$O'))
+        self.assertEqual(check('O=/x/oasis; declare y=1; printf -v z %s "$O"; $O drop-database y')['decision'], 'ask')
+
+    def test_a_refusal_says_how_to_rewrite_its_word(self):
+        self.assertIn('write the command out', check('cmd=(psql -l); "${cmd[@]}"')['reason'].lower())
+        self.assertIn('write the calls out', check('run() { "$@"; }; run psql -l')['reason'].lower())
+        self.assertIn('assign it literally earlier on the same line', check('$PYTHON -m pytest')['reason'])
+        self.assertIn('run the command it prints', check('eval "$(get-cmd)"')['reason'].lower())

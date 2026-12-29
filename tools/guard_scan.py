@@ -15,6 +15,10 @@ import re
 BLANKS = ' \t'
 WORD_END = ' \t\n;&|()<>'
 CASE = re.compile(r'case(?=[ \t\n;&|()<>]|\Z)')
+IN = re.compile(r'in(?=[ \t\n;&|()<>]|\Z)')
+ESAC = re.compile(r'esac(?=[ \t\n;&|()<>]|\Z)')
+# Words after which the next word is a command word too.
+RESERVED = re.compile(r'(?:if|then|else|elif|while|until|do|time|!|\{|\}|done|fi|esac)(?=[ \t\n;&|()<>]|\Z)')
 SUBSCRIPT = re.compile(r'[A-Za-z_][A-Za-z0-9_]*\[')
 # The here-document delimiters the classifier reads (tools/guard_bash.py HEREDOC): a name, quoted whole or escaped.
 DELIMITER = re.compile(r'(?:\\?([\'"]?))[A-Za-z_][A-Za-z0-9_]*\1')
@@ -183,6 +187,24 @@ def _dollar(text: str, i: int) -> int:
     return i + 1
 
 
+def _pattern(text: str, i: int) -> int:
+    """From a case pattern's start: the index after the `)` that ends it."""
+    n = len(text)
+    while i < n:
+        c = text[i]
+        if c == ')':
+            return i + 1
+        if c == '\\':
+            i += 2
+        elif c == "'":
+            i = _single(text, i + 1)
+        elif c == '"':
+            i = _double(text, i + 1)
+        else:
+            i += 1
+    raise Unreadable('an unterminated case pattern')
+
+
 def _heredoc_text(body: str) -> None:
     """An unquoted here-document's body: its expansions (quotes are text there)."""
     i = 0
@@ -264,16 +286,49 @@ def _code(text: str, i: int, stop, code: bool = False) -> int:
     word_start = True
     pending: list = []
     depth = 0
+    cases: list = []  # open case commands: [state, words read]; state 'word', 'pattern' or 'body' (v0.36.0 L9)
+    command = True  # the next word is a command word (a case command starts only there)
     while i < n:
         c = text[i]
+        if cases and word_start and c not in BLANKS and c != '\n':
+            state = cases[-1]
+            if state[0] == 'word':
+                state[1] += 1
+                if state[1] == 2 and IN.match(text, i):
+                    state[0] = 'pattern'
+                    i += 2
+                    continue
+            elif state[0] == 'pattern':
+                if ESAC.match(text, i):
+                    cases.pop()
+                    i += 4
+                    continue
+                i = _pattern(text, i + 1 if c == '(' else i)
+                state[0] = 'body'
+                continue
+            elif text.startswith((';;', ';&'), i):
+                i += 3 if text.startswith(';;&', i) else 2
+                state[0] = 'pattern'
+                continue
+            elif ESAC.match(text, i):
+                cases.pop()
+                i += 4
+                continue
         if c == '\n':
+            command = True
             i += 1
             if pending:
                 i = _bodies(text, i, pending, code)
                 pending = []
             word_start = True
             continue
+        if cases and cases[-1][0] == 'body' and text.startswith((';;', ';&'), i):
+            i += 3 if text.startswith(';;&', i) else 2
+            cases[-1][0] = 'pattern'
+            word_start = True
+            continue
         if c in BLANKS or c in ';&|':
+            command = command or c in ';&|'
             i += 1
             word_start = True
             continue
@@ -286,8 +341,10 @@ def _code(text: str, i: int, stop, code: bool = False) -> int:
             subscript = text[text.index('[', i) + 1:close] if close >= 0 else text[i:]
             if close < 0 or any(mark in subscript for mark in '\'"$`\\\n'):
                 raise Unreadable('an array subscript with quotes, an expansion or no closing bracket')
-        if stop == ')' and word_start and CASE.match(text, i):
-            raise Unreadable('a case command inside $(...)')
+        if word_start and c not in '()<>':
+            if command and CASE.match(text, i):
+                cases.append(['word', 0])
+            command = RESERVED.match(text, i) is not None
         word_start = False
         if c == '\\':
             i += 2
@@ -308,7 +365,8 @@ def _code(text: str, i: int, stop, code: bool = False) -> int:
         elif c in '()<>':
             if c == '(':
                 depth += 1
-            elif c == ')' and stop == ')':
+            command = command or c in '()'
+            if c == ')' and stop == ')':
                 if depth == 0:
                     return i + 1
                 depth -= 1

@@ -533,12 +533,27 @@ def protected_name(command: str, cwd: str, effects: Effects) -> str | None:
     return None
 
 
+ARGUMENTS_WORD = re.compile(r'"?\$(?:[@*0-9]|\{[@*0-9]\})"?')
+ARRAY_WORD = re.compile(r'"?\$\{[A-Za-z_][A-Za-z0-9_]*\[[^]]*\]\}"?')
+
+
 def word_refusal(word: str) -> str:
-    """Why a command word with an expansion is refused (v0.36.0 S3), and how to rewrite it."""
+    """Why a command word with an expansion is refused (v0.36.0 S3), and how to rewrite it: the rewrite that fits the
+    word (v0.36.0 L9): an array's command written out, a function's calls written out, the printed command run as
+    written, else the program named or assigned literally on the line."""
+    if ARRAY_WORD.fullmatch(word):
+        rewrite = 'write the command out instead of running an array (`psql -l`, not `"${cmd[@]}"`)'
+    elif ARGUMENTS_WORD.fullmatch(word):
+        rewrite = ('write the calls out instead of a function or script that runs its arguments (`oasis --project /p '
+                   'doctor`, not `run() { "$@"; }; run oasis ...`)')
+    elif word == '$(...)':
+        rewrite = 'run the command it prints as its own written-out command (not `eval "$(...)"` or `$(...) args`)'
+    else:
+        rewrite = ('name the program literally (`psql`, `/x/oasis`), or assign it literally earlier on the same line '
+                   '(`O=/x/oasis; $O status` is read as `/x/oasis status`)')
     return (f'oasis guard check cannot tell which program the command word {word} runs: it is an expansion (a '
             'variable, a substitution, a glob or a brace expansion), so the text does not show what runs; nothing '
-            'ran. Name the program literally (`psql`, `/x/oasis`), or assign it literally earlier on the same line '
-            '(`O=/x/oasis; $O status` is read as `/x/oasis status`), or ask the user to run it.')
+            f'ran. {rewrite[0].upper()}{rewrite[1:]}, or ask the user to run it.')
 
 
 def unread_refusal(construct: str, name: str) -> str:

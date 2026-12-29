@@ -261,8 +261,15 @@ reason keeps that reason.
   assignment, a prefix `x=1 cmd`, `for x`, `read x`, `export x`, `unset x`, `printf -v x`, `${x:=...}`), the line
   runs no `eval`, `source` or `.` (they may set any variable unseen) and names no `IFS`, and the shell does not set it
   itself (`PWD`, `REPLY`, ...). So `x=psql $x` (a prefix applies after the expansion), `x=psql; read x; $x`,
-  `export x=psql; $x`, `x=$(echo psql); $x`, a use before the assignment and a use inside `$(...)` or `bash -c` are
-  refused.
+  `export x=psql; $x`, `x=$(echo psql); $x`, an array (`x=(psql -l); $x`, `${x[0]}`, `"${x[@]}"`), a line with
+  `declare "$n"=...`, `printf -v "$n"`, `read "$n"` or `unset "$n"` (the name is an expansion, so any variable may be
+  set), a use before the assignment and a use inside `$(...)` or `bash -c` are refused. Reading stays linear and
+  bounded: a value longer than 1024 characters, or a variable past the line's first 1000, is not told (its use as a
+  command word is refused), and a command word is judged through at most 3 variables that may not be set.
+- The rewrite each refusal asks for: `$PYTHON -m pytest` -> `PY=python3; $PY -m pytest` on the same line, or
+  `python3 -m pytest`; `"${cmd[@]}"` -> the command written out (`psql -l`); a function that runs `"$@"` (`run() {
+  "$@"; }; run oasis ...`) -> the calls written out (`oasis --project /p doctor`); `eval "$(...)"` or `$(...) args` ->
+  the command it prints, run as its own written-out command. The deny reason names the one that fits its word.
 - When the text names something the guard protects (a denied program such as `psql`, `dropdb` or `odoo-bin`, the
   `oasis` entry point or one of its tool scripts such as `tools/stop` or `create-worktree`, or a setting file), it
   also refuses a line where a shell or `source` runs commands the text does not show (`echo 'psql -l' | sh`,
@@ -278,7 +285,8 @@ The reader also reads as bash does, since v0.36.0, the forms it got wrong before
 (`echo "a\"b" && psql -l` is blocked like `psql -l`, and `echo "\"; psql -l; echo \""` runs: the `psql` is in the
 string), `$'...'` with its escapes and `$"..."` (`$'psql' -l`, `x=$'\'' psql -l`), a quoted `)` or `(` and a comment
 inside `$(...)` (`x=$(echo ")") psql -l`), a subscript with a space in an assignment (`a[1 2]=x psql -l`) and a
-backslash-newline, inside a word too (`ps\<newline>ql -l`), a compound array assignment (`declare -A M=([k]="a b")`, `a=(psql -l)`
+backslash-newline, inside a word too (`ps\<newline>ql -l`), a `case` clause's pattern after the first (`*)`, `(*)`, `a|b*)`, `;&`, `;;&`, inside `$(...)` too: no command
+word, and every clause's commands are judged), `builtin command psql` and `builtin exec psql`, a compound array assignment (`declare -A M=([k]="a b")`, `a=(psql -l)`
 assigns, runs nothing), a parameter expansion with blanks (`${x%% *}`) and, in a here-document, the escapes `\$`,
 `` \` `` and `\\` (`` \`\${cwd} `` is text).
 
@@ -500,6 +508,9 @@ Nor are these forms of a program name, which bash runs but the guard does not re
   `runuser` and `script -c "..."`;
 - `python3` on a tool's `.py` file (`adopt_database.py`, `copy_database.py`, `trash.py`, as above);
 - text a shell runs that the line builds without naming the program (`printf 'ps%sl -l' q | sh`);
+- text piped to a shell or given to one by `<<<` whose program name is split by quotes or hidden in an expansion
+  (`echo "ps""ql -l" | sh`, `bash <<< '${y:-psql} -l'`): the name is not in the text as a word, so the line is not
+  refused;
 - a directory part whose value the line does not tell, which bash splits when it holds blanks: `S=$(cat f);
   $S/oasis` is judged by `oasis`, while bash runs `psql` when `f` holds `psql -l /x` (when the line tells the value,
   it is split as bash splits it).

@@ -268,6 +268,7 @@ WRAPPERS = {
     'stdbuf': frozenset(('-i', '-o', '-e')),
     'ionice': frozenset(('-c', '-n', '-p')),
     'doas': frozenset(('-u', '-C')),
+    'builtin': frozenset(),  # `builtin command psql`, `builtin exec psql` (v0.36.0 L9)
 }
 CHANGE_DIRECTORY_OPTIONS = {'env': ('-C', '--chdir'), 'sudo': ('-D', '--chdir')}
 DOCKER_VALUE_OPTIONS = frozenset((
@@ -669,11 +670,28 @@ def brace_end(command: str, start: int) -> int:
         return start + 2
 
 
+def pattern_end(command: str, start: int) -> int:
+    """The index of the `)` that ends a case pattern starting at start (quotes and escapes honored), or the last one."""
+    i = start
+    while i < len(command) and command[i] != ')':
+        if command[i] == '\\':
+            i += 1
+        elif command[i] in ('"', "'"):
+            end = command.find(command[i], i + 1)
+            i = len(command) if end < 0 else end
+        i += 1
+    return min(i, len(command) - 1)
+
+
 def parse_segments(command: str) -> list[Segment]:
     """Split into simple commands, honoring quotes and control operators (the adapter's parseSegments)."""
     result: list[Segment] = []
     state = {'words': [], 'raws': [], 'redirections': set(), 'word': '', 'raw': '', 'in_word': False, 'plain': 0,
              'operators': ''}
+    # The case commands open around the reader (v0.36.0 L9): 'word' (its subject and `in` to come), 'pattern' (a
+    # clause's pattern comes: no command word) or 'body' (a clause's commands); `in` just read (patterns follow).
+    cases: list[str] = []
+    opened = [False]
 
     def end_word():
         if state['in_word']:
@@ -682,6 +700,14 @@ def parse_segments(command: str) -> list[Segment]:
                 state['redirections'].add(len(state['words']))
             state['words'].append(state['word'])
             state['raws'].append(state['raw'])
+            words = state['words']
+            leading = all(word in KEYWORDS for word in words[:-1])
+            if words[-1] == 'case' and leading:
+                cases.append('word')
+            elif words[-1] == 'esac' and leading and cases:
+                cases.pop()
+            elif words[-1] == 'in' and cases and cases[-1] == 'word' and len(words) >= 3 and words[-3] == 'case':
+                opened[0] = True
         state['word'] = ''
         state['raw'] = ''
         state['in_word'] = False
@@ -715,6 +741,15 @@ def parse_segments(command: str) -> list[Segment]:
     i = 0
     while i < n:
         c = command[i]
+        if opened[0]:
+            end_segment()  # `case x in` is a command of its own; the patterns follow
+            cases[-1] = 'pattern'
+            opened[0] = False
+        if cases and cases[-1] == 'pattern' and not state['in_word'] and c not in ' \t\n':
+            cases[-1] = 'body'
+            if not (command.startswith('esac', i) and WORD_END.fullmatch(at(command, i + 4))):
+                i = pattern_end(command, i + 1 if c == '(' else i) + 1  # `a|b*)`, `(*)`: no command word
+                continue
         subscript = SUBSCRIPTED.match(command, i) if assigning() else None
         if subscript:
             # `a[1 2]=x` is one assignment word: bash reads its subscript to the `]` (v0.36.0 S2).
@@ -773,6 +808,12 @@ def parse_segments(command: str) -> list[Segment]:
         elif c == '|' and state['in_word'] and state['plain'] == len(state['word']) \
                 and re.fullmatch(r'[0-9]*>', state['word']):
             add(c, False)
+        elif c == ';' and cases and cases[-1] == 'body' and at(command, i + 1) in (';', '&'):
+            operator = ';;&' if command.startswith(';;&', i) else command[i:i + 2]  # a clause ends: `;;`, `;&`, `;;&`
+            end_segment()
+            state['operators'] += operator
+            cases[-1] = 'pattern'
+            i += len(operator) - 1
         elif (c in ';&|\n()'
               or (c == '{' and not state['in_word'] and WORD_END.fullmatch(at(command, i + 1)))
               or (c == '}' and not state['in_word']
@@ -1281,12 +1322,24 @@ def _tool_name_asks(name: str) -> bool:
 ASKING_TOOLS = frozenset(name for name in (*SCRIPT_NAMES, *MENU_NAMES) if _tool_name_asks(name))
 
 
-def expand_raw(raw: str, variables: dict, assignment: bool = False) -> list | None:
+class Expanded(list):
+    """expand_raw's characters: next to each other, parts the line does not tell are one (doubling values stay small)."""
+
+    def append(self, char):
+        if not (char[1] == 'unk' and self and self[-1][1] == 'unk'):
+            super().append(char)
+
+    def extend(self, chars):
+        for char in chars:
+            self.append(char)
+
+
+def expand_raw(raw: str, variables, assignment: bool = False) -> list | None:
     """A word as written, expanded as far as the line tells it (v0.36.0 L7): (char, kind, splits, globs) for each
     character, kind 'lit' (written), 'told' (a variable's value the line gives) or 'unk' (UNKNOWN: a part it does not
     tell); splits and globs: an unquoted variable's blank or glob character, an unquoted written glob. None when it
     holds a brace expansion. assignment: an assignment's value (no splitting, globbing or brace expansion)."""
-    out: list = []
+    out = Expanded()
     unknown = (UNKNOWN, 'unk', False, False)
     if raw == '_':
         return [unknown]
@@ -1443,12 +1496,11 @@ def both_ways(words, start, raws, sources, variables, fed, i, unsure) -> list[di
     each such variable its value or empty (the word then gone, so the next is the command), without repeats; the
     stricter decision follows from them."""
     maybe = variables[MAYBE]
-    told = {name: value for name, value in variables.items() if name != MAYBE}
     if len(unsure) > MAYBE_MOST:
         return [*classify_segment(words, start, raws, sources, variables, fed, i), unread_word(sources[i])]
     found: list[dict] = []
     for mask in range(2 ** len(unsure)):
-        reading = {**told, **{name: maybe[name] if mask >> k & 1 else [] for k, name in enumerate(unsure)}}
+        reading = Reading(variables, {name: maybe[name] if mask >> k & 1 else [] for k, name in enumerate(unsure)})
         judged = judged_word(sources[i], reading)
         if judged is None:
             results = [*classify_segment(words, start, raws, sources, reading, fed, i), unread_word(sources[i])]
@@ -1470,7 +1522,7 @@ def classify_segment(words: list[str], start: Where | None = None, raws: list[st
     tool's path after `$HOME` is still that tool); unread_at: the index already judged so."""
     where = start
     written = raws
-    variables = variables or {}
+    variables = {} if variables is None else variables
     i = 0
     while True:
         while i < len(words) and (ASSIGNMENT.match(words[i]) or words[i] in KEYWORDS):
@@ -1628,35 +1680,122 @@ DYNAMIC = frozenset(('PWD', 'OLDPWD', 'REPLY', 'OPTARG', 'OPTIND', 'RANDOM', 'SR
 MAYBE = '\x00maybe'
 
 
+# Bounds on what a line tells (v0.36.0 L9), so reading its variables stays linear: past them a variable is not told
+# by the line, and a command word that uses it is refused.
+VALUE_MOST = 1024  # characters of one value
+NAMES_MOST = 1000  # variables one line tells
+# A variable named as a word of its own or a word's start (bare_names, for every name at once).
+BARE_NAME = re.compile('(?<![^\\s;&|(){}<>!`"\'=])(?<!\\$\\{)([A-Za-z_][A-Za-z0-9_]*)(?![A-Za-z0-9_])')
+BRACED_NAME = re.compile(r'\$\{([A-Za-z_][A-Za-z0-9_]*)[^}]')
+# Commands that set or unset the variables they name (`declare "$n"=x` may set any name: v0.36.0 L9).
+NAME_SETTERS = frozenset(('declare', 'typeset', 'local', 'export', 'readonly', 'read', 'mapfile', 'readarray',
+                          'getopts', 'unset', 'let', 'printf'))
+
+
+class Told:
+    """The variables a line tells at one segment (literal_variables), as a read-only mapping: a view of one table of
+    (segment, value, sure) per name, so a line of n assignments costs n, not n * n. sure False: the view of the
+    variables whose assignment may not have run (MAYBE)."""
+    __slots__ = ('table', 'at', 'sure', 'first_maybe')
+
+    def __init__(self, table: dict, at: int, sure: bool = True, first_maybe: list | None = None):
+        self.table, self.at, self.sure = table, at, sure
+        self.first_maybe = first_maybe if first_maybe is not None else [1 << 30]
+
+    def get(self, name, default=None):
+        if name == MAYBE:
+            return Told(self.table, self.at, False, self.first_maybe) if self.sure and self.first_maybe[0] < self.at \
+                else default
+        entry = self.table.get(name)
+        return entry[1] if entry is not None and entry[0] < self.at and entry[2] == self.sure else default
+
+    def __contains__(self, name):
+        return self.get(name) is not None
+
+    def __getitem__(self, name):
+        value = self.get(name)
+        if value is None:
+            raise KeyError(name)
+        return value
+
+    def items(self):
+        return [(name, entry[1]) for name, entry in self.table.items() if entry[0] < self.at and entry[2] == self.sure]
+
+
+class Reading:
+    """Told with some variables given a value (both_ways): those first, then the table's sure ones; no MAYBE."""
+    __slots__ = ('base', 'given')
+
+    def __init__(self, base, given: dict):
+        self.base, self.given = base, given
+
+    def get(self, name, default=None):
+        if name == MAYBE:
+            return default
+        if name in self.given:
+            return self.given[name]
+        return self.base.get(name, default)
+
+    def __contains__(self, name):
+        return self.get(name) is not None
+
+    def items(self):
+        return [*self.given.items(), *((name, value) for name, value in self.base.items() if name not in self.given)]
+
+
+def name_from_expansion(lines: list[list[str]], raws: list[list[str]]) -> bool:
+    """Whether a command of the line sets or unsets a variable whose name is itself an expansion (`declare "$n"=x`,
+    `printf -v "$n"`, `read "$n"`, `unset "$n"`): it may be any variable of the line."""
+    for words, written in zip(lines, raws):
+        i = 0
+        while i < len(words) and (words[i] in KEYWORDS or words[i] in ('builtin', 'command')):
+            i += 1
+        if i >= len(words) or words[i] not in NAME_SETTERS:
+            continue
+        args = written[i + 1:]
+        if words[i] == 'printf':
+            names = [args[k + 1] for k, arg in enumerate(args[:-1]) if arg == '-v'] + \
+                [arg[2:] for arg in args if arg.startswith('-v') and arg != '-v']
+        else:
+            names = [arg.split('=', 1)[0] for arg in args]
+        if any(re.search(r'[$`*?]', name) or name.strip('"\'') == '_' or ' _ ' in name for name in names):
+            return True
+    return False
+
+
 def literal_variables(command: str, parsed: 'list[Segment]', lines: list[list[str]], raws: list[list[str]],
-                      bodies: set[int], home: str | None = None) -> list[dict]:
-    """The variables whose value the line tells, per segment (v0.36.0 S3, L7, L8): `x=psql; $x -l` runs psql, and
+                      bodies: set[int], home: str | None = None) -> list:
+    """The variables whose value the line tells, per segment (v0.36.0 S3, L7, L8, L9): `x=psql; $x -l` runs psql, and
     `S=$(cat f); O=$S/oasis; $O` runs a program named oasis. The value is its characters as expand_raw reads the
     assignment, with the parts it does not tell as UNKNOWN; HOME is home (`$HOME`, `~`) unless the line names it.
 
-    A variable counts only when the line assigns it once, by a plain `NAME=value` command, and names it nowhere else
-    as a word (no second assignment, prefix `x=1 cmd`, `for x`, `read x`, `export x`, `unset x`, `printf -v x`, no
-    `${x:=...}`), the line runs no eval, source or `.` (they may set any variable unseen), names no IFS (bash may then
-    split a value anywhere), and the shell does not set the name itself (DYNAMIC). It is told from the segment after
-    the assignment on, wherever that is (a subshell, loop, pipe or function body included); before it, never. When
-    the assignment may not have run there (it is after `&&`, `||` or `|`, in a pipe, the background, a group, a
-    subshell, a compound command or a function body, or after one of them), the value is under MAYBE: either that
-    value or empty."""
+    A variable counts only when the line assigns it once, by a plain `NAME=value` command (not an array `x=(...)`),
+    and names it nowhere else as a word (no second assignment, prefix `x=1 cmd`, `x+=`, `for x`, `read x`, `export x`,
+    `unset x`, `printf -v x`, no `${x:=...}`), the line runs no eval, source or `.` and no `declare`, `read`, `printf
+    -v`, `unset`, ... whose name is an expansion (they may set any variable unseen), names no IFS (bash may then split a
+    value anywhere), and the shell does not set the name itself (DYNAMIC). It is told from the segment after the
+    assignment on, wherever that is (a subshell, loop, pipe or function body included); before it, never. When the
+    assignment may not have run there (it is after `&&`, `||` or `|`, in a pipe, the background, a group, a subshell,
+    a compound command or a function body, or after one of them), the value is under MAYBE: either that value or
+    empty. Past VALUE_MOST characters or NAMES_MOST variables the line tells no more."""
     if bare_names('IFS', command) or re.search(r'\$\{IFS[^}]', command):
         return [{SPLIT_UNKNOWN: []} for _ in parsed]  # bash may split a value anywhere
-    hidden = any(word in HIDDEN_SETTERS for words in lines for word in words)
+    hidden = any(word in HIDDEN_SETTERS for words in lines for word in words) or name_from_expansion(lines, raws)
+    bare = {}
+    for name in BARE_NAME.findall(command):
+        bare[name] = bare.get(name, 0) + 1
+    braced = set(BRACED_NAME.findall(command))
+    table: dict = {}
+    first_maybe = [len(parsed) + 1]
     # HOME is the home everywhere on the line, unless the line names it or runs what may set it unseen.
-    told = home and not hidden and not bare_names('HOME', command) and not re.search(r'\$\{HOME[^}]', command)
-    base = {'HOME': [(char, 'lit') for char in home]} if told else {}
-    found: list[dict] = [dict(base) for _ in parsed]
+    if home and not hidden and 'HOME' not in bare and 'HOME' not in braced:
+        table['HOME'] = (-1, [(char, 'lit') for char in home], True)
+    found = [Told(table, k, True, first_maybe) for k in range(len(parsed))]
     if hidden:
         return found
-    known: dict[str, list] = dict(base)
-    maybe: dict[str, list] = {}
     first_body = min(bodies) if bodies else len(parsed)
     top = True  # no group, subshell, compound command or function body yet: an assignment here always runs
     for k, segment in enumerate(parsed):
-        found[k] = {**known, MAYBE: dict(maybe)} if maybe else dict(known)
         if k >= first_body or re.search(r'[(){}]', segment.before) or (lines[k] and lines[k][0] in OPENERS):
             top = False
         words = lines[k]
@@ -1672,14 +1811,18 @@ def literal_variables(command: str, parsed: 'list[Segment]', lines: list[list[st
         after = segment.after.replace('||', '').replace('&&', '')
         sure = top and lead == 0 and not re.search(r'[&|]', segment.before) and not re.search(r'[&|]', after)
         for match in assigned:  # left to right: `a=1 b=$a` gives b the new a
-            name = match.group(1)
-            if name in DYNAMIC or len(bare_names(name, command)) != 1 or re.search(f'\\$\\{{{name}[^}}]', command):
-                continue  # named again, or set by the shell
-            # A value that may not be set reads as a part the line does not tell.
-            chars = expand_raw(match.group(2), {**known, name: None}, assignment=True)
-            if chars is None:
+            name, value = match.group(1), match.group(2)
+            if name in DYNAMIC or bare.get(name) != 1 or name in braced or value.startswith('('):
+                continue  # named again, set by the shell, or an array
+            if len(table) >= NAMES_MOST or len(value) > VALUE_MOST:
+                continue  # past the bounds
+            # Told before this one (on this segment too); one that may not be set reads as a part it does not tell.
+            chars = expand_raw(value, Told(table, k + 1, True, first_maybe), assignment=True)
+            if chars is None or len(chars) > VALUE_MOST:
                 continue
-            (known if sure else maybe)[name] = [(char, kind) for char, kind, _s, _g in chars]
+            table[name] = (k, [(char, kind) for char, kind, _s, _g in chars], sure)
+            if not sure:
+                first_maybe[0] = min(first_maybe[0], k)
     return found
 
 
