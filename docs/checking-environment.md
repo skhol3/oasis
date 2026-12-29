@@ -40,7 +40,7 @@ Nothing missing is `PASS dependencies`. The `FAIL` block goes to stderr and coun
 `FAIL configuration`). The agent tool `oasis_doctor_environment` runs `doctor --environment`
 ([Agent contract](agent-contract.md): Tier A). The old commands `check-environment`, `bootstrap` and
 `audit-dependencies` exit 2 like any unknown command; the README's
-[Contract changes](../README.md#contract-changes) says when each went.
+the [changelog](../CHANGELOG.md) says when each went.
 
 ## The doctor report
 

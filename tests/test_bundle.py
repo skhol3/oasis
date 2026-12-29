@@ -36,20 +36,20 @@ def series_named(text, series):
 OLD_NAMES = re.compile(r'odoo19-(?:backend|security|views-frontend|testing|environment|module-lifecycle)\b')
 SECTIONS = ('Activation Contract', 'Hard Rules', 'Decision Gates',
             'Execution Steps', 'Output Contract', 'References')
-# The per-checkout profile before v0.12.0: nothing reads it since v0.21.0 (S6); only the contract notes (README,
-# bash guard) and the upgrade section of the install guide name it.
+# The per-checkout profile before v0.12.0: nothing reads it since v0.21.0 (S6); only the upgrade section of
+# the install guide names it.
 LEGACY_PROFILE = '.odoo19-agent.toml'
-LEGACY_MENTIONS = {'README.md', 'docs/install.md'}
+LEGACY_MENTIONS = {'docs/install.md'}
 
 
 # v0.17.0 S3: the `odoo19` name is gone; v0.21.0 S6: so is its transition (install.sh, doctor and the bash guard
-# no longer handle it). These files still name it: the README and AGENTS.md contract notes, the upgrade section,
+# no longer handle it). These files still name it: the upgrade section,
 # the guard's and the Gentle Shell layer's notes of the removed names (v0.21.0 S5: the incident note of that time
 # is folded into docs/troubleshooting.md).
 # Not counted: the legacy profile .odoo19-agent.toml, the default log directory before 0.17.0 dev/logs/odoo19 and the
 # runs before 0.8.0 under <logs>/odoo19/ (only named where their removal is explained).
 ODOO19_KEPT = re.compile(r'\.odoo19-agent|logs/odoo19|logs>/odoo19')
-ODOO19_MENTIONS = {'AGENTS.md', 'README.md', 'docs/gentle-shell-layer.md', 'docs/install.md'}
+ODOO19_MENTIONS = {'docs/gentle-shell-layer.md', 'docs/install.md'}
 # Repository-only paths: install.sh does not install them, so no installed document may link to them.
 NOT_INSTALLED = ('AGENTS.md', '.gitignore', 'install.sh', 'odd', 'tests', 'pi/tests', '.github')
 
@@ -236,14 +236,14 @@ class BundleTests(unittest.TestCase):
                         for text in [path.read_text(encoding='utf-8')] for match in harness.finditer(text)})
         self.assertEqual(named, [])
 
-    def test_the_project_wrapper_templates_are_gone_and_only_the_contract_notes_name_them(self):
+    def test_the_project_wrapper_templates_are_gone(self):
         # v0.21.0 S11: one door, `oasis <command>`. A project's existing dev/scripts copies keep working while the
-        # tool names exist; only the README contract notes name the directory the templates were in.
+        # tool names exist.
         self.assertFalse((ROOT / 'project-wrappers').exists())
         shipped = [*documents(ROOT), *skill_documents(ROOT)]
         mentions = {path.relative_to(ROOT).as_posix() for path in shipped
                     if 'project-wrappers' in path.read_text(encoding='utf-8')}
-        self.assertEqual(mentions, {'README.md'})
+        self.assertEqual(mentions, set())
 
     def test_the_legacy_profile_example_is_gone_and_only_the_contract_notes_name_the_format(self):
         self.assertFalse((ROOT / 'odoo-environment/assets/odoo19-agent.example.toml').exists())

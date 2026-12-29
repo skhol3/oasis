@@ -155,6 +155,8 @@ What a project configured with an older version still runs, once:
 - Project wrappers in `dev/scripts/` that call `~/.agents/skills/odoo19/tools`: replace `.agents/skills/odoo19/`
   with `.agents/skills/oasis/` in each, or call `oasis --project <checkout> <command>` and delete them. An install
   before 0.17.0 still in `~/.agents/skills/odoo19` is never read: move it out of `~/.agents/skills` yourself.
+- Anything else that names `odoo19`: the skills are `odoo-<topic>`, the Gentle Shell tools `oasis_*`, the command
+  `/oasis` and the variables `OASIS_*`; the old names, and logs left in `dev/logs/odoo19/`, are not read.
 - Scripts that use the command names before v0.25.0: `module-status` is `module-state`, `setup-postgres` is
   `start-postgres`, `gc` is `prune-test-databases`, `stop --database` is `stop --postgres`, and the removed `gc --trash` is
   `trash empty`; an overlay or allowlist naming `oasis_module_status` or `oasis_check_environment` needs

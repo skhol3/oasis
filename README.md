@@ -214,73 +214,13 @@ and `doctor --environment` check it and list, by name, the dependencies it is mi
 
 ## Contract changes
 
-The [changelog](CHANGELOG.md) has each change in full, and
-[From an earlier version](docs/install.md#from-an-earlier-version) has what a project from an earlier version runs.
-
-| Version | What changed |
-| --- | --- |
-| v0.37.0 | oasis reads only `workspace_version = 3`: every command, `setup` included, refuses a version 1 or 2 file (exit 2, nothing changed) with `<file> is workspace_version <v>; oasis reads only workspace_version 3: convert the file by running oasis setup of oasis v0.36.0.`, and no command reads the machine file `~/.config/oasis/config.toml`. `doctor` names that conversion as its fix and the `next` of `status --json` is `doctor`. A project with such a file installs v0.36.0, runs its `oasis setup --apply` in a checkout, then installs this version again ([From an earlier version](docs/install.md#from-an-earlier-version)). |
-| v0.36.0 | `oasis guard check` refuses what it cannot read with certainty (`deny`, `note` null, a reason that says how to rewrite the line), in every session: a command word with an expansion (`$CMD -l`, `"$PYTHON" -m unittest`, `p?ql`, `{psql,-l}`, `$(echo psql)`, `$S/$T`, `eval "$GO"`), unless an assignment earlier on the same line tells it (`O=/x/oasis; $O status` is judged as `/x/oasis status`, also in a later subshell, loop or function body, a value with blanks split as bash does; when the assignment may not have run, with and without the value, the stricter decision; never an array, and within documented bounds) or its literal last part after an expansion names the program (`$S/skills/oasis/oasis drop-database x` asks, `$P/bin/psql` is `psql`, `$X/tools/drop-database` is oasis's tool; `$HOME` and `~` are the home); and, when the line names a denied program, `oasis`, one of its tool scripts or a setting file, a shell or `source` that reads commands the text does not show (`echo 'psql -l' \| sh`, `bash <(...)`, `bash <<<`) or a construct the reader does not read (an unterminated quote, a backslash inside backquotes, `case` inside `$(...)`). The reader now reads `\"` in double quotes, `$'...'` and `$"..."`, a quoted `)` inside `$(...)`, a backslash-newline and `a[1 2]=x` as bash does, so `echo "\"; psql -l; echo \""` runs and `psql\<newline> -l` is `psql -l`. A write to a target held in a variable on a line that names a setting file asks (`f=.../oasis-workspace.toml; echo y >> "$f"`). Name the program literally to keep a line that ran before. `oasis --project <relative path>` stays refused (exit 2); when the path is an existing directory a second line, `fix: oasis --project <absolute path> <command> ...`, follows. The Claude Code plugin puts `oasis` on the PATH of Claude Code's Bash tool (`bin/oasis`); `./install.sh` is still needed for the terminal, Gentle Shell and other agents, and its `~/.local/bin/oasis` comes first when both exist. claude.ai and Cowork do not install a plugin with a `bin/` directory. |
-| v0.35.0 | `oasis guard check` judges `odoo-bin`, `psql`, `dropdb` and the other denied programs in the directory they run in: from a session outside an Odoo project, a literal `cd`, `pushd`, `env -C` or `sudo -D` into one denies them, and so does a directory the command does not reveal (`cd "$DIR"`, `eval`, `source`); `psql -l` with no directory change still runs there, and from the first function definition on a line (`f() { ...; }`, `function f if ...; fi`) on, a denied program counts as in a directory the command does not reveal. In every session an assignment before a program no longer hides it (`x=$(date) psql -l`, `a+=x psql -l`). The repository is a Claude Code plugin marketplace (`oasis`) with the plugin `oasis` (new, nothing changes for an existing install): the six skills and a PreToolUse hook that applies `oasis guard check` to Claude Code's Bash and file-edit calls; `claude plugin marketplace add skhol3/oasis#<tag>` and `claude plugin install oasis@oasis` install it, `claude plugin disable oasis@oasis` turns it off. `./install.sh --claude` is unchanged; use it or the plugin, not both (each skill would be listed twice). |
-| v0.34.0 | `test-module --compact` and `update-module --compact` no longer end the `result:` line with a space. `install.sh --target <dir>` keeps its staging and backups in `.oasis-state` beside the target's skills directory instead of `~/.local/state/oasis`. |
-| v0.33.0 | The six `odoo-*` skills install beside the bundle, as `~/.agents/skills/odoo-*`, instead of inside `~/.agents/skills/oasis`, which keeps the entry point, `tools/` and `docs/`, so wrappers calling `~/.agents/skills/oasis/oasis` keep working. Run `./install.sh` again: it moves the old nested skills to the backups. `./install.sh --claude` also copies the skills to `~/.claude/skills`. `test-module --compact` and `update-module --compact` end with the report the Gentle Shell tools showed (`result:`, `stats:`, `problems:`, `warnings:`, `log:`, `skipped:`, the no-tests note, `logs:`), and take `--max-failures <n>` and `--trace-lines <n>`; the earlier lines keep their text and place, so a reader that assumed nothing follows `stderr_log=` stops at the first `result: ` or `problems: ` line. Help texts that named the Gentle Shell layer name an adapter instead (`menu`, `find-module`, `test-module`, `update-module`). `oasis worktree-init` and `/oasis worktree` are gone (exit 2 like any unknown command): run `create-worktree`. Every `--confirm` line says `--confirm repeats what the operation changes`. |
-| v0.32.0 | `worktree-init` is renamed `create-worktree` (`oasis create-worktree`, `/oasis create-worktree`, the menu's *Create a linked worktree (create-worktree)*). For this version `oasis worktree-init` and `/oasis worktree` still work, with the same behaviour and exit codes, and `oasis worktree-init --help` says it is the old name; the next version removes them: change scripts and wrappers that call `worktree-init` to `create-worktree`. The menu's *Check the environment* entry runs `doctor --environment` (it ran `doctor`). Output: `oasis help` prints `oasis --help`; `status`, `drop-database`, `list-databases` and `module-state` answer `--help`, and `status` refuses any argument but `--json`; plain `status` ends with `next: <command>` (`next: none` when everything is ready); every `--confirm` refusal and help adds a line saying what `--confirm` repeats. |
-| v0.30.0 | `test-module --compact` prints `failed=0` after `tests=<n>` when the log has Odoo's summary and no test failed (`failed=` was printed only on a failure); `failed_tests=` still follows only when tests failed, and a run that stopped before any test still has no `failed=` line. Output change only: names, options and exit codes are unchanged. |
-| v0.26.0 | Every usage line reads `Usage: <entry point> <command> ...` (nineteen commands left out the command or the entry point), and `test-module --compact` adds `failed=<n> failed_tests=<Class.method>...` before `skipped=` when tests failed. Names, options and exit codes are unchanged. |
-| v0.25.0 | `gc --trash` and `gc --apply --trash` are gone, with no alias (exit 2, like any unknown option): `trash empty [--older-than <days>] [--confirm <project root>]` replaces them, and `gc` handles only disposable test databases. Four names changed with no alias (the old ones exit 2 like any unknown command or option): `module-status` is `module-state`, `setup-postgres` is `start-postgres`, `gc` is `prune-test-databases` and `stop --database` is `stop --postgres`. `stop --postgres` runs only with `--confirm <compose project>` (the top-level `name:` of the compose file, as `recreate-postgres-volume` takes it): a script that ran `oasis stop --postgres` runs `oasis stop --postgres --confirm <compose project>`. The policy rows `create a branch` and `type a password` are gone (nothing enforced them). The Gentle Shell tools `oasis_module_status` and `oasis_check_environment` are `oasis_module_state` and `oasis_doctor_environment`, with no alias (`/oasis setup` updates the subagent overlay). Without a terminal `oasis setup` takes the recommended answer of the paths and the environment (`config`, `env_file`, `compose`, `addons_paths`, `logs`, `data_dir`, `environment`), so only the Odoo sources stay open. `create-database` is Tier A (it was Tier B since v0.20.0): `--confirm <database>` is optional, and its plan applies the recommended module, demo data, language and country, leaving the name and the kind open. |
-| v0.23.0 | `odoo-shell`'s usage line names `[--script <file.py>]`, the refusal of an unknown series key ends with `development`, and `doctor --environment` has an optional `debugpy` line. |
-| v0.22.1 | `./install.sh` links `~/.local/bin/oasis` to the entry point, and a command run in the folder that holds `oasis-workspace.toml` says it is the workspace directory and names the checkouts below it. |
-| v0.22.0 | The workspace file is `workspace_version = 3` (setup converts 1 and 2), oasis no longer manages the Python environment (`bootstrap`, `audit-dependencies` and `code_python` are gone), and `start --help`, `restart`, setup's ports and the messages naming the series keys changed. |
-| v0.21.0 | The transition from earlier versions is gone: `.odoo19-agent.toml` and `oasis migrate`, the deprecated aliases (`start-database`, `recreate-database-volume`, `check-environment`) and the project wrapper templates (`project-wrappers/`). |
-| v0.20.0 | `create-database` (was `init-dev-database`) is the one command that creates a database, `start-database` and `recreate-database-volume` became `setup-postgres` and `recreate-postgres-volume`, `bootstrap --apply`'s exit code reports its own work, and setup no longer chooses the environment without a terminal. |
-| v0.19.0 | The 0.18.0 files `references/<recipe>.md` of the code skills moved to `references/<series>/<recipe>.md`. |
-| v0.17.0 | The `odoo19` name is gone, with no transition ([below](#the-odoo19-name)). |
-| v0.16.0 | The Gentle Shell guard takes its tiers from the policy table, Tier B commands need `--confirm` in the CLI, and `check-environment` became `doctor --environment`. |
-| v0.12.0 | The legacy per-checkout profile `.odoo19-agent.toml` is no longer read. |
-
-### The odoo19 name
-
-v0.17.0 removed the `odoo19` name with no transition: the `odoo19` entry point, the install directory
-`~/.agents/skills/odoo19`, the `odoo19-*` skills, the `odoo19_*` Gentle Shell tools, `/odoo19`, the `ODOO19_*`
-variables (`ODOO19_PROJECT_ROOT`, `ODOO19_ENTRYPOINT`, `ODOO19_TOOLS_DIR`, `ODOO19_COMPOSE_LOCK_TIMEOUT`; only the
-`OASIS_*` ones are read) and the default log directory `dev/logs/odoo19/` (runs left there are not read). Run
-`~/.agents/skills/oasis/oasis`, `/oasis` and the `oasis_*` tools. A project whose wrappers in `dev/scripts/` call
-`~/.agents/skills/odoo19/tools` replaces `.agents/skills/odoo19/` with `.agents/skills/oasis/` in each wrapper, or
-calls `oasis --project <checkout> <command>` instead. An overlay or allowlist that names an `odoo19_*` tool needs
-the `oasis_*` name; `/oasis setup` updates an outdated overlay.
+The [changelog](CHANGELOG.md) lists every change of a command, option, exit code, output, workspace key or name under
+its release, and [From an earlier version](docs/install.md#from-an-earlier-version) has what a project set up with an
+older release runs once.
 
 ## Documentation
 
-| Documentation | Purpose |
-| --- | --- |
-| [docs/README.md](docs/README.md) | Index of the documentation by reader |
-| [Install or update](docs/install.md) | Which install does what: `install.sh` (skills and CLI) and the package (tools, `/oasis`, panel) |
-| [Gentle Shell layer](docs/gentle-shell-layer.md) | The agent tools, prompt context and `/oasis` |
-| [Agent contract](docs/agent-contract.md) | The policy table: each operation's tier (A, B, C) and why, as JSON for any agent |
-| [Claude Code plugin](docs/claude-code.md) | The Claude Code adapter: install, update and turn off the plugin; what its guard denies, asks and leaves to Claude Code |
-| [Bash guard](docs/bash-guard.md) | Which agent bash commands run, wait for the user's confirmation or are blocked; `agent_destructive` |
-| [Subagents](docs/subagents.md) | The overlay that gives Gentle Shell subagents the `oasis_*` tools |
-| [Setting up a new workspace](docs/new-workspace.md) | From a clone to `doctor` and a database with `oasis setup`; where each value lives, an example tree, the steps by hand |
-| [Setting up a checkout with oasis setup](docs/setup.md) | `oasis setup`: the plan, then `--apply` creates only what is missing |
-| [New project setup](docs/project-setup.md) | Workspace file and the entry point |
-| [Checking the environment](docs/checking-environment.md) | `doctor` and `doctor --environment`: the environment and the dependencies it is missing, by name |
-| [Workspace file](docs/workspace-file.md) | One `oasis-workspace.toml` for every checkout |
-| [Path-free odoo.conf](docs/path-free-odoo-conf.md) | What oasis passes on the Odoo command line |
-| [Checkouts and worktrees](docs/checkouts-and-worktrees.md) | Checkout identity, databases per checkout, `create-worktree` |
-| [Servers and ports](docs/servers-and-ports.md) | `start`, `stop`, `status` and ports per checkout; `odoo-shell` and `--script` |
-| [Debugging Odoo with an editor](docs/debugging.md) | `start --debug[=port]` runs Odoo under debugpy; attaching from VS Code and Zed |
-| [Tests and test databases](docs/testing.md) | `test-module`, `verify-module`, `--only`, `--reuse` |
-| [Disposable test databases](docs/disposable-test-databases.md) | Per-run databases and `prune-test-databases` |
-| [Module translations](docs/translations.md) | `export-translations` and `load-translations`: a module's `.pot` and `.po` files and a database |
-| [Database trash](docs/trash.md) | `drop-database` moves to the trash; `trash restore`, `trash empty` |
-| [Development database](docs/dev-database.md) | `create-database` with role accounts and demo data; development users per series; `adopt-database` for a database made before oasis |
-| [Static inspection](docs/static-inspection.md) | `find-module`, `model-info`, `view-info`, `xmlid-info`, `module-info` |
-| [Lint one module](docs/lint-module.md) | `lint-module` with the project's Pylint rcfile |
-| [Scaffold a module](docs/scaffold.md) | `scaffold <name> [--path <addons path>]` with Odoo's template |
-| [Action menu](docs/action-menu.md) | `oasis menu` and the Gentle Shell panel |
-| [Troubleshooting](docs/troubleshooting.md) | Tool-manager shims and known failures |
-| [How oasis is built](docs/architecture.md) | Layers, commands by job, shared modules, the policy and the known growth problems |
-| [Changelog](CHANGELOG.md) | Releases and contract changes |
+[docs/README.md](docs/README.md) lists every page by reader: new user, daily user, agent and skill author, contributor.
 
 ## License
 

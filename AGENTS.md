@@ -30,11 +30,18 @@ Several Odoo projects depend on the installed bundle. Treat as a contract: the o
 `oasis` (its command names, options, exit codes and output), the install directory
 `~/.agents/skills/oasis` that project wrappers call, the Gentle Shell names (the `oasis_*` tools and
 `/oasis`), the `oasis-workspace.toml` keys (with `oasis-checkout.toml`), database prefix guards and
-the skill names. Changing or removing any of them needs an explicit decision and a note in the
-README. v0.17.0 removed the `odoo19` names without a transition (the `odoo19` entry point, the
-`~/.agents/skills/odoo19` install directory, the `odoo19_*` tool aliases, `/odoo19`, the legacy `ODOO19_*`
-environment variables and the `dev/logs/odoo19` default log directory); the README note says what a user runs
-to update a project whose wrappers call the old path.
+the skill names. Changing or removing any of them needs an explicit decision, a `**Contract:**`
+entry in the changelog and, when a project has to run something, a line in
+[From an earlier version](docs/install.md#from-an-earlier-version).
+
+## What gets in
+
+- A new command, option, setting or guard rule names, in its plan, the real project case that needs it: something that
+  happened, not something that could. Without one it is not built.
+- The guard is a rail, not a sandbox, and is frozen since v0.36.0: a shell form it misses is written down as a known
+  limit unless it caused damage in a real project.
+- Each minor release looks at what no real project used in the last 60 days and proposes what to remove.
+- A fact lives in one place (help text, one docs page or the changelog); the others link to it.
 
 ## Verification
 
