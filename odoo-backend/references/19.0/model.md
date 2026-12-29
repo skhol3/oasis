@@ -17,6 +17,19 @@ an existing model use `_inherit` ([inheritance.md](inheritance.md)); computed fi
 `create`/`write` overrides are in [compute-constraint.md](compute-constraint.md); the module skeleton is in
 [module.md](module.md).
 
+A model such as a library member, with a unique email, required values and archived records hidden, takes its
+rules from four recipes; read each where it is:
+
+- unique and present: the unique `name` bullet of the Example below, and the rule "Make a unique value that must
+  be present `required=True`" of [compute-constraint.md](compute-constraint.md);
+- unique whatever its case, as an email: the bullet on a value unique whatever its case in
+  [compute-constraint.md](compute-constraint.md), which says which part of `mail.blacklist` to follow;
+- archived hidden, its unique value kept: the `active` and archived bullets below; the list keeps no `active`
+  domain, the rule "Let `active` hide archived records, not a domain" of the `views` recipe of
+  `odoo-views-frontend`;
+- the tests: `test_name_is_unique`, `test_name_is_required`, `test_a_create_without_a_name_is_refused` and
+  `test_list_hides_archived_books` of the `model-tests` recipe of `odoo-testing`.
+
 ## Files
 
 1. `library/models/library_book.py`: one model per file, file named after the model. This recipe gives its

@@ -303,6 +303,17 @@ install, `post_init_hook(env)` (`odoo/modules/loading.py:242-245`); a new column
 existing rows (`odoo/orm/models.py:3147`, `:3152-3153`); and the ORM drops a `create_uid` value unless
 `env.uid == SUPERUSER_ID and not self.pool.ready` (`odoo/orm/models.py:4398-4400`, `:4792-4794`).
 
+A loan's company is its book's: the loan of `compute-constraint.md` of `odoo-backend` declares
+`company_id = fields.Many2one(related='book_id.company_id', store=True)`, so a create never passes a company, and a
+multi-company rule on loans, `[('company_id', 'in', company_ids + [False])]` as the book's above, filters the
+company the book gave. The ORM computes a related field and a stored computed field as the superuser (15.0
+`odoo/fields.py:401`, `:409`; 19.0 `odoo/orm/fields.py:448`, `:456`), so filling `company_id` and `duration` from
+the book reads it whatever the user's rules.
+
+Creating a loan reads its book as the superuser only: the constraints run as the superuser too (the paragraph on
+what the creator test needs, above), so the create needs no read access to the book; the user needs it for every
+value of the book read through `with_user`.
+
 A complete add-on with a creator rule: `library_loan_creator` lets library users change only the loans they
 created, and managers every loan. `library` has no rule on `library.loan`, so its access rows alone decided
 until now (the user row allows read, write and create, not delete). The add-on depends on `library` and names its
@@ -870,6 +881,7 @@ Source: `odoo/tests/common.py:1080`, `odoo/addons/base/models/ir_rule.py:120-121
 - Example, "That create runs everything the...": adds `with_user(self.user)`; drops `AccessError`
 - Example, `from odoo import SUPERUSER_ID def...`: adds `from odoo import SUPERUSER_ID`; drops `from odoo import SUPERUSER_ID, api`, `api.Environment`
 - Example, "The data files load as...": adds `post_init_hook(env)`; drops `post_init_hook(cr, registry)`
+- Example, "Creating a loan reads its...": adds `with_user`; drops `_check_copies`, `copies`
 - Example, `'name': 'Library Loan Creator', 'version':...`: adds `'version': '19.0.1.0.0'`; drops `'version': '15.0.1.0.0'`
 - Example, "In code, `records.check_access('write')` raises an...": adds `records.check_access('write')`, `records.has_access('write')`, `check_access_rights`, `check_access_rule`; drops `records.check_access_rights('write')`, `raise_exception=False`, `records.check_access_rule('write')`, `records`, `check_access`, `has_access`
 - Example, "`records._filtered_access('write')` keeps the allowed subset...": adds `records._filtered_access('write')`, `_filter_access_rules`; drops `records._filter_access_rules('write')`

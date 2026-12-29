@@ -422,7 +422,10 @@ class LibraryBook(models.Model):
 
   Pick the normalization: store the value in lower case in `create` and `write` and keep the plain `UNIQUE`
   constraint, as `mail.blacklist` does for its unique email (`addons/mail/models/mail_blacklist.py:19-20`, `:29`,
-  `:49-51`). A duplicate then gets the constraint's message, because the server turns only a declared constraint
+  `:49-51`). Follow it for the constraint and its `create`, which normalizes a copy of each dict
+  (`dict(value, email=email)`, `:35`), not for its `write`: that one changes the caller's `vals` in place
+  (`:51`), which the rule "Return what `super().write` returns, from a copy of the values" below forbids, so do
+  not copy it; write `vals = dict(vals, email=...)` as the loan's `write` does for its `note`. A duplicate then gets the constraint's message, because the server turns only a declared constraint
   into a `ValidationError` (`odoo/service/model.py:108-110`); the index of `init()` is not one, so a duplicate
   of it fails with the database's own error. Take the index only when the stored value must keep the case it was
   typed in, and accept that error.
@@ -446,7 +449,11 @@ class LibraryBook(models.Model):
 
   Pick the normalization: store the value in lower case in `create` and `write` and keep the plain
   `models.Constraint('UNIQUE (email)', ...)`, as `mail.blacklist` does for its unique email
-  (`addons/mail/models/mail_blacklist.py:19-20`, `:30`, `:53-55`). Both give their message on a duplicate
+  (`addons/mail/models/mail_blacklist.py:19-20`, `:30`, `:53-55`). Follow it for the constraint and its `create`,
+  which normalizes a copy of each dict (`dict(value, email=email)`, `:36`), not for its `write`: that one changes
+  the caller's `vals` in place (`:55`), which the rule "Return what `super().write` returns, from a copy of the
+  values" below forbids, so do not copy it; write `vals = dict(vals, email=...)` as the loan's `write` does for its
+  `note`. Both give their message on a duplicate
   (`odoo/orm/models.py:3278-3292`), but only the normalized value is found by an `=` search written in another
   case, and every reader sees one spelling. Take the `lower()` index only when the stored value must keep the
   case it was typed in.
