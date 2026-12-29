@@ -1,12 +1,18 @@
 # oasis — Odoo development toolkit for coding agents
 
-oasis is a deterministic Odoo development toolkit for coding agents and the terminal, not a harness: a harness is
-the agent loop (model calls, tool execution, context, permissions, sessions, UI), such as Pi with Gentle Shell,
-Claude Code or Codex. oasis gives an agent in any of them the guarded `oasis` CLI, six agent skills and an
-[agent contract](docs/agent-contract.md); the Gentle Shell layer (`pi/`) is an adapter of oasis into one harness
-that wraps the CLI with compact, token-saving output. It runs tests, databases and servers per checkout behind database prefix guards that hold for an
-agent that runs `oasis`; only an oasis adapter (the Gentle Shell layer, or the [Claude Code plugin](docs/claude-code.md))
-also stops an agent from running `odoo-bin`, `psql` or `dropdb` around them ([Guarantee levels](docs/agent-contract.md#guarantee-levels)).
+oasis is a set of guarded commands and task recipes for developing Odoo modules: it runs tests, databases and servers
+per checkout, and each command uses only its checkout's databases. **It needs no particular tool:** a person runs
+`oasis` in a terminal, and any coding agent that can run a command and read files uses the same CLI and skills.
+
+| Part | What it is | Needs |
+| --- | --- | --- |
+| The `oasis` CLI (`tools/`) | The commands, with the database prefix guards and the policy | A terminal, with git, Python 3 and Docker ([requirements](docs/new-workspace.md)) |
+| Six skills (`odoo-<topic>/`) | Instructions and recipes, in Markdown | Any agent that reads them |
+| Adapters (`pi/`, `claude/`), optional | A guard that stops the agent from running `odoo-bin`, `psql` or `dropdb` around `oasis`, and asks you before a destructive command; in Gentle Shell also tools and a panel | [Gentle Shell](docs/gentle-shell-layer.md) or [Claude Code](docs/claude-code.md) |
+
+The adapters call the CLI, never the reverse. Without one, everything works except that guard: the database prefix
+guards and `--confirm` still hold, but nobody asks you before an agent passes `--confirm` itself
+([Guarantee levels](docs/agent-contract.md#guarantee-levels)).
 
 Odoo 19.0, 15.0 and 20.0 are supported; [`tools/odoo_versions.py`](tools/odoo_versions.py) is the one
 table of what differs between them for the tools. 20.0 has the CLI and the environment and
@@ -20,12 +26,10 @@ works as written there. Each recipe links the official Odoo page of its series. 
 
 *Odoo Agent Skills & Infrastructure Scripts.* This repository is the source of the reusable global package installed at `~/.agents/skills/oasis`, **not a seventh skill** and not a project staging directory. Contributor rules are in `AGENTS.md` in the source repository (not installed).
 
-Built with Gentle Shell (`github.com/Gentleman-Programming/gentle-shell`).
-
 ## Install or update
 
-Three installs, each with its own job. Install `install.sh` and the one of your harness; with Claude Code alone, the
-plugin is enough.
+One install is enough: `./install.sh`, for the terminal and any agent. The other two are optional adapters, each for its
+own harness. If you only use Claude Code, its plugin is enough by itself.
 
 | Install | What you get | Where it works |
 | --- | --- | --- |
@@ -44,15 +48,15 @@ and the other agents ([Claude Code plugin](docs/claude-code.md#the-oasis-command
 python3 -B -m unittest discover -s tests
 ./install.sh    # also links ~/.local/bin/oasis, so `oasis` is on the PATH
 
-# Gentle Shell package: <tag> is a release from the changelog, for example v0.14.0
+# Optional, Gentle Shell package: <tag> is a release from the changelog, for example v0.14.0
 gentle-shell install git:github.com/skhol3/oasis@<tag>
 
-# Claude Code plugin (from v0.35.0): the marketplace oasis pinned at <tag>, then its plugin oasis
+# Optional, Claude Code plugin (from v0.35.0): the marketplace oasis pinned at <tag>, then its plugin oasis
 claude plugin marketplace add skhol3/oasis#<tag>
 claude plugin install oasis@oasis
 ```
 
-Then `/reload` open sessions. To move the package to another release, remove the installed tag
+Then reload open sessions (`/reload` in Gentle Shell). To move the package to another release, remove the installed tag
 and install the new one ([Install or update](docs/install.md#moving-the-package-to-another-release)).
 Releases are listed in the [changelog](CHANGELOG.md).
 
@@ -105,62 +109,11 @@ checkout, database or install; passing them does not authorize an operation on a
    oasis test-module --compact your_module
    ```
 
-4. With the package, run `/oasis` for the checkout's status and `alt+o` for the action menu; in
+4. Optional, with the Gentle Shell package: run `/oasis` for the checkout's status and `alt+o` for the action menu; in
    Gentle Shell, `/oasis setup` shows the status and the `oasis setup` plan and installs the subagent
    overlay.
 
 ## Features
-
-### Gentle Shell layer and agent tools
-
-Agent tools (`oasis_test_module`, `oasis_update_module`, `oasis_model_info`, ...) with validated
-parameters and compact output, prompt context, the `/oasis` command and a bash guard that keeps
-the agent away from direct `odoo-bin`, `dropdb`, `psql` and asks the user before Tier B commands.
-[Docs →](docs/gentle-shell-layer.md)
-
-### Agent contract
-
-One policy table in the core (`tools/policy.py`, `oasis policy --json`) lists every
-operation, its tier and why; docs, skills and the bash guard follow it. A tier is a classification an adapter applies
-(A: the agent runs it; B: a person confirms it first; C: only a person does it): the CLI's `--confirm` marks a
-deliberate step and is no guarantee, an adapter's guard (Gentle Shell's, or the Claude Code plugin's) is what asks a person, with
-`[tooling].agent_destructive` (`ask`, `deny`, `allow`) as its one switch, and in a harness without an adapter, or a
-mode that skips permission prompts, an agent that passes `--confirm` runs a Tier B command. [Docs →](docs/agent-contract.md)
-
-The Tier B commands that take `--confirm <exact name>` are the ones in `CONFIRM` of `tools/policy.py`:
-`drop-database` (the database name), `trash empty` (the project root), `create-worktree` (the worktree path),
-`recreate-postgres-volume` and `stop --postgres` (the compose project), `adopt-database` (the old database name)
-and `copy-database` (the target database name); without it they exit 2, change nothing and name the exact command
-(`trash empty` without `--confirm` only lists the expired entries). The Gentle Shell guard asks before every Tier B
-command, with or without its `--confirm`. `create-database` is Tier A: an agent creates a database of
-its checkout's namespace by itself, and `--confirm <database>` is optional (when given, it must name the database).
-`recreate-postgres-volume --confirm <compose project>` runs
-`docker compose -p <compose project> down -v` (the project's containers and networks, every named volume of its compose file and every anonymous
-volume of its containers: every database of its PostgreSQL) and starts the service again with the
-account of the env file; it replaces a raw `docker compose down -v`.
-
-oasis generates the database account (`oasis setup`, one 0600 env file read by the compose service
-and by Odoo; `odoo.conf` stays password-free), so no oasis workflow requires reading, copying or
-typing a password, and no command takes or prints one. An existing project keeps its files: setup
-fills an env file's empty account variables in place (never adds absent ones) and moves `db_user` and `db_password` out of `odoo.conf`
-only when the env file holds the same values (otherwise it warns and changes nothing), and
-`create-database` gives the administrator Odoo's default password (`admin`), or
-`ODOO_ADMIN_PASSWORD` of the env file when you set one, and writes no password file (an earlier
-`<database>.logins` is left alone). [Docs →](docs/setup.md#the-database-account)
-
-No command needs a terminal: `oasis setup --plan --json` prints the plan as one JSON object (what it
-inferred and from where, the changes, the questions with their options, the recommended answer and the
-flag that answers each), and `--answer <id>=<value>` or `--answers <file.json>` answers them; every path of
-a series is a question whose id is its key (`config`, `env_file`, `compose`, `addons_paths`, `logs`,
-`data_dir`, `environment`, `community`, `enterprise`). Without a terminal the paths and the environment take
-their recommended answers, and any other unanswered question (the Odoo sources) is listed in the plan
-and `--apply` refuses, naming its flag. `create-database --plan --json` asks only the name and the kind (and the
-module when the checkout has several) and applies the recommended answers of the rest.
-`oasis status --json` says what is ready, what is missing and the next oasis command to run
-(`start-postgres` for a stopped database service). A new workspace gets the `[development]` table
-`create-database` needs (the question `development`, recommended `add`: `administrator_login =
-'admin'`, its password generated), so no step edits the workspace file by hand.
-[Docs →](docs/setup.md#questions-and-answers)
 
 ### Checkouts and worktrees
 
@@ -210,6 +163,59 @@ configures every checkout, with one `[series."<x.y>"]` section per series that h
 source and environment included. The Python environment is yours (create and repair it with uv or pip): `doctor`
 and `doctor --environment` check it and list, by name, the dependencies it is missing, never installing them.
 [Docs →](docs/checking-environment.md)
+
+### Agent contract
+
+One policy table in the core (`tools/policy.py`, `oasis policy --json`) lists every
+operation, its tier and why; docs, skills and the bash guard follow it. A tier is a classification an adapter applies
+(A: the agent runs it; B: a person confirms it first; C: only a person does it): the CLI's `--confirm` marks a
+deliberate step and is no guarantee, an adapter's guard (Gentle Shell's, or the Claude Code plugin's) is what asks a person, with
+`[tooling].agent_destructive` (`ask`, `deny`, `allow`) as its one switch, and in a harness without an adapter, or a
+mode that skips permission prompts, an agent that passes `--confirm` runs a Tier B command. [Docs →](docs/agent-contract.md)
+
+The Tier B commands that take `--confirm <exact name>` are the ones in `CONFIRM` of `tools/policy.py`:
+`drop-database` (the database name), `trash empty` (the project root), `create-worktree` (the worktree path),
+`recreate-postgres-volume` and `stop --postgres` (the compose project), `adopt-database` (the old database name)
+and `copy-database` (the target database name); without it they exit 2, change nothing and name the exact command
+(`trash empty` without `--confirm` only lists the expired entries). The Gentle Shell guard asks before every Tier B
+command, with or without its `--confirm`. `create-database` is Tier A: an agent creates a database of
+its checkout's namespace by itself, and `--confirm <database>` is optional (when given, it must name the database).
+`recreate-postgres-volume --confirm <compose project>` runs
+`docker compose -p <compose project> down -v` (the project's containers and networks, every named volume of its compose file and every anonymous
+volume of its containers: every database of its PostgreSQL) and starts the service again with the
+account of the env file; it replaces a raw `docker compose down -v`.
+
+oasis generates the database account (`oasis setup`, one 0600 env file read by the compose service
+and by Odoo; `odoo.conf` stays password-free), so no oasis workflow requires reading, copying or
+typing a password, and no command takes or prints one. An existing project keeps its files: setup
+fills an env file's empty account variables in place (never adds absent ones) and moves `db_user` and `db_password` out of `odoo.conf`
+only when the env file holds the same values (otherwise it warns and changes nothing), and
+`create-database` gives the administrator Odoo's default password (`admin`), or
+`ODOO_ADMIN_PASSWORD` of the env file when you set one, and writes no password file (an earlier
+`<database>.logins` is left alone). [Docs →](docs/setup.md#the-database-account)
+
+No command needs a terminal: `oasis setup --plan --json` prints the plan as one JSON object (what it
+inferred and from where, the changes, the questions with their options, the recommended answer and the
+flag that answers each), and `--answer <id>=<value>` or `--answers <file.json>` answers them; every path of
+a series is a question whose id is its key (`config`, `env_file`, `compose`, `addons_paths`, `logs`,
+`data_dir`, `environment`, `community`, `enterprise`). Without a terminal the paths and the environment take
+their recommended answers, and any other unanswered question (the Odoo sources) is listed in the plan
+and `--apply` refuses, naming its flag. `create-database --plan --json` asks only the name and the kind (and the
+module when the checkout has several) and applies the recommended answers of the rest.
+`oasis status --json` says what is ready, what is missing and the next oasis command to run
+(`start-postgres` for a stopped database service). A new workspace gets the `[development]` table
+`create-database` needs (the question `development`, recommended `add`: `administrator_login =
+'admin'`, its password generated), so no step edits the workspace file by hand.
+[Docs →](docs/setup.md#questions-and-answers)
+
+### Optional adapters
+
+Each brings the guard into one harness; both ask the same core (`oasis guard check`).
+
+- **Gentle Shell** (`pi/`): the guard, agent tools (`oasis_test_module`, `oasis_model_info`, ...) with compact output, the
+  `/oasis` command and the `alt+o` panel. [Docs →](docs/gentle-shell-layer.md)
+- **Claude Code** (`claude/`): the guard as a PreToolUse hook, the skills and `oasis` in one plugin.
+  [Docs →](docs/claude-code.md)
 
 ## Contract changes
 

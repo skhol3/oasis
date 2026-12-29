@@ -3,7 +3,7 @@
   "version": "0.37.0",
   "private": true,
   "license": "Apache-2.0",
-  "description": "Odoo layer for Gentle Shell (Pi): guarded oasis tools with compact, token-saving output.",
+  "description": "Guarded Odoo development commands and skills for the terminal and any coding agent, with an optional Gentle Shell (Pi) adapter.",
   "type": "module",
   "keywords": ["pi-package"],
   "pi": {

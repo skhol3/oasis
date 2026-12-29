@@ -1,5 +1,8 @@
 # Bash guard
 
+The rules on this page are the core's (`oasis guard check`), the same in every adapter. The [Claude Code
+plugin](claude-code.md) applies them with its own permission prompt; the dialogs below are Gentle Shell's.
+
 The Gentle Shell layer checks every bash command the agent runs before it runs, and every call of
 Pi's `edit` and `write` tools on the files that hold `[tooling].agent_destructive`, on a checkout's
 `oasis-checkout.toml` and on the machine file. Each command falls in one of three tiers, taken from

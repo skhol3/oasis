@@ -9,6 +9,12 @@ names) may still change in a minor release; every such change is listed here und
 
 ## [Unreleased]
 
+### Changed
+
+- The README and the install, architecture and guard pages say first that oasis needs no particular agent or harness: the
+  Gentle Shell and Claude Code adapters are optional. `docs/architecture.md` no longer says that only Gentle Shell has
+  a guard.
+
 ## [0.37.0] - 2026-12-29
 
 ### Removed

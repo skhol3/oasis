@@ -1,19 +1,21 @@
 # How oasis is built
 
-oasis is a deterministic toolkit for coding agents, not a harness: the harness (Pi with Gentle Shell, Claude Code,
-Codex) owns the agent loop (model calls, tool execution, context, permissions, sessions, UI); oasis owns the guarded
-commands, the skills and the [agent contract](agent-contract.md), and the Gentle Shell layer (`pi/`) is an adapter of
-oasis into one harness.
+oasis is a deterministic toolkit for a person at a terminal and for any coding agent. It owns the guarded commands, the
+skills and the [agent contract](agent-contract.md). The harness that runs an agent (Gentle Shell, Claude Code, Codex)
+owns the agent loop: model calls, tool execution, context, permissions, sessions and UI. The Gentle Shell layer (`pi/`)
+and the Claude Code plugin (`claude/`) are optional adapters that call the core.
 
 oasis has one door: `oasis <command>`. The skills tell the agent to run it, the Gentle Shell package
 (`pi/`: the `oasis_*` tools, `/oasis` and the action panel) runs it, and a person types it. The entry point
-checks the command and the project, then runs `tools/<command>`. The bash guard exists only in an oasis adapter, today
-the Gentle Shell layer: it checks the agent's bash commands before they run. An agent in a harness without an adapter
+checks the command and the project, then runs `tools/<command>`. The bash guard decides in the core
+(`oasis guard check`) and acts only in an adapter, which asks it before each agent command: the Gentle Shell layer or the
+[Claude Code plugin](claude-code.md). An agent in a harness without an adapter
 and a person at a terminal have no guard; for them the database prefix guards hold and each Tier B script refuses to
 run without `--confirm <exact name>`: a deliberate step, no guarantee, since an agent can pass it ([Guarantee
 levels](agent-contract.md#guarantee-levels)).
 
-This page describes the tree as of v0.22.0. The [Known growth problems](#known-growth-problems) are
+The diagram shows the Gentle Shell adapter; the Claude Code one is `hooks/hooks.json`, which runs `claude/hook.py`,
+which runs `oasis guard check`. The [Known growth problems](#known-growth-problems) are
 follow-ups, not plans.
 
 ## Layers and call direction
@@ -157,7 +159,8 @@ shipped file.
 
 Who enforces it:
 
-1. **The guard (the Gentle Shell adapter, level 2).** `pi/extensions/oasis.ts` routes every `tool_call` to
+1. **The guard (an adapter, level 2).** Both adapters apply the decision of `oasis guard check`; Claude Code's is
+   described in [Claude Code plugin](claude-code.md). In Gentle Shell, `pi/extensions/oasis.ts` routes every `tool_call` to
    `destructive.ts` (`toolCallRouter`). For a shell command `bash-guard.ts` runs `oasis guard check` (since v0.34.0:
    the core finds the programs and oasis commands in command position and maps each one to its row) and the gate
    applies its decision; a core that cannot answer blocks the command. Tier C is
