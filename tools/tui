@@ -31,8 +31,11 @@ project=$(oasis_variable PROJECT_ROOT)
 # A directory that holds the checkouts and is none itself (S2): the main checkout of the one repository below it.
 if ! git -C "$project" rev-parse --show-toplevel >/dev/null 2>&1; then
   shopt -s nullglob
-  found=("$project"/*/.git)
-  if (( ! ${#found[@]} )); then found=("$project"/*/*/.git); fi
+  found=()
+  for child in "$project"/*/; do
+    # A repository inside a checkout is not another project, so a checkout is not searched.
+    if [[ -e "$child.git" ]]; then found+=("$child.git"); else found+=("$child"*/.git); fi
+  done
   repositories=()
   for entry in "${found[@]}"; do
     # The first worktree git lists is the main one.

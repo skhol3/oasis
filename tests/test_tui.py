@@ -98,10 +98,14 @@ class TuiCommandTests(test_menu.MenuFixture):
         subprocess.run(['git', '-C', str(main), 'worktree', 'add', '-q', '-b', 'fix', str(code / 'a-fix')], check=True,
                        env=self.env, capture_output=True)
         (top / 'oasis-workspace.toml').write_text((self.root / 'oasis-workspace.toml').read_text())
+        self.repository(main / 'vendored')  # inside a checkout: not another project
         for directory in (code, top):
             with self.subTest(directory=directory.name):
                 self.assertEqual(self.on_a_terminal(directory), (
                     5, f'--oasis\n{self.entry}\n--project\n{main}\n', ''))
+        docs = self.repository(top / 'docs')  # beside the directory of the checkouts, one level above them
+        self.assertEqual(self.on_a_terminal(top), (2, '', (
+            f'{top} holds more than one repository; run oasis tui in one of them:\n  {main}\n  {docs}\n')))
         other = self.repository(code / 'tools')
         self.assertEqual(self.on_a_terminal(code), (2, '', (
             f'{code} holds more than one repository; run oasis tui in one of them:\n  {main}\n  {other}\n')))
