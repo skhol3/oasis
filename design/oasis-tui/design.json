@@ -1,11 +1,11 @@
 {
   "title": "oasis tui",
-  "brief": "Full-screen terminal UI (Go, Bubble Tea) to operate oasis by hand without an agent: all checkouts of a workspace, grouped actions (server, modules, tests, databases), live server log, a command log that teaches the exact oasis commands, forms and confirmations. Mockups at a 180x50 terminal.",
+  "brief": "Full-screen terminal UI (Go, Bubble Tea) for the daily work of a person: every checkout with its server, start and stop, install, update, tests, live server log and the exact oasis command of each action. 01 is the chosen design; 04 is its narrow layout.",
   "artboards": [
     {
       "file": "01-numbered-panels.html",
-      "title": "Numbered panels (lazydocker)",
-      "tradeoff": "Everything visible at once and familiar from lazydocker; the left rail is dense and each list is short, so long module lists scroll inside a small panel. Shows the start/restart form.",
+      "title": "Numbered panels (chosen)",
+      "tradeoff": "Checkouts, server, modules, log and commands at once; no databases, module state or test history, which the catalog does not tell.",
       "width": 1460,
       "height": 960
     },
@@ -22,6 +22,14 @@
       "tradeoff": "Least chrome and the best comparison across checkouts; actions live behind space / a filterable palette, so they are less discoverable until you open it.",
       "width": 1460,
       "height": 960
+    },
+    {
+      "file": "04-narrow-80x24.html",
+      "title": "Narrow layout (80x24)",
+      "tradeoff": "One rail panel and one main panel at a time, switched with their numbers.",
+      "width": 700,
+      "height": 490
     }
-  ]
+  ],
+  "feature": "odd/tasks/v0.38.0.md"
 }
