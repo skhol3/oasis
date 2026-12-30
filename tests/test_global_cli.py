@@ -28,7 +28,7 @@ PUBLIC = ('adopt-database', 'copy-database', 'create-database', 'create-worktree
           'drop-database', 'export-translations', 'find-module', 'guard', 'install-module', 'lint-module', 'list-databases',
           'load-translations', 'menu', 'model-info', 'module-info', 'module-state', 'odoo-shell', 'policy',
           'prune-test-databases', 'recreate-postgres-volume', 'restart', 'scaffold', 'setup', 'start', 'start-postgres',
-          'status', 'stop', 'test-module', 'trash', 'update-module', 'verify-module', 'view-info',
+          'status', 'stop', 'test-module', 'trash', 'tui', 'update-module', 'verify-module', 'view-info',
           'xmlid-info')
 # v0.21.0 S7: the deprecated aliases (v0.16.0 S5, v0.20.0 S13) and the command each named.
 REMOVED_ALIASES = {'check-environment': 'doctor --environment', 'start-database': 'start-postgres',

@@ -78,7 +78,7 @@ flowchart TD
 | --- | --- | --- |
 | A (allow) | `setup`, `setup --apply`, `create-database --plan`, `create-database --dry-run`, `create-database`, `start`, `restart`, `stop`, `status`, `start-postgres`, `install-module`, `update-module`, `export-translations`, `load-translations`, `test-module`, `verify-module`, `lint-module`, `scaffold`, `odoo-shell`, `list-databases`, `module-state`, `find-module`, `model-info`, `module-info`, `view-info`, `xmlid-info`, `doctor`, `doctor --environment`, `policy`, `prune-test-databases`, `prune-test-databases --apply`, `trash`, `trash empty`, `create-worktree --dry-run`, `guard check` | Runs |
 | B (ask) | `stop --postgres`, `drop-database`, `adopt-database`, `copy-database`, `recreate-postgres-volume`, `trash empty --confirm`, `create-worktree` | Runs after the user confirms it in a dialog, with or without its `--confirm` (see [The dialog](#the-dialog)), unless `[tooling].agent_destructive` says `deny` or `allow`; so do changes to the setting files (see [The setting files](#the-setting-files)), which `allow` never skips |
-| C (deny) | `menu`, `odoo-bin`, `dropdb`, `psql` | Blocked; only the user runs it (`odoo-bin`, `dropdb` and `psql` only in Odoo projects) |
+| C (deny) | `menu`, `tui`, `odoo-bin`, `dropdb`, `psql` | Blocked; only the user runs it (`odoo-bin`, `dropdb` and `psql` only in Odoo projects) |
 
 An oasis command's operation is the table row whose words all appear in its arguments, the most
 specific one (`trash empty --confirm` over `trash empty`, `create-worktree --dry-run` over

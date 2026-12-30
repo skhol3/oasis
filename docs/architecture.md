@@ -110,6 +110,7 @@ From `COMMANDS` in the entry point. Every file is under `tools/`.
 | | `policy` | `policy`, `policy.py` |
 | | `guard` (`guard check`) | `guard`, `guard.py` (the decision and the project facts), `guard_bash.py` (the classifier; loads `policy.py`), `guard_scan.py` (what the guard cannot read with certainty), `config.py` (`agent_destructive`, loaded only for a Tier B line) |
 | | `menu` | `menu`, `actions.py` |
+| | `tui` | `tui`, which runs `bin/oasis-tui` (the Go program of `tui/`) |
 
 `recipe_evals.py`, `recipe_module.py` and `render_recipes.py` sit in `tools/` but no command runs them.
 They are repository tools for the [release gate](release-gate.md) and the recipes.

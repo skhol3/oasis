@@ -53,6 +53,7 @@ export const POLICY: readonly PolicyEntry[] = [
   {"operation": "create-worktree", "tier": "B", "kind": "oasis", "reason": "adds a git worktree and, when it does not exist, a new branch", "example": "oasis --project /p create-worktree feat feature/x --confirm /p-feat", "confirm": "worktree path"},
   {"operation": "guard check", "tier": "A", "kind": "oasis", "reason": "classifies a shell command for a harness guard and prints its decision (allow, ask or deny); runs nothing, changes nothing", "example": "oasis guard check --cwd /p 'oasis drop-database cc_dev_x'", "confirm": null},
   {"operation": "menu", "tier": "C", "kind": "oasis", "reason": "the interactive menu for a person at a terminal; agents run the commands it lists", "example": "oasis --project /p menu", "confirm": null},
+  {"operation": "tui", "tier": "C", "kind": "oasis", "reason": "the terminal interface for a person; agents run the commands it runs", "example": "oasis --project /p tui", "confirm": null},
   {"operation": "odoo-bin", "tier": "C", "kind": "program", "reason": "in an Odoo project it bypasses the database prefix guards: use the oasis commands", "example": "odoo-bin -d x", "confirm": null},
   {"operation": "dropdb", "tier": "C", "kind": "program", "reason": "in an Odoo project it bypasses the database prefix guards: use drop-database", "example": "dropdb x", "confirm": null},
   {"operation": "psql", "tier": "C", "kind": "program", "reason": "in an Odoo project it bypasses the database prefix guards: use the oasis commands", "example": "psql -l", "confirm": null},

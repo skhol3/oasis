@@ -60,7 +60,7 @@ which an agent can satisfy by itself; only an adapter asks a person or denies an
 | --- | --- | --- |
 | A | runs it | lets the agent run it (`allow`) |
 | B | runs it only with `--confirm <exact name>`; without it, prints the plan or the refusal and changes nothing | asks a person before the agent runs it, with or without its `--confirm` (`ask`) |
-| C | `menu` needs a terminal; `odoo-bin`, `dropdb` and `psql` are not oasis commands | denies it to the agent (`deny`) |
+| C | `menu` and `tui` need a terminal; `odoo-bin`, `dropdb` and `psql` are not oasis commands | denies it to the agent (`deny`) |
 
 - `--confirm` marks a deliberate step and names exactly what changes. It is no guarantee: an agent that passes it
   runs the command.
@@ -192,6 +192,7 @@ guard enforced them.
 | `create-worktree` | B | adds a git worktree and, when it does not exist, a new branch | worktree path |
 | `guard check` | A | classifies a shell command for a harness guard and prints its decision (allow, ask or deny); runs nothing, changes nothing |  |
 | `menu` | C | the interactive menu for a person at a terminal; agents run the commands it lists |  |
+| `tui` | C | the terminal interface for a person; agents run the commands it runs |  |
 | `odoo-bin` | C | in an Odoo project it bypasses the database prefix guards: use the oasis commands |  |
 | `dropdb` | C | in an Odoo project it bypasses the database prefix guards: use drop-database |  |
 | `psql` | C | in an Odoo project it bypasses the database prefix guards: use the oasis commands |  |

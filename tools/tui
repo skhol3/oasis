@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Runs the terminal interface (v0.38.0): a Go program (tui/) that install.sh builds as bin/oasis-tui when Go is
+# present. User-run: it needs a terminal. It reads the catalog of `oasis menu --catalog` and runs oasis commands.
+set -Eeuo pipefail
+source "$(dirname "$0")/oasis_env.sh"
+usage() {
+  printf 'Usage: %s tui\n' "$(usage_name)"
+}
+if [[ "${1:-}" == --help && $# -eq 1 ]]; then
+  usage
+  printf '%s\n' "Every worktree of the project in one screen: its server, its modules and its server log. It needs a" \
+    'terminal, and closing it stops no server. install.sh builds it when Go is present.'
+  exit 0
+fi
+if (( $# )); then
+  usage >&2
+  exit 2
+fi
+if [[ ! -t 0 || ! -t 1 ]]; then
+  printf '%s tui needs a terminal; run it yourself.\n' "$(program_name)" >&2
+  exit 2
+fi
+program="$(cd "$(dirname "$0")/.." && pwd -P)/bin/oasis-tui"
+if [[ ! -x "$program" ]]; then
+  printf '%s tui is not built: %s is missing. Install Go and run install.sh again; every other command works without it.\n' \
+    "$(program_name)" "$program" >&2
+  exit 2
+fi
+exec "$program" --oasis "$(oasis_variable ENTRYPOINT)" --project "$(oasis_variable PROJECT_ROOT)"

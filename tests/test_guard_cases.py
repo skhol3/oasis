@@ -139,6 +139,7 @@ CASES = {
         ('oasis --project /p stop --postgres', 'shop', 'ask stop --postgres'),
         ('oasis --project /p drop-database cc_dev_x', 'shop', 'ask drop-database cc_dev_x'),
         ('oasis --project /p menu', 'plain', 'deny menu'),
+        ('oasis --project /p tui', 'plain', 'deny tui'),
         ('constructor psql -l', 'shop', 'allow'),  # bash runs a program named constructor
         ('oasis --project /p stop --postgres=x', 'shop', 'ask stop --postgres'),
         ('oasis --project /p drop-database', 'shop', 'deny (name not literal)'),
