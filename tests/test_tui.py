@@ -22,16 +22,17 @@ class TuiCommandTests(test_menu.MenuFixture):
         self.binary.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\nexit 5\n')
         self.binary.chmod(0o755)
 
-    def tui(self, *args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE):
-        return subprocess.run([sys.executable, '-B', str(self.entry), '--project', str(self.root), 'tui', *args],
+    def tui(self, *args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, project=None):
+        project = str(project or self.root)
+        return subprocess.run([sys.executable, '-B', str(self.entry), '--project', project, 'tui', *args],
                               text=True, cwd=self.root, env=self.env, stdin=stdin, stdout=stdout,
                               stderr=subprocess.PIPE, timeout=60)
 
-    def on_a_terminal(self):
+    def on_a_terminal(self, project=None):
         """(exit code, what the terminal showed, stderr) with a pseudo-terminal on stdin and stdout."""
         master, slave = os.openpty()
         try:
-            result = self.tui(stdin=slave, stdout=slave)
+            result = self.tui(stdin=slave, stdout=slave, project=project)
             os.set_blocking(master, False)
             try:
                 shown = os.read(master, 65536).decode()
@@ -44,6 +45,7 @@ class TuiCommandTests(test_menu.MenuFixture):
 
     def test_it_runs_the_program_with_the_entry_point_and_the_checkout(self):
         self.build()
+        subprocess.run(['git', 'init', '-q', str(self.root)], check=True, env=self.env, capture_output=True)
         self.assertEqual(self.on_a_terminal(), (5, f'--oasis\n{self.entry}\n--project\n{self.project}\n', ''))
         self.unchanged()
 
@@ -78,3 +80,32 @@ class TuiCommandTests(test_menu.MenuFixture):
                 result = self.tui(*args)
                 self.assertEqual((result.returncode, result.stdout, result.stderr), (2, '', self.usage))
         self.unchanged()
+
+    def repository(self, path):
+        path.mkdir(parents=True)
+        commit = ('-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '--allow-empty', '-m', 'one')
+        for args in (('init', '-q', '-b', 'main'), commit):
+            subprocess.run(['git', '-C', str(path), *args], check=True, env=self.env, capture_output=True)
+        return path
+
+    def test_it_opens_from_the_directory_that_holds_the_checkouts(self):
+        # v0.38.0 S2: codigo/ holds the main checkout and its worktrees, and is no checkout itself.
+        self.build()
+        self.env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM='1')
+        top = Path(self.scratch.name).resolve() / 'a project'
+        code = top / 'code'
+        main = self.repository(code / 'shop')
+        subprocess.run(['git', '-C', str(main), 'worktree', 'add', '-q', '-b', 'fix', str(code / 'a-fix')], check=True,
+                       env=self.env, capture_output=True)
+        (top / 'oasis-workspace.toml').write_text((self.root / 'oasis-workspace.toml').read_text())
+        for directory in (code, top):
+            with self.subTest(directory=directory.name):
+                self.assertEqual(self.on_a_terminal(directory), (
+                    5, f'--oasis\n{self.entry}\n--project\n{main}\n', ''))
+        other = self.repository(code / 'tools')
+        self.assertEqual(self.on_a_terminal(code), (2, '', (
+            f'{code} holds more than one repository; run oasis tui in one of them:\n  {main}\n  {other}\n')))
+        empty = top / 'data'
+        empty.mkdir()
+        self.assertEqual(self.on_a_terminal(empty), (2, '', (
+            f'No git checkout in {empty} or in the two levels below it; run oasis tui in a checkout.\n')))

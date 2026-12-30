@@ -9,7 +9,8 @@ usage() {
 if [[ "${1:-}" == --help && $# -eq 1 ]]; then
   usage
   printf '%s\n' "Every worktree of the project in one screen: its server, its modules and its server log. It needs a" \
-    'terminal, and closing it stops no server. install.sh builds it when Go is present.'
+    'terminal, and closing it stops no server. It opens from any checkout, or from the directory that holds them.' \
+    'install.sh builds it when Go is present.'
   exit 0
 fi
 if (( $# )); then
@@ -26,4 +27,30 @@ if [[ ! -x "$program" ]]; then
     "$(program_name)" "$program" >&2
   exit 2
 fi
-exec "$program" --oasis "$(oasis_variable ENTRYPOINT)" --project "$(oasis_variable PROJECT_ROOT)"
+project=$(oasis_variable PROJECT_ROOT)
+# A directory that holds the checkouts and is none itself (S2): the main checkout of the one repository below it.
+if ! git -C "$project" rev-parse --show-toplevel >/dev/null 2>&1; then
+  shopt -s nullglob
+  found=("$project"/*/.git)
+  if (( ! ${#found[@]} )); then found=("$project"/*/*/.git); fi
+  repositories=()
+  for entry in "${found[@]}"; do
+    # The first worktree git lists is the main one.
+    listed=$(git -C "${entry%/.git}" worktree list --porcelain 2>/dev/null) || continue
+    main=${listed%%$'\n'*}
+    main=${main#worktree }
+    if [[ $'\n'$(printf '%s\n' "${repositories[@]}")$'\n' != *$'\n'"$main"$'\n'* ]]; then repositories+=("$main"); fi
+  done
+  if (( ! ${#repositories[@]} )); then
+    printf 'No git checkout in %s or in the two levels below it; run %s tui in a checkout.\n' \
+      "$project" "$(program_name)" >&2
+    exit 2
+  fi
+  if (( ${#repositories[@]} > 1 )); then
+    printf '%s holds more than one repository; run %s tui in one of them:\n' "$project" "$(program_name)" >&2
+    printf '  %s\n' "${repositories[@]}" >&2
+    exit 2
+  fi
+  project=${repositories[0]}
+fi
+exec "$program" --oasis "$(oasis_variable ENTRYPOINT)" --project "$project"
