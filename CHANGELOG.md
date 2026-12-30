@@ -9,6 +9,13 @@ names) may still change in a minor release; every such change is listed here und
 
 ## [Unreleased]
 
+### Added
+
+- `oasis module-state --all <database>`: the state and the installed version of every module of the checkout, in one
+  read. It never starts the database service (`database_state=stopped`). `module-state <module> <database>` is unchanged.
+- `oasis menu --catalog` also tells the running server's dev mode (`checkout.server.dev`) and the version of each module
+  in the code (`sources.modules.versions`).
+
 ### Changed
 
 - The README and the install, architecture and guard pages say first that oasis needs no particular agent or harness: the

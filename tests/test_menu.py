@@ -216,7 +216,7 @@ class CatalogTests(MenuFixture):
             {'id': 'server', 'label': 'Server'}, {'id': 'modules', 'label': 'Modules'},
             {'id': 'tests', 'label': 'Tests'}, {'id': 'maintenance', 'label': 'Databases and maintenance'}])
         self.assertEqual(catalog['sources'], {
-            'modules': {'choices': ['coffee']},
+            'modules': {'choices': ['coffee'], 'versions': {'coffee': None}},
             'databases': {'argv': [ENTRY, '--project', self.project, 'list-databases'], 'waiting': WAITING}})
         self.assertEqual([action['id'] for action in catalog['actions']], ACTIONS)
         groups = {group['id'] for group in catalog['groups']}
@@ -447,6 +447,19 @@ class CatalogTests(MenuFixture):
             self.assertNotRegex(value, name)
         self.unchanged()
 
+    def test_catalog_tells_the_version_of_each_module_in_the_code(self):
+        # v0.38.0 S11: as Odoo records it in a database (the series first, 1.0 without one); null when unreadable.
+        for name, manifest in (('full', "{'name': 'x', 'version': '19.0.2.1.0'}"), ('short', "{'version': '1.2'}"),
+                               ('unversioned', "{'name': 'x'}"), ('broken', '{'), ('listed', '[]'),
+                               ('numeric', "{'version': 3}")):
+            (self.root / name).mkdir()
+            (self.root / name / '__manifest__.py').write_text(manifest)
+        modules = self.catalog()['sources']['modules']
+        self.assertEqual(modules['versions'], {
+            'broken': None, 'coffee': None, 'full': '19.0.2.1.0', 'listed': None, 'numeric': None,
+            'short': '19.0.1.2', 'unversioned': '19.0.1.0'})
+        self.assertEqual(modules['choices'], sorted(modules['versions']))
+
     def test_catalog_server_log_follows_the_configured_logs_directory(self):
         profile = self.root / 'oasis-workspace.toml'
         profile.write_text(lifecycle.merged(profile.read_text() + "logs = '../logs'\n"))
@@ -468,7 +481,7 @@ class CatalogTests(MenuFixture):
         # S5: what the headers show.
         self.assertEqual(catalog['checkout'], {
             'name': 'main',
-            'server': {'state': 'stopped', 'pid': None, 'port': None, 'database': None, 'error': None},
+            'server': {'state': 'stopped', 'pid': None, 'port': None, 'database': None, 'dev': None, 'error': None},
             'default_database': 'cc_dev_coffee',
             'no_database': {'start': NO_CONF_DATABASE, 'restart': NO_CONF_DATABASE}})
         self.assertIsNone(catalog['last'])
@@ -565,7 +578,7 @@ class CatalogTests(MenuFixture):
         user_root.symlink_to(elsewhere, target_is_directory=True)
         catalog = self.catalog()
         self.assertEqual(catalog['checkout']['server'], {
-            'state': 'unknown', 'pid': None, 'port': None, 'database': None,
+            'state': 'unknown', 'pid': None, 'port': None, 'database': None, 'dev': None,
             'error': f'Runtime state directory is a symlink: {user_root}'})
         self.assertEqual((catalog['last'], catalog['actions'][0]['command']), (None, 'start'))
         self.assertEqual(list(elsewhere.iterdir()), [])
@@ -1244,6 +1257,18 @@ class DetachTests(MenuFixture):
                 self.restarted(result, self.port)
                 self.assertEqual(self.odoo_lines()[-1], f'{prefix} {line}')
 
+    def test_catalog_tells_the_dev_mode_of_the_running_server(self):
+        # v0.38.0 S10: read from its command line, as restart reads it.
+        self.env['FAKE_SERVE'] = '1'
+        result = self.start('--detach', '-d', 'cc_dev_coffee', '--dev', 'reload,xml')
+        self.assertEqual((result.returncode, result.stderr), (0, ''))
+        self.detached(result, self.server_log)
+        result = self.oasis('menu', '--catalog')
+        self.assertEqual((result.returncode, result.stderr), (0, ''))
+        catalog = json.loads(result.stdout)
+        self.assertEqual(catalog['checkout']['server']['dev'], 'reload,xml')
+        self.assertEqual(catalog['actions'][0]['inputs'][1], dev_input())
+
     def test_restart_names_the_database_in_the_repository_status(self):
         git = {'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1'}
         self.env.update(git, FAKE_SERVE='1')
@@ -1404,7 +1429,7 @@ class DetachTests(MenuFixture):
             {'input': 'port', 'option': '--http-port'}]))
         self.assertEqual(run['inputs'][2], port_input(other))
         self.assertEqual(catalog['checkout']['server'], {'state': 'running', 'pid': pid, 'port': other,
-                                                         'database': 'cc_dev_coffee', 'error': None})
+                                                         'database': 'cc_dev_coffee', 'dev': '', 'error': None})
         self.assertEqual(catalog['checkout']['no_database'], {
             'start': NO_CONF_DATABASE,
             'restart': 'No database chosen: restart keeps the database of the running server (cc_dev_coffee).'})

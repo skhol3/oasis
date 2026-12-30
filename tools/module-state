@@ -3,12 +3,58 @@ set -Eeuo pipefail
 source "$(dirname "$0")/common.sh"
 usage() {
   printf 'Usage: %s module-state <module> <%s*|%s*>\n' "$(usage_name)" "$DEV_PREFIX" "$TEST_PREFIX"
+  printf '       %s module-state --all <%s*|%s*>\n' "$(usage_name)" "$DEV_PREFIX" "$TEST_PREFIX"
 }
 if [[ $# == 1 && $1 == --help ]]; then
   usage
   printf '%s\n' "Prints a module's state in a managed database of this checkout, one key=value per line: database," \
     'module, database_state (missing, uninitialized or ready), module_state (unknown, not_found or the state' \
-    "Odoo records, such as installed) and, when the database is ready, installed_version. It only reads."
+    "Odoo records, such as installed) and, when the database is ready, installed_version. It only reads." \
+    '--all prints database, database_state (also stopped: the database service is not running, and --all never starts' \
+    'it) and, when the database is ready, one line per module of this checkout:' \
+    'module=<module> module_state=<state> installed_version=<version>.'
+  exit 0
+fi
+if [[ ${1:-} == --all ]]; then
+  if [[ $# -ne 2 || -z $2 ]]; then
+    usage >&2
+    exit 2
+  fi
+  database=$2
+  # Not require_runtime: nothing here runs Odoo, and the TUI reads this often.
+  require_runtime_paths
+  require_managed_database_name "$database"
+  services=$(compose ps --status running --services)
+  printf 'database=%s\n' "$database"
+  if ! grep -qxF -- "$DB_SERVICE" <<< "$services"; then
+    printf 'database_state=stopped\n'
+    exit 0
+  fi
+  found=$(database_psql -Atqc "SELECT 1 FROM pg_database WHERE datname = '$database'")
+  if [[ "$found" != 1 ]]; then
+    printf 'database_state=missing\n'
+    exit 0
+  fi
+  initialized=$(database_query "$database" -Atqc "SELECT to_regclass('public.ir_module_module') IS NOT NULL")
+  if [[ "$initialized" != t ]]; then
+    printf 'database_state=uninitialized\n'
+    exit 0
+  fi
+  rows=$(database_query "$database" -AtF $'\t' -qc "SELECT name, state, COALESCE(latest_version, '') FROM ir_module_module")
+  printf 'database_state=ready\n'
+  declare -A states=()
+  while IFS=$'\t' read -r name state version; do
+    if [[ -n "$name" ]]; then states[$name]="module_state=$state installed_version=$version"; fi
+  done <<< "$rows"
+  while IFS= read -r root; do
+    for manifest in "$root"/*/__manifest__.py; do
+      name=${manifest%/__manifest__.py}
+      name=${name##*/}
+      if [[ -f "$manifest" && "$name" =~ ^[A-Za-z0-9_]+$ ]]; then
+        printf 'module=%s %s\n' "$name" "${states[$name]:-module_state=not_found installed_version=}"
+      fi
+    done
+  done <<< "$ADDON_ROOTS" | LC_ALL=C sort -u
   exit 0
 fi
 module=${1:-}

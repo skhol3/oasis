@@ -7,7 +7,10 @@
     "modules": {
       "choices": [
         "coffee"
-      ]
+      ],
+      "versions": {
+        "coffee": null
+      }
     },
     "databases": {
       "argv": [
@@ -1353,6 +1356,7 @@
       "pid": null,
       "port": null,
       "database": null,
+      "dev": null,
       "error": null
     },
     "default_database": "cc_dev_coffee",

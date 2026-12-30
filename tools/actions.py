@@ -11,7 +11,8 @@ Catalog (JSON, stable keys):
   project          the checkout root
   entrypoint       the invoked entry point (`oasis`)
   server_log       the checkout's server.log (start --detach), whether or not it exists yet
-  sources          modules: {choices: [addon modules of the checkout]};
+  sources          modules: {choices: [addon modules of the checkout], versions: {module: the version in its manifest
+                   as Odoo records it in a database, the series first; null when it cannot be read}};
                    databases: {argv: the list-databases command, waiting: a message to show while
                    it runs, since it may start the database service}
   groups           [{id, label}] in menu order
@@ -19,6 +20,7 @@ Catalog (JSON, stable keys):
                    terminal_only, follow, superseded_by}] in menu order
   checkout         what the menu headers show and the start / restart flow needs: {name (main or the
                    worktree slug), server: {state (running | stopped | unknown), pid, port, database,
+                   dev (the running server's dev mode, empty when off; null without one),
                    error}, default_database (the last database the flow used in this checkout, else
                    the development database of its only module, else null), no_database: {start,
                    restart: the warning to show when no database is chosen}}
@@ -50,6 +52,7 @@ argv is a template; fill it in order (build below):
   {"input": id, "flag": "-x"}   -x when the boolean input is true
   {"compact": "--compact"}      the word when the caller shows compact output (the panel)
 """
+import ast
 import functools
 import importlib.util
 import json
@@ -311,6 +314,37 @@ def addon_modules(roots: str) -> list[str]:
     return sorted(found)
 
 
+def module_versions(roots: str, modules: list[str], series: str) -> dict:
+    """{module: the version in its manifest (the first root that has the module, as Odoo resolves it), as Odoo's
+    adapt_version records it in a database: the series first, 1.0 without one}; None when it cannot be read."""
+    versions = {}
+    directories = [Path(root) for root in filter(None, roots.split('\n'))]
+    for module in modules:
+        path = next(path for path in (root / module / '__manifest__.py' for root in directories) if path.is_file())
+        try:
+            manifest = ast.literal_eval(path.read_text(encoding='utf-8').strip())
+        except (OSError, ValueError, SyntaxError, MemoryError, RecursionError):
+            manifest = None
+        version = manifest.get('version', '1.0') if isinstance(manifest, dict) else None
+        if isinstance(version, str) and version:
+            versions[module] = version if version.startswith(series + '.') else f'{series}.{version}'
+        else:
+            versions[module] = None
+    return versions
+
+
+def running_dev(pid: int, dev_option: str) -> str:
+    """The dev mode a running server was started with, read by the function restart keeps it with
+    (tools/server_args.sh running_option); empty when it has none or it cannot be read."""
+    try:
+        result = subprocess.run(['bash', '-c', 'source "$1" && running_option "$2" "$3"', 'bash',
+                                 str(Path(__file__).resolve().parent / 'server_args.sh'), str(pid), dev_option],
+                                stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return ''
+    return result.stdout.strip() if result.returncode == 0 else ''
+
+
 def conf_database(conf: str):
     """The db_name of odoo.conf, or None when it sets none (Odoo writes False) or cannot be read."""
     paths = sibling('odoo_addons_path')
@@ -371,7 +405,7 @@ def dev_choices(config, values: dict) -> list[dict]:
             for value, label in listed]
 
 
-def checkout_state(values: dict, root: Path, modules: list[str]):
+def checkout_state(values: dict, root: Path, modules: list[str], dev_option: str):
     """(the catalog's checkout, the live server record or None, what the menus remember)."""
     state = sibling('runtime_state')
     record, error, memory = None, None, {'last': None, 'database': None}
@@ -382,10 +416,11 @@ def checkout_state(values: dict, root: Path, modules: list[str]):
         error = str(exc)
     if record is not None:
         server = {'state': 'running', 'pid': record['pid'], 'port': record['port'],
-                  'database': state.recorded_database(record), 'error': None}
+                  'database': state.recorded_database(record), 'dev': running_dev(record['pid'], dev_option),
+                  'error': None}
     else:
         server = {'state': 'unknown' if error else 'stopped', 'pid': None, 'port': None, 'database': None,
-                  'error': error}
+                  'dev': None, 'error': error}
     slug = values.get('CHECKOUT_SLUG', '')
     default = memory['database']
     if default is None and len(modules) == 1:
@@ -457,9 +492,10 @@ def catalog(config, log_dirs, root: Path) -> dict:
     server_log = str(log_dirs.server_log(values.get('LOGS_DIR', ''), values.get('CHECKOUT_SLUG', '')))
     class_filter = config.versions().capability(values['ODOO_VERSION'], 'test_class_filter')
     modules = addon_modules(values.get('ADDON_ROOTS', ''))
-    checkout, record, memory = checkout_state(values, root, modules)
+    dev_option = config.versions().capability(values['ODOO_VERSION'], 'dev_option')
+    checkout, record, memory = checkout_state(values, root, modules, dev_option)
     run = run_action(record is not None, checkout['default_database'], dev_choices(config, values),
-                     start_port(values, record), config.versions().capability(values['ODOO_VERSION'], 'dev_option'))
+                     start_port(values, record), dev_option)
     listed = []
     for item in actions(values, class_filter, run):
         if item['kind'] == 'log':
@@ -472,7 +508,9 @@ def catalog(config, log_dirs, root: Path) -> dict:
         'project': str(root),
         'entrypoint': entrypoint,
         'server_log': server_log,
-        'sources': {'modules': {'choices': modules},
+        'sources': {'modules': {'choices': modules,
+                                'versions': module_versions(values.get('ADDON_ROOTS', ''), modules,
+                                                            values['ODOO_VERSION'])},
                     'databases': {'argv': [*prefix, 'list-databases'], 'waiting': WAITING}},
         'groups': [{'id': id, 'label': label} for id, label in GROUPS],
         'actions': listed,
