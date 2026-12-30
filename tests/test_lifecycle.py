@@ -870,6 +870,8 @@ exit 0
         self.assertEqual(read('--all', 'cc_dev_coffee'), (0, head + (
             'ready\nmodule=coffee module_state=to upgrade installed_version=19.0.1.1\n'
             'module=tea module_state=not_found installed_version=\n'), '', 1))
+        docker.write_text(docker.read_text().replace('*"to_regclass"*) echo t ;;', '*"to_regclass"*) echo f ;;', 1))
+        self.assertEqual(read('--all', 'cc_dev_coffee'), (0, head + 'uninitialized\n', '', 0))
         self.assertEqual(read('--all'), (2, '', usage, 0))
         self.assertEqual(read('--all', 'cc_dev_coffee', 'extra'), (2, '', usage, 0))
         self.assertEqual(read('--all', 'other')[:2], (2, ''))

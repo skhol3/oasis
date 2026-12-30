@@ -20,7 +20,7 @@ Catalog (JSON, stable keys):
                    terminal_only, follow, superseded_by}] in menu order
   checkout         what the menu headers show and the start / restart flow needs: {name (main or the
                    worktree slug), server: {state (running | stopped | unknown), pid, port, database,
-                   dev (the running server's dev mode, empty when off; null without one),
+                   dev (the running server's dev mode, empty when off; null without one or when it cannot be read),
                    error}, default_database (the last database the flow used in this checkout, else
                    the development database of its only module, else null), no_database: {start,
                    restart: the warning to show when no database is chosen}}
@@ -320,10 +320,11 @@ def module_versions(roots: str, modules: list[str], series: str) -> dict:
     versions = {}
     directories = [Path(root) for root in filter(None, roots.split('\n'))]
     for module in modules:
-        path = next(path for path in (root / module / '__manifest__.py' for root in directories) if path.is_file())
+        paths = (root / module / '__manifest__.py' for root in directories)
         try:
+            path = next((path for path in paths if path.is_file()), directories[0] / module / '__manifest__.py')
             manifest = ast.literal_eval(path.read_text(encoding='utf-8').strip())
-        except (OSError, ValueError, SyntaxError, MemoryError, RecursionError):
+        except (OSError, ValueError, TypeError, SyntaxError, MemoryError, RecursionError):
             manifest = None
         version = manifest.get('version', '1.0') if isinstance(manifest, dict) else None
         if isinstance(version, str) and version:
@@ -333,16 +334,16 @@ def module_versions(roots: str, modules: list[str], series: str) -> dict:
     return versions
 
 
-def running_dev(pid: int, dev_option: str) -> str:
+def running_dev(pid: int, dev_option: str):
     """The dev mode a running server was started with, read by the function restart keeps it with
-    (tools/server_args.sh running_option); empty when it has none or it cannot be read."""
+    (tools/server_args.sh running_option); empty when it has none, None when it cannot be read."""
     try:
-        result = subprocess.run(['bash', '-c', 'source "$1" && running_option "$2" "$3"', 'bash',
+        result = subprocess.run(['bash', '-c', 'source "$1" && [[ -r /proc/$2/cmdline ]] && running_option "$2" "$3"', 'bash',
                                  str(Path(__file__).resolve().parent / 'server_args.sh'), str(pid), dev_option],
                                 stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=20)
     except (OSError, subprocess.SubprocessError):
-        return ''
-    return result.stdout.strip() if result.returncode == 0 else ''
+        return None
+    return result.stdout.strip() if result.returncode == 0 else None
 
 
 def conf_database(conf: str):

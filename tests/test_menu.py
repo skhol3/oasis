@@ -20,10 +20,14 @@ import subprocess
 import sys
 import time
 import unittest
+from unittest import mock
 
 import test_lifecycle as lifecycle
 
 ROOT = lifecycle.STAGE
+_ACTIONS_SPEC = importlib.util.spec_from_file_location('oasis_menu_actions', ROOT / 'tools/actions.py')
+ACTIONS_MODULE = importlib.util.module_from_spec(_ACTIONS_SPEC)
+_ACTIONS_SPEC.loader.exec_module(ACTIONS_MODULE)
 ENTRY = str((ROOT / 'oasis').resolve())
 ACTIONS = ['server.run', 'server.start', 'server.restart', 'server.stop', 'server.logs', 'server.follow', 'server.status',
            'server.stop_database',
@@ -451,14 +455,26 @@ class CatalogTests(MenuFixture):
         # v0.38.0 S11: as Odoo records it in a database (the series first, 1.0 without one); null when unreadable.
         for name, manifest in (('full', "{'name': 'x', 'version': '19.0.2.1.0'}"), ('short', "{'version': '1.2'}"),
                                ('unversioned', "{'name': 'x'}"), ('broken', '{'), ('listed', '[]'),
-                               ('numeric', "{'version': 3}")):
+                               ('numeric', "{'version': 3}"), ('unhashable', '{[]: 1}')):
             (self.root / name).mkdir()
             (self.root / name / '__manifest__.py').write_text(manifest)
         modules = self.catalog()['sources']['modules']
         self.assertEqual(modules['versions'], {
             'broken': None, 'coffee': None, 'full': '19.0.2.1.0', 'listed': None, 'numeric': None,
-            'short': '19.0.1.2', 'unversioned': '19.0.1.0'})
+            'short': '19.0.1.2', 'unhashable': None, 'unversioned': '19.0.1.0'})
         self.assertEqual(modules['choices'], sorted(modules['versions']))
+
+    def test_a_module_gone_after_it_was_listed_has_no_version(self):
+        # v0.38.0 S11: a branch switch while the catalog is read must not end it.
+        self.assertEqual(ACTIONS_MODULE.module_versions(str(self.root), ['gone'], '19.0'), {'gone': None})
+
+    def test_a_dev_mode_that_cannot_be_read_is_not_off(self):
+        # v0.38.0 S10: null, not the empty string of a server without a dev mode.
+        with mock.patch.object(ACTIONS_MODULE.subprocess, 'run', side_effect=OSError):
+            self.assertIsNone(ACTIONS_MODULE.running_dev(1, '--dev'))
+        failed = subprocess.CompletedProcess([], 1, '', '')
+        with mock.patch.object(ACTIONS_MODULE.subprocess, 'run', return_value=failed):
+            self.assertIsNone(ACTIONS_MODULE.running_dev(1, '--dev'))
 
     def test_catalog_server_log_follows_the_configured_logs_directory(self):
         profile = self.root / 'oasis-workspace.toml'
