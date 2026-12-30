@@ -417,6 +417,21 @@ module=oa_series module_state=installed installed_version=18.0.1.0.0
 	contains(t, f.read("calls"), "--project "+f.main+" module-state --all corpus19_dev\n")
 }
 
+// The catalog puts the series first; a version without one is still shown whole and never as a difference.
+func TestVersionsWithoutASeries(t *testing.T) {
+	for _, c := range [][4]string{{"", "1.0.0", "version unknown", "1.0.0"}, {"19.0.1.0.0", "1.0.0", "1.0.0", "1.0.0"},
+		{"19.0.0.1", "0.1", "0.1", "0.1"}, {"19.0.1.0.0", "1.1.0", "1.0.0", "1.1.0"}} {
+		if database, code := versions(c[0], c[1]); database != c[2] || code != c[3] {
+			t.Errorf("versions(%q, %q) = %q, %q", c[0], c[1], database, code)
+		}
+	}
+	f := newFixture(t)
+	f.catalog("corpus", running(8069, "corpus19_dev"), object{"oa_base": "1.0.0"})
+	f.write("corpus.state", "database_state=ready\nmodule=oa_base module_state=installed installed_version=19.0.1.0.0\n")
+	contains(t, row(open(f, f.main, 180, 50).settled(), "oa_base"), "✓ 1.0.0 ")
+	lacks(t, row(open(f, f.main, 180, 50).settled(), "oa_base"), "→")
+}
+
 func TestModuleStatesThatCannotBeKnown(t *testing.T) {
 	for name, c := range map[string]struct {
 		server      object

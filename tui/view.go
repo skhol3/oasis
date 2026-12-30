@@ -412,7 +412,7 @@ func moduleSpans(c *checkout, name string) []span {
 	spans := []span{{"✓ ", good}, {database, dim}}
 	if code == "" {
 		spans = append(spans, span{" · " + short, dim})
-	} else if mod.version != code {
+	} else if database != short {
 		spans = []span{{"✓ ", good}, {database, plain}, {" → " + short, warn}}
 	}
 	if mod.state != "installed" {
@@ -421,7 +421,7 @@ func moduleSpans(c *checkout, name string) []span {
 	return spans
 }
 
-var series = regexp.MustCompile(`^((?:saas~)?\d+\.\d+)\.(.+)$`)
+var series = regexp.MustCompile(`^((?:saas~)?\d\d\.\d)\.(.+)$`)
 
 // versions drops the Odoo series, except when the database's is another one: then it is the difference to see.
 func versions(database, code string) (string, string) {
@@ -431,8 +431,8 @@ func versions(database, code string) (string, string) {
 		return "version unknown", c[2]
 	case c != nil && d != nil && c[1] == d[1]:
 		return d[2], c[2]
-	case code == "" && d != nil:
-		return d[2], ""
+	case c == nil && d != nil: // no code version, or one without a series
+		return d[2], code
 	case database == "":
 		return "version unknown", code
 	}
