@@ -1,4 +1,4 @@
-"""v0.9.0 action panel core: the action catalog, `oasis menu` and `start --detach` (S3-S5, S7, S8).
+"""v0.9.0 action menu core: the action catalog, `oasis menu` and `start --detach` (S3-S5, S7, S8).
 
 The lifecycle fixture (fake docker/python recording every argv, private XDG_RUNTIME_DIR); the
 terminal menu runs on a pseudo-terminal created by the test. Detached fake servers are killed in
@@ -235,7 +235,7 @@ class CatalogTests(MenuFixture):
                     self.assertIn(item['kind'], ('choice', 'text', 'boolean'))
                     self.assertIn(item['source'], (None, 'modules', 'databases'))
                 self.assertEqual(action['follow'], action['id'] == 'server.follow')
-                # v0.12.0 (S7): the old start and restart stay for older panels; new front ends show server.run.
+                # v0.12.0 (S7): the old start and restart stay for older front ends; new front ends show server.run.
                 self.assertEqual(action['superseded_by'],
                                  'server.run' if action['id'] in ('server.start', 'server.restart') else None)
                 for token in action['argv']:
@@ -276,7 +276,7 @@ class CatalogTests(MenuFixture):
             'inputs': [actions['server.start']['inputs'][0] | {'hint': 'Enter to keep the database of the running server'}],
             'destructive': False, 'confirm': None, 'user_run': False, 'terminal_only': False, 'follow': False,
             'superseded_by': 'server.run'})
-        # v0.12.0 (S7): the old start keeps its id, label, command and input for older panels.
+        # v0.12.0 (S7): the old start keeps its id, label, command and input for older front ends.
         self.assertEqual(actions['server.start'], {
             'id': 'server.start', 'group': 'server', 'label': 'Start the server in the background', 'kind': 'command',
             'command': 'start', 'argv': [*prefix, 'start', '--detach', {'input': 'database', 'option': '-d'}],

@@ -7,7 +7,7 @@ if [[ ${1:-} == --help && $# == 1 ]]; then
   printf 'checkout slug in a checkout that has one). A missing database is refused, never created.\n'
   printf -- '--compact retains stdout/stderr under <logs>/<slug or main>/ (the logs of\n'
   printf 'the series section) and prints the exit code and the two log paths, then the report of\n'
-  printf 'the logs (tools/test_summary.py), what adapter tools and the panel show:\n'
+  printf 'the logs (tools/test_summary.py), what adapter tools and oasis tui show:\n'
   printf '  problems: <n> (showing <k>), each ERROR/CRITICAL entry as - <message> [<logger>] with the\n'
   printf '    last lines of its traceback (problems: 0 without any)\n'
   printf '  warnings: <n> (<logger> ×<count>: <message>; ...), grouped, left out without warnings\n'
@@ -48,8 +48,8 @@ if "$compact"; then
   chmod 600 "$log_directory/stdout.log" "$log_directory/stderr.log"
   printf 'phase=update database=%s exit=%s\n' "$database" "$status"
   printf 'stdout_log=%s\nstderr_log=%s\n' "$log_directory/stdout.log" "$log_directory/stderr.log"
-  # v0.33.0 S4: then the report of the logs (tools/test_summary.py update-report), what adapter tools and the
-  # panel show.
+  # v0.33.0 S4: then the report of the logs (tools/test_summary.py update-report), what adapter tools
+  # and `oasis tui` show.
   python3 -I -B "$(dirname "$0")/test_summary.py" update-report "${cap_arguments[@]}" \
     "$log_directory/stdout.log" "$log_directory/stderr.log" || true
   exit "$status"

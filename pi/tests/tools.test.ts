@@ -52,7 +52,7 @@ test("formatTestReport relays the report as printed and reads values only before
 });
 
 // v0.33.0 T4: the core prints the report, so the wrappers that kept the log reader's arguments are gone; callers
-// (lib/menu.ts) use formatTestReport and formatUpdateReport.
+// use formatTestReport and formatUpdateReport.
 test("no wrapper keeps the arguments of the old log reader", () => {
   assert.equal("formatTestRun" in tools, false);
   assert.equal("formatUpdateRun" in tools, false);

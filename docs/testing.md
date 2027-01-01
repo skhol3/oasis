@@ -69,7 +69,7 @@ This does not change Odoo's skip classification: a successful exit can still inc
 
 ### The compact report
 
-After those lines, `test-module --compact` and `update-module --compact` print a report of the run's two logs, read by the one reader of the Odoo log, `tools/test_summary.py` (`test-report` and `update-report`; v0.33.0). It is what the Gentle Shell tools `oasis_test_module`, `oasis_test_summary` and `oasis_update_module` and the action panel show under their `module=<module> database=<database> exit=<code>` line, so an agent without that layer reads the same lines:
+After those lines, `test-module --compact` and `update-module --compact` print a report of the run's two logs, read by the one reader of the Odoo log, `tools/test_summary.py` (`test-report` and `update-report`; v0.33.0). It is what the Gentle Shell tools `oasis_test_module`, `oasis_test_summary` and `oasis_update_module` show under their `module=<module> database=<database> exit=<code>` line, so an agent without that layer reads the same lines:
 
 ```text
 result: 1 failed, 0 error(s) of 14 tests when loading database 'cc_test_coffee'

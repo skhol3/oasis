@@ -25,7 +25,7 @@ if [[ ${1:-} == --help ]]; then
   printf 'failed=0 says no test failed when the log has Odoo'"'"'s summary and no failure.\n'
   printf 'When the log has Odoo'"'"'s summary (<f> failed, <e> error(s) of <n> tests), tests=<n> says\n'
   printf 'how many tests ran, before those lines. A run that stopped before any test has neither.\n'
-  printf 'After them comes the report of the logs (tools/test_summary.py), what adapter tools and the panel show:\n'
+  printf 'After them comes the report of the logs (tools/test_summary.py), what adapter tools and oasis tui show:\n'
   printf '  result: <Odoo'"'"'s summary line, or not reported>, then up to 5 stats: <odoo.tests.stats> lines\n'
   printf '  problems: <n> (showing <k>), each ERROR/CRITICAL entry as - <message> [<logger>] with the\n'
   printf '    last lines of its traceback (problems: 0 without any)\n'
@@ -151,8 +151,8 @@ if "$compact"; then
     true
   python3 -I -B "$(dirname "$0")/test_summary.py" skipped "$log_directory/stdout.log" "$log_directory/stderr.log" ||
     true
-  # v0.33.0 S4: then the report of the logs (tools/test_summary.py test-report), what adapter tools and the
-  # panel show.
+  # v0.33.0 S4: then the report of the logs (tools/test_summary.py test-report), what adapter tools and
+  # `oasis tui` show.
   report_arguments=(--module "$module" "${cap_arguments[@]}")
   if [[ -n "$only" ]]; then report_arguments+=(--only "$only"); fi
   if "$reuse" && [[ "$mode" == update ]]; then report_arguments+=(--mode update); fi

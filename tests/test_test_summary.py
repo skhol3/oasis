@@ -236,7 +236,7 @@ class CompactFailedTests(unittest.TestCase):
             1, f'phase=tests database=cc_test_shared exit=1\nstdout_log={out}\nstderr_log={err}\n', '', ''))
 
 
-# v0.33.0 S4: the report test-module --compact prints after its other lines (what the panel tools showed by reading
+# v0.33.0 S4: the report test-module --compact prints after its other lines (what the adapter tools showed by reading
 # the logs themselves): Odoo's summary, stats, problems with the end of their tracebacks, grouped warnings, the
 # control line, skips, the no-tests note and the log locations.
 STATS = f"{STAMP} INFO cc_test_shared odoo.tests.stats: coffee: 5 tests 0.52s 300 queries   \n"

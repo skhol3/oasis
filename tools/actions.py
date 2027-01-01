@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The oasis action catalog and the terminal menu (`oasis menu`): one table for both.
 
-`oasis menu --catalog` prints the catalog as JSON for a harness adapter's panel and runs nothing;
+`oasis menu --catalog` prints the catalog as JSON for other front ends (`oasis tui`) and runs nothing;
 no other place lists the actions. `oasis menu` shows the same actions as numbered menus, asks the
 inputs, shows the exact command, asks for confirmation of destructive actions and runs it. It
 refuses to run without a terminal on stdin, so an agent cannot drive it.
@@ -27,13 +27,12 @@ Catalog (JSON, stable keys):
   last             {action, answers, label (`Repeat: <label> (<short answers>)`)}: the last action
                    run from a menu in this checkout (tools/runtime_state.py menu.json), only while it
                    is still in the catalog and its answers still fit its inputs; else null
-Added keys never change the meaning of the earlier ones, so an older panel keeps working:
+Added keys never change the meaning of the earlier ones, so an older front end keeps working:
 superseded_by names the action that replaces this one in the menus (server.start and server.restart
 are replaced by server.run, the start / restart flow); front ends that know it do not list them.
 An action's kind is `command` (argv runs an oasis command) or `log` (argv shows the end of
 server_log); follow is true for the log action that keeps showing what the server writes (argv
-is `tail -n 200 -f <server_log>`; the terminal menu runs it until Ctrl+C, the panel shows the end
-of server_log and refreshes it while open), false for every other action. inputs are asked in order: {id, label, kind (choice | text | boolean), source
+is `tail -n 200 -f <server_log>`; the terminal menu runs it until Ctrl+C), false for every other action. inputs are asked in order: {id, label, kind (choice | text | boolean), source
 (modules | databases | null: where the choices come from), required, allow_new (a choice may also
 be typed), pattern (a regular expression a typed value must match, or null), error (the message
 when it does not), default (booleans: false), hint (what an empty answer means, or null), choices (a closed list of {value, label, warning}
@@ -53,7 +52,7 @@ argv is a template; fill it in order (build below):
                                 token of server.run has it, and only while the running server has a dev mode (or one
                                 that cannot be read): restart keeps that mode unless told otherwise, so "off" passes it
   {"input": id, "flag": "-x"}   -x when the boolean input is true
-  {"compact": "--compact"}      the word when the caller shows compact output (the panel)
+  {"compact": "--compact"}      the word when the caller shows compact output (`oasis tui`)
 """
 import ast
 import functools
@@ -104,7 +103,7 @@ actions run only after you type the database name or yes, start / restart after 
 run in this checkout is offered first (r). One action per run; the exit status is
 the command's (following the server log runs until Ctrl+C, then exits 0). It needs a terminal on
 stdin and exits 2 without one.
---catalog prints the actions as JSON (for a harness adapter's panel) and runs nothing.
+--catalog prints the actions as JSON (for other front ends, such as oasis tui) and runs nothing.
 '''
 
 

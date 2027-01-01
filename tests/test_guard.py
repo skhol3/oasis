@@ -89,8 +89,8 @@ class GuardCheckTests(unittest.TestCase):
         menu = self.decide('oasis menu', self.plain)
         self.assertEqual((menu['decision'], menu['operation'], menu['program'], menu['reason']),
                          ('deny', 'menu', 'menu',
-                          "menu is the user's interactive action menu; ask the user to run `oasis --project <root> "
-                          "menu` in a terminal or to open the oasis panel."))
+                          "menu is the user's interactive action menu; ask the user to run `oasis tui`, or "
+                          "`oasis --project <root> menu`, in a terminal."))
 
     def test_a_blocked_program_is_denied_in_an_odoo_project_only(self):
         inside = self.decide('PGPASSWORD=x psql -h localhost -l')

@@ -10,10 +10,7 @@ import { join } from "node:path";
 // installed here, so the two it imports at run time are stubbed (their values are never used by the guard).
 const STUBS: Record<string, string> = {
   typebox: "export const Type = new Proxy({}, { get: () => () => ({}) });",
-  "@earendil-works/pi-tui": [
-    "export class Box {}", "export class Text {}", "export const decodeKittyPrintable = () => undefined;",
-    "export const truncateToWidth = (text) => text;", "export const visibleWidth = (text) => text.length;",
-  ].join("\n"),
+  "@earendil-works/pi-tui": "export class Box {} export class Text {}",
 };
 // Node 22.15+ / 23.5+ provide module.registerHooks; without it this test is skipped with that reason (review R3-003).
 const registerHooks = (nodeModule as { registerHooks?: (hooks: unknown) => void }).registerHooks;

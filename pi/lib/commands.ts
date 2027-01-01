@@ -1,6 +1,7 @@
 // The /oasis subcommands: one table for completion (after /oasis and, v0.12.1, while its name is typed), usage,
 // description and dispatch. No Pi imports. Each subcommand is the name of the oasis command it runs (v0.32.0 S4);
-// v0.33.0 S7: `worktree`, the old name of `create-worktree`, is gone (the usage, as for any unknown subcommand).
+// v0.33.0 S7: `worktree`, the old name of `create-worktree`, is gone (the usage, as for any unknown subcommand),
+// and v0.38.0 S9: so is `menu`, with the action panel it opened.
 
 export const SUBCOMMANDS = [
   {
@@ -18,11 +19,6 @@ export const SUBCOMMANDS = [
     name: "create-worktree", parameters: ["feature", "branch"],
     description: "Create a worktree: create-worktree <feature> <branch>",
     summary: "`create-worktree <feature> <branch>` creates a prepared linked worktree",
-  },
-  {
-    name: "menu", parameters: [],
-    description: "Open the action panel (alt+o by default)",
-    summary: "`menu` opens the action panel to run the checkout's everyday commands (alt+o by default)",
   },
 ] as const;
 

@@ -9,6 +9,14 @@ names) may still change in a minor release; every such change is listed here und
 
 ## [Unreleased]
 
+### Removed
+
+- **Contract:** the action panel of the Gentle Shell package: the `alt+o` shortcut, `/oasis menu` and the
+  `OASIS_MENU_KEY` variable, which is not read any more. Use `oasis tui`, or `oasis menu`, in a terminal. `/oasis menu`
+  gets the usage, like any unknown argument; `/oasis` and its other subcommands are unchanged, and the results the panel
+  left in earlier sessions are still shown. The guard still denies `oasis menu` to an agent; its reason now says ``ask
+  the user to run `oasis tui`, or `oasis --project <root> menu`, in a terminal.``
+
 ### Added
 
 - `oasis tui`: every worktree of the project in one screen, with its server, its modules and its server log. It starts,

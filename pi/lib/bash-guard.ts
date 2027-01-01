@@ -2,8 +2,8 @@
 // tiers of the policy table, the classifier, the project facts, [tooling].agent_destructive, OASIS_SCRATCH_ALLOW)
 // are in the core: `oasis guard check` (tools/guard.py, tools/guard_bash.py; docs/agent-contract.md "oasis guard
 // check"). This module runs it on one command, or on one edit or write tool call's path (`--edit`, v0.35.0 S2), without
-// a shell, reads its JSON decision, and words its two block reasons that name the harness (presentedReason). lib/destructive.ts acts on the decision (the dialog, the
-// decision record). No Pi imports.
+// a shell, reads its JSON decision, and words its block reason that names the harness (presentedReason).
+// lib/destructive.ts acts on the decision (the dialog, the decision record). No Pi imports.
 import { spawn } from "node:child_process";
 import { PROGRAMS } from "./policy.ts";
 
@@ -191,18 +191,16 @@ export function editGuardFailure(error: unknown): string {
     "guard blocks what it cannot decide. Tell the user the guard failed; do not make the change another way.";
 }
 
-// The two block reasons whose words name the harness (the core names none: "the oasis panel", "the oasis tools"), and
-// the Gentle Shell words they get here.
-const MENU = "menu";
-const PANEL = [" or to open the oasis panel.", " or to open the oasis panel in Gentle Shell."] as const;
+// The block reason whose words name the harness (the core names none: "the oasis tools"), and the Gentle Shell words it
+// gets here.
 const TOOLS = ["Use the oasis tools or ", "Use the oasis tools (oasis_test_module, oasis_module_state) or "] as const;
 
 /**
- * The reason the agent reads for a decision: the core's, but a block of the menu names the oasis panel in Gentle
- * Shell, and a block of a direct odoo-bin, dropdb or psql names the layer's oasis tools (`operation` is the program).
+ * The reason the agent reads for a decision: the core's, but a block of a direct odoo-bin, dropdb or psql names the
+ * layer's oasis tools (`operation` is the program).
  */
 export function presentedReason(decision: GuardDecision): string {
   if (decision.decision !== "deny" || decision.note !== null || decision.operation === null) return decision.reason;
-  const [core, adapter] = decision.operation === MENU ? PANEL : PROGRAMS.has(decision.operation) ? TOOLS : ["", ""];
-  return core && decision.reason.includes(core) ? decision.reason.replace(core, adapter) : decision.reason;
+  if (!PROGRAMS.has(decision.operation)) return decision.reason;
+  return decision.reason.replace(...TOOLS);
 }

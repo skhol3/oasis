@@ -58,7 +58,7 @@ Every refusal exits 2 before Odoo starts, and nothing changes:
 
 ## From the menu and Gentle Shell
 
-`oasis menu` and the Gentle Shell panel list *Export translations* and *Load translations (overwrite)* under
+`oasis menu` lists *Export translations* and *Load translations (overwrite)* under
 Modules ([Action menu](action-menu.md)). In a Gentle Shell session the agent exports with the
 `oasis_export_translations` tool (module, database, optional languages), which runs `export-translations` and returns
 its output ([Gentle Shell layer](gentle-shell-layer.md#translations-export)).

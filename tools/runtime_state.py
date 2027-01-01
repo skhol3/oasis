@@ -102,8 +102,8 @@ one of the worktrees `git worktree list` names for the project root, or inside o
 cannot list them (missing, failing, timed out), `servers` exits 2 with `ERROR: <reason>` instead
 of listing none.
 
-Menu memory (oasis menu and an adapter's panel): `menu.json` (0600) in the same private state
-directory, {last: {action, answers}, database}: the last action run from either menu with its
+Menu memory (oasis menu): `menu.json` (0600) in the same private state
+directory, {last: {action, answers}, database}: the last action run from the menu with its
 answers (an object of short strings and booleans: module, database, port and dev mode names, never
 a secret; the menus skip user-run and terminal-only actions), and the last database the start /
 restart flow (server.run) used. It survives stop, which removes only server.json. A file that is

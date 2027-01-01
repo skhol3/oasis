@@ -1,9 +1,9 @@
 // Gentle Shell (Pi) layer for the Odoo bundle. It wraps the agent-agnostic
 // `oasis` entry point shipped in this repository; it changes nothing in Pi or
 // Gentle Shell and keeps every guard inside the core tools.
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { existsSync, realpathSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import {
@@ -19,10 +19,7 @@ import {
 import { formatStatus, listModules, parseAssignments, parseGit, parseServer, type StatusInput } from "../lib/status.ts";
 import { nextActiveTools, OASIS_TOOLS } from "../lib/activation.ts";
 import { overlayReminder, runSetup, setupCommand, type SetupInput } from "../lib/setup.ts";
-import { type Answers, menuShortcut, type PickerChoice, RunForm } from "../lib/menu.ts";
-import { actionPanel, type ExecPurpose } from "../lib/panel.ts";
-import { readTail } from "../lib/log-tail.ts";
-import { LogPanel, MENU_ENTRY, MenuPanel, renderMenuEntry, RunFormPanel } from "../ui/menu-panel.ts";
+import { MENU_ENTRY, renderMenuEntry } from "../ui/menu-entry.ts";
 import {
   exportTranslationsArgs, findModuleArgs, findModuleResult, formatBackgroundRun, formatPlain, formatTestReport, formatUpdateReport,
   moduleInfoArgs, testModuleArgs, updateModuleArgs, viewInfoArgs,
@@ -44,9 +41,6 @@ const HEARTBEAT_MS = 15 * 1000;
 const TOOL_TIMEOUT_MS = 10 * 60 * 1000;
 // doctor's probes (git, docker compose, the environment's Python) each stop after 20 s.
 const DOCTOR_TIMEOUT_MS = 2 * 60 * 1000;
-// The action panel's footer status key; its commands get the test timeout (a whole suite may run).
-const MENU_STATUS = "oasis-menu";
-const MENU_TIMEOUT_MS = TEST_TIMEOUT_MS;
 
 type Result = { content: { type: "text"; text: string }[]; details: Record<string, unknown> };
 
@@ -224,85 +218,6 @@ export default function oasisLayer(pi: ExtensionAPI) {
     }
   }
 
-  // The action panel (alt+o or OASIS_MENU_KEY, and /oasis menu): user-run only, no agent tool opens
-  // it. lib/panel.ts decides everything (catalog, inputs, confirmation, run, result); this adapter
-  // gives it pi.exec in the project root, the Pi dialogs and the overlays (the picker, with the
-  // checkout's server state from runtime_state in its header, the start / restart form with the
-  // native odoo-bin line from `start --print-command`, and the live server log, which reads the end
-  // of server.log again every second while open), records results as custom session entries
-  // (pi.appendEntry with an entry renderer, the full native line included): Pi shows them but never
-  // sends them to the model, and remembers the action that ran for Repeat (runtime_state.py remember).
-  pi.registerEntryRenderer(MENU_ENTRY, renderMenuEntry);
-  const EXEC_TIMEOUTS: Record<ExecPurpose, number> = {
-    catalog: STATUS_TIMEOUT_MS, list: TOOL_TIMEOUT_MS, print: STATUS_TIMEOUT_MS, run: MENU_TIMEOUT_MS,
-  };
-  const openPanel = actionPanel({
-    projectRoot: (cwd) => projectRoot(cwd),
-    notProject,
-    catalogArgv: (root) => ["python3", "-B", OASIS, "--project", root, "menu", "--catalog"],
-    exec: (argv, cwd, purpose) => pi.exec(argv[0], argv.slice(1), { cwd, timeout: EXEC_TIMEOUTS[purpose] }),
-    exists: existsSync,
-    home: homedir(),
-    appendEntry: (entry) => pi.appendEntry(MENU_ENTRY, entry),
-    serverState: (root) => serverState(root),
-    remember: async (root, action, answers) => {
-      const result = await pi.exec("python3", ["-I", "-B", RUNTIME_STATE_PY, "remember", root, action,
-        JSON.stringify(answers)], { cwd: root, timeout: STATUS_TIMEOUT_MS });
-      if (result.code !== 0) throw new Error(result.stderr.trim() || `runtime_state.py exited with ${result.code}`);
-    },
-  });
-
-  function menu(ctx: ExtensionContext): Promise<void> {
-    return openPanel({
-      mode: ctx.mode,
-      cwd: ctx.cwd,
-      ui: {
-        pick: (catalog, header) => ctx.ui.custom<PickerChoice | undefined>(
-          (tui, theme, keybindings, done) => new MenuPanel(catalog, header, tui, theme, keybindings, done),
-          {
-            overlay: true,
-            overlayOptions: { anchor: "center", width: "80%", minWidth: 40, maxHeight: "90%" },
-            blocked: { kind: "question", message: "oasis menu" },
-          },
-        ),
-        form: (spec) => ctx.ui.custom<Answers | undefined>(
-          (tui, theme, keybindings, done) => new RunFormPanel(new RunForm(spec), tui, theme, keybindings, done),
-          {
-            overlay: true,
-            overlayOptions: { anchor: "center", width: "80%", minWidth: 40, maxHeight: "90%" },
-            blocked: { kind: "question", message: "oasis menu" },
-          },
-        ),
-        follow: (path, title) => ctx.ui.custom<void>(
-          (tui, theme, keybindings, done) => new LogPanel(title, () => readTail(path), tui, theme, keybindings,
-            () => done()),
-          { overlay: true, overlayOptions: { anchor: "center", width: "90%", minWidth: 40, maxHeight: "90%" } },
-        ),
-        select: (title, options) => ctx.ui.select(title, options),
-        input: (title, placeholder) => ctx.ui.input(title, placeholder),
-        confirm: (title, message) => ctx.ui.confirm(title, message),
-        notify: (message, level) => ctx.ui.notify(message, level),
-        setStatus: (text) => ctx.ui.setStatus(MENU_STATUS, text),
-      },
-    });
-  }
-
-  // OASIS_MENU_KEY (alt+o when unset; empty or `off` disables it), read when Pi loads the extension
-  // (startup and /reload). An unusable value turns the shortcut off and is reported once.
-  const shortcut = menuShortcut(process.env.OASIS_MENU_KEY);
-  if (shortcut.key) {
-    pi.registerShortcut(shortcut.key as Parameters<ExtensionAPI["registerShortcut"]>[0], {
-      description: "Open the oasis action panel",
-      handler: (ctx) => menu(ctx),
-    });
-  }
-  let shortcutNoticeShown = false;
-  pi.on("session_start", async (_event, ctx) => {
-    if (!shortcut.error || shortcutNoticeShown) return;
-    shortcutNoticeShown = true;
-    ctx.ui.notify(`oasis: ${shortcut.error}`, "warning");
-  });
-
   const COMMAND_DESCRIPTION =
     "Odoo project status: configuration, addon modules, databases, git worktree and this checkout's server; " +
     SUBCOMMAND_SUMMARY;
@@ -312,7 +227,6 @@ export default function oasisLayer(pi: ExtensionAPI) {
     setup: (ctx) => setup(ctx),
     doctor: (ctx) => doctor(ctx),
     "create-worktree": (ctx, args) => worktree(ctx, args[0], args[1]),
-    menu: (ctx) => menu(ctx),
   };
 
   // `/oasis`: one handler for the status and every subcommand.
@@ -410,8 +324,10 @@ export default function oasisLayer(pi: ExtensionAPI) {
   // ask tier too: bash writes to them and Pi's edit and write tool calls on them. Each ask decision
   // is a custom session entry: Pi shows it but never sends it to the model.
   pi.registerEntryRenderer(DECISION_ENTRY, renderMenuEntry);
+  // The results the action panel (removed in v0.38.0) left in earlier sessions keep their drawing.
+  pi.registerEntryRenderer(MENU_ENTRY, renderMenuEntry);
   // v0.24.0 S7: OASIS_SCRATCH_ALLOW and the temporary directory, read when Pi loads the extension (startup and
-  // /reload), like OASIS_MENU_KEY and the home directory below; no tool or command argument sets them. With `1`, an
+  // /reload), like the home directory below; no tool or command argument sets them. With `1`, an
   // ask command whose projects are all under the temporary directory's real path runs without a dialog, unless that
   // directory is relative, `/`, home or contains home: the core decides it, given the directory as --scratch-dir.
   // v0.34.0 S3: the core decides every agent shell command (`oasis guard check` through the bundled entry point,

@@ -20,7 +20,7 @@ Since v0.34.0 the Gentle Shell layer classifies nothing itself: for every agent 
 check --cwd <session directory> -` through the bundled entry point (without a shell, the command on standard input as
 the agent wrote it; `--scratch-dir` with [Scratch projects](#scratch-projects)) and applies the decision: it runs,
 it is blocked with the core's reason, or the dialog below asks for each of its Tier B operations. The block reasons of
-the core name no harness; the layer gives two of them its own words: `the oasis panel in Gentle Shell` for the menu and
+the core name no harness; the layer gives one of them its own words:
 `the oasis tools (oasis_test_module, oasis_module_state)` for a direct `odoo-bin`, `dropdb` or `psql`. When the core
 cannot answer (it exits non-zero, prints anything but a decision or more than 1 MiB on standard output, or gives no
 answer within 10 s, which leaves room for a loaded machine, the turn aborted included), the command is blocked, never
@@ -354,8 +354,8 @@ agent_destructive = 'ask'    # default: the dialog; 'deny' blocks them; 'allow' 
 
 `OASIS_SCRATCH_ALLOW=1` in the environment Gentle Shell starts with lets the agent run an ask command on
 throwaway projects without a dialog, such as the temporary clones of a field run while developing oasis. The layer
-reads it, with the temporary directory (`os.tmpdir()`: `TMPDIR`, else `/tmp`), when it starts and on `/reload`, like
-`OASIS_MENU_KEY`; no tool or command argument sets it, and an agent's `export` does not reach it. Example:
+reads it, with the temporary directory (`os.tmpdir()`: `TMPDIR`, else `/tmp`), when it starts and on `/reload`;
+no tool or command argument sets it, and an agent's `export` does not reach it. Example:
 `OASIS_SCRATCH_ALLOW=1 gentle-shell`.
 
 Scratch is decided by the project's path only, never by what its configuration points at: a workspace file under the

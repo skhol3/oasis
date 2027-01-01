@@ -7,7 +7,7 @@ is enough by itself (since v0.36.0); the terminal and every other agent use `ins
 | Install | What you get | Where it works |
 | --- | --- | --- |
 | [`./install.sh`](#installing-the-skills-and-the-cli-with-installsh) from this repository | The `oasis` CLI in `~/.agents/skills/oasis` and the six `odoo-<topic>` skills beside it in `~/.agents/skills/odoo-<topic>` (with `--claude`, copies in `~/.claude/skills` too) | Any agent that reads `~/.agents/skills` (Codex, OpenCode, Gemini CLI, Gentle Shell), Claude Code with `--claude`, and the terminal |
-| [The package](#installing-the-package) from a release tag | The `oasis_*` agent tools, `/oasis`, the `alt+o` panel and the bash guard | Gentle Shell |
+| [The package](#installing-the-package) from a release tag | The `oasis_*` agent tools, `/oasis` and the bash guard | Gentle Shell |
 | [The plugin](claude-code.md) from a release tag | The six skills (`oasis:odoo-<topic>`), the oasis guard as a PreToolUse hook and its own `oasis` on the PATH of the Bash tool ([The oasis command](claude-code.md#the-oasis-command)) | Claude Code |
 
 - The package does not bring the skills: Gentle Shell finds them in `~/.agents/skills`,
@@ -16,7 +16,7 @@ is enough by itself (since v0.36.0); the terminal and every other agent use `ins
 - The plugin's `oasis` (its `bin/oasis`, a link to its own entry point) is on the PATH of Claude Code's Bash tool
   only. When `~/.local/bin/oasis` is on your PATH too, that `install.sh` copy comes first there, and the two can be at
   different versions.
-- `install.sh` copies the package files too, but does not add the tools, `/oasis` or the panel to
+- `install.sh` copies the package files too, but does not add the tools or `/oasis` to
   Gentle Shell; only the package install does.
 - One name serves every Odoo series: the install directory is `~/.agents/skills/oasis`
   and `oasis` is the one entry point.
@@ -164,6 +164,8 @@ What a project configured with an older version still runs, once:
   `start-postgres`, `gc` is `prune-test-databases`, `stop --database` is `stop --postgres`, and the removed `gc --trash` is
   `trash empty`; an overlay or allowlist naming `oasis_module_status` or `oasis_check_environment` needs
   `oasis_module_state` and `oasis_doctor_environment` (`/oasis setup` updates an outdated oasis overlay).
+- The Gentle Shell panel (`alt+o`, `/oasis menu`) is gone: use `oasis tui`, or `oasis menu`, in a terminal, and remove
+  `OASIS_MENU_KEY` from your environment.
 
 ## Running the CLI
 
