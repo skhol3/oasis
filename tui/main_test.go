@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -39,7 +41,7 @@ D='`+f.dir+`'
 echo "$*" >> "$D/calls"
 name=$(basename "$2")
 case "$3" in menu) name=$name.catalog ;; module-state) name=$name.state ;; list-databases) name=$name.databases ;;
-start|restart|stop)
+start|restart|stop|install-module|update-module|test-module)
   echo "$3 begins"; echo "said on stderr" >&2
   tries=0
   while [ -f "$D/$name.wait" ] && [ $tries -lt 1000 ]; do tries=$((tries + 1)); sleep 0.02; done
@@ -109,7 +111,27 @@ func (f *fixture) actions(checkout string, server object) []object {
 	for _, name := range []string{"access", "qweb", "reload", "replica", "xml", "reload,xml"} {
 		choices = append(choices, object{"value": name, "label": name, "warning": nil})
 	}
+	command := func(words ...any) []any { return append([]any{f.path("oasis"), "--project", checkout}, words...) }
+	module := object{"id": "module", "label": "Module", "kind": "choice", "source": "modules", "required": true,
+		"allow_new": false, "pattern": nil, "error": nil, "default": nil, "hint": nil, "choices": nil}
+	database := func(required bool, hint any) object {
+		return object{"id": "database", "label": "Database", "kind": "choice", "source": "databases", "required": required,
+			"allow_new": true, "pattern": "^[A-Za-z0-9_]+$", "error": "Only letters, numbers, and underscores.",
+			"default": nil, "hint": hint, "choices": nil}
+	}
 	return []object{
+		{"id": "modules.install", "label": "Install a module", "command": "install-module",
+			"argv": command("install-module", object{"input": "demo", "flag": "--with-demo"}, object{"input": "module"},
+				object{"input": "database"}),
+			"inputs": []object{module, database(false, "Enter for corpus19_dev_<module>"),
+				{"id": "demo", "label": "Load demo data", "kind": "boolean", "source": nil, "required": false,
+					"allow_new": false, "pattern": nil, "error": nil, "default": false, "hint": nil, "choices": nil}}},
+		{"id": "modules.update", "label": "Update a module", "command": "update-module",
+			"argv": command("update-module", object{"compact": "--compact"}, object{"input": "module"},
+				object{"input": "database"}), "inputs": []object{module, database(true, nil)}},
+		{"id": "tests.module", "label": "Test a module", "command": "test-module",
+			"argv":   command("test-module", object{"compact": "--compact"}, object{"input": "module"}),
+			"inputs": []object{module}},
 		{"id": "server.run", "label": "Start / restart the server", "command": verb, "argv": argv, "inputs": []object{
 			{"id": "database", "label": "Database", "kind": "choice", "source": "databases", "required": false,
 				"allow_new": true, "pattern": "^[A-Za-z0-9_]+$", "error": "Only letters, numbers, and underscores.",
@@ -126,12 +148,7 @@ func (f *fixture) actions(checkout string, server object) []object {
 
 func (f *fixture) catalog(name string, server object, versions object) {
 	f.t.Helper()
-	modules := []string{}
-	for _, module := range []string{"oa_base", "oa_l10n_ec", "oa_mrp", "oa_new", "oa_plan", "oa_quality", "oa_series"} {
-		if _, ok := versions[module]; ok {
-			modules = append(modules, module)
-		}
-	}
+	modules := slices.Sorted(maps.Keys(versions))
 	shown, checkout := name, f.checkout(name)
 	if name == "corpus" {
 		shown = "main"
@@ -253,7 +270,8 @@ func (a *app) press(keys ...string) {
 	special := map[string]tea.Key{"tab": {Code: tea.KeyTab}, "shift+tab": {Code: tea.KeyTab, Mod: tea.ModShift},
 		"esc": {Code: tea.KeyEscape}, "enter": {Code: tea.KeyEnter}, "up": {Code: tea.KeyUp}, "down": {Code: tea.KeyDown},
 		"pgup": {Code: tea.KeyPgUp}, "pgdown": {Code: tea.KeyPgDown}, "home": {Code: tea.KeyHome}, "end": {Code: tea.KeyEnd},
-		"left": {Code: tea.KeyLeft}, "right": {Code: tea.KeyRight}, "backspace": {Code: tea.KeyBackspace}, "ctrl+c": {Code: 'c', Mod: tea.ModCtrl}}
+		"left": {Code: tea.KeyLeft}, "right": {Code: tea.KeyRight}, "backspace": {Code: tea.KeyBackspace}, "ctrl+c": {Code: 'c', Mod: tea.ModCtrl},
+		"ctrl+y": {Code: 'y', Mod: tea.ModCtrl}}
 	for _, name := range keys {
 		key, ok := special[name]
 		if !ok {
@@ -521,8 +539,8 @@ func TestFilter(t *testing.T) {
 	a.press("/", "Q")
 	contains(t, a.screen(), "/Q", "1 of 3", "oa_quality")
 	lacks(t, a.screen(), "oa_base")
-	a.press("r", "2", "?", "q", "j") // text here, never keys
-	contains(t, a.screen(), "/Qr2?qj", "0 of 3", "no module matches")
+	a.press("r", "2", "?", "q", "j", "i", "u", "t") // text here, never keys
+	contains(t, a.screen(), "/Qr2?qjiut", "0 of 3", "no module matches")
 	if a.quit || a.m.round != 1 {
 		t.Error("a letter of the filter ran a key")
 	}
@@ -699,7 +717,8 @@ func TestPanelsAndHelp(t *testing.T) {
 	contains(t, a.screen(), "Keys")
 	a.press("esc")
 	contains(t, a.screen(), "oa_base")
-	lacks(t, a.screen(), "x stop", "install ", "update")
+	contains(t, a.screen(), "i install  u update  t test")
+	lacks(t, a.screen(), "x stop")
 	if a.press("q"); !a.quit {
 		t.Error("q did not quit")
 	}

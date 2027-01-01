@@ -232,6 +232,12 @@ func (m *model) footer(w int) string {
 		if c.running() && c.cat.action(stopAction) != nil {
 			pairs = append(pairs, "x", "stop")
 		}
+		shown, _ := m.modules()
+		for _, k := range [][3]string{{"i", "install", installAction}, {"u", "update", updateAction}, {"t", "test", testAction}} {
+			if len(shown) > 0 && c.cat.action(k[2]) != nil {
+				pairs = append(pairs, k[0], k[1])
+			}
+		}
 	}
 	if m.picked != nil && m.focus == commandsPanel {
 		pairs = append(pairs, "y", "copy", "enter", "output")
@@ -243,7 +249,7 @@ func (m *model) footer(w int) string {
 		pairs = append(pairs, "esc", "clear filter")
 	}
 	pairs = append(pairs, "r", "refresh", "?", "help", "q", "quit")
-	for _, key := range []string{"r", "/", "↑↓"} { // what a narrow screen leaves to the help
+	for _, key := range []string{"r", "/", "↑↓", "1-5", "t", "u", "i"} { // what a narrow screen leaves to the help
 		if at := slices.Index(pairs, key); at >= 0 && width(keySpans(pairs)) > w-2 {
 			pairs = slices.Delete(pairs, at, at+2)
 		}
@@ -256,6 +262,7 @@ func helpLines(w int) []string {
 	for _, item := range [][2]string{{"1-5, tab", "go to a panel, to the next one; shift+tab to the previous"},
 		{"↑ ↓, k j", "move; pgup pgdown by page, home end first and last"},
 		{"s", "start or restart the checkout's server"}, {"x", "stop its server"},
+		{"i, u, t", "install, update or test the selected module"},
 		{"4", "in the log: the last output, and back; end follows again"},
 		{"y", "in the commands: copy the selected one"}, {"enter", "in the commands: show its output"},
 		{"/", "filter the modules; enter keeps the filter, esc clears it"},

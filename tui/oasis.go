@@ -22,23 +22,25 @@ type lane struct {
 }
 
 // runner runs the TUI's own reads, all ended when the TUI closes. What may wait for a database goes aside, so that the
-// rounds never wait for it; list-databases may start the database service, which takes its time.
+// rounds never wait for it: module-state in its own lane, and list-databases, which may start the database service and
+// take its time.
 type runner struct {
-	oasis         string
-	ctx           context.Context
-	stop          context.CancelFunc
-	rounds, aside lane
+	oasis                 string
+	ctx                   context.Context
+	stop                  context.CancelFunc
+	rounds, states, aside lane
 }
 
 func newRunner(oasis string) *runner {
 	ctx, stop := context.WithCancel(context.Background())
-	return &runner{oasis, ctx, stop, lane{make(chan struct{}, 4), 30 * time.Second}, lane{make(chan struct{}, 4), 4 * time.Minute}}
+	wide := func(timeout time.Duration) lane { return lane{make(chan struct{}, 4), timeout} }
+	return &runner{oasis, ctx, stop, wide(30 * time.Second), wide(30 * time.Second), wide(4 * time.Minute)}
 }
 
 // close ends the commands still running and waits for them: owning every slot means none is left.
 func (r *runner) close() {
 	r.stop()
-	for _, l := range []lane{r.rounds, r.aside} {
+	for _, l := range []lane{r.rounds, r.states, r.aside} {
 		for range cap(l.slots) {
 			l.slots <- struct{}{}
 		}
@@ -168,7 +170,7 @@ var moduleLine = regexp.MustCompile(`(?m)^module=(\S+) module_state=(.*) install
 
 // moduleStates returns either every module's state or the reason why they are not known.
 func (r *runner) moduleStates(ctx context.Context, checkout, database string) (map[string]installed, string) {
-	out, err := r.run(ctx, r.aside, r.oasis, "--project", checkout, "module-state", "--all", database)
+	out, err := r.run(ctx, r.states, r.oasis, "--project", checkout, "module-state", "--all", database)
 	if err != nil {
 		return nil, "module-state failed: " + firstLine(err.Error())
 	}

@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -25,10 +26,12 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+var actionVerbs = []string{"start", "restart", "stop", "install-module", "update-module", "test-module"}
+
 // ran are the actions the fake oasis was asked for, without its path.
 func (f *fixture) ran() (lines []string) {
 	for line := range strings.SplitSeq(f.read("calls"), "\n") {
-		if words := strings.Fields(line); len(words) > 2 && strings.Contains(" start restart stop ", " "+words[2]+" ") {
+		if words := strings.Fields(line); len(words) > 2 && slices.Contains(actionVerbs, words[2]) {
 			lines = append(lines, strings.Join(words[2:], " "))
 		}
 	}
@@ -90,7 +93,7 @@ func TestFormFillsTheCatalogsTemplate(t *testing.T) {
 		"restart, by hand":     {up(object{"dev": "xml,qweb"}), nil, "restart -d corpus19_dev_x --dev xml,qweb", "● xml,qweb"},
 		"restart, unknown":     {up(object{"dev": nil}), nil, "restart -d corpus19_dev_x", "running: unknown; nothing is passed until you choose"},
 		"unknown, off":         {up(object{"dev": nil}), []string{"tab", "right"}, "restart -d corpus19_dev_x --dev=", "● off"},
-		"database not known":   {up(object{"database": nil, "dev": ""}), nil, "restart -d corpus19_dev", "running: unknown"},
+		"database not known":   {up(object{"database": nil, "dev": ""}), nil, "restart", "running: unknown; nothing is passed until you choose"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newFixture(t)
@@ -114,6 +117,147 @@ func TestFormFillsTheCatalogsTemplate(t *testing.T) {
 				t.Errorf("ran %q, not %q", ran, c.want)
 			}
 		})
+	}
+}
+
+func TestModuleActions(t *testing.T) {
+	live, unknown := running(8079, "corpus19_dev_x"), running(8079, nil)
+	erase := strings.Split("i"+strings.Repeat(" backspace", 14), " ")
+	for name, c := range map[string]struct {
+		server object
+		keys   []string
+		want   string
+		seen   []string
+	}{
+		"install": {stopped(), []string{"i"}, "install-module oa_base",
+			[]string{"Install a module  oa_base · main · install-module", "Enter for corpus19_dev_<module>", "● No", "○ Yes"}},
+		"install, listed":  {stopped(), []string{"i", "down"}, "install-module oa_base corpus19_dev", []string{"▸ corpus19_dev"}},
+		"install, typed":   {stopped(), []string{"i", "i", "u", "t"}, "install-module oa_base iut", nil},
+		"install, demo":    {stopped(), []string{"i", "tab", "right"}, "install-module --with-demo oa_base", []string{"Load demo data  ○ No   ● Yes"}},
+		"install, no demo": {stopped(), []string{"i", "tab", "right", "left"}, "install-module oa_base", nil},
+		"install, running": {live, []string{"i"}, "install-module oa_base corpus19_dev_x", []string{"running: corpus19_dev_x"}},
+		"install, erased":  {live, erase, "install-module oa_base", []string{"Enter for corpus19_dev_<module>"}},
+		"install, unknown": {unknown, []string{"i"}, "install-module oa_base", []string{"running: unknown", "Enter for corpus19_dev_<module>"}},
+		"update": {live, []string{"u"}, "update-module --compact oa_base corpus19_dev_x",
+			[]string{"Update a module  oa_base · main · update-module", "running: corpus19_dev_x"}},
+		"update, listed":      {stopped(), []string{"u", "down", "down"}, "update-module --compact oa_base corpus19_test", nil},
+		"test":                {live, []string{"t"}, "test-module --compact oa_base", []string{"Test a module  oa_base · main · test-module"}},
+		"another module":      {stopped(), []string{"3", "down", "1", "t"}, "test-module --compact oa_mrp", nil},
+		"the filter's":        {live, []string{"/", "q", "u", "enter", "u"}, "update-module --compact oa_quality corpus19_dev_x", []string{"/qu"}},
+		"the filter's second": {stopped(), []string{"/", "a", "enter", "down", "5", "i"}, "install-module oa_mrp", nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			f.catalog("corpus", c.server, object{"oa_base": "19.0.1.0", "oa_mrp": "19.0.1.0", "oa_quality": "19.0.1.0"})
+			f.write("corpus.state", "database_state=stopped\n")
+			f.write("corpus.databases", "corpus19_dev\ncorpus19_test\n")
+			a := open(f, f.main, 250, 50)
+			a.settled()
+			for _, key := range c.keys {
+				form := a.m.form
+				a.press(key)
+				if form == nil && a.m.form != nil && !strings.Contains(c.want, "test-module") {
+					a.see("corpus19_test")
+				}
+			}
+			contains(t, a.screen(), c.seen...)
+			if shown := strings.TrimSpace(strings.TrimPrefix(a.shownCommand(), "--project "+f.main)); shown != c.want {
+				t.Errorf("shown %q, not %q", shown, c.want)
+			}
+			if f.ran() != nil {
+				t.Error("something ran before enter")
+			}
+			a.press("enter")
+			a.see("✓ exit 0", "main: "+strings.Fields(c.want)[0]+" ended, exit 0")
+			if ran := f.ran(); len(ran) != 1 || ran[0] != c.want {
+				t.Errorf("ran %q, not %q", ran, c.want)
+			}
+		})
+	}
+}
+
+func TestModuleActionsThatCannotRun(t *testing.T) {
+	f := newFixture(t, "empty")
+	f.catalog("corpus", stopped(), object{"oa_base": "19.0.1.0"})
+	a := open(f, f.main, 180, 50)
+	a.settled()
+	a.press("u")
+	contains(t, a.screen(), "a value is required")
+	a.press("enter")
+	contains(t, a.screen(), "✗ a value is required", "enter run")
+	a.press("esc", "/", "z", "enter")
+	lacks(t, a.screen(), "i install")
+	for _, key := range []string{"i", "u", "t"} {
+		a.press(key)
+		contains(t, a.screen(), "main: no module passes the filter")
+		lacks(t, a.screen(), "enter run")
+	}
+	a.press("esc", "1", "down")
+	for _, key := range []string{"i", "u", "t"} {
+		a.press(key)
+		contains(t, a.screen(), "empty: the checkout has no modules")
+		lacks(t, a.screen(), "enter run")
+	}
+	if f.ran() != nil {
+		t.Errorf("ran %q", f.ran())
+	}
+}
+
+// The actions tools/actions.py really gives, not the fixture's copy of them.
+func TestTheRealCatalogsActions(t *testing.T) {
+	python, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("no python3")
+	}
+	const script = `import importlib.util, json, sys
+spec = importlib.util.spec_from_file_location("oasis_actions", "../tools/actions.py")
+spec.loader.exec_module(real := importlib.util.module_from_spec(spec))
+oasis, root, running = sys.argv[1:]
+dev = [{"value": value, "label": value or "off", "warning": None} for value in ("", "all", "xml")]
+run = real.run_action(running == "yes", "corpus19_dev", dev, 8069, "--dev", "xml")
+listed = real.actions({"PROJECT_ROOT": root, "DEV_PREFIX": "corpus19_dev_"}, True, run)
+for item in listed:
+    if item["command"]:
+        item["argv"] = [oasis, "--project", root, item["command"], *item["argv"]]
+print(json.dumps(listed))`
+	for _, c := range []struct {
+		running string
+		keys    []string
+		want    string
+	}{
+		{"no", []string{"s"}, "start --detach -d corpus19_dev"},
+		{"yes", []string{"s"}, "restart -d corpus19_x --dev xml"},
+		{"yes", []string{"s", "tab", "left", "left"}, "restart -d corpus19_x --dev="},
+		{"yes", []string{"x"}, "stop"},
+		{"no", []string{"i"}, "install-module oa_base"},
+		{"yes", []string{"i"}, "install-module oa_base corpus19_x"},
+		{"yes", []string{"i", "tab", "right"}, "install-module --with-demo oa_base corpus19_x"},
+		{"yes", []string{"u"}, "update-module --compact oa_base corpus19_x"},
+		{"no", []string{"t"}, "test-module --compact oa_base"},
+	} {
+		f := newFixture(t)
+		server := stopped()
+		if c.running == "yes" {
+			server = running(8069, "corpus19_x")
+			server["dev"] = "xml"
+		}
+		f.catalog("corpus", server, object{"oa_base": "19.0.1.0"})
+		f.write("corpus.state", "database_state=stopped\n")
+		out, err := exec.Command(python, "-I", "-B", "-c", script, f.path("oasis"), f.main, c.running).Output()
+		f.must(err)
+		whole := map[string]json.RawMessage{}
+		f.must(json.Unmarshal([]byte(f.read("corpus.catalog")), &whole))
+		whole["actions"] = out
+		data, err := json.Marshal(whole)
+		f.must(err)
+		f.write("corpus.catalog", string(data))
+		a := open(f, f.main, 180, 50)
+		a.settled()
+		a.press(append(c.keys, "enter")...)
+		a.see("ended, exit 0")
+		if ran := f.ran(); len(ran) != 1 || ran[0] != c.want {
+			t.Errorf("%s %q ran %q, not %q", c.running, c.keys, ran, c.want)
+		}
 	}
 }
 
@@ -166,6 +310,21 @@ func TestFormWhileAndWithoutDatabases(t *testing.T) {
 	}
 }
 
+func TestCopyWhileTyping(t *testing.T) {
+	f := newFixture(t)
+	f.catalog("corpus", stopped(), object{"oa_base": "19.0.1.0"})
+	a := open(f, f.main, 180, 50)
+	a.settled()
+	a.press("u", "ctrl+y")
+	contains(t, a.screen(), "✗ a value is required", "ctrl+y copy")
+	a.press("d", "b", "y", "ctrl+y")
+	contains(t, a.screen(), "✓ copied to the terminal's clipboard")
+	a.until("the copy", func(string) bool { return strings.HasSuffix(a.copied, " update-module --compact oa_base dby") })
+	if f.ran() != nil || a.m.form == nil {
+		t.Error("something ran or the dialog closed")
+	}
+}
+
 func TestPasteGoesToTheTextOnly(t *testing.T) {
 	f := newFixture(t)
 	a := open(f, f.main, 180, 50)
@@ -211,14 +370,14 @@ func TestStop(t *testing.T) {
 
 func TestOneActionAtATimePerCheckout(t *testing.T) {
 	f := newFixture(t, "beta")
-	f.catalog("corpus", running(8069, nil), nil)
+	f.catalog("corpus", running(8069, nil), object{"oa_base": "19.0.1.0"})
 	f.write("corpus.wait", "")
 	a := open(f, f.main, 180, 50)
 	a.settled()
 	a.press("x", "enter")
 	a.see("main: stop runs", "running")
-	lacks(t, a.screen(), "x stop", "s restart")
-	for _, key := range []string{"s", "x"} {
+	lacks(t, a.screen(), "x stop", "s restart", "i install")
+	for _, key := range []string{"s", "x", "i", "u", "t"} {
 		a.press(key)
 		contains(t, a.screen(), "main: stop still runs; one action at a time")
 		lacks(t, a.screen(), "enter run")
@@ -392,13 +551,35 @@ func TestASlowDatabaseDoesNotDelayTheRounds(t *testing.T) {
 	}
 }
 
+func TestHungListingsDoNotDelayTheModuleStates(t *testing.T) {
+	names := []string{"a", "b", "c", "d"}
+	f := newFixture(t, names...)
+	f.catalog("corpus", running(8069, "db"), object{"oa_base": "19.0.1.0"})
+	f.write("corpus.state", "database_state=ready\nmodule=oa_base module_state=installed installed_version=19.0.1.0\n")
+	for _, name := range names {
+		f.write(name+".databases.hang", "")
+	}
+	a := open(f, f.checkout("a"), 180, 50)
+	a.settled()
+	for range names {
+		a.press("s", "esc", "down")
+	}
+	waited(t, "the listings", func() bool { return f.count("list-databases") == len(names) })
+	a.press("home")
+	a.see("▸ main", "✓ 1.0")
+	if limit := a.m.runner.states.timeout; limit != 30*time.Second {
+		t.Errorf("module-state may take %s", limit)
+	}
+}
+
 func TestDialogsFitEverySize(t *testing.T) {
 	f := newFixture(t, strings.Repeat("long-", 30))
 	for i := range 30 {
 		f.write("corpus.databases", f.read("corpus.databases")+fmt.Sprintf("corpus19_%d_%s\n", i, strings.Repeat("x", 40)))
 	}
-	f.catalog("corpus", running(8069, "db"), nil)
-	f.catalog(strings.Repeat("long-", 30), running(8070, "db"), nil)
+	modules := object{"oa_" + strings.Repeat("long_", 30): "19.0.1.0"}
+	f.catalog("corpus", running(8069, "db"), modules)
+	f.catalog(strings.Repeat("long-", 30), running(8070, "db"), modules)
 	a := open(f, f.main, 180, 50)
 	a.settled()
 	a.press("s")
@@ -406,7 +587,7 @@ func TestDialogsFitEverySize(t *testing.T) {
 	a.press("esc")
 	for _, size := range [][2]int{{180, 50}, {80, 24}, {120, 24}, {60, 16}, {61, 17}, {300, 90}} {
 		a.send(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
-		for _, keys := range [][]string{{"s"}, {"down", "s"}, {"x"}, {"4"}, {"5"}, {"?"}} {
+		for _, keys := range [][]string{{"s"}, {"down", "s"}, {"x"}, {"i"}, {"down", "i"}, {"u"}, {"t"}, {"4"}, {"5"}, {"?"}} {
 			a.press("1", "home")
 			for _, key := range append(keys, "", "tab", "right", "tab", "9", "x", "shift+tab", "shift+tab", "down", "down", "down") {
 				if key != "" {

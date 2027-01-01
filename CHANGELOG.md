@@ -12,8 +12,8 @@ names) may still change in a minor release; every such change is listed here und
 ### Added
 
 - `oasis tui`: every worktree of the project in one screen, with its server, its modules and its server log. It starts,
-  restarts and stops a server, always showing the exact command. It is for a
-  person (Tier C, it refuses to run without a terminal); without its program every other command works the same.
+  restarts and stops a server, and installs, updates and tests the selected module, always showing the exact command. It
+  is for a person (Tier C, it refuses to run without a terminal); without its program every other command works the same.
 - `oasis module-state --all <database>`: the state and the installed version of every module of the checkout, in one
   read. It never starts the database service (`database_state=stopped`). `module-state <module> <database>` is unchanged.
 - `oasis menu --catalog` also tells the running server's dev mode (`checkout.server.dev`) and the version of each module

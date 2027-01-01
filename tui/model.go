@@ -431,6 +431,12 @@ func (m *model) pressed(msg tea.KeyPressMsg) tea.Cmd {
 		return m.openForm(runAction)
 	case "x":
 		return m.openForm(stopAction)
+	case "i":
+		return m.openForm(installAction)
+	case "u":
+		return m.openForm(updateAction)
+	case "t":
+		return m.openForm(testAction)
 	case "y":
 		if m.focus == commandsPanel && m.picked != nil {
 			return m.copy(m.picked.argv)

@@ -16,8 +16,11 @@ import (
 
 // The ids of the catalog's actions that have a key here.
 const (
-	runAction  = "server.run"
-	stopAction = "server.stop"
+	runAction     = "server.run"
+	stopAction    = "server.stop"
+	installAction = "modules.install"
+	updateAction  = "modules.update"
+	testAction    = "tests.module"
 )
 
 // action is one of the catalog's: the template of a command and the inputs that fill it.
@@ -39,11 +42,11 @@ func (t *token) UnmarshalJSON(data []byte) error {
 }
 
 type input struct {
-	ID, Label, Kind, Source, Pattern, Error string
-	Required                                bool
-	AllowNew                                bool `json:"allow_new"`
-	Default                                 any
-	Choices                                 []choice
+	ID, Label, Kind, Source, Pattern, Error, Hint string
+	Required                                      bool
+	AllowNew                                      bool `json:"allow_new"`
+	Default                                       any
+	Choices                                       []choice
 }
 
 type choice struct{ Value, Label, Warning string }
@@ -55,6 +58,11 @@ func (c *catalog) action(id string) *action {
 		}
 	}
 	return nil
+}
+
+// takes tells whether one of the inputs is chosen from a source.
+func (a *action) takes(source string) bool {
+	return slices.ContainsFunc(a.Inputs, func(in input) bool { return in.Source == source })
 }
 
 // build fills the template. An input without an answer passes nothing; an empty answer passes what the token says.

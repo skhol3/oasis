@@ -15,9 +15,11 @@ import (
 type form struct {
 	path, name          string
 	action              *action
+	module              string // the selected one when the dialog opened, for an action that takes one
 	fields              []field
 	at                  int    // the field that gets the keyboard
 	waiting, noDatabase string // what the catalog says while the databases are listed, and when none is chosen
+	labels              int    // the width of the fields' labels
 }
 
 type field struct {
@@ -41,6 +43,7 @@ func newText() textinput.Model {
 // openForm shows the dialog of an action, or says why it cannot.
 func (m *model) openForm(id string) tea.Cmd {
 	c := m.current()
+	shown, all := m.modules()
 	switch {
 	case c == nil || c.cat == nil || c.cat.action(id) == nil:
 		m.notice = "✗ the checkout's catalog does not give this action"
@@ -48,18 +51,30 @@ func (m *model) openForm(id string) tea.Cmd {
 		m.notice = c.name() + ": " + m.busy(c.path).verb + " still runs; one action at a time"
 	case id == stopAction && !c.running():
 		m.notice = c.name() + ": no server runs"
+	case c.cat.action(id).takes("modules") && all == 0:
+		m.notice = c.name() + ": the checkout has no modules"
+	case c.cat.action(id).takes("modules") && len(shown) == 0:
+		m.notice = c.name() + ": no module passes the filter"
 	}
 	if m.notice != "" {
 		return nil
 	}
 	a := c.cat.action(id)
 	m.form = &form{path: c.path, name: c.name(), action: a, waiting: c.cat.Sources.Databases.Waiting,
-		noDatabase: c.cat.Checkout.NoDatabase[a.Command]}
+		noDatabase: c.cat.Checkout.NoDatabase[a.Command], labels: 9}
 	var cmd tea.Cmd
 	for _, in := range a.Inputs {
+		if in.Source == "modules" { // chosen in its panel, and no field
+			m.form.module = shown[m.moduleIndex(shown)]
+			continue
+		}
 		m.form.fields = append(m.form.fields, newField(in, c))
+		m.form.labels = max(m.form.labels, lipgloss.Width(clean(in.Label)))
 		if in.Source == "databases" {
 			cmd = m.askDatabases(c)
+			if m.form.noDatabase == "" {
+				m.form.noDatabase = in.Hint // the command's own default
+			}
 		}
 	}
 	m.form.focus(0)
@@ -79,7 +94,12 @@ func newField(in input, c *checkout) field {
 			note += "off"
 		}
 	case known && c.running():
-		note, unknown = "running: unknown", true
+		value, note, unknown = "", "running: unknown", true
+		if !in.Required {
+			note += "; nothing is passed until you choose"
+		}
+	case in.Kind == "boolean":
+		value, in.Choices = "false", []choice{{Value: "false", Label: "No"}, {Value: "true", Label: "Yes"}}
 	case in.Kind == "text" && value != "":
 		value, note = "", "empty: "+value
 	case in.Source != "" && value != "":
@@ -89,7 +109,7 @@ func newField(in input, c *checkout) field {
 	fl.text.SetValue(value)
 	fl.pick = slices.IndexFunc(in.Choices, func(c choice) bool { return c.Value == value })
 	if in.Choices != nil && unknown {
-		fl.pick, fl.note = -1, note+"; nothing is passed until you choose"
+		fl.pick = -1
 	} else if in.Choices != nil && fl.pick < 0 && value != "" { // given by hand to start, and not in the list
 		fl.Choices = append(slices.Clone(in.Choices), choice{Value: value, Label: value})
 		fl.pick = len(in.Choices)
@@ -171,6 +191,11 @@ func (m *model) problem(fl *field) string {
 
 func (f *form) argv() []string {
 	answers := map[string]string{}
+	for _, in := range f.action.Inputs {
+		if in.Source == "modules" {
+			answers[in.ID] = f.module
+		}
+	}
 	for i := range f.fields {
 		if fl := &f.fields[i]; fl.Choices == nil {
 			answers[fl.ID] = fl.value()
@@ -208,6 +233,10 @@ func (m *model) formKey(msg tea.KeyPressMsg) (cmd tea.Cmd) {
 			m.form = nil
 			return m.launch(f, f.argv())
 		}
+	case key == "ctrl+y" || key == "y" && text == nil: // ctrl+y also while a text gets the letters
+		if m.ready() {
+			return m.copy(f.argv())
+		}
 	case text != nil && (key == "up" || key == "down"):
 		if values := m.offered(&f.fields[f.at]); len(values) > 0 {
 			at := slices.Index(values, f.fields[f.at].value()) + step
@@ -216,8 +245,6 @@ func (m *model) formKey(msg tea.KeyPressMsg) (cmd tea.Cmd) {
 		}
 	case text != nil:
 		*text, cmd = text.Update(msg)
-	case key == "y" && m.ready():
-		return m.copy(f.argv())
 	case step != 0 && len(f.fields) > 0:
 		fl := &f.fields[f.at]
 		fl.pick = max(0, min(fl.pick+step, len(fl.Choices)-1))
@@ -230,16 +257,16 @@ var formBack = lipgloss.Color("#242834")
 // formView draws the dialog in at most h lines: the command and the keys always, the focused field when not all fit.
 func (m *model) formView(w, h int) []string {
 	f, end := m.form, []string{line(w, formBack)}
+	keys := []string{"enter", "run", "esc", "cancel", "y", "copy"}
+	if m.typing() != nil {
+		keys[4] = "ctrl+y"
+	}
 	command := strings.Split(ansi.Hardwrap("$ "+clean(quote(f.argv())), w-2, true), "\n")
 	if most := h / 2; len(command) > most {
-		command = append(command[:most-1], "… y copies all of it")
+		command = append(command[:most-1], "… "+keys[4]+" copies all of it")
 	}
 	for _, part := range command {
 		end = append(end, line(w, formBack, span{part, plain}))
-	}
-	keys := []string{"enter", "run", "esc", "cancel"}
-	if m.typing() == nil {
-		keys = append(keys, "y", "copy command")
 	}
 	if len(f.fields) > 0 {
 		keys = append(keys, "tab", "next field", "↑↓", "choose")
@@ -253,16 +280,20 @@ func (m *model) formView(w, h int) []string {
 		at = min(at, len(fields)-room)
 		fields = fields[at : at+room]
 	}
-	head := line(w, formBack, span{f.action.Label, title}, span{"  " + f.name + " · " + f.action.Command, dim})
+	about := f.name + " · " + f.action.Command
+	if f.module != "" {
+		about = f.module + " · " + about
+	}
+	head := line(w, formBack, span{f.action.Label, title}, span{"  " + about, dim})
 	return append(append([]string{head}, fields...), end...)
 }
 
 // fieldLines also returns the focused field's first line; list is how many databases are shown under their field.
 func (m *model) fieldLines(w, list int) (lines []string, at int) {
-	margin := span{strings.Repeat(" ", 11), dim}
+	margin := span{strings.Repeat(" ", m.form.labels+2), dim}
 	say := func(text string, style lipgloss.Style) {
 		if text != "" {
-			for part := range strings.SplitSeq(ansi.Wrap(clean(text), w-13, ""), "\n") {
+			for part := range strings.SplitSeq(ansi.Wrap(clean(text), w-4-m.form.labels, ""), "\n") {
 				lines = append(lines, line(w, formBack, margin, span{part, style}))
 			}
 		}
@@ -272,7 +303,7 @@ func (m *model) fieldLines(w, list int) (lines []string, at int) {
 		if i == m.form.at {
 			at, back, label = len(lines), selBack, accent
 		}
-		row := []span{{pad(fl.Label, 9) + "  ", label}}
+		row := []span{{pad(fl.Label, m.form.labels) + "  ", label}}
 		for j, c := range fl.Choices {
 			mark := span{"○ " + c.Label + "   ", soft}
 			if j == fl.pick {
