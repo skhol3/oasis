@@ -191,18 +191,24 @@ def run_action(running: bool, default_database, dev: list[dict], port, dev_optio
                running_mode: str | None = '') -> dict:
     """The start / restart flow: restart when this checkout's server runs, else start --detach;
     dev_option is the series' developer mode option (odoo_versions.py), running_mode the running
-    server's dev mode (empty without one, None when it cannot be read)."""
+    server's dev mode (empty without one, None when it cannot be read). The dev question proposes
+    that mode, so Enter keeps it; an unknown one has no default, and the person chooses."""
+    mode = running_mode if running else ''
+    if mode and all(choice['value'] != mode for choice in dev):  # given by hand to start
+        warning = next((choice['warning'] for choice in dev if choice['value'] == 'reload'), None)
+        dev = [*dev, {'value': mode, 'label': mode, 'warning': warning if 'reload' in mode.split(',') else None}]
     inputs = [
         field('database', 'Database', 'choice', source='databases', required=False, allow_new=True,
               pattern=DATABASE_PATTERN, error=DATABASE_ERROR, default=default_database,
               hint=f'Enter for {default_database}, - for none' if default_database else 'Enter for none'),
-        field('dev', 'Dev mode', 'choice', required=False, default='', hint='Enter for off', choices=dev),
+        field('dev', 'Dev mode', 'choice', required=False, default=mode, choices=dev,
+              hint="the running server's is unknown" if mode is None else f"Enter for {mode or 'off'}"),
         field('port', 'HTTP port', 'text', required=False, pattern=PORT_PATTERN, error=PORT_ERROR,
               default=str(port) if port else None,
               hint=f'Enter for {port}' if port else 'Enter to let start choose'),
     ]
     dev_token = option('dev', dev_option)
-    if running and running_mode != '':
+    if mode != '':
         dev_token['empty'] = f'{dev_option}='
     template = [option('database', '-d'), dev_token, option('port', '--http-port')]
     if running:

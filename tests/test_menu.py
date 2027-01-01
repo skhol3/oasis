@@ -1310,7 +1310,11 @@ class DetachTests(MenuFixture):
         self.assertEqual(run['argv'][5], token | {'empty': '--dev='})
         for dev, words in (('', ['--dev=']), ('xml', ['--dev', 'xml'])):
             self.assertEqual(ACTIONS_MODULE.build(run, {'dev': dev})[3:], ['restart', *words])
-        result = self.terminal('1\n1\n\n\n\ny\n')
+        # Enter keeps the running mode; off is chosen by its number.
+        result = self.terminal('1\n1\n\n\n\nn\n')
+        self.assertIn('Dev mode (number, Enter for reload,xml): ', result.stdout)
+        self.assertIn(self.command('restart', '-d', 'cc_dev_coffee', '--dev', 'reload,xml'), result.stdout)
+        result = self.terminal('1\n1\n\n1\n\ny\n')
         self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
         self.assertIn(self.command('restart', '-d', 'cc_dev_coffee', '--dev='), result.stdout)
         self.addCleanup(self.kill, int(re.search(r'pid=(\d+) ', self.record()).group(1)))
@@ -1325,6 +1329,21 @@ class DetachTests(MenuFixture):
                 self.assertEqual(run['argv'][-2],
                                  {'input': 'dev', 'option': '--dev'} | ({'empty': empty} if empty else {}))
 
+    def test_the_dev_question_proposes_the_running_mode(self):
+        off = {'value': '', 'label': 'off', 'warning': None}
+        reload = {'value': 'reload', 'label': 'reload', 'warning': 'no watchdog'}
+        by_hand = {'value': 'reload,qweb', 'label': 'reload,qweb', 'warning': 'no watchdog'}
+        for running, mode, default, hint, added in (
+                (False, None, '', 'Enter for off', []),
+                (True, '', '', 'Enter for off', []),
+                (True, 'reload', 'reload', 'Enter for reload', []),
+                (True, 'reload,qweb', 'reload,qweb', 'Enter for reload,qweb', [by_hand]),
+                # Unknown: Enter is no answer, so nothing is turned off unnoticed.
+                (True, None, None, "the running server's is unknown", [])):
+            with self.subTest(running=running, mode=mode):
+                dev = ACTIONS_MODULE.run_action(running, None, [off, reload], 8069, '--dev', mode)['inputs'][1]
+                self.assertEqual((dev['default'], dev['hint'], dev['choices']), (default, hint, [off, reload, *added]))
+
     def test_catalog_tells_the_dev_mode_of_the_running_server(self):
         # v0.38.0 S10: read from its command line, as restart reads it.
         self.env['FAKE_SERVE'] = '1'
@@ -1335,7 +1354,8 @@ class DetachTests(MenuFixture):
         self.assertEqual((result.returncode, result.stderr), (0, ''))
         catalog = json.loads(result.stdout)
         self.assertEqual(catalog['checkout']['server']['dev'], 'reload,xml')
-        self.assertEqual(catalog['actions'][0]['inputs'][1], dev_input())
+        self.assertEqual(catalog['actions'][0]['inputs'][1],
+                         dev_input() | {'default': 'reload,xml', 'hint': 'Enter for reload,xml'})
 
     def test_restart_names_the_database_in_the_repository_status(self):
         git = {'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1'}

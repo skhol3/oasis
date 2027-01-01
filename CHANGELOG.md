@@ -24,7 +24,8 @@ names) may still change in a minor release; every such change is listed here und
 ### Fixed
 
 - Choosing "off" in the start / restart action of `oasis menu` turns the running server's dev mode off; it stayed on. The
-  catalog tells what to pass (`empty` in the `dev` token of `server.run`).
+  catalog tells what to pass (`empty` in the `dev` token of `server.run`). Enter keeps the running mode, which is now the
+  default of that question; when it cannot be read there is no default.
 
 ### Changed
 
