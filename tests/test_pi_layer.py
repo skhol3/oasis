@@ -5,7 +5,6 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
-import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -35,7 +34,7 @@ class PiLayerTests(unittest.TestCase):
                       '{ realpath: realpathSync, summarize }, options, MAX_LINES)', summary)
         self.assertIn('const TEST_SUMMARY_PY = fileURLToPath(new URL("../../tools/test_summary.py", import.meta.url));',
                       source)
-        self.assertIn('import { existsSync, realpathSync } from "node:fs";', source)
+        self.assertIn('import { realpathSync } from "node:fs";', source)
 
     def test_extension_names_its_prompt_section_and_status_message_oasis(self):
         source = (ROOT / 'pi/extensions/oasis.ts').read_text()
@@ -79,69 +78,19 @@ class PiLayerTests(unittest.TestCase):
         self.assertNotIn('registerWithAlias', source)
         self.assertEqual(len(re.findall(r'\bpi\.registerTool\(\{\n    name: "oasis_', source)), len(registered))
 
-    def test_action_panel_wiring(self):
-        # The panel's decisions are tested with fakes in pi/tests/panel.test.ts (and menu.test.ts); the
-        # extension only adapts Pi to them, which loads only inside Pi (S6).
+    def test_session_entries_use_the_public_pi_api_and_their_text_has_no_pi_imports(self):
+        # v0.38.0 S9: the action panel is gone; the renderer of the guard's decision record, and of the results the
+        # panel left in earlier sessions, stays (drawn in pi/tests/oasis-command.test.ts).
         source = (ROOT / 'pi/extensions/oasis.ts').read_text()
-        start = source.index('  // The action panel (alt+o or OASIS_MENU_KEY, and /oasis menu)')
-        panel = source[start:source.index('  const COMMAND_DESCRIPTION =', start)]
-        # The whole panel block: the adapter, menu() and the shortcut with its handler and notice.
-        for part in ('const openPanel = actionPanel({', 'function menu(ctx: ExtensionContext): Promise<void> {',
-                     'pi.registerShortcut(', 'handler: (ctx) => menu(ctx),', 'ctx.ui.notify(`oasis: ${shortcut.error}`'):
-            self.assertIn(part, panel)
-        # Results are custom entries: shown to the user, never sent to the model.
-        self.assertNotIn('sendMessage', panel)
-        self.assertNotIn('sendUserMessage', panel)
-        flat = ' '.join(panel.split())
-        self.assertIn('pi.registerEntryRenderer(MENU_ENTRY, renderMenuEntry);', flat)
-        self.assertIn('appendEntry: (entry) => pi.appendEntry(MENU_ENTRY, entry),', flat)
-        # The catalog comes from the core; argv runs as given, without a shell, in the directory the panel names.
-        self.assertIn('catalogArgv: (root) => ["python3", "-B", OASIS, "--project", root, "menu", "--catalog"],', flat)
-        self.assertIn('exec: (argv, cwd, purpose) => pi.exec(argv[0], argv.slice(1), '
-                      '{ cwd, timeout: EXEC_TIMEOUTS[purpose] }),', flat)
-        self.assertIn('new MenuPanel(catalog, header, tui, theme, keybindings, done)', flat)
-        # S6: the header's server state comes from runtime_state; the live log reads only the end of server.log.
-        self.assertIn('serverState: (root) => serverState(root),', flat)
-        self.assertIn('new LogPanel(title, () => readTail(path), tui, theme, keybindings, () => done()),', flat)
-        self.assertIn('overlay: true,', flat)
-        self.assertIn('mode: ctx.mode, cwd: ctx.cwd,', flat)
-        # alt+o unless OASIS_MENU_KEY says otherwise, and /oasis menu; no agent tool opens the panel.
-        self.assertIn('const shortcut = menuShortcut(process.env.OASIS_MENU_KEY);', flat)
-        self.assertIn('menu: (ctx) => menu(ctx),', source)
+        self.assertIn('pi.registerEntryRenderer(MENU_ENTRY, renderMenuEntry);', source)
+        renderer = (ROOT / 'pi/ui/menu-entry.ts').read_text()
+        imports = set(re.findall(r'^import .*? from "([^"]+)";$', renderer, re.M | re.S))
+        self.assertEqual(imports, {'@earendil-works/pi-coding-agent', '@earendil-works/pi-tui', '../lib/menu.ts'})
+        self.assertEqual(re.findall(r' from "([^"]+)";', (ROOT / 'pi/lib/menu.ts').read_text()), [])
+        # No agent tool runs the user's menu.
         tools = re.findall(r'pi\.registerTool\(\{.*?\n  \}\);', source, re.S)
         self.assertTrue(tools)
-        self.assertFalse([tool for tool in tools if 'menu(' in tool or 'openPanel' in tool])
-        # The overlay is the layer's own component on the public Pi API; the logic has no Pi imports.
-        panel_ui = (ROOT / 'pi/ui/menu-panel.ts').read_text()
-        imports = set(re.findall(r'^import .*? from "([^"]+)";$', panel_ui, re.M | re.S))
-        self.assertEqual(imports, {'@earendil-works/pi-coding-agent', '@earendil-works/pi-tui', '../lib/menu.ts'})
-        for name, allowed in (('menu.ts', {'./native.ts', './output.ts', './tools.ts'}),
-                              ('native.ts', {'./tools.ts'}),
-                              ('panel.ts', {'./heartbeat.ts', './menu.ts', './native.ts', './tools.ts'})):
-            lib = (ROOT / 'pi/lib' / name).read_text()
-            self.assertEqual(set(re.findall(r' from "([^"]+)";', lib)), allowed, name)
-
-    def test_node_catalog_fixture_is_the_core_catalog(self):
-        # pi/tests/menu.test.ts reads a copy of `oasis menu --catalog`; it must stay the core's output.
-        if str(ROOT / 'tests') not in sys.path:
-            sys.path.insert(0, str(ROOT / 'tests'))
-        import test_menu
-
-        class Catalog(test_menu.MenuFixture):
-            def runTest(self):
-                pass
-
-        fixture = Catalog()
-        fixture.setUp()
-        try:
-            result = fixture.oasis('menu', '--catalog')
-            project = str(fixture.root.resolve())
-        finally:
-            fixture.doCleanups()
-        self.assertEqual((result.returncode, result.stderr), (0, ''))
-        core = json.loads(result.stdout.replace(project, '/work/a project')
-                          .replace(str((ROOT / 'oasis').resolve()), '/opt/oasis/oasis'))
-        self.assertEqual(json.loads((ROOT / 'pi/tests/fixtures/catalog.json').read_text()), core)
+        self.assertFalse([tool for tool in tools if 'menu(' in tool or '"menu"' in tool])
 
     @unittest.skipUnless(shutil.which('node') and PI_TESTS, 'node or pi tests unavailable')
     def test_node_suite(self):
