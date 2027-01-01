@@ -60,7 +60,7 @@ Then reload open sessions (`/reload` in Gentle Shell). To move the package to an
 and install the new one ([Install or update](docs/install.md#moving-the-package-to-another-release)).
 Releases are listed in the [changelog](CHANGELOG.md).
 
-CI: `.github/workflows/tests.yml` runs `node --test pi/tests/*.test.ts` and `python3 -B -m unittest discover -s tests` on Python 3.12 for every pull request and push to `main`, plus a short job that runs the tests of what executes inside Odoo 15 environments (`tools/dev_users_runtime.py`, `tools/dependencies.py`) with Python 3.8 and 3.9, both installed in that job, which fails when one of those tests skips.
+CI: `.github/workflows/tests.yml` runs `node --test pi/tests/*.test.ts` and `python3 -B -m unittest discover -s tests` on Python 3.12 for every pull request and push to `main`, plus a job for the Go program of `oasis tui` (gofmt, vet and its tests) and a short job that runs the tests of what executes inside Odoo 15 environments (`tools/dev_users_runtime.py`, `tools/dependencies.py`) with Python 3.8 and 3.9, both installed in that job, which fails when one of those tests skips.
 
 The suites (`tests/`, `pi/tests/`) are in this repository only: `install.sh` does not install them. They use
 synthetic projects and fake tools under `tests/fixturesroot`, removed after each test, and need no project
@@ -150,6 +150,11 @@ One Odoo server per checkout with its own ports (`start`, `restart`, `stop`, `st
 `find-module` finds a module by words of its name, `model-info`, `view-info`, `xmlid-info` and `module-info`
 map models, views, XML ids and modules from source, and `lint-module` runs Pylint, all without starting Odoo.
 [Docs →](docs/static-inspection.md)
+
+### Terminal interface
+
+`oasis tui` shows every checkout of a project in one screen, with its server, modules and log, and runs the daily
+actions. It needs Go when installing; everything else works without it. [Docs →](docs/tui.md)
 
 ### Action menu
 

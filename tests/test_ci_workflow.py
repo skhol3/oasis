@@ -28,10 +28,19 @@ class WorkflowTests(unittest.TestCase):
         self.jobs = jobs(WORKFLOW.read_text())
 
     def test_every_job_has_a_timeout(self):
-        self.assertEqual(sorted(self.jobs), ['odoo15-python', 'suite'])
+        self.assertEqual(sorted(self.jobs), ['go', 'odoo15-python', 'suite'])
         for name, body in self.jobs.items():
             with self.subTest(job=name):
                 self.assertRegex(body, r'(?m)^    timeout-minutes: [1-9][0-9]*$')
+
+    def test_the_go_job_checks_the_tui_with_the_go_version_of_its_module(self):
+        # v0.38.0 S8: the Python suite never builds the program of `oasis tui`.
+        body = self.jobs['go']
+        self.assertRegex(body, r'(?m)^          go-version-file: tui/go\.mod$')
+        self.assertRegex(body, r'(?m)^        working-directory: tui$')
+        self.assertIn('gofmt -l .', body)
+        self.assertRegex(body, r'(?m)^ +(run: )?go vet \./\.\.\.$')
+        self.assertRegex(body, r'(?m)^ +(run: )?go test -race \./\.\.\.$')
 
     def test_the_odoo15_job_fails_when_a_test_skips(self):
         self.assertIn("if grep -n 'skipped' \"$RUNNER_TEMP/odoo15-python.log\"; then", self.jobs['odoo15-python'])

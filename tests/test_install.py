@@ -11,8 +11,22 @@ ROOT = Path(__file__).resolve().parents[1]
 INSTALL = ROOT / 'install.sh'
 REPO_ONLY = {'AGENTS.md', '.gitignore', 'install.sh'}
 # v0.21.0 S1/S8: the plans (odd/) and the test suites stay in the repository; nothing installed reads them.
-# v0.25.0 S4: nor the CI workflow (.github/).
-REPO_ONLY_DIRS = ('odd/', 'tests/', 'pi/tests/', '.github/')
+# v0.25.0 S4: nor the CI workflow (.github/). v0.38.0 S8: nor the designs, nor the sources of `oasis tui`.
+REPO_ONLY_DIRS = ('odd/', 'tests/', 'pi/tests/', '.github/', 'design/', 'tui/')
+# A fake `go build -o <program> .`: the program holds the source it was built from; go.log tells how it ran.
+GO_BUILDS = '''echo "noise on stdout"; echo "noise on stderr" >&2
+{ pwd; echo "$CGO_ENABLED $GOTOOLCHAIN"; echo "$1 $2 $4"; } > "$(dirname "$0")/go.log"
+{ echo '#!/bin/sh'; cat main.go; } > "$3"; chmod 755 "$3"
+'''
+
+
+def fake_go(scratch, body=GO_BUILDS):
+    """A PATH whose `go` is this shell script: no install test runs the real one (it is slow and writes ~/go)."""
+    directory = scratch / 'go-bin'
+    directory.mkdir(exist_ok=True)
+    (directory / 'go').write_text('#!/bin/sh\n' + body)
+    (directory / 'go').chmod(0o755)
+    return f'{directory}{os.pathsep}{os.environ["PATH"]}'
 
 
 def committed_files():
@@ -41,7 +55,7 @@ class InstallTest(unittest.TestCase):
         self.target = self.scratch / 'skills' / 'oasis'
         self.target.parent.mkdir()
         self.state = self.scratch / 'state'
-        self.env = dict(os.environ, OASIS_STATE_DIR=str(self.state))
+        self.env = dict(os.environ, OASIS_STATE_DIR=str(self.state), PATH=fake_go(self.scratch))
 
     def tearDown(self):
         subprocess.run(['rm', '-rf', str(self.scratch)], check=True)
@@ -58,7 +72,7 @@ class InstallTest(unittest.TestCase):
         result = self.run_install('--target', str(self.target))
         self.assertEqual(result.returncode, 0, result.stderr)
         expected = {path for path in committed_files()
-                    if path not in REPO_ONLY and not path.startswith(REPO_ONLY_DIRS)}
+                    if path not in REPO_ONLY and not path.startswith(REPO_ONLY_DIRS)} | {'tui/oasis-tui'}
         # v0.33.0 S2: the odoo-* skills install beside the bundle, not inside it.
         skills = sorted({path.split('/')[0] for path in expected if path.startswith('odoo-')})
         bundle = {path for path in expected if not path.startswith('odoo-')}
@@ -66,7 +80,7 @@ class InstallTest(unittest.TestCase):
         beside = {f'{name}/{path.relative_to(self.target.parent / name)}' for name in skills
                   for path in (self.target.parent / name).rglob('*') if path.is_file()}
         self.assertEqual(beside, expected - bundle)
-        for name in REPO_ONLY_DIRS:
+        for name in set(REPO_ONLY_DIRS) - {'tui/'}:
             self.assertFalse((self.target / name).exists(), name)
         self.assertTrue(os.access(self.target / 'oasis', os.X_OK))
         self.assertTrue(os.access(self.target / 'tools' / 'test-module', os.X_OK))
@@ -228,7 +242,7 @@ class InstallTest(unittest.TestCase):
         home = self.scratch / 'home'
         (home / '.agents/skills').mkdir(parents=True, exist_ok=True)
         bin_dir = home / '.local/bin'
-        path = os.pathsep.join([str(bin_dir) + '/', os.environ['PATH']] if on_path else [os.environ['PATH']])
+        path = os.pathsep.join([str(bin_dir) + '/', self.env['PATH']] if on_path else [self.env['PATH']])
         result = subprocess.run([str(repo / 'install.sh'), *args], capture_output=True, text=True,
                                 env=dict(self.env, HOME=str(home), PATH=path), cwd=self.scratch)
         entry = Path(os.path.realpath(home / '.agents/skills')) / 'oasis' / 'oasis'
@@ -437,6 +451,75 @@ class InstallTest(unittest.TestCase):
                 self.assertEqual(list(home.iterdir()), [])
                 self.assertFalse(xdg.exists())
                 self.assertEqual((self.scratch / name / '.oasis-state').exists(), name == 'beside')
+
+    # -- the program of `oasis tui` (v0.38.0 S8) ------------------------------------------------------------------
+
+    def tui_repo(self):
+        """A committed fixture repository with a tui/ and a design/; tui/main.go has an uncommitted edit."""
+        repo = self.scratch / 'repo'
+        (repo / 'tui').mkdir(parents=True)
+        (repo / 'design').mkdir()
+        (repo / 'design/one.html').write_text('one\n')
+        (repo / 'install.sh').write_bytes(INSTALL.read_bytes())
+        (repo / 'package.json').write_text('{"version": "1.2.3"}\n')
+        (repo / 'tui/go.mod').write_text('module example\n')
+        (repo / 'tui/main.go').write_text('echo committed\n')
+        self.commit_fixture(repo)
+        (repo / 'tui/main.go').write_text('echo uncommitted\n')
+        return repo
+
+    def install_tui(self, repo, path):
+        """(stderr without the warning about the uncommitted edit, the installed files) of a successful install."""
+        shutil.rmtree(self.state, ignore_errors=True)  # so that only this install's backup is in the output
+        result = subprocess.run([shutil.which('bash'), str(repo / 'install.sh'), '--target', str(self.target)],
+                                capture_output=True, text=True, env=dict(self.env, PATH=path), cwd=self.scratch)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        backups = ''.join(f'previous install kept in {path}\n' for path in (self.state / 'backups').iterdir())
+        self.assertEqual(result.stdout, self.installed_line(repo, self.target) + backups)
+        self.assertEqual(list((self.state / 'staging').iterdir()), [])
+        dirty = 'install.sh: warning: uncommitted changes are not installed\n'
+        self.assertTrue(result.stderr.startswith(dirty), result.stderr)
+        return result.stderr[len(dirty):], self.installed_files()
+
+    def path_without_go(self):
+        directory = self.scratch / 'no-go'
+        directory.mkdir()
+        for tool in ('basename', 'bash', 'cat', 'date', 'dirname', 'git', 'ln', 'mkdir', 'mktemp', 'mv', 'python3', 'rm',
+                     'tar'):
+            (directory / tool).symlink_to(shutil.which(tool))
+        return str(directory)
+
+    def test_the_install_builds_the_tui_from_the_staged_copy_of_head(self):
+        repo = self.tui_repo()
+        errors, files = self.install_tui(repo, self.env['PATH'])
+        self.assertEqual((errors, files), ('', {'.oasis-install.json', 'package.json', 'tui/oasis-tui'}))
+        self.assertFalse((self.target / 'design').exists())
+        shown = subprocess.run([str(self.target / 'tui/oasis-tui')], capture_output=True, text=True)
+        self.assertEqual((shown.returncode, shown.stdout), (0, 'committed\n'))
+        where, environment, command = (self.scratch / 'go-bin/go.log').read_text().splitlines()
+        self.assertEqual(Path(where).relative_to(self.state / 'staging').parts[1:], ('bundle', 'tui'))
+        self.assertEqual((environment, command), ('0 local', 'build -o .'))
+        self.assertEqual(sorted(path.name for path in (repo / 'tui').iterdir()), ['go.mod', 'main.go'])
+
+    def test_without_go_or_when_the_build_fails_the_rest_is_installed_and_a_warning_says_why(self):
+        # Each one installs over an install that has the program: an older program is never carried over.
+        repo = self.tui_repo()
+        useless = 'echo "go: downloading example v1"; echo "# example" >&2; echo >&2; '
+        cases = (
+            ('no Go', self.path_without_go(), 'Go is not installed'),
+            ('a partial file', useless + 'echo half > "$3"; echo half > half.o; echo "./main.go:1:1: broken" >&2; '
+                               'echo more >&2; exit 1', 'go build: ./main.go:1:1: broken'),
+            ('no reason', useless + 'exit 3', 'go build: exit code 3'),
+            ('no program', 'exit 0', 'go build: it left no program'),
+        )
+        for name, go, reason in cases:
+            with self.subTest(case=name):
+                self.assertIn('tui/oasis-tui', self.install_tui(repo, fake_go(self.scratch))[1])
+                errors, files = self.install_tui(repo, go if name == 'no Go' else fake_go(self.scratch, go))
+                self.assertEqual(errors, f'install.sh: warning: oasis tui is not built ({reason}); every other command '
+                                         'works without it\n')
+                self.assertEqual(files, {'.oasis-install.json', 'package.json'})
+                self.assertFalse((self.target / 'tui').exists())
 
     def test_refuses_target_inside_repository(self):
         inside = ROOT / 'tmp-install-target'

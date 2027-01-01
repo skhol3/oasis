@@ -13,6 +13,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import test_install
+
 ROOT = Path(__file__).resolve().parents[1]
 INSTALL = ROOT / 'install.sh'
 LINK = re.compile(r'\]\(([^)\s]+)\)')
@@ -61,7 +63,8 @@ class InstallLayoutTest(unittest.TestCase):
         self.state = self.scratch / 'state'
         self.home = self.scratch / 'home'
         self.home.mkdir()
-        self.env = dict(os.environ, OASIS_STATE_DIR=str(self.state), HOME=str(self.home))
+        self.env = dict(os.environ, OASIS_STATE_DIR=str(self.state), HOME=str(self.home),
+                        PATH=test_install.fake_go(self.scratch))
         self.env.pop('OASIS_CLAUDE_SKILLS_DIR', None)
 
     def tearDown(self):
