@@ -71,6 +71,29 @@ parse_server_arguments() {
   done
 }
 
+# drop_empty_dev <odoo option>...: sets odoo_options to the options without a `--dev=` (an empty value: no dev mode) and
+# without the --dev options before it, which it overrides as Odoo's last one does; odoo-bin never gets the empty value
+# (v0.38.0 S13). Nothing after `--` is read.
+drop_empty_dev() {
+  local arguments=("$@") index off=-1
+  odoo_options=()
+  for (( index = 0; index < ${#arguments[@]}; index++ )); do
+    case ${arguments[index]} in
+      --) break ;;
+      --dev=) off=$index ;;
+    esac
+  done
+  for (( index = 0; index < ${#arguments[@]}; index++ )); do
+    if (( index <= off )); then
+      case ${arguments[index]} in
+        --dev) (( index += 1 )); continue ;;
+        --dev=*) continue ;;
+      esac
+    fi
+    odoo_options+=("${arguments[index]}")
+  done
+}
+
 # The address Odoo binds: an explicit --http-interface wins over the conf's http_interface.
 server_interface() {
   if "$interface_given"; then

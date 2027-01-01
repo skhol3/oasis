@@ -49,6 +49,9 @@ argv is a template; fill it in order (build below):
   "text"                        the word itself
   {"input": id}                 the input's value; nothing when it is empty
   {"input": id, "option": "-x"} -x and the value; nothing when it is empty
+  {..., "empty": "-x="}         an added key of either form above: the word to pass when the answer is empty. Only the dev
+                                token of server.run has it, and only while the running server has a dev mode (or one
+                                that cannot be read): restart keeps that mode unless told otherwise, so "off" passes it
   {"input": id, "flag": "-x"}   -x when the boolean input is true
   {"compact": "--compact"}      the word when the caller shows compact output (the panel)
 """
@@ -184,9 +187,11 @@ def worktree_hint(values: dict) -> str:
     return f'for example {main.parent / main.name}-<feature>'
 
 
-def run_action(running: bool, default_database, dev: list[dict], port, dev_option: str) -> dict:
+def run_action(running: bool, default_database, dev: list[dict], port, dev_option: str,
+               running_mode: str | None = '') -> dict:
     """The start / restart flow: restart when this checkout's server runs, else start --detach;
-    dev_option is the series' developer mode option (odoo_versions.py)."""
+    dev_option is the series' developer mode option (odoo_versions.py), running_mode the running
+    server's dev mode (empty without one, None when it cannot be read)."""
     inputs = [
         field('database', 'Database', 'choice', source='databases', required=False, allow_new=True,
               pattern=DATABASE_PATTERN, error=DATABASE_ERROR, default=default_database,
@@ -196,7 +201,10 @@ def run_action(running: bool, default_database, dev: list[dict], port, dev_optio
               default=str(port) if port else None,
               hint=f'Enter for {port}' if port else 'Enter to let start choose'),
     ]
-    template = [option('database', '-d'), option('dev', dev_option), option('port', '--http-port')]
+    dev_token = option('dev', dev_option)
+    if running and running_mode != '':
+        dev_token['empty'] = f'{dev_option}='
+    template = [option('database', '-d'), dev_token, option('port', '--http-port')]
     if running:
         return action(RUN_ACTION, 'Start / restart the server', 'restart', template, inputs)
     return action(RUN_ACTION, 'Start / restart the server', 'start', ['--detach', *template], inputs)
@@ -496,7 +504,7 @@ def catalog(config, log_dirs, root: Path) -> dict:
     dev_option = config.versions().capability(values['ODOO_VERSION'], 'dev_option')
     checkout, record, memory = checkout_state(values, root, modules, dev_option)
     run = run_action(record is not None, checkout['default_database'], dev_choices(config, values),
-                     start_port(values, record), dev_option)
+                     start_port(values, record), dev_option, checkout['server']['dev'])
     listed = []
     for item in actions(values, class_filter, run):
         if item['kind'] == 'log':
@@ -549,6 +557,8 @@ def build(item: dict, answers: dict, compact: bool = False) -> list[str]:
             answer = answers.get(token['input']) or ''
             if answer:
                 argv.extend([token['option'], answer] if 'option' in token else [answer])
+            elif 'empty' in token:
+                argv.append(token['empty'])
     return argv
 
 

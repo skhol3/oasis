@@ -5,7 +5,8 @@ set -Eeuo pipefail
 # Without an explicit -p/--http-port the new server keeps the port of the stopped one, without
 # -d/--database (or an abbreviation) the database its record names, if any, and without --dev the --dev
 # features on its command line (v0.22.0 S7), if any; a checkout without a running server gets start's port,
-# no database and no --dev. What start would refuse (a database guard, an
+# no database and no --dev. An empty --dev= starts it without a dev mode (v0.38.0 S13: server_args.sh
+# drop_empty_dev). What start would refuse (a database guard, an
 # invalid or busy explicit port, --stop-after-init or a prefix of it down to --st, a database that does not exist) is refused before
 # the server is stopped, and so are --detach (implied) and informational options. When stop fails, nothing starts and restart
 # exits with stop's status after stop's own message: a server that did not stop in time is left
@@ -35,8 +36,9 @@ if [[ $# -eq 1 && ( $1 == --help || $1 == -h ) ]]; then
   printf 'it in the background with the given Odoo options (as start --detach). It keeps the port,\n'
   printf 'the database and the --dev features the stopped server had unless the options name others\n'
   printf -- '(-p or --http-port, -d or --database, --dev); a server started without a database or --dev\n'
-  printf 'restarts without them. Other options are passed only when given. When the server does not\n'
-  printf 'stop, nothing is restarted (exit 1): run stop --force first.\n'
+  printf 'restarts without them, and --dev= (empty) turns the --dev features off. Other options are\n'
+  printf 'passed only when given. When the server does not stop, nothing is restarted (exit 1): run\n'
+  printf 'stop --force first.\n'
   printf 'With --print-command as the first argument it only prints the odoo-bin command line the\n'
   printf 'restart would run (one shell-quoted line, exit 0): nothing is stopped or started.\n'
   printf 'A server started under debugpy (start --debug) restarts under it on the same 127.0.0.1 port;\n'
@@ -85,6 +87,8 @@ if "$batch"; then
   printf 'restart starts a server; it cannot be combined with --stop-after-init.\n' >&2
   exit 2
 fi
+drop_empty_dev "$@"
+set -- "${odoo_options[@]}"
 server=$(runtime_state show "$PROJECT_ROOT")
 old_pid='' old_port='' old_database='' old_dev='' old_debug=''
 if [[ -n "$server" ]]; then

@@ -1273,6 +1273,58 @@ class DetachTests(MenuFixture):
                 self.restarted(result, self.port)
                 self.assertEqual(self.odoo_lines()[-1], f'{prefix} {line}')
 
+    def test_restart_with_an_empty_dev_turns_the_dev_mode_off(self):
+        # v0.38.0 S13: odoo-bin gets no --dev at all, neither the running server's nor an empty one.
+        self.env['FAKE_SERVE'] = '1'
+        prefix = f'odoo {self.source / "odoo-bin"} -c {self.root / "dev/odoo.conf"} --data-dir={self.root / "data"}'
+        port = f'--http-port={self.port}'
+        result = self.oasis('restart', '-d', 'cc_dev_coffee', '--dev=xml')
+        self.assertEqual((result.returncode, result.stderr), (0, ''))
+        self.restarted(result, self.port)
+        printed = self.oasis('restart', '--print-command', '--dev=')
+        self.assertEqual((printed.returncode, printed.stderr), (0, ''))
+        self.assertTrue(printed.stdout.endswith(f' {port} -d cc_dev_coffee\n'), printed.stdout)
+        for args, line in (
+                ((), f'{port} -d cc_dev_coffee --dev=xml'),
+                (('--dev=', '--workers=0'), f'{port} -d cc_dev_coffee --workers=0'),
+                # Off stays off, and the last --dev wins, as Odoo reads them.
+                ((), f'{port} -d cc_dev_coffee'),
+                (('--dev=', '--dev=xml'), f'{port} -d cc_dev_coffee --dev=xml'),
+                (('--dev', 'all', '--dev=qweb', '--dev='), f'{port} -d cc_dev_coffee')):
+            with self.subTest(args=args):
+                result = self.oasis('restart', *args)
+                self.assertEqual((result.returncode, result.stderr), (0, ''))
+                self.restarted(result, self.port)
+                self.assertEqual(self.odoo_lines()[-1], f'{prefix} {line}')
+        # After `--` it is no option.
+        printed = self.oasis('restart', '--print-command', '--dev=', '--', '--dev=')
+        self.assertTrue(printed.stdout.endswith(f' {port} -d cc_dev_coffee -- --dev=\n'), printed.stdout)
+
+    def test_off_in_the_menu_turns_the_dev_mode_off(self):
+        # v0.38.0 S13: the dev token tells what an empty answer passes while the server runs with a dev mode.
+        self.env.update(FAKE_SERVE='1', FAKE_DATABASES='cc_dev_coffee')
+        result = self.start('--detach', '-d', 'cc_dev_coffee', '--dev', 'reload,xml')
+        self.detached(result, self.server_log)
+        token = {'input': 'dev', 'option': '--dev'}
+        run = json.loads(self.oasis('menu', '--catalog').stdout)['actions'][0]
+        self.assertEqual(run['argv'][5], token | {'empty': '--dev='})
+        for dev, words in (('', ['--dev=']), ('xml', ['--dev', 'xml'])):
+            self.assertEqual(ACTIONS_MODULE.build(run, {'dev': dev})[3:], ['restart', *words])
+        result = self.terminal('1\n1\n\n\n\ny\n')
+        self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
+        self.assertIn(self.command('restart', '-d', 'cc_dev_coffee', '--dev='), result.stdout)
+        self.addCleanup(self.kill, int(re.search(r'pid=(\d+) ', self.record()).group(1)))
+        self.assertTrue(self.odoo_lines()[-1].endswith(f' --http-port={self.port} -d cc_dev_coffee'), self.odoo_lines())
+        # Without a dev mode nothing is passed.
+        self.assertEqual(json.loads(self.oasis('menu', '--catalog').stdout)['actions'][0]['argv'][5], token)
+
+    def test_off_is_passed_when_the_running_dev_mode_is_unknown(self):
+        for running, dev, empty in ((False, None, None), (True, '', None), (True, 'xml', '--dev='), (True, None, '--dev=')):
+            with self.subTest(running=running, dev=dev):
+                run = ACTIONS_MODULE.run_action(running, None, [], 8069, '--dev', dev)
+                self.assertEqual(run['argv'][-2],
+                                 {'input': 'dev', 'option': '--dev'} | ({'empty': empty} if empty else {}))
+
     def test_catalog_tells_the_dev_mode_of_the_running_server(self):
         # v0.38.0 S10: read from its command line, as restart reads it.
         self.env['FAKE_SERVE'] = '1'
