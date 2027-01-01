@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Runs the terminal interface (v0.38.0): a Go program (tui/) that install.sh builds as bin/oasis-tui when Go is
+# Runs the terminal interface (v0.38.0): a Go program (tui/) that install.sh builds as tui/oasis-tui when Go is
 # present. User-run: it needs a terminal. It reads the catalog of `oasis menu --catalog` and runs oasis commands.
+# It is never in bin/: Claude Code puts a plugin's bin/ on its agent's PATH.
 set -Eeuo pipefail
 source "$(dirname "$0")/oasis_env.sh"
 usage() {
@@ -21,7 +22,7 @@ if [[ ! -t 0 || ! -t 1 ]]; then
   printf '%s tui needs a terminal; run it yourself.\n' "$(program_name)" >&2
   exit 2
 fi
-program="$(cd "$(dirname "$0")/.." && pwd -P)/bin/oasis-tui"
+program="$(cd "$(dirname "$0")/.." && pwd -P)/tui/oasis-tui"
 if [[ ! -x "$program" ]]; then
   printf '%s tui is not built: %s is missing. Install Go and run install.sh again; every other command works without it.\n' \
     "$(program_name)" "$program" >&2

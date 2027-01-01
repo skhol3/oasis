@@ -14,7 +14,7 @@ class TuiCommandTests(test_menu.MenuFixture):
         super().setUp()
         bundle = Path(self.scratch.name).resolve() / 'bundle'
         self.entry = lifecycle.staged_bundle(bundle)
-        self.binary = bundle / 'bin/oasis-tui'
+        self.binary = bundle / 'tui/oasis-tui'
         self.usage = f'Usage: {self.entry} tui\n'
 
     def build(self):
