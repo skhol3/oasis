@@ -15,43 +15,47 @@ import (
 	"unicode"
 )
 
-const (
-	atOnce         = 4 // commands running at the same time
-	commandTimeout = 30 * time.Second
-)
+// lane is how many commands run at the same time, and for how long each one may.
+type lane struct {
+	slots   chan struct{}
+	timeout time.Duration
+}
 
-// runner runs the TUI's own commands: a few at a time, each with a timeout, all ended when the TUI closes.
+// runner runs the TUI's own reads, all ended when the TUI closes. What may wait for a database goes aside, so that the
+// rounds never wait for it; list-databases may start the database service, which takes its time.
 type runner struct {
-	oasis string
-	ctx   context.Context
-	stop  context.CancelFunc
-	slots chan struct{}
+	oasis         string
+	ctx           context.Context
+	stop          context.CancelFunc
+	rounds, aside lane
 }
 
 func newRunner(oasis string) *runner {
 	ctx, stop := context.WithCancel(context.Background())
-	return &runner{oasis, ctx, stop, make(chan struct{}, atOnce)}
+	return &runner{oasis, ctx, stop, lane{make(chan struct{}, 4), 30 * time.Second}, lane{make(chan struct{}, 4), 4 * time.Minute}}
 }
 
 // close ends the commands still running and waits for them: owning every slot means none is left.
 func (r *runner) close() {
 	r.stop()
-	for range cap(r.slots) {
-		r.slots <- struct{}{}
-	}
-	for range cap(r.slots) {
-		<-r.slots
+	for _, l := range []lane{r.rounds, r.aside} {
+		for range cap(l.slots) {
+			l.slots <- struct{}{}
+		}
+		for range cap(l.slots) {
+			<-l.slots
+		}
 	}
 }
 
-func (r *runner) run(ctx context.Context, name string, args ...string) (string, error) {
+func (r *runner) run(ctx context.Context, l lane, name string, args ...string) (string, error) {
 	select {
-	case r.slots <- struct{}{}:
-		defer func() { <-r.slots }()
+	case l.slots <- struct{}{}:
+		defer func() { <-l.slots }()
 	case <-ctx.Done():
 		return "", ctx.Err()
 	}
-	ctx, cancel := context.WithTimeout(ctx, commandTimeout)
+	ctx, cancel := context.WithTimeout(ctx, l.timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
 	// Its own process group, so that ending it also ends what it started.
@@ -66,7 +70,7 @@ func (r *runner) run(ctx context.Context, name string, args ...string) (string, 
 	}
 	reason := err.Error()
 	if ctx.Err() == context.DeadlineExceeded {
-		reason = fmt.Sprintf("no answer in %s", commandTimeout)
+		reason = fmt.Sprintf("no answer in %s", l.timeout)
 	}
 	reason += ": " + strings.Join(append([]string{filepath.Base(name)}, args...), " ")
 	if said := strings.TrimSpace(stderr.String()); said != "" {
@@ -79,7 +83,7 @@ type worktree struct{ path, branch string }
 
 // worktrees also returns the project's name: the directory of the repository's first worktree.
 func (r *runner) worktrees(project string) (string, []worktree, error) {
-	out, err := r.run(r.ctx, "git", "-C", project, "worktree", "list", "--porcelain")
+	out, err := r.run(r.ctx, r.rounds, "git", "-C", project, "worktree", "list", "--porcelain")
 	if err != nil {
 		return "", nil, err
 	}
@@ -123,7 +127,12 @@ type catalog struct {
 			Choices  []string           `json:"choices"`
 			Versions map[string]*string `json:"versions"`
 		} `json:"modules"`
+		Databases struct {
+			Argv    []string `json:"argv"`
+			Waiting string   `json:"waiting"`
+		} `json:"databases"`
 	} `json:"sources"`
+	Actions  []action `json:"actions"`
 	Checkout struct {
 		Name   string `json:"name"`
 		Server struct {
@@ -134,11 +143,12 @@ type catalog struct {
 			Dev      *string `json:"dev"`
 			Error    *string `json:"error"`
 		} `json:"server"`
+		NoDatabase map[string]string `json:"no_database"` // the warning of each command without one
 	} `json:"checkout"`
 }
 
 func (r *runner) catalog(checkout string) (*catalog, error) {
-	out, err := r.run(r.ctx, r.oasis, "--project", checkout, "menu", "--catalog")
+	out, err := r.run(r.ctx, r.rounds, r.oasis, "--project", checkout, "menu", "--catalog")
 	if err != nil {
 		return nil, err
 	}
@@ -158,7 +168,7 @@ var moduleLine = regexp.MustCompile(`(?m)^module=(\S+) module_state=(.*) install
 
 // moduleStates returns either every module's state or the reason why they are not known.
 func (r *runner) moduleStates(ctx context.Context, checkout, database string) (map[string]installed, string) {
-	out, err := r.run(ctx, r.oasis, "--project", checkout, "module-state", "--all", database)
+	out, err := r.run(ctx, r.aside, r.oasis, "--project", checkout, "module-state", "--all", database)
 	if err != nil {
 		return nil, "module-state failed: " + firstLine(err.Error())
 	}

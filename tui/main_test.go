@@ -38,7 +38,14 @@ func newFixture(t *testing.T, worktrees ...string) *fixture {
 D='`+f.dir+`'
 echo "$*" >> "$D/calls"
 name=$(basename "$2")
-case "$3" in menu) name=$name.catalog ;; module-state) name=$name.state ;; esac
+case "$3" in menu) name=$name.catalog ;; module-state) name=$name.state ;; list-databases) name=$name.databases ;;
+start|restart|stop)
+  echo "$3 begins"; echo "said on stderr" >&2
+  tries=0
+  while [ -f "$D/$name.wait" ] && [ $tries -lt 1000 ]; do tries=$((tries + 1)); sleep 0.02; done
+  echo "$3 ends"; echo "$3 $name" >> "$D/ended"
+  exit "$(cat "$D/$name.exit" 2>/dev/null || echo 0)" ;;
+esac
 if [ -f "$D/$name.hang" ]; then sleep 60 & echo $! > "$D/pid"; wait; fi
 if [ -f "$D/$name.err" ]; then cat "$D/$name.err" >&2; exit 3; fi
 cat "$D/$name"
@@ -85,6 +92,38 @@ func running(port int, database any) object {
 	return object{"state": "running", "pid": 48211, "port": port, "database": database, "dev": "reload,xml", "error": nil}
 }
 
+// actions are the catalog's that the TUI runs, as tools/actions.py gives them.
+func (f *fixture) actions(checkout string, server object) []object {
+	verb, words := "start", []any{"--detach"}
+	dev := object{"input": "dev", "option": "--dev"}
+	if server["state"] == "running" {
+		verb, words = "restart", nil
+		if server["dev"] != "" {
+			dev["empty"] = "--dev="
+		}
+	}
+	argv := append([]any{f.path("oasis"), "--project", checkout, verb}, words...)
+	argv = append(argv, object{"input": "database", "option": "-d"}, dev, object{"input": "port", "option": "--http-port"})
+	choices := []object{{"value": "", "label": "off", "warning": nil},
+		{"value": "all", "label": "all (access, qweb, reload, xml)", "warning": "reload needs inotify or watchdog"}}
+	for _, name := range []string{"access", "qweb", "reload", "replica", "xml", "reload,xml"} {
+		choices = append(choices, object{"value": name, "label": name, "warning": nil})
+	}
+	return []object{
+		{"id": "server.run", "label": "Start / restart the server", "command": verb, "argv": argv, "inputs": []object{
+			{"id": "database", "label": "Database", "kind": "choice", "source": "databases", "required": false,
+				"allow_new": true, "pattern": "^[A-Za-z0-9_]+$", "error": "Only letters, numbers, and underscores.",
+				"default": "corpus19_dev", "hint": "Enter for corpus19_dev", "choices": nil},
+			{"id": "dev", "label": "Dev mode", "kind": "choice", "source": nil, "required": false, "allow_new": false,
+				"pattern": nil, "error": nil, "default": "", "hint": "Enter for off", "choices": choices},
+			{"id": "port", "label": "HTTP port", "kind": "text", "source": nil, "required": false, "allow_new": false,
+				"pattern": "^[1-9][0-9]{0,4}$", "error": "Port must be a number.", "default": "8069", "choices": nil}}},
+		{"id": "server.stop", "label": "Stop the server", "command": "stop",
+			"argv": []any{f.path("oasis"), "--project", checkout, "stop"}, "inputs": []object{}},
+		{"id": "server.logs", "label": "Show the log", "command": nil, "argv": []any{"tail"}, "inputs": []object{}},
+	}
+}
+
 func (f *fixture) catalog(name string, server object, versions object) {
 	f.t.Helper()
 	modules := []string{}
@@ -93,13 +132,17 @@ func (f *fixture) catalog(name string, server object, versions object) {
 			modules = append(modules, module)
 		}
 	}
-	shown := name
+	shown, checkout := name, f.checkout(name)
 	if name == "corpus" {
 		shown = "main"
 	}
 	data, err := json.Marshal(object{"catalog_version": 1, "server_log": f.path(name + ".log"),
-		"sources":  object{"modules": object{"choices": modules, "versions": versions}},
-		"checkout": object{"name": shown, "server": server}})
+		"sources": object{"modules": object{"choices": modules, "versions": versions},
+			"databases": object{"argv": []string{f.path("oasis"), "--project", checkout, "list-databases"},
+				"waiting": "Listing databases (this may start the service)..."}},
+		"actions": f.actions(checkout, server),
+		"checkout": object{"name": shown, "server": server, "default_database": "corpus19_dev",
+			"no_database": object{"start": "No database: Odoo starts without one.", "restart": "No database: the running one stays."}}})
 	f.must(err)
 	f.write(name+".catalog", string(data))
 }
@@ -110,6 +153,8 @@ type app struct {
 	m    *model
 	msgs chan tea.Msg
 	quit bool
+	// What was sent to the terminal's clipboard last.
+	copied string
 }
 
 func open(f *fixture, project string, width, height int) *app {
@@ -142,6 +187,9 @@ func (a *app) send(msg tea.Msg) {
 	case tea.QuitMsg:
 		a.quit = true
 		return
+	}
+	if fmt.Sprintf("%T", msg) == "tea.setClipboardMsg" {
+		a.copied = fmt.Sprint(msg)
 	}
 	_, cmd := a.m.Update(msg)
 	a.exec(cmd)
@@ -205,14 +253,14 @@ func (a *app) press(keys ...string) {
 	special := map[string]tea.Key{"tab": {Code: tea.KeyTab}, "shift+tab": {Code: tea.KeyTab, Mod: tea.ModShift},
 		"esc": {Code: tea.KeyEscape}, "enter": {Code: tea.KeyEnter}, "up": {Code: tea.KeyUp}, "down": {Code: tea.KeyDown},
 		"pgup": {Code: tea.KeyPgUp}, "pgdown": {Code: tea.KeyPgDown}, "home": {Code: tea.KeyHome}, "end": {Code: tea.KeyEnd},
-		"backspace": {Code: tea.KeyBackspace}, "ctrl+c": {Code: 'c', Mod: tea.ModCtrl}}
+		"left": {Code: tea.KeyLeft}, "right": {Code: tea.KeyRight}, "backspace": {Code: tea.KeyBackspace}, "ctrl+c": {Code: 'c', Mod: tea.ModCtrl}}
 	for _, name := range keys {
 		key, ok := special[name]
 		if !ok {
 			key = tea.Key{Text: name, Code: []rune(name)[0]}
 		}
 		_, cmd := a.m.Update(tea.KeyPressMsg(key))
-		if cmd != nil && (name == "ctrl+c" || name == "q" && !a.m.input.Focused()) {
+		if cmd != nil && (name == "ctrl+c" || name == "q" && a.m.typing() == nil) {
 			a.send(cmd())
 		} else {
 			a.exec(cmd)
@@ -260,7 +308,7 @@ func TestCheckoutsOpenOnTheirOwn(t *testing.T) {
 		"48211", "reload,xml", "feat/beta", "[2] Server  beta")
 	contains(t, row(screen, "▸ beta"), "● :8079", "corpus19_dev_beta")
 	contains(t, row(screen, "  main "), "○ stopped")
-	lacks(t, screen, "lost", "[5]")
+	lacks(t, screen, "lost")
 	a.press("down")
 	contains(t, a.see("▸ loose"), "detached")
 }
@@ -549,7 +597,7 @@ func TestLogFollowAndBounds(t *testing.T) {
 	held := row(a.see("paused"), "line ")
 	_, err = file.WriteString(numbered(300_001, 300_100))
 	f.must(err)
-	a.until("the new lines", func(string) bool { return a.m.log[len(a.m.log)-1].text == "line 300100" })
+	a.until("the new lines", func(string) bool { return a.m.log.lines[len(a.m.log.lines)-1].text == "line 300100" })
 	if row(a.screen(), "line ") != held {
 		t.Errorf("the paused log moved from %q (first %s):\n%s", held, first, a.screen())
 	}
@@ -560,14 +608,14 @@ func TestLogFollowAndBounds(t *testing.T) {
 		f.must(err)
 		a.see(fmt.Sprintf("line %d ", i*2000+1999))
 	}
-	if len(a.m.log) > maxLines {
-		t.Errorf("%d lines are kept", len(a.m.log))
+	if len(a.m.log.lines) > maxLines {
+		t.Errorf("%d lines are kept", len(a.m.log.lines))
 	}
 	_, err = file.WriteString(strings.Repeat("x", 3*maxRead))
 	f.must(err)
 	a.see("xxxxxx")
 	size := 0
-	for _, line := range a.m.log {
+	for _, line := range a.m.log.lines {
 		size += len(line.text)
 	}
 	if size > 2*maxRead {
@@ -644,12 +692,14 @@ func TestPanelsAndHelp(t *testing.T) {
 	a.press("tab")
 	contains(t, a.screen(), "oa_base")
 	a.press("tab", "tab")
+	contains(t, a.screen(), "[5] Commands", "nothing yet")
+	a.press("tab")
 	contains(t, a.screen(), "▸ main")
-	a.press("shift+tab", "shift+tab", "?")
+	a.press("shift+tab", "shift+tab", "shift+tab", "?")
 	contains(t, a.screen(), "Keys")
 	a.press("esc")
 	contains(t, a.screen(), "oa_base")
-	lacks(t, a.screen(), "start", "install ", "update")
+	lacks(t, a.screen(), "x stop", "install ", "update")
 	if a.press("q"); !a.quit {
 		t.Error("q did not quit")
 	}

@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"strings"
 	"syscall"
+
+	tea "charm.land/bubbletea/v2"
 )
 
 const (
@@ -108,4 +110,89 @@ func parseLine(text, before string) logLine {
 		before = "ERROR"
 	}
 	return logLine{text: text, class: before} // the rest of a record looks like its start
+}
+
+// pager is a file followed on the screen: a checkout's log, or a command's output.
+type pager struct {
+	of      string // whose file it is
+	seq     int    // an answer counts when it is of the last file opened
+	tail    tail
+	lines   []logLine
+	partial string
+	problem string
+	dropped int // lines no longer kept, so that a paused view stays on its lines
+	paused  bool
+	top     int // the first line shown when paused, counting the dropped ones
+}
+
+type (
+	linesMsg struct {
+		pager *pager
+		seq   int
+		chunk
+	}
+	pollMsg struct {
+		pager *pager
+		seq   int
+	}
+)
+
+func (p *pager) open(of, path string) tea.Cmd {
+	p.seq++
+	p.of = of
+	p.add(chunk{next: tail{path: path}, fresh: true})
+	if path == "" {
+		return nil
+	}
+	return p.read()
+}
+
+func (p *pager) read() tea.Cmd {
+	seq, from := p.seq, p.tail
+	return func() tea.Msg { return linesMsg{p, seq, from.read()} }
+}
+
+func (p *pager) add(c chunk) {
+	if c.fresh {
+		p.lines, p.dropped, p.paused = nil, 0, false
+	}
+	p.tail, p.partial, p.problem = c.next, c.partial, c.problem
+	for _, text := range c.lines {
+		p.lines = append(p.lines, parseLine(text, p.lastClass()))
+	}
+	if extra := len(p.lines) - maxLines; extra > 0 {
+		p.lines = append([]logLine(nil), p.lines[extra:]...)
+		p.dropped += extra
+	}
+}
+
+func (p *pager) lastClass() string {
+	if len(p.lines) == 0 {
+		return ""
+	}
+	return p.lines[len(p.lines)-1].class
+}
+
+// all is every line, with the unfinished last one.
+func (p *pager) all() []logLine {
+	if p.partial == "" {
+		return p.lines
+	}
+	return append(p.lines[:len(p.lines):len(p.lines)], parseLine(p.partial, p.lastClass()))
+}
+
+// first is the first line shown in a panel of so many rows.
+func (p *pager) first(rows int) int {
+	last := max(0, len(p.all())-rows)
+	if !p.paused {
+		return last
+	}
+	return min(max(0, p.top-p.dropped), last)
+}
+
+// move scrolls; the end follows the file again.
+func (p *pager) move(by, rows int) {
+	last := max(0, len(p.all())-rows)
+	top := max(0, min(p.first(rows)+by, last))
+	p.top, p.paused = top+p.dropped, top < last
 }

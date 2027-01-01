@@ -4,8 +4,11 @@ import (
 	"fmt"
 	"image/color"
 	"regexp"
+	"slices"
 	"strings"
+	"time"
 
+	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -15,6 +18,7 @@ const (
 	minWidth, minHeight = 60, 16
 	railWidth           = 56 // and its border
 	serverRows          = 7
+	commandRows         = 7
 )
 
 var (
@@ -94,19 +98,18 @@ func fit(lines []string, w, h int, back color.Color) []string {
 
 // layout is how many lines each panel has. Narrow screens show one of the first three panels at a time.
 type layout struct {
-	wide                    bool
-	checkouts, modules, log int
+	wide                              bool
+	checkouts, modules, log, commands int
 }
 
 func (m *model) layout() layout {
 	body := m.height - 2
 	if m.width < 120 || m.height < 24 {
 		rail := max(8, body/3)
-		return layout{false, rail, rail - 1, body - rail}
+		return layout{false, rail, rail - 1, body - rail, body - rail}
 	}
-	// A later [5] Commands panel takes its lines from log.
 	checkouts := max(3, min(len(m.checkouts)+2, body/2, body-serverRows-6))
-	return layout{true, checkouts, body - checkouts - serverRows, body}
+	return layout{true, checkouts, body - checkouts - serverRows, body - commandRows, commandRows}
 }
 
 // rows is how many items a panel shows at once.
@@ -117,6 +120,8 @@ func (m *model) rows(panel int) int {
 		return max(1, l.checkouts-2)
 	case modulesPanel:
 		return max(1, l.modules-1-len(m.moduleHead(railWidth, "")))
+	case commandsPanel:
+		return max(1, l.commands-2)
 	}
 	return max(1, l.log-2)
 }
@@ -127,6 +132,9 @@ func (m *model) View() tea.View {
 	w, h := m.width, m.height
 	if w < minWidth || h < minHeight {
 		text := fmt.Sprintf("oasis tui needs %dx%d or more; this terminal is %dx%d. q quits.", minWidth, minHeight, w, h)
+		if m.notice != "" {
+			text = m.notice
+		}
 		lines := strings.Split(ansi.Hardwrap(text, max(1, w), true), "\n")
 		view.SetContent(strings.Join(lines[:min(len(lines), max(1, h))], "\n"))
 		return view
@@ -141,7 +149,11 @@ func (m *model) View() tea.View {
 		rail = append(rail, fit(m.serverView(railWidth, true), railWidth, serverRows-1, railBack)...)
 		rail = append(rail, rule(railWidth, railBack))
 		rail = fit(append(rail, m.modulesView(railWidth, true)...), railWidth, h-2, railBack)
-		main := m.mainView(w-railWidth-1, l.log)
+		main := append(m.mainView(w-railWidth-1, l.log), m.commandsView(w-railWidth-1, l.commands, true)...)
+		if m.form != nil {
+			dialog := m.formView(w-railWidth-1, h-2)
+			copy(main[(h-2-len(dialog))/2:], dialog)
+		}
 		for i := range rail {
 			body = append(body, rail[i]+border.Background(railBack).Render("│")+main[i])
 		}
@@ -156,7 +168,15 @@ func (m *model) View() tea.View {
 			panel = m.modulesView(w, false)
 		}
 		body = append(fit(panel, w, l.checkouts-1, railBack), rule(w, railBack))
-		body = append(body, m.mainView(w, l.log)...)
+		if m.low == commandsPanel {
+			body = append(body, m.commandsView(w, l.commands, false)...)
+		} else {
+			body = append(body, m.mainView(w, l.log)...)
+		}
+		if m.form != nil {
+			dialog := m.formView(w, h-2)
+			copy(body[h-2-len(dialog):], dialog)
+		}
 	}
 	view.SetContent(strings.Join(append(append([]string{m.header(w)}, body...), m.footer(w)), "\n"))
 	return view
@@ -183,38 +203,65 @@ func (m *model) header(w int) string {
 	return bar(w, railBack, left, right)
 }
 
-func (m *model) footer(w int) string {
-	pairs := []string{"1-4", "panel"}
-	switch {
-	case m.input.Focused():
-		pairs = []string{"type", "to filter", "enter", "keep it", "esc", "clear it", "ctrl+c", "quit"}
-	case m.help:
-		pairs = []string{"esc", "close", "q", "quit"}
-	default:
-		if m.focus != serverPanel {
-			pairs = append(pairs, "↑↓", "move")
-		}
-		pairs = append(pairs, "/", "filter")
-		if m.input.Value() != "" {
-			pairs = append(pairs, "esc", "clear filter")
-		}
-		pairs = append(pairs, "r", "refresh", "?", "help", "q", "quit")
-	}
-	spans := []span{}
+func keySpans(pairs []string) (spans []span) {
 	for i := 0; i < len(pairs); i += 2 {
 		spans = append(spans, span{pairs[i], accent}, span{" " + pairs[i+1] + "  ", dim})
 	}
-	return line(w, railBack, spans...)
+	return spans
+}
+
+func (m *model) footer(w int) string {
+	switch {
+	case m.notice != "":
+		return line(w, railBack, span{m.notice, warn})
+	case m.form != nil: // the dialog shows its keys
+		return line(w, railBack)
+	case m.input.Focused():
+		return line(w, railBack, keySpans([]string{"type", "to filter", "enter", "keep it", "esc", "clear it", "ctrl+c", "quit"})...)
+	case m.help:
+		return line(w, railBack, keySpans([]string{"esc", "close", "q", "quit"})...)
+	}
+	pairs := []string{"1-5", "panel"}
+	if m.focus != serverPanel {
+		pairs = append(pairs, "↑↓", "move")
+	}
+	if c := m.current(); c != nil && c.cat != nil && m.busy(c.path) == nil {
+		if run := c.cat.action(runAction); run != nil {
+			pairs = append(pairs, "s", run.Command)
+		}
+		if c.running() && c.cat.action(stopAction) != nil {
+			pairs = append(pairs, "x", "stop")
+		}
+	}
+	if m.picked != nil && m.focus == commandsPanel {
+		pairs = append(pairs, "y", "copy", "enter", "output")
+	} else if m.picked != nil && m.focus == logPanel {
+		pairs = append(pairs, "4", map[bool]string{true: "log", false: "last output"}[m.showOut])
+	}
+	pairs = append(pairs, "/", "filter")
+	if m.input.Value() != "" {
+		pairs = append(pairs, "esc", "clear filter")
+	}
+	pairs = append(pairs, "r", "refresh", "?", "help", "q", "quit")
+	for _, key := range []string{"r", "/", "↑↓"} { // what a narrow screen leaves to the help
+		if at := slices.Index(pairs, key); at >= 0 && width(keySpans(pairs)) > w-2 {
+			pairs = slices.Delete(pairs, at, at+2)
+		}
+	}
+	return line(w, railBack, keySpans(pairs)...)
 }
 
 func helpLines(w int) []string {
-	lines := []string{line(w, canvas, span{"Keys", title}), line(w, canvas)}
-	for _, item := range [][2]string{{"1 2 3 4", "go to a panel"}, {"tab, shift+tab", "next, previous panel"},
-		{"↑ ↓, k j", "move in the panel"}, {"pgup pgdown", "move a page"},
-		{"home end", "first, last; in the log, end follows it again"},
-		{"/", "filter the modules by name; enter keeps the filter, esc clears it"}, {"r", "refresh now"},
-		{"?", "this help"}, {"q, ctrl+c", "quit; no server is stopped"}} {
-		lines = append(lines, line(w, canvas, span{pad(item[0], 16), accent}, span{item[1], plain}))
+	lines := []string{line(w, canvas, span{"Keys", title})}
+	for _, item := range [][2]string{{"1-5, tab", "go to a panel, to the next one; shift+tab to the previous"},
+		{"↑ ↓, k j", "move; pgup pgdown by page, home end first and last"},
+		{"s", "start or restart the checkout's server"}, {"x", "stop its server"},
+		{"4", "in the log: the last output, and back; end follows again"},
+		{"y", "in the commands: copy the selected one"}, {"enter", "in the commands: show its output"},
+		{"/", "filter the modules; enter keeps the filter, esc clears it"},
+		{"r", "refresh now, the modules' state too"}, {"?", "this help"},
+		{"q, ctrl+c", "quit; no server and no running action is stopped"}} {
+		lines = append(lines, line(w, canvas, span{pad(item[0], 10), accent}, span{item[1], plain}))
 	}
 	return lines
 }
@@ -284,6 +331,13 @@ func (m *model) checkoutsView(w, h int, wide bool) []string {
 	return fit(lines, w, h-1, railBack)
 }
 
+func told[T any](value *T) string {
+	if value == nil {
+		return "unknown"
+	}
+	return fmt.Sprint(*value)
+}
+
 func (m *model) serverView(w int, wide bool) []string {
 	c, name := m.current(), ""
 	if c != nil {
@@ -303,24 +357,16 @@ func (m *model) serverView(w int, wide bool) []string {
 		field("state", "reading…")
 	case c.running():
 		server := c.cat.Checkout.Server
-		database, url, pid, dev := "unknown", "unknown", "unknown", "unknown"
-		if server.Database != nil {
-			database = *server.Database
-		}
+		url, dev := "unknown", told(server.Dev)
 		if server.Port != nil {
 			url = fmt.Sprintf("http://localhost:%d", *server.Port)
 		}
-		if server.PID != nil {
-			pid = fmt.Sprint(*server.PID)
+		if dev == "" {
+			dev = "off"
 		}
-		if server.Dev != nil {
-			if dev = *server.Dev; dev == "" {
-				dev = "off"
-			}
-		}
-		field("database", database)
+		field("database", told(server.Database))
 		field("url", url)
-		field("pid", pid)
+		field("pid", told(server.PID))
 		field("dev", dev)
 	default:
 		field("state", c.cat.Checkout.Server.State)
@@ -335,12 +381,8 @@ func (m *model) serverView(w int, wide bool) []string {
 // moduleHead is what stands between the panel's title and the modules: the filter, and why no state is shown.
 func (m *model) moduleHead(w int, count string) (lines []string) {
 	if m.input.Focused() || m.input.Value() != "" {
-		text, at, cursor := []rune(m.input.Value()+" "), 0, plain
-		if m.input.Focused() {
-			at, cursor = m.input.Position(), plain.Reverse(true)
-		}
-		lines = append(lines, bar(w, railBack, []span{{"/", accent}, {string(text[:at]), plain},
-			{string(text[at : at+1]), cursor}, {string(text[at+1:]), plain}}, []span{{count, dim}}))
+		filter := append([]span{{"/", accent}}, textSpans(&m.input)...)
+		lines = append(lines, bar(w, railBack, filter, []span{{count, dim}}))
 	}
 	if note := m.moduleNote(); note != "" {
 		lines = append(lines, line(w, railBack, span{note, dim}))
@@ -477,25 +519,101 @@ func (m *model) mainView(w, h int) []string {
 		for _, text := range problem[top:min(len(problem), top+rows)] {
 			lines = append(lines, line(w, canvas, span{text, bad}))
 		}
-	} else if c != nil && m.logProblem != "" {
-		about = c.name()
-		lines = append(lines, line(w, canvas, span{m.logProblem, dim}))
 	} else if c != nil {
-		about = c.name() + "/server.log · following"
-		if !m.follow {
-			about = c.name() + "/server.log · paused, end follows"
-		}
-		log, top := m.logLines(), m.logTop(rows)
-		for _, entry := range log[top:min(len(log), top+rows)] {
-			lines = append(lines, line(w, canvas, logSpans(entry, w >= 100)...))
-		}
+		about = c.name() + "/server.log · " + m.log.state()
+		lines = m.log.view(w, rows)
 	}
-	style := dim
-	if m.focus == logPanel {
-		style = title
+	if m.showOut {
+		about = fmt.Sprintf("%s · %s · %s", m.picked.name, m.picked.verb, m.out.state())
+		lines = m.out.view(w, rows)
 	}
-	head := []string{line(w, canvas, span{name, style}, span{"   " + about, dim}), rule(w, canvas)}
-	return fit(append(head, lines...), w, h, canvas)
+	return fit(append([]string{m.tabs(w, name, about), rule(w, canvas)}, lines...), w, h, canvas)
+}
+
+// tabs is the heading of the log, the last output and, where they share the place, the commands.
+func (m *model) tabs(w int, name, about string) string {
+	wide := m.layout().wide
+	above := wide || m.low == logPanel
+	spans := []span{tab(name, above && !m.showOut, m.focus == logPanel), tab("Last output", above && m.showOut, m.focus == logPanel)}
+	if !wide {
+		spans = append(spans, tab("[5] Commands", !above, m.focus == commandsPanel))
+	}
+	return line(w, canvas, append(spans, span{"  " + about, dim})...)
+}
+
+func tab(name string, shown, focused bool) span {
+	switch {
+	case shown && focused:
+		return span{name + "  ", title}
+	case shown:
+		return span{name + "  ", soft.Bold(true)}
+	}
+	return span{name + "  ", dim}
+}
+
+func (p *pager) state() string {
+	switch {
+	case p.problem != "":
+		return "not read"
+	case p.paused:
+		return "paused, end follows"
+	}
+	return "following"
+}
+
+func (p *pager) view(w, rows int) (lines []string) {
+	if p.problem != "" {
+		return []string{line(w, canvas, span{p.problem, dim})}
+	}
+	all, first := p.all(), p.first(rows)
+	for _, entry := range all[first:min(len(all), first+rows)] {
+		lines = append(lines, line(w, canvas, logSpans(entry, w >= 100)...))
+	}
+	return lines
+}
+
+func (m *model) commandsView(w, h int, wide bool) []string {
+	lines := []string{m.tabs(w, "[4] Log", ""), rule(w, canvas)}
+	if wide {
+		lines = []string{rule(w, canvas), line(w, canvas, tab("[5] Commands", true, m.focus == commandsPanel),
+			span{"what the TUI ran in this session", dim})}
+	}
+	if len(m.commands) == 0 {
+		lines = append(lines, line(w, canvas, span{"nothing yet", dim}))
+	}
+	for i := m.commandOff; i < min(len(m.commands), m.commandOff+h-2); i++ {
+		c, back := m.commands[i], canvas
+		if c == m.picked {
+			back = selBack
+		}
+		left := []span{{c.started.Format("15:04:05") + "  ", dim}, {pad(c.name, 16) + "  ", soft}, {"$ ", dim}}
+		result := c.result()
+		text := clean(quote(c.argv))
+		if over := width(left) + lipgloss.Width(text) + 2 + width(result) - (w - 2); over > 0 { // its end tells more
+			text = ansi.TruncateLeft(text, over+1, "…")
+		}
+		lines = append(lines, bar(w, back, append(left, span{text, plain}), result))
+	}
+	return fit(lines, w, h, canvas)
+}
+
+func (c *command) result() []span {
+	took, state := c.took, span{fmt.Sprintf("✗ exit %d", c.code), bad}
+	if !c.done {
+		took, state = time.Since(c.started), span{"running", warn}
+	} else if c.code == 0 {
+		state = span{"✓ exit 0", good}
+	}
+	return []span{state, {fmt.Sprintf(" %7s", took.Round(100*time.Millisecond)), dim}}
+}
+
+// textSpans draws a text being written, with its cursor.
+func textSpans(input *textinput.Model) []span {
+	text, at, cursor := []rune(input.Value()+" "), 0, plain
+	if input.Focused() {
+		at, cursor = input.Position(), plain.Reverse(true)
+	}
+	return []span{{string(text[:at]), plain}, {string(text[at : at+1]), cursor}, {string(text[at+1:]), plain}}
 }
 
 func logSpans(l logLine, wide bool) []span {
