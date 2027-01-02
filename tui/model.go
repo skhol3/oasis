@@ -125,6 +125,7 @@ type model struct {
 
 	log, out   *pager // the selected checkout's log, and the picked command's output
 	showOut    bool   // the output is shown in the log's place
+	full       bool   // the log or the output has the whole screen, its lines complete
 	errorTop   int
 	commands   []*command // newest first
 	picked     *command
@@ -402,6 +403,7 @@ func (m *model) setFocus(panel int) {
 	} else {
 		m.low = panel
 	}
+	m.full = m.full && panel == logPanel
 }
 
 func (m *model) pressed(msg tea.KeyPressMsg) tea.Cmd {
@@ -453,8 +455,15 @@ func (m *model) pressed(msg tea.KeyPressMsg) tea.Cmd {
 	case "/":
 		m.setFocus(modulesPanel)
 		return m.input.Focus()
+	case "f":
+		m.full = !m.full
+		m.setFocus(logPanel)
 	case "esc":
-		m.input.Reset()
+		if m.full {
+			m.full = false
+		} else {
+			m.input.Reset()
+		}
 	case "r":
 		for i := range m.checkouts {
 			m.checkouts[i].asked = ""
@@ -525,6 +534,12 @@ func (m *model) move(by int) tea.Cmd {
 
 // keepInView scrolls the lists just enough to show what is selected.
 func (m *model) keepInView() {
+	cells := 0
+	if m.full {
+		cells = max(1, m.width-2)
+	}
+	m.log.setWrap(cells)
+	m.out.setWrap(cells)
 	window := func(offset *int, index, count, rows int) {
 		*offset = max(0, min(max(*offset, index-rows+1), index, count-rows))
 	}

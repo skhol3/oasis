@@ -473,6 +473,18 @@ func TestCommandsAndTheirOutput(t *testing.T) {
 // known is a command whose line is known.
 func known(argv ...string) *native { return &native{argv: argv, line: quote(argv), done: true} }
 
+func TestTheLastOutputOnTheWholeScreen(t *testing.T) {
+	f := newFixture(t)
+	a := open(f, f.main, 80, 24)
+	a.settled()
+	script := `echo "` + strings.Repeat("word ", 50) + `the-end"`
+	n := &native{argv: []string{"sh", "-c", script}, done: true, line: "noise"}
+	a.exec(a.m.launch(&form{path: "x", name: "x", action: &action{Command: "noise"}}, n))
+	a.see("ended, exit 0")
+	a.press("5", "enter", "f")
+	a.see("the-end", "x · noise")
+}
+
 func TestOutputIsCleanedAndBounded(t *testing.T) {
 	f := newFixture(t)
 	a := open(f, f.main, 180, 50)

@@ -104,6 +104,9 @@ type layout struct {
 
 func (m *model) layout() layout {
 	body := m.height - 2
+	if m.full {
+		return layout{false, 1, 1, body, body}
+	}
 	if m.width < 120 || m.height < 24 {
 		rail := max(8, body/3)
 		return layout{false, rail, rail - 1, body - rail, body - rail}
@@ -144,6 +147,12 @@ func (m *model) View() tea.View {
 	switch {
 	case m.help:
 		body = fit(helpLines(w), w, h-2, canvas)
+	case m.full:
+		body = m.mainView(w, l.log)
+		if m.form != nil {
+			dialog := m.formView(w, h-2)
+			copy(body[h-2-len(dialog):], dialog)
+		}
 	case l.wide:
 		rail := append(m.checkoutsView(railWidth, l.checkouts, true), rule(railWidth, railBack))
 		rail = append(rail, fit(m.serverView(railWidth, true), railWidth, serverRows-1, railBack)...)
@@ -244,6 +253,11 @@ func (m *model) footer(w int) string {
 	} else if m.picked != nil && m.focus == logPanel {
 		pairs = append(pairs, "4", map[bool]string{true: "log", false: "last output"}[m.showOut])
 	}
+	if m.full {
+		pairs = append(pairs, "f", "back")
+	} else if m.focus == logPanel {
+		pairs = append(pairs, "f", "full screen")
+	}
 	pairs = append(pairs, "/", "filter")
 	if m.input.Value() != "" {
 		pairs = append(pairs, "esc", "clear filter")
@@ -264,6 +278,7 @@ func helpLines(w int) []string {
 		{"s", "start or restart the checkout's server"}, {"x", "stop its server"},
 		{"i, u, t", "install, update or test the selected module"},
 		{"4", "in the log: the last output, and back; end follows again"},
+		{"f", "the log or the last output on the whole screen, its lines complete; f or esc goes back"},
 		{"y", "in the commands: copy the selected one"}, {"enter", "in the commands: show its output"},
 		{"/", "filter the modules; enter keeps the filter, esc clears it"},
 		{"r", "refresh now, the modules' state too"}, {"?", "this help"},
@@ -545,7 +560,7 @@ func (m *model) tabs(w int, name, about string) string {
 	wide := m.layout().wide
 	above := wide || m.low == logPanel
 	spans := []span{tab(name, above && !m.showOut, m.focus == logPanel), tab("Last output", above && m.showOut, m.focus == logPanel)}
-	if !wide {
+	if !wide && !m.full {
 		spans = append(spans, tab("[5] Commands", !above, m.focus == commandsPanel))
 	}
 	return line(w, canvas, append(spans, span{"  " + about, dim})...)
@@ -575,11 +590,43 @@ func (p *pager) view(w, rows int) (lines []string) {
 	if p.problem != "" {
 		return []string{line(w, canvas, span{p.problem, dim})}
 	}
-	all, first := p.all(), p.first(rows)
-	for _, entry := range all[first:min(len(all), first+rows)] {
-		lines = append(lines, line(w, canvas, logSpans(entry, w >= 100)...))
+	all := p.all()
+	first, _ := p.first(all, rows)
+	for i := first.line; i < len(all) && len(lines) < rows; i++ {
+		if p.wrap == 0 {
+			lines = append(lines, line(w, canvas, logSpans(all[i], w >= 100)...))
+			continue
+		}
+		whole := wrapped(logSpans(all[i], true), p.wrap)
+		if i == first.line {
+			whole = whole[first.row:]
+		}
+		for _, spans := range whole[:min(len(whole), rows-len(lines))] {
+			lines = append(lines, line(w, canvas, spans...))
+		}
 	}
 	return lines
+}
+
+// wrapped cuts spans into rows of so many cells and loses nothing; there is always a row.
+func wrapped(spans []span, cells int) [][]span {
+	rows, left := [][]span{nil}, cells
+	for _, s := range spans {
+		for text := clean(s.text); text != ""; {
+			part := ansi.Truncate(text, left, "")
+			if part == "" && left == cells { // one character wider than a row
+				break
+			}
+			if last := len(rows) - 1; part != "" {
+				rows[last] = append(rows[last], span{part, s.style})
+				left -= lipgloss.Width(part)
+			}
+			if text = text[len(part):]; text != "" {
+				rows, left = append(rows, nil), cells
+			}
+		}
+	}
+	return rows
 }
 
 func (m *model) commandsView(w, h int, wide bool) []string {

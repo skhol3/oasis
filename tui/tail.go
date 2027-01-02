@@ -112,6 +112,11 @@ func parseLine(text, before string) logLine {
 	return logLine{text: text, class: before} // the rest of a record looks like its start
 }
 
+// place is a row of the screen: a line, and a row of that line.
+type place struct{ line, row int }
+
+func (a place) before(b place) bool { return a.line < b.line || a.line == b.line && a.row < b.row }
+
 // pager is a file followed on the screen: a checkout's log, or a command's output.
 type pager struct {
 	of      string // whose file it is
@@ -122,7 +127,8 @@ type pager struct {
 	problem string
 	dropped int // lines no longer kept, so that a paused view stays on its lines
 	paused  bool
-	top     int // the first line shown when paused, counting the dropped ones
+	top     place // the first row shown when paused, its line counting the dropped ones
+	wrap    int   // the cells of a row when lines are shown whole; 0 gives each line one row, cut
 }
 
 type (
@@ -181,18 +187,64 @@ func (p *pager) all() []logLine {
 	return append(p.lines[:len(p.lines):len(p.lines)], parseLine(p.partial, p.lastClass()))
 }
 
-// first is the first line shown in a panel of so many rows.
-func (p *pager) first(rows int) int {
-	last := max(0, len(p.all())-rows)
-	if !p.paused {
-		return last
+func (p *pager) height(line logLine) int {
+	if p.wrap == 0 {
+		return 1
 	}
-	return min(max(0, p.top-p.dropped), last)
+	return len(wrapped(logSpans(line, true), p.wrap))
+}
+
+// step is the place so many rows further, or back; it stops at the first and at the last row.
+func (p *pager) step(all []logLine, at place, by int) place {
+	for by > 0 {
+		left := p.height(all[at.line]) - 1 - at.row
+		if by <= left || at.line == len(all)-1 {
+			return place{at.line, at.row + min(by, left)}
+		}
+		by, at = by-left-1, place{at.line + 1, 0}
+	}
+	for by < 0 {
+		if -by <= at.row || at.line == 0 {
+			return place{at.line, max(0, at.row+by)}
+		}
+		by += at.row + 1
+		at = place{at.line - 1, p.height(all[at.line-1]) - 1}
+	}
+	return at
+}
+
+// first is the first row shown in a panel of so many rows, and the one it has when it follows the file.
+func (p *pager) first(all []logLine, rows int) (at, last place) {
+	if len(all) == 0 {
+		return
+	}
+	end := len(all) - 1
+	last = p.step(all, place{end, p.height(all[end]) - 1}, 1-rows)
+	if at = (place{p.top.line - p.dropped, p.top.row}); at.line < 0 {
+		at = place{}
+	}
+	if !p.paused || last.before(at) {
+		at = last
+	}
+	return at, last
 }
 
 // move scrolls; the end follows the file again.
 func (p *pager) move(by, rows int) {
-	last := max(0, len(p.all())-rows)
-	top := max(0, min(p.first(rows)+by, last))
-	p.top, p.paused = top+p.dropped, top < last
+	all := p.all()
+	if len(all) == 0 {
+		return
+	}
+	at, last := p.first(all, rows)
+	if at = p.step(all, at, by); last.before(at) {
+		at = last
+	}
+	p.top, p.paused = place{at.line + p.dropped, at.row}, at.before(last)
+}
+
+// setWrap changes how lines are shown; a paused view stays on its line.
+func (p *pager) setWrap(cells int) {
+	if p.wrap != cells {
+		p.wrap, p.top.row = cells, 0
+	}
 }

@@ -28,7 +28,8 @@ server, install, update and test a module, and follow the log. Run it yourself i
 ## Keys
 
 `?` lists them all. The ones to start with: `1` to `5` or `tab` choose a panel, the arrows move, `s` starts or restarts
-the server and `x` stops it; `i`, `u` and `t` install, update and test the selected module; `/` filters the modules and
+the server and `x` stops it; `i`, `u` and `t` install, update and test the selected module; `f` shows the log or the last output on the whole
+screen with its lines complete; `/` filters the modules and
 `esc` clears the filter; `y` copies the command of the dialog or of the selected row (`ctrl+y` while typing); `q` quits,
 stops no server and names the ones still running.
 

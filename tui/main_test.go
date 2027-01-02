@@ -660,6 +660,71 @@ func TestLogFollowAndBounds(t *testing.T) {
 	}
 }
 
+func TestTheLogOnTheWholeScreen(t *testing.T) {
+	f := newFixture(t)
+	long := "2026-11-20 21:04:21,733 48211 WARNING corpus19_dev odoo.views: " + strings.Repeat("word ", 60) + "the-end"
+	f.write("corpus.log", strings.Repeat("an older line\n", 100)+long+"\n")
+	a := open(f, f.main, 180, 50)
+	a.settled()
+	lacks(t, a.see("WARNING", "…"), "the-end")
+	a.press("f")
+	screen := a.screen()
+	contains(t, screen, "the-end", "21:04:21,733 WARNING corpus19_dev odoo.views: word", "[4] Log", "following", "f back")
+	lacks(t, screen, "[1] Checkouts", "[3] Modules", "[5] Commands", "…")
+	joined := ""
+	for line := range strings.SplitSeq(screen[strings.Index(screen, "word "):], "\n") {
+		joined += strings.TrimPrefix(strings.TrimSuffix(line, " "), " ")
+	}
+	if words := strings.Count(joined, "word"); words != 60 {
+		t.Errorf("%d words, not 60:\n%s", words, screen)
+	}
+	f.write("corpus.log", f.read("corpus.log")+"a newer line\n")
+	a.see("a newer line") // it follows
+	a.press("f")
+	contains(t, a.screen(), "[1] Checkouts", "[5] Commands", "a newer line")
+	for _, key := range []string{"esc", "1", "tab", "/"} { // each one leaves it
+		if a.press("esc", "1", "f"); !a.m.full {
+			t.Fatal("f did not open it")
+		}
+		a.press(key)
+		contains(t, a.screen(), "[1] Checkouts")
+	}
+	a.press("x", "f") // f is a letter while something is typed
+	lacks(t, a.screen(), "f back")
+}
+
+func TestEveryRowOfAHugeLineIsReached(t *testing.T) {
+	f := newFixture(t)
+	numbers := ""
+	for i := range 600 {
+		numbers += fmt.Sprintf("n%03d ", i)
+	}
+	f.write("corpus.log", "first line\n"+numbers+"\nlast line\n")
+	a := open(f, f.main, 60, 16)
+	a.settled()
+	a.press("4", "f")
+	a.see("last line", "n599")
+	seen := a.screen()
+	for range 80 {
+		a.press("up")
+		seen += a.screen()
+	}
+	contains(t, a.screen(), "first line", "n000", "paused")
+	flat := strings.NewReplacer(" ", "", "\n", "").Replace(seen)
+	for i := range 600 {
+		if !strings.Contains(flat, fmt.Sprintf("n%03d", i)) {
+			t.Fatalf("n%03d is never seen", i)
+		}
+	}
+	a.press("pgdown")
+	lacks(t, a.screen(), "first line")
+	contains(t, a.screen(), "paused")
+	a.press("end")
+	contains(t, a.screen(), "last line", "following")
+	a.press("home", "f") // the place is kept in the normal view
+	contains(t, a.screen(), "first line")
+}
+
 func TestLogColoursAndFormat(t *testing.T) {
 	f := newFixture(t)
 	f.write("corpus.log", `2026-11-20 21:03:59,102 48211 INFO ? odoo: Odoo version 19.0
@@ -712,7 +777,8 @@ func TestEverySizeAndPanel(t *testing.T) {
 		if lines := strings.Count(a.screen(), "\n") + 1; lines != size[1] {
 			t.Errorf("%v: %d lines", size, lines)
 		}
-		a.press("1", "end", "home", "down", "4", "pgdown", "home", "end", "1", "home", "tab", "tab", "/", "m", "esc", "?", "?", "shift+tab")
+		a.press("1", "end", "home", "down", "4", "pgdown", "home", "end", "1", "home", "tab", "tab", "/", "m", "esc", "?", "?", "shift+tab",
+			"f", "up", "pgup", "home", "pgdown", "end", "?", "?", "x", "esc", "4", "s", "esc", "f")
 	}
 	a.send(tea.WindowSizeMsg{Width: 80, Height: 24})
 	a.press("1", "end")

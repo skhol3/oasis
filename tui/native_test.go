@@ -200,3 +200,16 @@ func TestEndingWhileTheLineIsReadStillRunsTheAction(t *testing.T) {
 	master.Close()
 	waited(t, "the action", func() bool { return f.read("ended") == "start corpus\n" })
 }
+
+// A command word that is not where the catalog puts it must never run the action as a read.
+func TestAnUnknownCommandIsNotRunToReadIt(t *testing.T) {
+	f := newFixture(t)
+	a := open(f, f.main, 180, 50)
+	a.settled()
+	n := &native{argv: []string{f.path("oasis"), "--project", f.main, "stop"}}
+	a.exec(a.m.readNative(&form{action: &action{Command: "restart"}}, n))
+	a.until("its answer", func(string) bool { return n.done })
+	if n.problem == "" || f.count("stop") != 0 {
+		t.Errorf("problem %q, %d runs", n.problem, f.count("stop"))
+	}
+}

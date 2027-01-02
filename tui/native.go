@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"os"
 	"regexp"
 	"slices"
@@ -76,9 +77,12 @@ func (m *model) readNative(f *form, n *native) tea.Cmd {
 	f.reading, f.cancel = n, cancel
 	// The command word comes after `<oasis> --project <path>`.
 	argv, seq := slices.Clone(n.argv), f.seq
-	if at := 3 + slices.Index(argv[min(3, len(argv)):], f.action.Command); at > 2 {
-		argv = slices.Insert(argv, at+1, "--print-command")
+	at := 3 + slices.Index(argv[min(3, len(argv)):], f.action.Command)
+	if at < 3 { // without the option this would run the action
+		cancel()
+		return func() tea.Msg { return nativeMsg{f, seq, n, "", errors.New("the catalog's command is not known")} }
 	}
+	argv = slices.Insert(argv, at+1, "--print-command")
 	return func() tea.Msg {
 		defer cancel()
 		line, err := m.runner.run(ctx, m.runner.natives, argv[0], argv[1:]...)
