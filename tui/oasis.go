@@ -23,24 +23,25 @@ type lane struct {
 
 // runner runs the TUI's own reads, all ended when the TUI closes. What may wait for a database goes aside, so that the
 // rounds never wait for it: module-state in its own lane, and list-databases, which may start the database service and
-// take its time.
+// take its time. What an action waits for, its native line, has a lane and a short time of its own.
 type runner struct {
 	oasis                 string
 	ctx                   context.Context
 	stop                  context.CancelFunc
 	rounds, states, aside lane
+	natives               lane
 }
 
 func newRunner(oasis string) *runner {
 	ctx, stop := context.WithCancel(context.Background())
 	wide := func(timeout time.Duration) lane { return lane{make(chan struct{}, 4), timeout} }
-	return &runner{oasis, ctx, stop, wide(30 * time.Second), wide(30 * time.Second), wide(4 * time.Minute)}
+	return &runner{oasis, ctx, stop, wide(30 * time.Second), wide(30 * time.Second), wide(4 * time.Minute), wide(10 * time.Second)}
 }
 
 // close ends the commands still running and waits for them: owning every slot means none is left.
 func (r *runner) close() {
 	r.stop()
-	for _, l := range []lane{r.rounds, r.states, r.aside} {
+	for _, l := range []lane{r.rounds, r.states, r.aside, r.natives} {
 		for range cap(l.slots) {
 			l.slots <- struct{}{}
 		}

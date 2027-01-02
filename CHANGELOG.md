@@ -20,15 +20,18 @@ names) may still change in a minor release; every such change is listed here und
 ### Added
 
 - `oasis tui`: every worktree of the project in one screen, with its server, its modules and its server log. It starts,
-  restarts and stops a server, and installs, updates and tests the selected module, always showing the exact command. It
-  is for a person (Tier C, it refuses to run without a terminal); without its program every other command works the same.
-  `install.sh` builds the program when Go is present; otherwise, or when the build fails, a warning says why and the
-  install goes on. See [docs/tui.md](docs/tui.md).
+  restarts and stops a server, and installs, updates and tests the selected module, always showing the real odoo-bin command
+  (the `kill` of a stop), ready to copy. It is for a person (Tier C, it refuses to run without a terminal); without its
+  program every other command works the same. `install.sh` builds the program when Go is present; otherwise, or when the
+  build fails, a warning says why and the install goes on. See [docs/tui.md](docs/tui.md).
 - `oasis module-state --all <database>`: the state and the installed version of every module of the checkout, in one
   read. It never starts the database service (`database_state=stopped`). `module-state <module> <database>` is unchanged.
 - `oasis menu --catalog` also tells the running server's dev mode (`checkout.server.dev`) and the version of each module
   in the code (`sources.modules.versions`), and what the names of databases in the trash match
   (`sources.databases.trash`).
+- `install-module`, `update-module`, `test-module` and `stop` take `--print-command` as their first argument, as `start`
+  and `restart` do: they print the odoo-bin command line, or the `kill` of `stop`, and run nothing. See
+  [docs/servers-and-ports.md](docs/servers-and-ports.md#printing-the-native-command).
 - `oasis restart --dev=` (an empty value) starts the server without a dev mode. `restart` without `--dev` still keeps the
   running one.
 

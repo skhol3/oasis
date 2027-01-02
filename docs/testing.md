@@ -49,6 +49,10 @@ After obtaining authorization to reset the exact destinations:
 
 `test-module --only <Class[.method]>` runs the tests of one class of the module, or one method of it, by passing `--test-tags /<module>:<Class>[.<method>]`. The module is still installed in the test database first, so it shortens the test phase, not the install; use it while fixing one test and run the whole module before finishing. Any other value exits 2 with `--only takes a test class or Class.method.` before any effect. A class or method that does not exist is not an error for Odoo: the run ends with exit 0 and `0 failed, 0 error(s) of 0 tests`. Whether the series takes a class filter comes from the capability table (`test_class_filter`); a series without it refuses with `--only is not available for Odoo <series>.`
 
+### Printing the test command
+
+`test-module --print-command [options] <module> [test_database]` [prints the odoo-bin command line](servers-and-ports.md#printing-the-native-command) instead of running it, with `--only` when given; `--compact` and its caps change nothing. Each run takes free ports and, without a named test database, a new disposable database, so the line is an example: the next run has other values, and run by hand the line creates its database and leaves it. With `--reuse` it is refused (exit 2), because whether that run installs or updates the module depends on the database.
+
 ### Destinations and evidence
 
 | Command | Destinations and evidence |

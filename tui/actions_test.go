@@ -28,15 +28,20 @@ func TestMain(m *testing.M) {
 
 var actionVerbs = []string{"start", "restart", "stop", "install-module", "update-module", "test-module"}
 
-// ran are the actions the fake oasis was asked for, without its path.
-func (f *fixture) ran() (lines []string) {
+// did are the actions the fake oasis was asked for, or to print, without its path.
+func (f *fixture) did(print bool) (lines []string) {
 	for line := range strings.SplitSeq(f.read("calls"), "\n") {
-		if words := strings.Fields(line); len(words) > 2 && slices.Contains(actionVerbs, words[2]) {
+		if words := strings.Fields(line); len(words) > 2 && slices.Contains(actionVerbs, words[2]) &&
+			print == slices.Contains(words, "--print-command") {
 			lines = append(lines, strings.Join(words[2:], " "))
 		}
 	}
 	return lines
 }
+func (f *fixture) ran() []string   { return f.did(false) }
+func (f *fixture) asked() []string { return f.did(true) }
+
+const odoo = "/env/python /src/odoo-bin " // how the fake's real commands start
 
 func (f *fixture) count(call string) int { return strings.Count(f.read("calls"), " "+call) }
 
@@ -50,10 +55,10 @@ func waited(t *testing.T, what string, ok func() bool) {
 	}
 }
 
-// shownCommand is the command of the open dialog of a wide screen, its drawn lines joined.
+// shownCommand is the real command of the open dialog of a wide screen, once it is read, its drawn lines joined.
 func (a *app) shownCommand() (shown string) {
 	a.t.Helper()
-	for line := range strings.SplitSeq(a.screen(), "\n") {
+	for line := range strings.SplitSeq(a.gone("reading the command"), "\n") {
 		text := string([]rune(line)[min(railWidth+2, len([]rune(line))) : len([]rune(line))-1])
 		if strings.HasPrefix(text, "$ ") || shown != "" {
 			if strings.TrimSpace(text) == "" {
@@ -62,7 +67,7 @@ func (a *app) shownCommand() (shown string) {
 			shown += text
 		}
 	}
-	return strings.TrimSpace(strings.TrimPrefix(shown, "$ "+a.m.runner.oasis))
+	return strings.TrimSpace(strings.TrimPrefix(shown, "$ "+odoo))
 }
 
 func TestFormFillsTheCatalogsTemplate(t *testing.T) {
@@ -105,7 +110,7 @@ func TestFormFillsTheCatalogsTemplate(t *testing.T) {
 			a.see("corpus19_test")
 			a.press(c.keys...)
 			contains(t, a.screen(), c.seen)
-			if shown := strings.TrimSpace(strings.TrimPrefix(a.shownCommand(), "--project "+f.main)); shown != c.want {
+			if shown := a.shownCommand(); shown != c.want {
 				t.Errorf("shown %q, not %q", shown, c.want)
 			}
 			if f.ran() != nil {
@@ -161,7 +166,7 @@ func TestModuleActions(t *testing.T) {
 				}
 			}
 			contains(t, a.screen(), c.seen...)
-			if shown := strings.TrimSpace(strings.TrimPrefix(a.shownCommand(), "--project "+f.main)); shown != c.want {
+			if shown := a.shownCommand(); shown != c.want {
 				t.Errorf("shown %q, not %q", shown, c.want)
 			}
 			if f.ran() != nil {
@@ -269,11 +274,13 @@ func TestFormRefusesAndCancels(t *testing.T) {
 	a.press("s", "-", "x")
 	contains(t, a.screen(), "corpus19_dev-x", "Only letters, numbers, and underscores.")
 	a.press("tab", "y", "enter") // both go back to the field with the problem
-	contains(t, a.screen(), "✗ Only letters, numbers, and underscores.", "-d corpus19_dev-x")
+	contains(t, a.screen(), "✗ Only letters, numbers, and underscores.", "$ it is shown when the answers can be passed")
 	a.see("odd-name") // a listed name is taken as it is
-	a.press("down", "down", "down", "tab", "y")
+	a.press("down", "down", "down", "tab")
+	a.see(odoo + "start --detach -d odd-name")
+	a.press("y")
 	contains(t, a.screen(), "✓ copied to the terminal's clipboard")
-	a.until("the copy", func(string) bool { return strings.HasSuffix(a.copied, " start --detach -d odd-name") })
+	a.until("the copy", func(string) bool { return a.copied == odoo+"start --detach -d odd-name" })
 	a.press("tab", "q", "enter")
 	contains(t, a.screen(), "✗ Port must be a number.")
 	a.press("esc")
@@ -291,7 +298,7 @@ func TestFormWhileAndWithoutDatabases(t *testing.T) {
 	a.press("s")
 	contains(t, a.screen(), "Listing databases (this may start the service)...", "corpus19_dev")
 	a.press("esc", "s", "esc")
-	waited(t, "the listing", func() bool { return f.count("list-databases") > 0 })
+	waited(t, "the listing", func() bool { a.drain(); return f.count("list-databases") > 0 })
 	a.press("r") // the rounds go on meanwhile
 	a.until("another round", func(string) bool { return a.m.round == 2 && !a.m.running })
 	if asked := f.count("list-databases"); asked != 1 {
@@ -318,8 +325,11 @@ func TestCopyWhileTyping(t *testing.T) {
 	a.press("u", "ctrl+y")
 	contains(t, a.screen(), "✗ a value is required", "ctrl+y copy")
 	a.press("d", "b", "y", "ctrl+y")
+	contains(t, a.screen(), "✗ the command is still being read")
+	a.see(odoo + "update-module --compact oa_base dby")
+	a.press("ctrl+y")
 	contains(t, a.screen(), "✓ copied to the terminal's clipboard")
-	a.until("the copy", func(string) bool { return strings.HasSuffix(a.copied, " update-module --compact oa_base dby") })
+	a.until("the copy", func(string) bool { return a.copied == odoo+"update-module --compact oa_base dby" })
 	if f.ran() != nil || a.m.form == nil {
 		t.Error("something ran or the dialog closed")
 	}
@@ -360,7 +370,7 @@ func TestPasteGoesToTheTextOnly(t *testing.T) {
 	a.settled()
 	a.press("s")
 	a.send(tea.PasteMsg{Content: "_pasted"})
-	contains(t, a.screen(), "-d corpus19_dev_pasted")
+	a.see("-d corpus19_dev_pasted")
 	a.press("tab")
 	a.send(tea.PasteMsg{Content: "y"})
 	contains(t, a.screen(), "-d corpus19_dev_pasted")
@@ -381,13 +391,11 @@ func TestStop(t *testing.T) {
 	contains(t, a.screen(), "x stop", "s restart")
 	a.press("x")
 	contains(t, a.screen(), "Stop the server  beta · stop")
-	if shown := a.shownCommand(); shown != "--project "+f.checkout("beta")+" stop" {
-		t.Errorf("shown %q", shown)
-	}
-	a.press("q", "esc", "x", "y")
-	a.until("the copy", func(string) bool {
-		return a.copied == f.path("oasis")+" --project "+f.checkout("beta")+" stop"
-	})
+	f.write("beta.native", "kill -TERM 48211\n")
+	a.press("q", "esc", "x")
+	a.see("$ kill -TERM 48211")
+	a.press("y")
+	a.until("the copy", func(string) bool { return a.copied == "kill -TERM 48211" })
 	f.catalog("beta", stopped(), nil)
 	a.press("enter")
 	a.see("beta: stop ended, exit 0")
@@ -437,7 +445,7 @@ func TestCommandsAndTheirOutput(t *testing.T) {
 	f.remove("corpus.exit")
 	f.write("corpus.wait", "")
 	a.press("s", "enter", "5")
-	screen := a.see("running")
+	screen := a.see("running", "restart -d db")
 	contains(t, screen, "[4] Log  Last output  [5] Commands", time.Now().Format("15:"), "restart -d db")
 	if strings.Index(screen, " running") > strings.Index(screen, "✗ exit 3") {
 		t.Errorf("the newest is not first:\n%s", screen)
@@ -454,7 +462,7 @@ func TestCommandsAndTheirOutput(t *testing.T) {
 	a.press("4")
 	a.see("restart ends")
 	a.press("5", "down", "y")
-	a.until("the copy", func(string) bool { return strings.HasSuffix(a.copied, " stop") })
+	a.until("the copy", func(string) bool { return a.copied == odoo+"stop" })
 	a.press("enter")
 	a.see("main · stop", "stop begins")
 	if left, _ := filepath.Glob(filepath.Join(os.TempDir(), "oasis-tui-*")); len(left) > 0 {
@@ -462,13 +470,16 @@ func TestCommandsAndTheirOutput(t *testing.T) {
 	}
 }
 
+// known is a command whose line is known.
+func known(argv ...string) *native { return &native{argv: argv, line: quote(argv), done: true} }
+
 func TestOutputIsCleanedAndBounded(t *testing.T) {
 	f := newFixture(t)
 	a := open(f, f.main, 180, 50)
 	a.settled()
 	noise := &action{Command: "noise"}
 	a.exec(a.m.launch(&form{path: "x", name: "x", action: noise},
-		[]string{"sh", "-c", `seq 1 400000; printf '\033[31mred\033[0m \033]0;t\007bell\n'; kill -TERM $$`}))
+		known("sh", "-c", `seq 1 400000; printf '\033[31mred\033[0m \033]0;t\007bell\n'; kill -TERM $$`)))
 	a.see("✗ x: noise failed, exit 143")
 	a.press("5", "enter")
 	a.see("400000", "red bell")
@@ -478,7 +489,7 @@ func TestOutputIsCleanedAndBounded(t *testing.T) {
 	if len(a.m.out.lines) > maxLines {
 		t.Errorf("%d lines are kept", len(a.m.out.lines))
 	}
-	a.exec(a.m.launch(&form{path: "x", name: "x", action: noise}, []string{f.path("nothing-here")}))
+	a.exec(a.m.launch(&form{path: "x", name: "x", action: noise}, known(f.path("nothing-here"))))
 	a.see("failed, exit 127", "nothing-here: no such file")
 }
 
@@ -518,6 +529,7 @@ func TestQuittingDuringAnAction(t *testing.T) {
 	a.settled()
 	a.press("s", "enter")
 	a.see("main: start runs")
+	a.until("the action", func(string) bool { return len(f.ran()) == 1 })
 	a.press("q")
 	contains(t, a.screen(), "main: start runs; q again quits, and it goes on by itself")
 	a.press("down", "q")
@@ -593,7 +605,7 @@ func TestHungListingsDoNotDelayTheModuleStates(t *testing.T) {
 	for range names {
 		a.press("s", "esc", "down")
 	}
-	waited(t, "the listings", func() bool { return f.count("list-databases") == len(names) })
+	waited(t, "the listings", func() bool { a.drain(); return f.count("list-databases") == len(names) })
 	a.press("home")
 	a.see("▸ main", "✓ 1.0")
 	if limit := a.m.runner.states.timeout; limit != 30*time.Second {
@@ -614,6 +626,8 @@ func TestDialogsFitEverySize(t *testing.T) {
 	a.press("s")
 	a.see("corpus19_1_")
 	a.press("esc")
+	f.write("corpus.native", odoo+strings.Repeat("--an-option=日本語 ", 150)+"--stop-after-init\n")
+	f.write(strings.Repeat("long-", 30)+".native.err", strings.Repeat("a long reason ", 30))
 	for _, size := range [][2]int{{180, 50}, {80, 24}, {120, 24}, {60, 16}, {61, 17}, {300, 90}} {
 		a.send(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 		for _, keys := range [][]string{{"s"}, {"down", "s"}, {"x"}, {"i"}, {"down", "i"}, {"u"}, {"t"}, {"4"}, {"5"}, {"?"}} {
@@ -621,6 +635,9 @@ func TestDialogsFitEverySize(t *testing.T) {
 			for _, key := range append(keys, "", "tab", "right", "tab", "9", "x", "shift+tab", "shift+tab", "down", "down", "down") {
 				if key != "" {
 					a.press(key)
+				}
+				if a.m.form != nil && (key == "" || key == "shift+tab") {
+					a.gone("reading the command")
 				}
 				screen := a.screen()
 				if lines := strings.Count(screen, "\n") + 1; lines != size[1] {

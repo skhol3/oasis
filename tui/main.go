@@ -42,6 +42,7 @@ func run(args []string, stdin, stdout *os.File, stderr io.Writer) int {
 	defer r.close()
 	m := newModel(r, *project)
 	_, err := tea.NewProgram(m, tea.WithContext(ctx), tea.WithInput(stdin), tea.WithOutput(stdout)).Run()
+	m.beginWaiting()
 	if err != nil && ctx.Err() == nil {
 		fmt.Fprintln(stderr, "oasis tui:", err)
 		return 1

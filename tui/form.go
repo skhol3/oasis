@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"regexp"
 	"slices"
 	"strings"
@@ -11,7 +12,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// form is the dialog of one action of the selected checkout: its inputs, if any, and the exact command they make.
+// form is the dialog of one action of the selected checkout: its inputs, if any, and the real command they make.
 type form struct {
 	path, name          string
 	action              *action
@@ -20,6 +21,12 @@ type form struct {
 	at                  int    // the field that gets the keyboard
 	waiting, noDatabase string // what the catalog says while the databases are listed, and when none is chosen
 	labels              int    // the width of the fields' labels
+	// The real commands of the answers so far by their oasis command, the one wanted now, and the one being read.
+	natives         map[string]*native
+	wanted, reading *native
+	seq             int
+	cancel          context.CancelFunc
+	rows            int // what the last line read took, kept while the next one is read
 }
 
 type field struct {
@@ -61,7 +68,7 @@ func (m *model) openForm(id string) tea.Cmd {
 	}
 	a := c.cat.action(id)
 	m.form = &form{path: c.path, name: c.name(), action: a, waiting: c.cat.Sources.Databases.Waiting,
-		noDatabase: c.cat.Checkout.NoDatabase[a.Command], labels: 9}
+		noDatabase: c.cat.Checkout.NoDatabase[a.Command], labels: 9, natives: map[string]*native{}}
 	var cmd tea.Cmd
 	for _, in := range a.Inputs {
 		if in.Source == "modules" { // chosen in its panel, and no field
@@ -226,6 +233,7 @@ func (m *model) formKey(msg tea.KeyPressMsg) (cmd tea.Cmd) {
 	step := map[string]int{"up": -1, "left": -1, "down": 1, "right": 1}[key]
 	switch {
 	case key == "esc":
+		f.stopReading()
 		m.form = nil
 	case key == "tab":
 		f.focus(f.at + 1)
@@ -233,12 +241,13 @@ func (m *model) formKey(msg tea.KeyPressMsg) (cmd tea.Cmd) {
 		f.focus(f.at - 1)
 	case key == "enter":
 		if m.ready() {
+			n := m.native()
 			m.form = nil
-			return m.launch(f, f.argv())
+			return m.launch(f, n)
 		}
 	case key == "ctrl+y" || key == "y" && text == nil: // ctrl+y also while a text gets the letters
 		if m.ready() {
-			return m.copy(f.argv())
+			return m.copy(m.native())
 		}
 	case text != nil && (key == "up" || key == "down"):
 		if values := m.offered(&f.fields[f.at]); len(values) > 0 {
@@ -264,12 +273,28 @@ func (m *model) formView(w, h int) []string {
 	if m.typing() != nil {
 		keys[4] = "ctrl+y"
 	}
-	command := strings.Split(ansi.Hardwrap("$ "+clean(quote(f.argv())), w-2, true), "\n")
-	if most := h / 2; len(command) > most {
+	n, text, why := m.native(), "it is shown when the answers can be passed", ""
+	if n != nil {
+		text, why = n.shown(), n.problem
+	}
+	command, most := strings.Split(ansi.Hardwrap("$ "+clean(text), w-2, true), "\n"), h/2
+	if why != "" {
+		most--
+	}
+	if len(command) > most {
 		command = append(command[:most-1], "… "+keys[4]+" copies all of it")
+	}
+	if n != nil && n.done {
+		f.rows = len(command)
+	}
+	for len(command) < min(f.rows, most) { // so that the dialog does not jump at every letter
+		command = append(command, "")
 	}
 	for _, part := range command {
 		end = append(end, line(w, formBack, span{part, plain}))
+	}
+	if why != "" {
+		end = append(end, line(w, formBack, span{"the real command cannot be read: " + why, warn}))
 	}
 	if len(f.fields) > 0 {
 		keys = append(keys, "tab", "next field", "↑↓", "choose")

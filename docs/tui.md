@@ -14,7 +14,13 @@ server, install, update and test a module, and follow the log. Run it yourself i
 | 4 Log | The live server log, or the output of the last command |
 | 5 Commands | Every command it ran, with its exit code and time |
 
-- Everything it runs is an `oasis` command, shown before it runs and ready to copy.
+- What it shows and copies is the real command: the odoo-bin line of a start, restart, install, update or test, and the
+  `kill` of a stop. oasis still runs the action, with its guards. A dialog shows the home directory as `~` and only the
+  ends of a value over 40 characters; `y` copies the whole line.
+- The line is read in the background before the action starts, for 10 seconds at most. When it cannot be read, the
+  dialog shows the `oasis` command and the reason, and the action still runs.
+- To run a copied line by hand, set [`PGUSER` and `PGPASSWORD`](servers-and-ports.md#printing-the-native-command). The
+  database and ports of a test are [an example](testing.md#printing-the-test-command).
 - It never says that a module is up to date: code can change without its version changing.
 - Looking at the modules never starts the database service.
 - On a narrow terminal (80x24) panels 1 to 3 share one place, and so do 4 and 5.
@@ -23,8 +29,8 @@ server, install, update and test a module, and follow the log. Run it yourself i
 
 `?` lists them all. The ones to start with: `1` to `5` or `tab` choose a panel, the arrows move, `s` starts or restarts
 the server and `x` stops it; `i`, `u` and `t` install, update and test the selected module; `/` filters the modules and
-`esc` clears the filter; `y` copies the selected command; `q` quits, stops no server
-and names the ones still running.
+`esc` clears the filter; `y` copies the command of the dialog or of the selected row (`ctrl+y` while typing); `q` quits,
+stops no server and names the ones still running.
 
 ## How it is built
 

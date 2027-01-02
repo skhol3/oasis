@@ -40,6 +40,13 @@ func newFixture(t *testing.T, worktrees ...string) *fixture {
 D='`+f.dir+`'
 echo "$*" >> "$D/calls"
 name=$(basename "$2")
+# The real command is /env/python /src/odoo-bin <verb> <arguments>, or what <name>.native holds.
+if [ "$4" = --print-command ]; then
+  while [ -f "$D/$name.native.wait" ]; do sleep 0.02; done
+  verb=$3; shift 4
+  name=$name.native
+  if [ -z "$(ls "$D" | grep "^$name")" ]; then echo /env/python /src/odoo-bin "$verb" "$@"; exit; fi
+fi
 case "$3" in menu) name=$name.catalog ;; module-state) name=$name.state ;; list-databases) name=$name.databases ;;
 start|restart|stop|install-module|update-module|test-module)
   echo "$3 begins"; echo "said on stderr" >&2
@@ -180,7 +187,7 @@ func open(f *fixture, project string, width, height int) *app {
 	r := newRunner(f.path("oasis"))
 	f.t.Cleanup(r.close)
 	a := &app{t: f.t, m: newModel(r, project), msgs: make(chan tea.Msg, 1000)}
-	a.m.refreshEvery, a.m.pollEvery = time.Hour, 5*time.Millisecond
+	a.m.refreshEvery, a.m.pollEvery, a.m.nativeWait = time.Hour, 5*time.Millisecond, 5*time.Millisecond
 	a.send(tea.WindowSizeMsg{Width: width, Height: height})
 	a.exec(a.m.Init())
 	return a

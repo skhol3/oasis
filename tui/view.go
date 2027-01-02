@@ -598,9 +598,14 @@ func (m *model) commandsView(w, h int, wide bool) []string {
 		}
 		left := []span{{c.started.Format("15:04:05") + "  ", dim}, {pad(c.name, 16) + "  ", soft}, {"$ ", dim}}
 		result := c.result()
-		text := clean(quote(c.argv))
-		if over := width(left) + lipgloss.Width(text) + 2 + width(result) - (w - 2); over > 0 { // its end tells more
-			text = ansi.TruncateLeft(text, over+1, "…")
+		text, room := clean(c.native.shown()), w-4-width(left)-width(result)
+		if lipgloss.Width(text) > room { // its end tells more, but for the last option of every install, update and test
+			if short, ok := strings.CutSuffix(text, " --stop-after-init"); ok {
+				text = short + " …"
+			}
+			if over := lipgloss.Width(text) - room; over > 0 {
+				text = ansi.TruncateLeft(text, over+1, "…")
+			}
 		}
 		lines = append(lines, bar(w, back, append(left, span{text, plain}), result))
 	}

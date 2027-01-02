@@ -129,7 +129,7 @@ grep on the v0.21.0 tree, then corrected for the files v0.22.0 removed and added
 | `test_temp.py` | Disposable test databases and their cleanup | 4: `test-module`, `verify-module`, `gc.py`, `trash.py` |
 | `odoo_versions.py` | What each Odoo series supports (options, Python, capabilities) | 8 direct: `config.py`, `install-module`, `test-module`, `server_args.sh`, `translations.sh`, `environment_checks.sh`, `recipe_evals.py`, `render_recipes.py` (the rest through `config.versions()`) |
 | `siblings.py` | Loading a helper next to it by path (for `python3 -I`) | 14 Python tools (`find_module.py`) |
-| `server_args.sh` | Server arguments, ports, the databases a server may open | 2: `start`, `restart` |
+| `server_args.sh` | Server arguments, ports, the databases a server may open, the printed odoo-bin line | 3: `start`, `restart`, `common.sh` (`--print-command` only) |
 | `compact.sh` | Run log directories and `server.log` (through `log_dirs.py`) | 5: `start`, `test-module`, `update-module`, `verify-module`, `test_temp.py` |
 | `oasis_env.sh` | `OASIS_*` variables, `usage_name`, `program_name` | 14: `common.sh` and 13 command scripts (every bash tool through `common.sh`; `start` sources it first for its `--help`) |
 | `environment_checks.sh` | The `doctor --environment` checks | 1: `doctor.py` |

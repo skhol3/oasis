@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Sourced by start and restart right after oasis_env.sh, before their help and options are read (DEFAULT_DEBUG_PORT);
+# Sourced by start and restart right after oasis_env.sh, before their help and options are read (DEFAULT_DEBUG_PORT),
+# and by common.sh read_print_command for print_server_command;
 # defines functions and constants (and the empty freed_ports) only: the functions call common.sh's, which the scripts
 # source before they call them.
 # What both read from the Odoo options of a server, how they check and choose its ports and how
@@ -334,7 +335,7 @@ wait_free_debug_port() {
 }
 
 # print_server_command <word>...: the command line as one POSIX shell-quoted line (Python's
-# shlex.join) on stdout, for start --print-command and restart --print-command. The values of the
+# shlex.join) on stdout, for every --print-command that prints an odoo-bin line. The values of the
 # password options (-w, --db_password, --smtp-password and their unambiguous abbreviations from
 # --db_pa and --smtp-pa, as Odoo's optparse reads them) are printed as ***; nothing after `--`.
 print_server_command() {

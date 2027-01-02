@@ -96,6 +96,7 @@ type model struct {
 	runner                  *runner
 	project, name           string
 	refreshEvery, pollEvery time.Duration
+	nativeWait              time.Duration // how long the answers stay the same before their command is read
 	width, height           int
 
 	checkouts []checkout
@@ -137,7 +138,7 @@ type model struct {
 func newModel(r *runner, project string) *model {
 	return &model{runner: r, project: project, refreshEvery: 5 * time.Second, pollEvery: 400 * time.Millisecond,
 		focus: checkoutsPanel, rail: checkoutsPanel, low: logPanel, input: newText(),
-		log: &pager{}, out: &pager{}}
+		log: &pager{}, out: &pager{}, nativeWait: 150 * time.Millisecond}
 }
 
 func (m *model) Init() tea.Cmd { return m.startRound() }
@@ -179,6 +180,12 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case databasesMsg:
 		m.listedDatabases(msg)
+	case pausedMsg:
+		if msg.form == m.form && msg.of == msg.form.wanted {
+			cmd = m.readNative(msg.form, msg.of)
+		}
+	case nativeMsg:
+		cmd = m.toldNative(msg)
 	case endedMsg:
 		cmd = m.ended(msg)
 	default:
@@ -186,7 +193,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			*text, cmd = text.Update(msg)
 		}
 	}
-	cmd = tea.Batch(cmd, m.endRound())
+	cmd = tea.Batch(cmd, m.followAnswers(), m.endRound())
 	m.keepInView()
 	return m, cmd
 }
@@ -465,7 +472,7 @@ func (m *model) pressed(msg tea.KeyPressMsg) tea.Cmd {
 		return m.openForm(testAction)
 	case "y":
 		if m.focus == commandsPanel && m.picked != nil {
-			return m.copy(m.picked.argv)
+			return m.copy(m.picked.native)
 		}
 	case "enter":
 		if m.focus == commandsPanel && m.picked != nil {
