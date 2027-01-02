@@ -1,4 +1,5 @@
-"""v0.12.1 `start --print-command` and `restart --print-command` (S4, S5).
+"""v0.12.1 `start --print-command` and `restart --print-command` (S4, S5); v0.38.0 S14 the same option of
+install-module, update-module, test-module and stop.
 
 The odoo-bin command line `start` would exec, printed as one shell-quoted line without side
 effects: no database service, no Odoo run (not even `odoo-bin --version`), no server record, no
@@ -7,6 +8,7 @@ XDG_RUNTIME_DIR); detached fake servers listen like Odoo (test_menu.SERVING) and
 cleanup; the linked worktree comes from the shared-conf fixture.
 """
 import oasis_test_env  # noqa: F401  first: XDG_CONFIG_HOME is scratch (tests/oasis_test_env.py)
+from pathlib import Path
 import re
 import shlex
 import socket
@@ -22,7 +24,7 @@ ROOT = lifecycle.STAGE
 LATE = '--print-command must be the first argument.\n'
 
 
-class PrintCommandTests(menu.MenuFixture):
+class PrintCommandFixture(menu.MenuFixture):
     record = menu.DetachTests.record
     kill_recorded = menu.DetachTests.kill_recorded
     kill = menu.DetachTests.kill
@@ -98,6 +100,8 @@ class PrintCommandTests(menu.MenuFixture):
         if match:
             self.kill(int(match.group(1)))
 
+
+class PrintCommandTests(PrintCommandFixture):
     # S4: start --print-command
 
     def test_start_prints_the_command_of_the_main_checkout_without_side_effects(self):
@@ -436,6 +440,127 @@ exec "{sys.executable}" "$@"
             'odoo', str(self.source / 'odoo-bin'), '-c', str(self.conf), self.addons, f'--data-dir={self.data}',
             f'--http-port={self.http_port + 2}', f'--gevent-port={self.gevent_port + 1}', '--workers=0'])])
         self.assertEqual(self.odoo_lines()[-1], self.logged(printed))
+
+
+class ModuleAndStopPrintCommandTests(PrintCommandFixture):
+    """v0.38.0 S14 (L24): the line of install-module, update-module, test-module and stop."""
+    DEMO_OFF = '--without-demo'
+
+    def files(self):
+        """Every file of the project and of the runtime directory, with its time of change."""
+        return {str(path): path.lstat().st_mtime_ns for root in (self.root, Path(self.runtime.name))
+                for path in root.rglob('*') if path != self.commands}
+
+    def printed(self, command, *args):
+        """The line `<command> --print-command <args>` prints, after checking that nothing ran and nothing changed."""
+        before, log = self.files(), self.log()
+        result = self.run_in(self.root, command, '--print-command', *args)
+        self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
+        self.assertEqual(self.log(), log)
+        self.assertEqual(self.files(), before)
+        self.assertEqual(result.stdout.count('\n'), 1)
+        return result.stdout
+
+    def refused(self, command, args, message, code=2):
+        before, log = self.files(), self.log()
+        result = self.run_in(self.root, command, *args)
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (code, '', message))
+        self.assertEqual(self.log(), log)
+        self.assertEqual(self.files(), before)
+
+    def test_install_and_update_print_exactly_what_they_run(self):
+        conf, end = ('-c', str(self.conf)), '--stop-after-init'
+        for command, args, expected in (
+                ('install-module', ('coffee',), ('-d', 'cc_dev_coffee', '-i', 'coffee', self.DEMO_OFF, end)),
+                ('install-module', ('coffee', 'cc_test_x'), ('-d', 'cc_test_x', '-i', 'coffee', self.DEMO_OFF, end)),
+                ('install-module', ('--with-demo', 'coffee'),
+                 ('-d', 'cc_dev_coffee', '-i', 'coffee', '--with-demo', end)),
+                ('update-module', ('coffee', 'cc_dev_x'), ('-d', 'cc_dev_x', '-u', 'coffee', end)),
+                ('update-module', ('--compact', '--max-failures', '3', '--trace-lines', '2', 'coffee', 'cc_dev_x'),
+                 ('-d', 'cc_dev_x', '-u', 'coffee', end))):
+            with self.subTest(command=command, args=args):
+                printed = self.printed(command, *args)
+                self.assertEqual(printed, self.line(*conf, *expected))
+                # PRESERVE: without the option the command runs exactly that line, whatever the environment says.
+                self.env['print_odoo'] = 'true'
+                result = self.run_in(self.root, command, *args)
+                self.assertEqual((result.returncode, result.stderr), (0, ''))
+                self.assertEqual(result.stdout.startswith('phase=update '), '--compact' in args, result.stdout)
+                self.assertEqual(self.odoo_lines()[-1], self.logged(printed))
+
+    def test_test_module_prints_the_line_of_a_run_with_its_own_database_and_ports(self):
+        def same(line):
+            return lifecycle.any_run_database(lifecycle.any_test_port(line))
+        self.env['FAKE_EXISTS'] = '0'  # a disposable database is refused when it exists
+        for args, database, tags in (
+                (('coffee',), 'cc_test_coffee_r<run>', '/coffee'),
+                (('--compact', '--max-failures', '3', 'coffee'), 'cc_test_coffee_r<run>', '/coffee'),
+                (('--only', 'TestBrew.test_hot', 'coffee', 'cc_test_kept'), 'cc_test_kept',
+                 '/coffee:TestBrew.test_hot')):
+            with self.subTest(args=args):
+                printed = self.printed('test-module', *args)
+                self.assertEqual(same(self.logged(printed)), ' '.join([
+                    'odoo', str(self.source / 'odoo-bin'), '-c', str(self.conf), f'--data-dir={self.root / "data"}',
+                    '--http-port=<free>', '--gevent-port=<free>', '-d', database, '-i', 'coffee', self.DEMO_OFF,
+                    '--test-tags', tags, '--stop-after-init']))
+                result = self.run_in(self.root, 'test-module', *args)
+                self.assertEqual((result.returncode, result.stderr), (0, ''))
+                self.assertEqual(same(self.odoo_lines()[-1]), same(self.logged(printed)))
+
+    def test_no_credential_is_printed(self):
+        (self.root / 'dev/.env').write_text('ODOO_DB_USER=someone\nODOO_DB_PASSWORD=hidden-word\n')
+        for command, args in (('install-module', ('coffee',)), ('update-module', ('coffee', 'cc_dev_x')),
+                              ('test-module', ('coffee',))):
+            line = self.printed(command, *args)
+            self.assertNotIn('hidden-word', line)
+            self.assertNotIn('someone', line)
+
+    def test_refusals_come_without_the_database(self):
+        managed = 'Managed databases must use cc_dev_<name> or cc_test_<name>: other\n'
+        for command, args, message in (
+                ('install-module', ('coffee', 'other'), managed), ('update-module', ('coffee', 'other'), managed),
+                ('install-module', ('nothing',), 'Module not found in this repository: nothing\n'),
+                ('update-module', ('nothing', 'cc_dev_x'), 'Module not found in this repository: nothing\n'),
+                ('test-module', ('nothing',), 'Module not found in this repository: nothing\n'),
+                ('test-module', ('coffee', 'cc_dev_x'), 'Test databases must use the cc_test_ prefix.\n'),
+                ('update-module', ('coffee',), f'Usage: {menu.ENTRY} update-module <module> <database>\n'),
+                ('update-module', ('--trace-lines', '2', 'coffee', 'cc_dev_x'),
+                 '--max-failures and --trace-lines need --compact.\n'),
+                ('test-module', ('--reuse', 'coffee'), '--print-command cannot be combined with --reuse: whether that '
+                                                       'run installs or updates the module depends on the database.\n'),
+                ('stop', ('--force',), 'stop --print-command takes no other argument.\n'),
+                ('stop', ('--postgres', '--confirm', 'cc-shop'), 'stop --print-command takes no other argument.\n')):
+            with self.subTest(command=command, args=args):
+                self.refused(command, ('--print-command', *args), message)
+
+    def test_it_must_be_the_first_argument(self):
+        for command, args in (('install-module', ('coffee',)), ('install-module', ('--with-demo', 'coffee')),
+                              ('update-module', ('coffee', 'cc_dev_x')), ('update-module', ('--compact',)),
+                              ('test-module', ('coffee',)), ('test-module', ('--compact',)),
+                              ('stop', ('--force',)), ('stop', ('--postgres',)), ('stop', ('--print-command',))):
+            with self.subTest(command=command, args=args):
+                self.refused(command, (*args, '--print-command'), LATE)
+
+    def test_stop_prints_the_kill_of_the_running_server(self):
+        none = 'No Odoo server running for this checkout.\n'
+        self.refused('stop', ('--print-command',), none, code=1)
+        # PRESERVE: stop itself says it on stdout and succeeds.
+        result = self.run_in(self.root, 'stop')
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, none, ''))
+        self.env['FAKE_SERVE'] = '1'
+        pid = self.detach(self.root)
+        self.assertEqual(self.printed('stop'), f'kill -TERM {pid}\n')
+        self.assertEqual(self.record(), f'pid={pid} port={self.port}\n')
+        result = self.run_in(self.root, 'stop')
+        self.assertEqual((result.returncode, result.stdout, result.stderr),
+                         (0, f'Stopped Odoo for this checkout: pid {pid}, port {self.port}.\n', ''))
+
+    def test_the_help_names_the_option(self):
+        for command in ('install-module', 'update-module', 'test-module', 'stop'):
+            with self.subTest(command=command):
+                result = self.run_in(self.root, command, '--help')
+                self.assertEqual((result.returncode, result.stderr), (0, ''))
+                self.assertIn('--print-command', result.stdout)
 
 
 if __name__ == '__main__':

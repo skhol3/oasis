@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The oasis action catalog and the terminal menu (`oasis menu`): one table for both.
 
-`oasis menu --catalog` prints the catalog as JSON for a harness adapter's panel and runs nothing;
+`oasis menu --catalog` prints the catalog as JSON for other front ends (`oasis tui`) and runs nothing;
 no other place lists the actions. `oasis menu` shows the same actions as numbered menus, asks the
 inputs, shows the exact command, asks for confirmation of destructive actions and runs it. It
 refuses to run without a terminal on stdin, so an agent cannot drive it.
@@ -11,27 +11,29 @@ Catalog (JSON, stable keys):
   project          the checkout root
   entrypoint       the invoked entry point (`oasis`)
   server_log       the checkout's server.log (start --detach), whether or not it exists yet
-  sources          modules: {choices: [addon modules of the checkout]};
+  sources          modules: {choices: [addon modules of the checkout], versions: {module: the version in its manifest
+                   as Odoo records it in a database, the series first; null when it cannot be read}};
                    databases: {argv: the list-databases command, waiting: a message to show while
-                   it runs, since it may start the database service}
+                   it runs, since it may start the database service, trash: a regular expression of the names
+                   of dropped databases, which the list includes}
   groups           [{id, label}] in menu order
   actions          [{id, group, label, kind, command, argv, inputs, destructive, confirm, user_run,
                    terminal_only, follow, superseded_by}] in menu order
   checkout         what the menu headers show and the start / restart flow needs: {name (main or the
                    worktree slug), server: {state (running | stopped | unknown), pid, port, database,
+                   dev (the running server's dev mode, empty when off; null without one or when it cannot be read),
                    error}, default_database (the last database the flow used in this checkout, else
                    the development database of its only module, else null), no_database: {start,
                    restart: the warning to show when no database is chosen}}
   last             {action, answers, label (`Repeat: <label> (<short answers>)`)}: the last action
                    run from a menu in this checkout (tools/runtime_state.py menu.json), only while it
                    is still in the catalog and its answers still fit its inputs; else null
-Added keys never change the meaning of the earlier ones, so an older panel keeps working:
+Added keys never change the meaning of the earlier ones, so an older front end keeps working:
 superseded_by names the action that replaces this one in the menus (server.start and server.restart
 are replaced by server.run, the start / restart flow); front ends that know it do not list them.
 An action's kind is `command` (argv runs an oasis command) or `log` (argv shows the end of
 server_log); follow is true for the log action that keeps showing what the server writes (argv
-is `tail -n 200 -f <server_log>`; the terminal menu runs it until Ctrl+C, the panel shows the end
-of server_log and refreshes it while open), false for every other action. inputs are asked in order: {id, label, kind (choice | text | boolean), source
+is `tail -n 200 -f <server_log>`; the terminal menu runs it until Ctrl+C), false for every other action. inputs are asked in order: {id, label, kind (choice | text | boolean), source
 (modules | databases | null: where the choices come from), required, allow_new (a choice may also
 be typed), pattern (a regular expression a typed value must match, or null), error (the message
 when it does not), default (booleans: false), hint (what an empty answer means, or null), choices (a closed list of {value, label, warning}
@@ -47,9 +49,13 @@ argv is a template; fill it in order (build below):
   "text"                        the word itself
   {"input": id}                 the input's value; nothing when it is empty
   {"input": id, "option": "-x"} -x and the value; nothing when it is empty
+  {..., "empty": "-x="}         an added key of either form above: the word to pass when the answer is empty. Only the dev
+                                token of server.run has it, and only while the running server has a dev mode (or one
+                                that cannot be read): restart keeps that mode unless told otherwise, so "off" passes it
   {"input": id, "flag": "-x"}   -x when the boolean input is true
-  {"compact": "--compact"}      the word when the caller shows compact output (the panel)
+  {"compact": "--compact"}      the word when the caller shows compact output (`oasis tui`)
 """
+import ast
 import functools
 import importlib.util
 import json
@@ -90,6 +96,8 @@ NO_CONF_DATABASE = 'No database chosen: odoo.conf sets no db_name, so Odoo start
 IMPORTABLE = ('import importlib.util, sys; '
               'sys.exit(0 if any(importlib.util.find_spec(name) for name in sys.argv[1:]) else 1)')
 WAITING = 'Listing databases (this may start the database service)...'
+# The names tools/trash.py gives (its TRASH, pinned by tests/test_menu.py): it cannot be loaded from here.
+TRASH_NAME = r'^[A-Za-z0-9_]+_trash_(\d{8}_\d{6})$'
 LOG_LINES = '200'
 HELP = '''Shows the oasis actions of this checkout as numbered menus in a terminal: choose a group, an
 action and its inputs (modules from the checkout's addon roots, databases from list-databases,
@@ -98,7 +106,7 @@ actions run only after you type the database name or yes, start / restart after 
 run in this checkout is offered first (r). One action per run; the exit status is
 the command's (following the server log runs until Ctrl+C, then exits 0). It needs a terminal on
 stdin and exits 2 without one.
---catalog prints the actions as JSON (for a harness adapter's panel) and runs nothing.
+--catalog prints the actions as JSON (for other front ends, such as oasis tui) and runs nothing.
 '''
 
 
@@ -181,19 +189,30 @@ def worktree_hint(values: dict) -> str:
     return f'for example {main.parent / main.name}-<feature>'
 
 
-def run_action(running: bool, default_database, dev: list[dict], port, dev_option: str) -> dict:
+def run_action(running: bool, default_database, dev: list[dict], port, dev_option: str,
+               running_mode: str | None = '') -> dict:
     """The start / restart flow: restart when this checkout's server runs, else start --detach;
-    dev_option is the series' developer mode option (odoo_versions.py)."""
+    dev_option is the series' developer mode option (odoo_versions.py), running_mode the running
+    server's dev mode (empty without one, None when it cannot be read). The dev question proposes
+    that mode, so Enter keeps it; an unknown one has no default, and the person chooses."""
+    mode = running_mode if running else ''
+    if mode and all(choice['value'] != mode for choice in dev):  # given by hand to start
+        warning = next((choice['warning'] for choice in dev if choice['value'] == 'reload'), None)
+        dev = [*dev, {'value': mode, 'label': mode, 'warning': warning if 'reload' in mode.split(',') else None}]
     inputs = [
         field('database', 'Database', 'choice', source='databases', required=False, allow_new=True,
               pattern=DATABASE_PATTERN, error=DATABASE_ERROR, default=default_database,
               hint=f'Enter for {default_database}, - for none' if default_database else 'Enter for none'),
-        field('dev', 'Dev mode', 'choice', required=False, default='', hint='Enter for off', choices=dev),
+        field('dev', 'Dev mode', 'choice', required=False, default=mode, choices=dev,
+              hint="the running server's is unknown" if mode is None else f"Enter for {mode or 'off'}"),
         field('port', 'HTTP port', 'text', required=False, pattern=PORT_PATTERN, error=PORT_ERROR,
               default=str(port) if port else None,
               hint=f'Enter for {port}' if port else 'Enter to let start choose'),
     ]
-    template = [option('database', '-d'), option('dev', dev_option), option('port', '--http-port')]
+    dev_token = option('dev', dev_option)
+    if mode != '':
+        dev_token['empty'] = f'{dev_option}='
+    template = [option('database', '-d'), dev_token, option('port', '--http-port')]
     if running:
         return action(RUN_ACTION, 'Start / restart the server', 'restart', template, inputs)
     return action(RUN_ACTION, 'Start / restart the server', 'start', ['--detach', *template], inputs)
@@ -311,6 +330,38 @@ def addon_modules(roots: str) -> list[str]:
     return sorted(found)
 
 
+def module_versions(roots: str, modules: list[str], series: str) -> dict:
+    """{module: the version in its manifest (the first root that has the module, as Odoo resolves it), as Odoo's
+    adapt_version records it in a database: the series first, 1.0 without one}; None when it cannot be read."""
+    versions = {}
+    directories = [Path(root) for root in filter(None, roots.split('\n'))]
+    for module in modules:
+        paths = (root / module / '__manifest__.py' for root in directories)
+        try:
+            path = next((path for path in paths if path.is_file()), directories[0] / module / '__manifest__.py')
+            manifest = ast.literal_eval(path.read_text(encoding='utf-8').strip())
+        except (OSError, ValueError, TypeError, SyntaxError, MemoryError, RecursionError):
+            manifest = None
+        version = manifest.get('version', '1.0') if isinstance(manifest, dict) else None
+        if isinstance(version, str) and version:
+            versions[module] = version if version.startswith(series + '.') else f'{series}.{version}'
+        else:
+            versions[module] = None
+    return versions
+
+
+def running_dev(pid: int, dev_option: str):
+    """The dev mode a running server was started with, read by the function restart keeps it with
+    (tools/server_args.sh running_option); empty when it has none, None when it cannot be read."""
+    try:
+        result = subprocess.run(['bash', '-c', 'source "$1" && [[ -r /proc/$2/cmdline ]] && running_option "$2" "$3"', 'bash',
+                                 str(Path(__file__).resolve().parent / 'server_args.sh'), str(pid), dev_option],
+                                stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return result.stdout.strip() if result.returncode == 0 else None
+
+
 def conf_database(conf: str):
     """The db_name of odoo.conf, or None when it sets none (Odoo writes False) or cannot be read."""
     paths = sibling('odoo_addons_path')
@@ -371,7 +422,7 @@ def dev_choices(config, values: dict) -> list[dict]:
             for value, label in listed]
 
 
-def checkout_state(values: dict, root: Path, modules: list[str]):
+def checkout_state(values: dict, root: Path, modules: list[str], dev_option: str):
     """(the catalog's checkout, the live server record or None, what the menus remember)."""
     state = sibling('runtime_state')
     record, error, memory = None, None, {'last': None, 'database': None}
@@ -382,10 +433,11 @@ def checkout_state(values: dict, root: Path, modules: list[str]):
         error = str(exc)
     if record is not None:
         server = {'state': 'running', 'pid': record['pid'], 'port': record['port'],
-                  'database': state.recorded_database(record), 'error': None}
+                  'database': state.recorded_database(record), 'dev': running_dev(record['pid'], dev_option),
+                  'error': None}
     else:
         server = {'state': 'unknown' if error else 'stopped', 'pid': None, 'port': None, 'database': None,
-                  'error': error}
+                  'dev': None, 'error': error}
     slug = values.get('CHECKOUT_SLUG', '')
     default = memory['database']
     if default is None and len(modules) == 1:
@@ -457,9 +509,10 @@ def catalog(config, log_dirs, root: Path) -> dict:
     server_log = str(log_dirs.server_log(values.get('LOGS_DIR', ''), values.get('CHECKOUT_SLUG', '')))
     class_filter = config.versions().capability(values['ODOO_VERSION'], 'test_class_filter')
     modules = addon_modules(values.get('ADDON_ROOTS', ''))
-    checkout, record, memory = checkout_state(values, root, modules)
+    dev_option = config.versions().capability(values['ODOO_VERSION'], 'dev_option')
+    checkout, record, memory = checkout_state(values, root, modules, dev_option)
     run = run_action(record is not None, checkout['default_database'], dev_choices(config, values),
-                     start_port(values, record), config.versions().capability(values['ODOO_VERSION'], 'dev_option'))
+                     start_port(values, record), dev_option, checkout['server']['dev'])
     listed = []
     for item in actions(values, class_filter, run):
         if item['kind'] == 'log':
@@ -472,8 +525,11 @@ def catalog(config, log_dirs, root: Path) -> dict:
         'project': str(root),
         'entrypoint': entrypoint,
         'server_log': server_log,
-        'sources': {'modules': {'choices': modules},
-                    'databases': {'argv': [*prefix, 'list-databases'], 'waiting': WAITING}},
+        'sources': {'modules': {'choices': modules,
+                                'versions': module_versions(values.get('ADDON_ROOTS', ''), modules,
+                                                            values['ODOO_VERSION'])},
+                    'databases': {'argv': [*prefix, 'list-databases'], 'waiting': WAITING,
+                                  'trash': TRASH_NAME}},
         'groups': [{'id': id, 'label': label} for id, label in GROUPS],
         'actions': listed,
         'checkout': checkout,
@@ -510,6 +566,8 @@ def build(item: dict, answers: dict, compact: bool = False) -> list[str]:
             answer = answers.get(token['input']) or ''
             if answer:
                 argv.extend([token['option'], answer] if 'option' in token else [answer])
+            elif 'empty' in token:
+                argv.append(token['empty'])
     return argv
 
 

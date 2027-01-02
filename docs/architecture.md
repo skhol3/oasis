@@ -6,7 +6,7 @@ owns the agent loop: model calls, tool execution, context, permissions, sessions
 and the Claude Code plugin (`claude/`) are optional adapters that call the core.
 
 oasis has one door: `oasis <command>`. The skills tell the agent to run it, the Gentle Shell package
-(`pi/`: the `oasis_*` tools, `/oasis` and the action panel) runs it, and a person types it. The entry point
+(`pi/`: the `oasis_*` tools and `/oasis`) runs it, and a person types it. The entry point
 checks the command and the project, then runs `tools/<command>`. The bash guard decides in the core
 (`oasis guard check`) and acts only in an adapter, which asks it before each agent command: the Gentle Shell layer or the
 [Claude Code plugin](claude-code.md). An agent in a harness without an adapter
@@ -24,9 +24,7 @@ follow-ups, not plans.
  person (terminal)        agent (skills odoo-*/SKILL.md)        Gentle Shell package (pi/)
         |                          |                       pi/extensions/oasis.ts
         |                          |                       ├─ oasis_* tools (11; Tier A commands only)
-        |                          |                       ├─ /oasis [setup|doctor|create-worktree|menu]
-        |                          |                       ├─ panel alt+o: pi/lib/panel.ts, menu.ts,
-        |                          |                       │  ui/menu-panel.ts (catalog = `oasis menu --catalog`)
+        |                          |                       ├─ /oasis [setup|doctor|create-worktree]
         |                          | agent bash  ────────► └─ guard on tool_call: destructive.ts
         |                          | (in Gentle Shell)           → bash-guard.ts → `oasis guard check`
         |                          |                             (edit/write: policy.generated.ts)
@@ -110,6 +108,7 @@ From `COMMANDS` in the entry point. Every file is under `tools/`.
 | | `policy` | `policy`, `policy.py` |
 | | `guard` (`guard check`) | `guard`, `guard.py` (the decision and the project facts), `guard_bash.py` (the classifier; loads `policy.py`), `guard_scan.py` (what the guard cannot read with certainty), `config.py` (`agent_destructive`, loaded only for a Tier B line) |
 | | `menu` | `menu`, `actions.py` |
+| | `tui` | `tui`, which runs `tui/oasis-tui`, built from the Go program of `tui/` |
 
 `recipe_evals.py`, `recipe_module.py` and `render_recipes.py` sit in `tools/` but no command runs them.
 They are repository tools for the [release gate](release-gate.md) and the recipes.
@@ -130,17 +129,17 @@ grep on the v0.21.0 tree, then corrected for the files v0.22.0 removed and added
 | `test_temp.py` | Disposable test databases and their cleanup | 4: `test-module`, `verify-module`, `gc.py`, `trash.py` |
 | `odoo_versions.py` | What each Odoo series supports (options, Python, capabilities) | 8 direct: `config.py`, `install-module`, `test-module`, `server_args.sh`, `translations.sh`, `environment_checks.sh`, `recipe_evals.py`, `render_recipes.py` (the rest through `config.versions()`) |
 | `siblings.py` | Loading a helper next to it by path (for `python3 -I`) | 14 Python tools (`find_module.py`) |
-| `server_args.sh` | Server arguments, ports, the databases a server may open | 2: `start`, `restart` |
+| `server_args.sh` | Server arguments, ports, the databases a server may open, the printed odoo-bin line | 3: `start`, `restart`, `common.sh` (`--print-command` only) |
 | `compact.sh` | Run log directories and `server.log` (through `log_dirs.py`) | 5: `start`, `test-module`, `update-module`, `verify-module`, `test_temp.py` |
 | `oasis_env.sh` | `OASIS_*` variables, `usage_name`, `program_name` | 14: `common.sh` and 13 command scripts (every bash tool through `common.sh`; `start` sources it first for its `--help`) |
 | `environment_checks.sh` | The `doctor --environment` checks | 1: `doctor.py` |
 
 ## Core and adapter
 
-The core (`oasis` and `tools/`) names no harness: its comments, help and messages say "a harness", "an adapter" or
-"the panel", and `tests/test_bundle.py` fails when they name the Gentle Shell layer, its sources or its tools. A rule
-an adapter needs lives in the core: the adapter runs the command (`oasis_find_module` runs `oasis find-module`, the
-tools and the panel relay the compact report of `tools/test_summary.py`), or keeps a mirror its own tests pin to the
+The core (`oasis` and `tools/`) names no harness: its comments, help and messages say "a harness" or "an adapter",
+and `tests/test_bundle.py` fails when they name the Gentle Shell layer, its sources or its tools. A rule
+an adapter needs lives in the core: the adapter runs the command (`oasis_find_module` runs `oasis find-module`, its
+tools relay the compact report of `tools/test_summary.py`), or keeps a mirror its own tests pin to the
 core's answer (`pi/lib/modules.ts`, which no adapter code calls, against `oasis find-module` in
 `pi/tests/modules.test.ts`). Core tests read the adapter's TypeScript only to check the generated policy module
 (`tests/test_policy.py`) and that the recipe route of `pi/lib/project.ts` resolves in the installed layout
@@ -224,8 +223,8 @@ Follow-ups, one line each:
 - **Loop:** `common.sh` `list_checkout_databases` imports `trash.py` → `test_temp.py`, which runs `bash common.sh <function>` (`common.sh:356-377`, `test_temp.py:45-57`).
 - **Round trip, not a cycle:** `doctor.py` → `environment_checks.sh` → `common.sh` → `config.py` again (`doctor.py:537`).
 - **Tools call tools past the entry point:** `verify-module:137-156` → 4 tools, `restart:144` → `start`, `database_plan.py:227` → `create-database` (v0.22.0 removed `bootstrap` → `tools/doctor` and `environment_checks.sh` → `audit-dependencies`).
-- **Side doors:** `pi/extensions/oasis.ts` runs `tools/config.py` and `tools/runtime_state.py` directly (`CONFIG_PY`, `RUNTIME_STATE_PY`) for the status, the test summary, `agent_destructive` and the panel.
-- **Too many jobs:** `tools/setup.py` (about 2200 lines), `tools/runtime_state.py` (1123), `tools/config.py` (1125), `tools/guard_bash.py` (1214), `pi/lib/menu.ts` (838), `tools/actions.py` (705), `pi/extensions/oasis.ts` (664), `tools/doctor.py` (about 600), `tools/common.sh` (520).
+- **Side doors:** `pi/extensions/oasis.ts` runs `tools/config.py` and `tools/runtime_state.py` directly (`CONFIG_PY`, `RUNTIME_STATE_PY`) for the status, the test summary and `agent_destructive`.
+- **Too many jobs:** `tools/setup.py` (about 2200 lines), `tools/runtime_state.py` (1123), `tools/config.py` (1125), `tools/guard_bash.py` (1214), `tools/actions.py` (705), `pi/extensions/oasis.ts` (664), `tools/doctor.py` (about 600), `tools/common.sh` (520).
 - **No rule for shell or Python:** 18 commands keep their logic in bash and 10 in Python. Some rules exist in both, like the database name guards in `common.sh` and their copy in `dev_users.py:135`.
 - **Three ways to load a helper:** `siblings.load` (13 tools), plain `import config` under `python3 -B` (`gc.py`, `trash.py`, `test_temp.py`, `dev_users.py`) and `sys.path.insert` under `-I` (`status_json.py:32`, `database_plan.py:39`, `common.sh:365`). `siblings.py:3-5` says a tool never imports a helper.
 - **`-I` or `-B` without a rule:** most helpers run as `python3 -I -B`, but `config.py` (`common.sh:12`), `trash.py`, `gc.py`, `test_temp.py` and `dev_users.py` run as `python3 -B`.

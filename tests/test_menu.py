@@ -1,4 +1,4 @@
-"""v0.9.0 action panel core: the action catalog, `oasis menu` and `start --detach` (S3-S5, S7, S8).
+"""v0.9.0 action menu core: the action catalog, `oasis menu` and `start --detach` (S3-S5, S7, S8).
 
 The lifecycle fixture (fake docker/python recording every argv, private XDG_RUNTIME_DIR); the
 terminal menu runs on a pseudo-terminal created by the test. Detached fake servers are killed in
@@ -20,10 +20,14 @@ import subprocess
 import sys
 import time
 import unittest
+from unittest import mock
 
 import test_lifecycle as lifecycle
 
 ROOT = lifecycle.STAGE
+_ACTIONS_SPEC = importlib.util.spec_from_file_location('oasis_menu_actions', ROOT / 'tools/actions.py')
+ACTIONS_MODULE = importlib.util.module_from_spec(_ACTIONS_SPEC)
+_ACTIONS_SPEC.loader.exec_module(ACTIONS_MODULE)
 ENTRY = str((ROOT / 'oasis').resolve())
 ACTIONS = ['server.run', 'server.start', 'server.restart', 'server.stop', 'server.logs', 'server.follow', 'server.status',
            'server.stop_database',
@@ -216,8 +220,9 @@ class CatalogTests(MenuFixture):
             {'id': 'server', 'label': 'Server'}, {'id': 'modules', 'label': 'Modules'},
             {'id': 'tests', 'label': 'Tests'}, {'id': 'maintenance', 'label': 'Databases and maintenance'}])
         self.assertEqual(catalog['sources'], {
-            'modules': {'choices': ['coffee']},
-            'databases': {'argv': [ENTRY, '--project', self.project, 'list-databases'], 'waiting': WAITING}})
+            'modules': {'choices': ['coffee'], 'versions': {'coffee': None}},
+            'databases': {'argv': [ENTRY, '--project', self.project, 'list-databases'], 'waiting': WAITING,
+                          'trash': r'^[A-Za-z0-9_]+_trash_(\d{8}_\d{6})$'}})
         self.assertEqual([action['id'] for action in catalog['actions']], ACTIONS)
         groups = {group['id'] for group in catalog['groups']}
         for action in catalog['actions']:
@@ -231,7 +236,7 @@ class CatalogTests(MenuFixture):
                     self.assertIn(item['kind'], ('choice', 'text', 'boolean'))
                     self.assertIn(item['source'], (None, 'modules', 'databases'))
                 self.assertEqual(action['follow'], action['id'] == 'server.follow')
-                # v0.12.0 (S7): the old start and restart stay for older panels; new front ends show server.run.
+                # v0.12.0 (S7): the old start and restart stay for older front ends; new front ends show server.run.
                 self.assertEqual(action['superseded_by'],
                                  'server.run' if action['id'] in ('server.start', 'server.restart') else None)
                 for token in action['argv']:
@@ -272,7 +277,7 @@ class CatalogTests(MenuFixture):
             'inputs': [actions['server.start']['inputs'][0] | {'hint': 'Enter to keep the database of the running server'}],
             'destructive': False, 'confirm': None, 'user_run': False, 'terminal_only': False, 'follow': False,
             'superseded_by': 'server.run'})
-        # v0.12.0 (S7): the old start keeps its id, label, command and input for older panels.
+        # v0.12.0 (S7): the old start keeps its id, label, command and input for older front ends.
         self.assertEqual(actions['server.start'], {
             'id': 'server.start', 'group': 'server', 'label': 'Start the server in the background', 'kind': 'command',
             'command': 'start', 'argv': [*prefix, 'start', '--detach', {'input': 'database', 'option': '-d'}],
@@ -447,6 +452,31 @@ class CatalogTests(MenuFixture):
             self.assertNotRegex(value, name)
         self.unchanged()
 
+    def test_catalog_tells_the_version_of_each_module_in_the_code(self):
+        # v0.38.0 S11: as Odoo records it in a database (the series first, 1.0 without one); null when unreadable.
+        for name, manifest in (('full', "{'name': 'x', 'version': '19.0.2.1.0'}"), ('short', "{'version': '1.2'}"),
+                               ('unversioned', "{'name': 'x'}"), ('broken', '{'), ('listed', '[]'),
+                               ('numeric', "{'version': 3}"), ('unhashable', '{[]: 1}')):
+            (self.root / name).mkdir()
+            (self.root / name / '__manifest__.py').write_text(manifest)
+        modules = self.catalog()['sources']['modules']
+        self.assertEqual(modules['versions'], {
+            'broken': None, 'coffee': None, 'full': '19.0.2.1.0', 'listed': None, 'numeric': None,
+            'short': '19.0.1.2', 'unhashable': None, 'unversioned': '19.0.1.0'})
+        self.assertEqual(modules['choices'], sorted(modules['versions']))
+
+    def test_a_module_gone_after_it_was_listed_has_no_version(self):
+        # v0.38.0 S11: a branch switch while the catalog is read must not end it.
+        self.assertEqual(ACTIONS_MODULE.module_versions(str(self.root), ['gone'], '19.0'), {'gone': None})
+
+    def test_a_dev_mode_that_cannot_be_read_is_not_off(self):
+        # v0.38.0 S10: null, not the empty string of a server without a dev mode.
+        with mock.patch.object(ACTIONS_MODULE.subprocess, 'run', side_effect=OSError):
+            self.assertIsNone(ACTIONS_MODULE.running_dev(1, '--dev'))
+        failed = subprocess.CompletedProcess([], 1, '', '')
+        with mock.patch.object(ACTIONS_MODULE.subprocess, 'run', return_value=failed):
+            self.assertIsNone(ACTIONS_MODULE.running_dev(1, '--dev'))
+
     def test_catalog_server_log_follows_the_configured_logs_directory(self):
         profile = self.root / 'oasis-workspace.toml'
         profile.write_text(lifecycle.merged(profile.read_text() + "logs = '../logs'\n"))
@@ -468,7 +498,7 @@ class CatalogTests(MenuFixture):
         # S5: what the headers show.
         self.assertEqual(catalog['checkout'], {
             'name': 'main',
-            'server': {'state': 'stopped', 'pid': None, 'port': None, 'database': None, 'error': None},
+            'server': {'state': 'stopped', 'pid': None, 'port': None, 'database': None, 'dev': None, 'error': None},
             'default_database': 'cc_dev_coffee',
             'no_database': {'start': NO_CONF_DATABASE, 'restart': NO_CONF_DATABASE}})
         self.assertIsNone(catalog['last'])
@@ -565,7 +595,7 @@ class CatalogTests(MenuFixture):
         user_root.symlink_to(elsewhere, target_is_directory=True)
         catalog = self.catalog()
         self.assertEqual(catalog['checkout']['server'], {
-            'state': 'unknown', 'pid': None, 'port': None, 'database': None,
+            'state': 'unknown', 'pid': None, 'port': None, 'database': None, 'dev': None,
             'error': f'Runtime state directory is a symlink: {user_root}'})
         self.assertEqual((catalog['last'], catalog['actions'][0]['command']), (None, 'start'))
         self.assertEqual(list(elsewhere.iterdir()), [])
@@ -1244,6 +1274,94 @@ class DetachTests(MenuFixture):
                 self.restarted(result, self.port)
                 self.assertEqual(self.odoo_lines()[-1], f'{prefix} {line}')
 
+    def test_restart_with_an_empty_dev_turns_the_dev_mode_off(self):
+        # v0.38.0 S13: odoo-bin gets no --dev at all, neither the running server's nor an empty one.
+        self.env['FAKE_SERVE'] = '1'
+        prefix = f'odoo {self.source / "odoo-bin"} -c {self.root / "dev/odoo.conf"} --data-dir={self.root / "data"}'
+        port = f'--http-port={self.port}'
+        result = self.oasis('restart', '-d', 'cc_dev_coffee', '--dev=xml')
+        self.assertEqual((result.returncode, result.stderr), (0, ''))
+        self.restarted(result, self.port)
+        printed = self.oasis('restart', '--print-command', '--dev=')
+        self.assertEqual((printed.returncode, printed.stderr), (0, ''))
+        self.assertTrue(printed.stdout.endswith(f' {port} -d cc_dev_coffee\n'), printed.stdout)
+        for args, line in (
+                ((), f'{port} -d cc_dev_coffee --dev=xml'),
+                (('--dev=', '--workers=0'), f'{port} -d cc_dev_coffee --workers=0'),
+                # Off stays off, and the last --dev wins, as Odoo reads them.
+                ((), f'{port} -d cc_dev_coffee'),
+                (('--dev=', '--dev=xml'), f'{port} -d cc_dev_coffee --dev=xml'),
+                (('--dev', 'all', '--dev=qweb', '--dev='), f'{port} -d cc_dev_coffee')):
+            with self.subTest(args=args):
+                result = self.oasis('restart', *args)
+                self.assertEqual((result.returncode, result.stderr), (0, ''))
+                self.restarted(result, self.port)
+                self.assertEqual(self.odoo_lines()[-1], f'{prefix} {line}')
+        # After `--` it is no option.
+        printed = self.oasis('restart', '--print-command', '--dev=', '--', '--dev=')
+        self.assertTrue(printed.stdout.endswith(f' {port} -d cc_dev_coffee -- --dev=\n'), printed.stdout)
+
+    def test_off_in_the_menu_turns_the_dev_mode_off(self):
+        # v0.38.0 S13: the dev token tells what an empty answer passes while the server runs with a dev mode.
+        self.env.update(FAKE_SERVE='1', FAKE_DATABASES='cc_dev_coffee')
+        result = self.start('--detach', '-d', 'cc_dev_coffee', '--dev', 'reload,xml')
+        self.detached(result, self.server_log)
+        token = {'input': 'dev', 'option': '--dev'}
+        run = json.loads(self.oasis('menu', '--catalog').stdout)['actions'][0]
+        self.assertEqual(run['argv'][5], token | {'empty': '--dev='})
+        for dev, words in (('', ['--dev=']), ('xml', ['--dev', 'xml'])):
+            self.assertEqual(ACTIONS_MODULE.build(run, {'dev': dev})[3:], ['restart', *words])
+        # Enter keeps the running mode; off is chosen by its number.
+        result = self.terminal('1\n1\n\n\n\nn\n')
+        self.assertIn('Dev mode (number, Enter for reload,xml): ', result.stdout)
+        self.assertIn(self.command('restart', '-d', 'cc_dev_coffee', '--dev', 'reload,xml'), result.stdout)
+        result = self.terminal('1\n1\n\n1\n\ny\n')
+        self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout)
+        self.assertIn(self.command('restart', '-d', 'cc_dev_coffee', '--dev='), result.stdout)
+        self.addCleanup(self.kill, int(re.search(r'pid=(\d+) ', self.record()).group(1)))
+        self.assertTrue(self.odoo_lines()[-1].endswith(f' --http-port={self.port} -d cc_dev_coffee'), self.odoo_lines())
+        # Without a dev mode nothing is passed.
+        self.assertEqual(json.loads(self.oasis('menu', '--catalog').stdout)['actions'][0]['argv'][5], token)
+
+    def test_off_is_passed_when_the_running_dev_mode_is_unknown(self):
+        for running, dev, empty in ((False, None, None), (True, '', None), (True, 'xml', '--dev='), (True, None, '--dev=')):
+            with self.subTest(running=running, dev=dev):
+                run = ACTIONS_MODULE.run_action(running, None, [], 8069, '--dev', dev)
+                self.assertEqual(run['argv'][-2],
+                                 {'input': 'dev', 'option': '--dev'} | ({'empty': empty} if empty else {}))
+
+    def test_the_trash_pattern_is_the_one_of_the_trash(self):
+        source = (ROOT / 'tools/trash.py').read_text()
+        self.assertIn(f"TRASH = re.compile(r'{ACTIONS_MODULE.TRASH_NAME[1:-1]}')", source)
+
+    def test_the_dev_question_proposes_the_running_mode(self):
+        off = {'value': '', 'label': 'off', 'warning': None}
+        reload = {'value': 'reload', 'label': 'reload', 'warning': 'no watchdog'}
+        by_hand = {'value': 'reload,qweb', 'label': 'reload,qweb', 'warning': 'no watchdog'}
+        for running, mode, default, hint, added in (
+                (False, None, '', 'Enter for off', []),
+                (True, '', '', 'Enter for off', []),
+                (True, 'reload', 'reload', 'Enter for reload', []),
+                (True, 'reload,qweb', 'reload,qweb', 'Enter for reload,qweb', [by_hand]),
+                # Unknown: Enter is no answer, so nothing is turned off unnoticed.
+                (True, None, None, "the running server's is unknown", [])):
+            with self.subTest(running=running, mode=mode):
+                dev = ACTIONS_MODULE.run_action(running, None, [off, reload], 8069, '--dev', mode)['inputs'][1]
+                self.assertEqual((dev['default'], dev['hint'], dev['choices']), (default, hint, [off, reload, *added]))
+
+    def test_catalog_tells_the_dev_mode_of_the_running_server(self):
+        # v0.38.0 S10: read from its command line, as restart reads it.
+        self.env['FAKE_SERVE'] = '1'
+        result = self.start('--detach', '-d', 'cc_dev_coffee', '--dev', 'reload,xml')
+        self.assertEqual((result.returncode, result.stderr), (0, ''))
+        self.detached(result, self.server_log)
+        result = self.oasis('menu', '--catalog')
+        self.assertEqual((result.returncode, result.stderr), (0, ''))
+        catalog = json.loads(result.stdout)
+        self.assertEqual(catalog['checkout']['server']['dev'], 'reload,xml')
+        self.assertEqual(catalog['actions'][0]['inputs'][1],
+                         dev_input() | {'default': 'reload,xml', 'hint': 'Enter for reload,xml'})
+
     def test_restart_names_the_database_in_the_repository_status(self):
         git = {'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1'}
         self.env.update(git, FAKE_SERVE='1')
@@ -1404,7 +1522,7 @@ class DetachTests(MenuFixture):
             {'input': 'port', 'option': '--http-port'}]))
         self.assertEqual(run['inputs'][2], port_input(other))
         self.assertEqual(catalog['checkout']['server'], {'state': 'running', 'pid': pid, 'port': other,
-                                                         'database': 'cc_dev_coffee', 'error': None})
+                                                         'database': 'cc_dev_coffee', 'dev': '', 'error': None})
         self.assertEqual(catalog['checkout']['no_database'], {
             'start': NO_CONF_DATABASE,
             'restart': 'No database chosen: restart keeps the database of the running server (cc_dev_coffee).'})

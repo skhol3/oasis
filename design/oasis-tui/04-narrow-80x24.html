@@ -1,0 +1,28 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>oasis tui · 04 Narrow</title><style>
+:root{--canvas:#16181d;--rail:#1b1e25;--elev:#242834;--text:#d6d9e0;--text2:#aab0bc;--muted:#8d93a0;--accent:#7aa2f7;--accent-bg:#283852;--ok:#9ece6a;--warn:#e0af68;--err:#f7768e;--border:#313646;--row:18px}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#0d0e11;font:13px/var(--row) ui-monospace,"JetBrains Mono","DejaVu Sans Mono",Menlo,Consolas,monospace;color:var(--text);padding:24px;display:flex;justify-content:center}
+.term{width:80ch;height:calc(24 * var(--row));background:var(--canvas);display:grid;grid-template-rows:var(--row) 1fr var(--row);position:relative;overflow:hidden;border-radius:6px;box-shadow:0 0 0 1px #000}
+.l{white-space:pre;height:var(--row);overflow:hidden;text-overflow:ellipsis;padding:0 1ch}
+.dim{color:var(--muted)}.t2{color:var(--text2)}.acc{color:var(--accent)}.ok{color:var(--ok)}.warn{color:var(--warn)}.err{color:var(--err)}.b{font-weight:700}.i{font-style:italic}
+.sel{background:var(--accent-bg)}
+.bar{background:var(--rail);display:flex;justify-content:space-between}
+.pane{overflow:hidden;display:flex;flex-direction:column}
+.ph{color:var(--muted)}
+.focus>.ph,.focus .ph{color:var(--accent);font-weight:700}
+.rule-r{border-right:1px solid var(--border)}.rule-t{border-top:1px solid var(--border)}.rule-b{border-bottom:1px solid var(--border)}
+.key{color:var(--accent)}
+.modal-bg{position:absolute;inset:0;background:rgba(10,11,14,.62)}
+.modal{position:absolute;background:var(--elev);box-shadow:0 0 0 1px var(--accent)}
+.field{background:var(--canvas)}
+a:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style></head><body>
+<main class="term" aria-label="oasis tui mockup, 80x24">
+<header class="bar" aria-label="Workspace"><div class="l "><span class="acc b">oasis</span>  corpus-cafe <span class="dim">· 6 checkouts, 3 running</span></div><div class="l "><span class="dim">refreshed 21:06</span></div></header>
+<div class="pane" style="min-height:0">
+ <section class="pane rule-b focus" aria-label="Checkouts" style="background:var(--rail);height:calc(8*var(--row))"><div class="l "><span class="ph">[1] Checkouts</span>  <span class="dim">[2] Server  [3] Modules</span></div><div class="l ">  main              <span class="ok">●</span> :8069    <span class="dim">corpus19_dev</span></div><div class="l sel"><span class="acc">▸</span> cost-deviation    <span class="ok">●</span> :8079    <span class="dim">…_dev_cost_deviation</span></div><div class="l ">  payment-planner   <span class="dim">○</span> <span class="dim">stopped</span>  <span class="dim"></span></div><div class="l ">  facturacion       <span class="ok">●</span> :8015    <span class="dim">cc15_dev_facturacion</span></div><div class="l ">  migration-20      <span class="dim">○</span> <span class="dim">stopped</span>  <span class="dim"></span></div><div class="l ">  develop-audit     <span class="dim">○</span> <span class="dim">stopped</span>  <span class="dim"></span></div></section>
+ <section class="pane" aria-label="Log" style="flex:1"><div class="l rule-b"><span class="ph">[4] Log</span>  <span class="dim">[5] Commands</span>     <span class="dim">cost-deviation · following</span></div><div class="l "><span class="dim">21:05:41</span> <span class="dim">INFO</span> odoo.service.server: Restarting server</div><div class="l "><span class="dim">21:05:42</span> <span class="dim">INFO</span> odoo.modules.loading: 112 modules loaded in 1.21s</div><div class="l "><span class="dim">21:05:58</span> <span class="err b">ERROR</span> odoo.http: Exception during request handling.</div><div class="l "><span class="err">Traceback (most recent call last):</span></div><div class="l "><span class="err">  File &quot;…/oa_mrp_cost_deviation/models/mrp_production.py&quot;, line 88</span></div><div class="l "><span class="err">    pct = (self.real_cost - self.planned_cost) / self.planned_cost</span></div><div class="l "><span class="err">ZeroDivisionError: float division by zero</span></div><div class="l "><span class="dim">21:06:12 INFO</span> werkzeug: "POST /web/dataset/call_kw/mrp.production/web_re…</div></section>
+</div>
+<footer class="bar" aria-label="Keys"><div class="l "><span class="key">1-5</span> panel  <span class="key">s</span> start  <span class="key">x</span> stop  <span class="key">u</span> update  <span class="key">i</span> install  <span class="key">t</span> test  <span class="key">?</span> help  <span class="key">q</span> quit</div></footer>
+</main></body></html>

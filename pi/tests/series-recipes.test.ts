@@ -11,10 +11,7 @@ import { join } from "node:path";
 // scratch-wiring.test.ts.
 const STUBS: Record<string, string> = {
   typebox: "export const Type = new Proxy({}, { get: () => () => ({}) });",
-  "@earendil-works/pi-tui": [
-    "export class Box {}", "export class Text {}", "export const decodeKittyPrintable = () => undefined;",
-    "export const truncateToWidth = (text) => text;", "export const visibleWidth = (text) => text.length;",
-  ].join("\n"),
+  "@earendil-works/pi-tui": "export class Box {} export class Text {}",
 };
 const registerHooks = (nodeModule as { registerHooks?: (hooks: unknown) => void }).registerHooks;
 registerHooks?.({

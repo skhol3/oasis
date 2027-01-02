@@ -8,7 +8,7 @@ per checkout, and each command uses only its checkout's databases. **It needs no
 | --- | --- | --- |
 | The `oasis` CLI (`tools/`) | The commands, with the database prefix guards and the policy | A terminal, with git, Python 3 and Docker ([requirements](docs/new-workspace.md)) |
 | Six skills (`odoo-<topic>/`) | Instructions and recipes, in Markdown | Any agent that reads them |
-| Adapters (`pi/`, `claude/`), optional | A guard that stops the agent from running `odoo-bin`, `psql` or `dropdb` around `oasis`, and asks you before a destructive command; in Gentle Shell also tools and a panel | [Gentle Shell](docs/gentle-shell-layer.md) or [Claude Code](docs/claude-code.md) |
+| Adapters (`pi/`, `claude/`), optional | A guard that stops the agent from running `odoo-bin`, `psql` or `dropdb` around `oasis`, and asks you before a destructive command; in Gentle Shell also agent tools | [Gentle Shell](docs/gentle-shell-layer.md) or [Claude Code](docs/claude-code.md) |
 
 The adapters call the CLI, never the reverse. Without one, everything works except that guard: the database prefix
 guards and `--confirm` still hold, but nobody asks you before an agent passes `--confirm` itself
@@ -34,10 +34,10 @@ own harness. If you only use Claude Code, its plugin is enough by itself.
 | Install | What you get | Where it works |
 | --- | --- | --- |
 | `./install.sh` from this repository | The six `odoo-<topic>` skills and the `oasis` CLI in `~/.agents/skills/oasis` | Any agent (Codex, Gentle Shell; Claude Code with `--claude`) and the terminal, at [level 1](docs/agent-contract.md#guarantee-levels) |
-| The package from a release tag | The `oasis_*` agent tools, `/oasis`, the `alt+o` panel and the bash guard (the oasis adapter, level 2) | Gentle Shell |
+| The package from a release tag | The `oasis_*` agent tools, `/oasis` and the bash guard (the oasis adapter, level 2) | Gentle Shell |
 | The plugin from a release tag | The six skills (`oasis:odoo-<topic>`), the oasis guard, a PreToolUse hook (the oasis adapter, level 2), and `oasis` on the PATH of Claude Code's Bash tool (from v0.36.0) | Claude Code |
 
-The package does not bring the skills; `install.sh` does not add the tools, `/oasis` or the panel
+The package does not bring the skills; `install.sh` does not add the tools or `/oasis`
 to Gentle Shell. For Claude Code the plugin is the recommended way: use it or `./install.sh --claude` (skill copies
 in `~/.claude/skills`, no guard), not both, or Claude Code lists each skill twice. The plugin runs its own copy of
 `oasis` in Claude Code, so `./install.sh` (without `--claude`) is still needed only for the terminal, Gentle Shell
@@ -60,7 +60,7 @@ Then reload open sessions (`/reload` in Gentle Shell). To move the package to an
 and install the new one ([Install or update](docs/install.md#moving-the-package-to-another-release)).
 Releases are listed in the [changelog](CHANGELOG.md).
 
-CI: `.github/workflows/tests.yml` runs `node --test pi/tests/*.test.ts` and `python3 -B -m unittest discover -s tests` on Python 3.12 for every pull request and push to `main`, plus a short job that runs the tests of what executes inside Odoo 15 environments (`tools/dev_users_runtime.py`, `tools/dependencies.py`) with Python 3.8 and 3.9, both installed in that job, which fails when one of those tests skips.
+CI: `.github/workflows/tests.yml` runs `node --test pi/tests/*.test.ts` and `python3 -B -m unittest discover -s tests` on Python 3.12 for every pull request and push to `main`, plus a job for the Go program of `oasis tui` (gofmt, vet and its tests) and a short job that runs the tests of what executes inside Odoo 15 environments (`tools/dev_users_runtime.py`, `tools/dependencies.py`) with Python 3.8 and 3.9, both installed in that job, which fails when one of those tests skips.
 
 The suites (`tests/`, `pi/tests/`) are in this repository only: `install.sh` does not install them. They use
 synthetic projects and fake tools under `tests/fixturesroot`, removed after each test, and need no project
@@ -109,7 +109,7 @@ checkout, database or install; passing them does not authorize an operation on a
    oasis test-module --compact your_module
    ```
 
-4. Optional, with the Gentle Shell package: run `/oasis` for the checkout's status and `alt+o` for the action menu; in
+4. Optional, with the Gentle Shell package: run `/oasis` for the checkout's status; in
    Gentle Shell, `/oasis setup` shows the status and the `oasis setup` plan and installs the subagent
    overlay.
 
@@ -151,10 +151,14 @@ One Odoo server per checkout with its own ports (`start`, `restart`, `stop`, `st
 map models, views, XML ids and modules from source, and `lint-module` runs Pylint, all without starting Odoo.
 [Docs →](docs/static-inspection.md)
 
+### Terminal interface
+
+`oasis tui` shows every checkout of a project in one screen, with its server, modules and log, and runs the daily
+actions. It needs Go when installing; everything else works without it. [Docs →](docs/tui.md)
+
 ### Action menu
 
-`oasis menu` in a terminal, or the Gentle Shell panel (`alt+o`), lists the everyday operations
-of a checkout and runs them by hand. [Docs →](docs/action-menu.md)
+`oasis menu` in a terminal lists the everyday operations of a checkout and runs them by hand. [Docs →](docs/action-menu.md)
 
 ### Environment and workspace file
 
@@ -212,8 +216,8 @@ module when the checkout has several) and applies the recommended answers of the
 
 Each brings the guard into one harness; both ask the same core (`oasis guard check`).
 
-- **Gentle Shell** (`pi/`): the guard, agent tools (`oasis_test_module`, `oasis_model_info`, ...) with compact output, the
-  `/oasis` command and the `alt+o` panel. [Docs →](docs/gentle-shell-layer.md)
+- **Gentle Shell** (`pi/`): the guard, agent tools (`oasis_test_module`, `oasis_model_info`, ...) with compact output and
+  the `/oasis` command. [Docs →](docs/gentle-shell-layer.md)
 - **Claude Code** (`claude/`): the guard as a PreToolUse hook, the skills and `oasis` in one plugin.
   [Docs →](docs/claude-code.md)
 

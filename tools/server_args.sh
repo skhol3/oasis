@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Sourced by start and restart right after oasis_env.sh, before their help and options are read (DEFAULT_DEBUG_PORT);
+# Sourced by start and restart right after oasis_env.sh, before their help and options are read (DEFAULT_DEBUG_PORT),
+# and by common.sh read_print_command for print_server_command;
 # defines functions and constants (and the empty freed_ports) only: the functions call common.sh's, which the scripts
 # source before they call them.
 # What both read from the Odoo options of a server, how they check and choose its ports and how
@@ -68,6 +69,29 @@ parse_server_arguments() {
       --st|--sto|--stop|--stop-|--stop-a|--stop-af|--stop-aft|--stop-afte|--stop-after|--stop-after-|\
       --stop-after-i|--stop-after-in|--stop-after-ini|--stop-after-init) batch=true ;;
     esac
+  done
+}
+
+# drop_empty_dev <odoo option>...: sets odoo_options to the options without a `--dev=` (an empty value: no dev mode) and
+# without the --dev options before it, which it overrides as Odoo's last one does; odoo-bin never gets the empty value
+# (v0.38.0 S13). Nothing after `--` is read.
+drop_empty_dev() {
+  local arguments=("$@") index off=-1
+  odoo_options=()
+  for (( index = 0; index < ${#arguments[@]}; index++ )); do
+    case ${arguments[index]} in
+      --) break ;;
+      --dev=) off=$index ;;
+    esac
+  done
+  for (( index = 0; index < ${#arguments[@]}; index++ )); do
+    if (( index <= off )); then
+      case ${arguments[index]} in
+        --dev) (( index += 1 )); continue ;;
+        --dev=*) continue ;;
+      esac
+    fi
+    odoo_options+=("${arguments[index]}")
   done
 }
 
@@ -311,7 +335,7 @@ wait_free_debug_port() {
 }
 
 # print_server_command <word>...: the command line as one POSIX shell-quoted line (Python's
-# shlex.join) on stdout, for start --print-command and restart --print-command. The values of the
+# shlex.join) on stdout, for every --print-command that prints an odoo-bin line. The values of the
 # password options (-w, --db_password, --smtp-password and their unambiguous abbreviations from
 # --db_pa and --smtp-pa, as Odoo's optparse reads them) are printed as ***; nothing after `--`.
 print_server_command() {

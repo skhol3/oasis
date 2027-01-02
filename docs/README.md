@@ -24,7 +24,8 @@ One topic per file. Start from the group that matches what you are doing; the
 
 | Documentation | Purpose |
 | --- | --- |
-| [Action menu](action-menu.md) | `oasis menu` and the Gentle Shell panel (`alt+o`) |
+| [Action menu](action-menu.md) | `oasis menu`, the everyday operations of a checkout in a terminal |
+| [The terminal interface](tui.md) | `oasis tui`: every checkout of the project in one screen; what it shows, its keys, how it is built |
 | [Servers and ports per checkout](servers-and-ports.md) | `start`, `restart`, `stop`, `status`, ports, the database service (`start-postgres`) and `odoo-shell` (`--script`) |
 | [Debugging Odoo with an editor](debugging.md) | `start --debug[=port]` runs Odoo under debugpy; `restart` keeps it; attaching from VS Code and Zed |
 | [Tests and test databases](testing.md) | `test-module`, `verify-module`, `--only`, `--reuse` and compact evidence |

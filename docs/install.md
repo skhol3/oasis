@@ -7,7 +7,7 @@ is enough by itself (since v0.36.0); the terminal and every other agent use `ins
 | Install | What you get | Where it works |
 | --- | --- | --- |
 | [`./install.sh`](#installing-the-skills-and-the-cli-with-installsh) from this repository | The `oasis` CLI in `~/.agents/skills/oasis` and the six `odoo-<topic>` skills beside it in `~/.agents/skills/odoo-<topic>` (with `--claude`, copies in `~/.claude/skills` too) | Any agent that reads `~/.agents/skills` (Codex, OpenCode, Gemini CLI, Gentle Shell), Claude Code with `--claude`, and the terminal |
-| [The package](#installing-the-package) from a release tag | The `oasis_*` agent tools, `/oasis`, the `alt+o` panel and the bash guard | Gentle Shell |
+| [The package](#installing-the-package) from a release tag | The `oasis_*` agent tools, `/oasis` and the bash guard | Gentle Shell |
 | [The plugin](claude-code.md) from a release tag | The six skills (`oasis:odoo-<topic>`), the oasis guard as a PreToolUse hook and its own `oasis` on the PATH of the Bash tool ([The oasis command](claude-code.md#the-oasis-command)) | Claude Code |
 
 - The package does not bring the skills: Gentle Shell finds them in `~/.agents/skills`,
@@ -16,7 +16,7 @@ is enough by itself (since v0.36.0); the terminal and every other agent use `ins
 - The plugin's `oasis` (its `bin/oasis`, a link to its own entry point) is on the PATH of Claude Code's Bash tool
   only. When `~/.local/bin/oasis` is on your PATH too, that `install.sh` copy comes first there, and the two can be at
   different versions.
-- `install.sh` copies the package files too, but does not add the tools, `/oasis` or the panel to
+- `install.sh` copies the package files too, but does not add the tools or `/oasis` to
   Gentle Shell; only the package install does.
 - One name serves every Odoo series: the install directory is `~/.agents/skills/oasis`
   and `oasis` is the one entry point.
@@ -122,7 +122,10 @@ c = r.get("claude", {}); print("\n".join([os.path.expanduser("~/.agents/skills/"
 
 ### What install.sh copies
 
-The installer copies the committed HEAD only (uncommitted edits are never installed), drops repository-only files (`AGENTS.md`, `.gitignore`, `install.sh`, the plans in `odd/` and the test suites in `tests/` and `pi/tests/`), records the installed version (from `package.json`), commit and skills in `.oasis-install.json`, and moves the previous install to the `backups/` of a state directory, outside any skill discovery directory. The default install uses `${XDG_STATE_HOME:-~/.local/state}/oasis` (it follows `XDG_STATE_HOME`, not `HOME`). An install with `--target` naming another directory uses `.oasis-state` in the parent of the target's skills directory, beside it rather than in it (`./install.sh --target /tmp/try/skills/oasis` keeps its backups in `/tmp/try/.oasis-state/backups/`), so a scratch install writes nothing to `HOME` or `XDG_STATE_HOME` (since v0.34.0; before, it used the default's state directory). `OASIS_STATE_DIR` overrides both (backups then go to `$OASIS_STATE_DIR/backups/`). The copy is staged in the `staging/` directory of the same state directory. Run it again to update.
+The installer copies the committed HEAD only (uncommitted edits are never installed), drops repository-only files (`AGENTS.md`, `.gitignore`, `install.sh`, the plans in `odd/`, the designs in `design/` and the test suites in `tests/` and `pi/tests/`), records the installed version (from `package.json`), commit and skills in `.oasis-install.json`, and moves the previous install to the `backups/` of a state directory, outside any skill discovery directory. The default install uses `${XDG_STATE_HOME:-~/.local/state}/oasis` (it follows `XDG_STATE_HOME`, not `HOME`). An install with `--target` naming another directory uses `.oasis-state` in the parent of the target's skills directory, beside it rather than in it (`./install.sh --target /tmp/try/skills/oasis` keeps its backups in `/tmp/try/.oasis-state/backups/`), so a scratch install keeps no staging or backups in `HOME` or `XDG_STATE_HOME` (since v0.34.0; before, it used the default's state directory). `OASIS_STATE_DIR` overrides both (backups then go to `$OASIS_STATE_DIR/backups/`). The copy is staged in the `staging/` directory of the same state directory. Run it again to update.
+
+It also builds the program of `oasis tui` when Go is present, and only that program is installed in `tui/`. Go is
+optional: see [How it is built](tui.md#how-it-is-built).
 
 The default target creates its parent `~/.agents/skills` when it is missing (a new machine). `--target <dir>` still needs its parent: `install.sh: target parent does not exist: <parent>`.
 
@@ -161,6 +164,8 @@ What a project configured with an older version still runs, once:
   `start-postgres`, `gc` is `prune-test-databases`, `stop --database` is `stop --postgres`, and the removed `gc --trash` is
   `trash empty`; an overlay or allowlist naming `oasis_module_status` or `oasis_check_environment` needs
   `oasis_module_state` and `oasis_doctor_environment` (`/oasis setup` updates an outdated oasis overlay).
+- The Gentle Shell panel (`alt+o`, `/oasis menu`) is gone: use `oasis tui`, or `oasis menu`, in a terminal, and remove
+  `OASIS_MENU_KEY` from your environment.
 
 ## Running the CLI
 
@@ -223,6 +228,6 @@ directory holds, including a branch under development; use it only to try change
 
 ## What gets installed
 
-The `install.sh` target contains `tools/`, `docs/`, `recipes/`, the `oasis` entry point, the Gentle Shell layer (`package.json` and `pi/` without its tests), the Claude Code plugin's files (`.claude-plugin/`,
+The `install.sh` target contains `tools/`, `docs/`, `tui/oasis-tui` ([when Go built it](tui.md#how-it-is-built)), `recipes/`, the `oasis` entry point, the Gentle Shell layer (`package.json` and `pi/` without its tests), the Claude Code plugin's files (`.claude-plugin/`,
 `hooks/`, `claude/`, `bin/`: copied, not installed into Claude Code; see [Claude Code plugin](claude-code.md)), and the
 [README](../README.md); the six `odoo-<topic>` skill directories go beside it ([the installed layout](#the-installed-layout)). Restart the agent session or use `/reload` where supported, then check that exactly six skills are discovered. The skill entrypoints are [backend](../odoo-backend/SKILL.md), [security](../odoo-security/SKILL.md), [views/frontend](../odoo-views-frontend/SKILL.md), [testing](../odoo-testing/SKILL.md), [environment](../odoo-environment/SKILL.md), and [module lifecycle](../odoo-module-lifecycle/SKILL.md). Each SKILL.md is common to every series. The backend, security, views/frontend and testing skills send the agent to the task recipes of its series in `references/<series>/` (since 0.19.0; one recipe per task and series, rendered from `recipes/`); the environment and module lifecycle skills send it to their `references/<series>.md`. The series is the one `oasis doctor` prints (`series=`, else `odoo_release=`). The skills are named `odoo-<topic>`; installing never touches a previous `~/.agents/skills/odoo19` install (see [From an earlier version](#from-an-earlier-version)). See the [project capability contract](../odoo-environment/references/project-contract.md).

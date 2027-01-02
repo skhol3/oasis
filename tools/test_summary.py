@@ -43,7 +43,7 @@ logger (odoo.tests.result in the newer series, odoo.tests.runner in the older on
 when the log has several, nothing when it has none.
 
 `test-report` and `update-report` (v0.33.0 S4) print the report that follows the lines above in test-module
---compact and update-module --compact; an adapter's tools and the panel relay it without reading the logs:
+--compact and update-module --compact; an adapter's tools and `oasis tui` show it without reading the logs:
 
   result: <the message of Odoo's last summary line, or not reported>
   stats: <message>                    at most MAX_STATS, odoo.tests.stats lines, trimmed

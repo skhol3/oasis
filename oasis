@@ -23,7 +23,7 @@ COMMANDS = (
     'guard', 'install-module', 'lint-module', 'list-databases', 'load-translations', 'menu', 'model-info', 'module-info',
     'module-state', 'odoo-shell', 'policy',
     'prune-test-databases', 'recreate-postgres-volume', 'restart', 'scaffold', 'setup', 'start', 'start-postgres',
-    'status', 'stop', 'test-module', 'trash', 'update-module', 'verify-module', 'view-info',
+    'status', 'stop', 'test-module', 'trash', 'tui', 'update-module', 'verify-module', 'view-info',
     'xmlid-info',
 )
 PROGRAM = 'oasis'

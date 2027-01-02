@@ -1955,11 +1955,11 @@ def unknown_directory_reason(program: str) -> str:
 
 
 def block_reason(program: str, root: str) -> str:
-    """Why a denied program is denied. The core names no harness: where the adapter's message names its panel and its
-    tools, this one says `the oasis panel` and `the oasis tools`."""
+    """Why a denied program is denied. The core names no harness: where the adapter's message names its tools,
+    this one says `the oasis tools`."""
     if program == MENU:
-        return ("menu is the user's interactive action menu; ask the user to run `oasis --project <root> menu` in a "
-                'terminal or to open the oasis panel.')
+        return ("menu is the user's interactive action menu; ask the user to run `oasis tui`, or "
+                '`oasis --project <root> menu`, in a terminal.')
     if program not in PROGRAMS:
         entry = find_entry(program)
         if entry is None:

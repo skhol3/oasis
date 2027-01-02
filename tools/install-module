@@ -14,8 +14,12 @@ if [[ ${1:-} == --help ]]; then
     "$(checkout_database_name "$DEV_PREFIX" '<module>')"
   printf 'In a checkout with a slug it must use that checkout namespace.\n'
   printf 'The database must exist: install-module never creates one (create-database --plan does).\n'
+  printf 'With --print-command as the first argument it only prints the odoo-bin command line it would\n'
+  printf 'run (one shell-quoted line, exit 0): nothing runs and the database is not checked.\n'
   exit 0
 fi
+read_print_command "$@"
+if "$print_odoo"; then shift; fi
 if [[ ${1:-} == --with-demo ]]; then
   with_demo=true
   shift
@@ -34,9 +38,13 @@ module=${1:-}
 database=${2:-$(checkout_database_name "$DEV_PREFIX" "$module")}
 require_module "$module"
 require_working_database_name "$database"
-require_runtime
-# Before Odoo starts, which would create a missing database.
-require_existing_database "$database" </dev/null
+if "$print_odoo"; then
+  require_runtime_paths
+else
+  require_runtime
+  # Before Odoo starts, which would create a missing database.
+  require_existing_database "$database" </dev/null
+fi
 if [[ "$with_demo" == true ]]; then
   # The series' demo-on options (odoo_versions.py demo_on_args; none where demo data is the default).
   eval "demo_on=($(python3 -I -B "$(dirname "$0")/odoo_versions.py" "$ODOO_VERSION" demo_on_args))"

@@ -328,9 +328,30 @@ wait_for_database() {
   return "$status"
 }
 
+# read_print_command <argument>...: for install-module, update-module, test-module and stop (v0.38.0 S14): sets
+# print_odoo to true when --print-command is the first argument (the caller shifts it); anywhere else it is refused
+# (exit 2), as start does. Then nothing runs: no Odoo, no database service.
+print_odoo=false
+read_print_command() {
+  if [[ ${1:-} == --print-command ]]; then
+    print_odoo=true
+    shift
+    source "$(dirname "${BASH_SOURCE[0]}")/server_args.sh"  # print_server_command
+  fi
+  local argument
+  for argument in "$@"; do
+    if [[ "$argument" == --print-command ]]; then
+      printf -- '--print-command must be the first argument.\n' >&2
+      exit 2
+    fi
+  done
+}
+
+# Runs Odoo with this checkout's configuration, or prints that command line (read_print_command).
 run_odoo() {
   odoo_config_arguments || return $?
-  "$PYTHON" "$ODOO_BIN" "${ODOO_CONFIG_ARGUMENTS[@]}" "$@"
+  set -- "$PYTHON" "$ODOO_BIN" "${ODOO_CONFIG_ARGUMENTS[@]}" "$@"
+  if "$print_odoo"; then print_server_command "$@"; else "$@"; fi
 }
 
 database_psql() {

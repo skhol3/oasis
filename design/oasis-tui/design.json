@@ -1,0 +1,35 @@
+{
+  "title": "oasis tui",
+  "brief": "Full-screen terminal UI (Go, Bubble Tea) for the daily work of a person: every checkout with its server, start and stop, install, update, tests, live server log and the exact oasis command of each action. 01 is the chosen design; 04 is its narrow layout.",
+  "artboards": [
+    {
+      "file": "01-numbered-panels.html",
+      "title": "Numbered panels (chosen)",
+      "tradeoff": "Checkouts, server, modules, log and commands at once; no databases, module state or test history, which the catalog does not tell.",
+      "width": 1460,
+      "height": 960
+    },
+    {
+      "file": "02-tree-inline-commands.html",
+      "title": "Workspace tree with inline commands",
+      "tradeoff": "One navigation model that scales to many worktrees, and every action shows the command it runs next to it, so you learn by reading; actions sit one level deeper in the tree.",
+      "width": 1460,
+      "height": 960
+    },
+    {
+      "file": "03-overview-palette.html",
+      "title": "Checkout overview with action palette",
+      "tradeoff": "Least chrome and the best comparison across checkouts; actions live behind space / a filterable palette, so they are less discoverable until you open it.",
+      "width": 1460,
+      "height": 960
+    },
+    {
+      "file": "04-narrow-80x24.html",
+      "title": "Narrow layout (80x24)",
+      "tradeoff": "One rail panel and one main panel at a time, switched with their numbers.",
+      "width": 700,
+      "height": 490
+    }
+  ],
+  "feature": "odd/tasks/v0.38.0.md"
+}

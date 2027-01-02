@@ -9,6 +9,40 @@ names) may still change in a minor release; every such change is listed here und
 
 ## [Unreleased]
 
+## [0.38.0] - 2027-01-01
+
+### Removed
+
+- **Contract:** the action panel of the Gentle Shell package: the `alt+o` shortcut, `/oasis menu` and the
+  `OASIS_MENU_KEY` variable, which is not read any more. Use `oasis tui`, or `oasis menu`, in a terminal. `/oasis menu`
+  gets the usage, like any unknown argument; `/oasis` and its other subcommands are unchanged, and the results the panel
+  left in earlier sessions are still shown. The guard still denies `oasis menu` to an agent; its reason now says ``ask
+  the user to run `oasis tui`, or `oasis --project <root> menu`, in a terminal.``
+
+### Added
+
+- `oasis tui`: every worktree of the project in one screen, with its server, its modules and its server log. It starts,
+  restarts and stops a server, and installs, updates and tests the selected module, always showing the real odoo-bin command
+  (the `kill` of a stop), ready to copy. It is for a person (Tier C, it refuses to run without a terminal); without its
+  program every other command works the same. `install.sh` builds the program when Go is present; otherwise, or when the
+  build fails, a warning says why and the install goes on. See [docs/tui.md](docs/tui.md).
+- `oasis module-state --all <database>`: the state and the installed version of every module of the checkout, in one
+  read. It never starts the database service (`database_state=stopped`). `module-state <module> <database>` is unchanged.
+- `oasis menu --catalog` also tells the running server's dev mode (`checkout.server.dev`) and the version of each module
+  in the code (`sources.modules.versions`), and what the names of databases in the trash match
+  (`sources.databases.trash`).
+- `install-module`, `update-module`, `test-module` and `stop` take `--print-command` as their first argument, as `start`
+  and `restart` do: they print the odoo-bin command line, or the `kill` of `stop`, and run nothing. See
+  [docs/servers-and-ports.md](docs/servers-and-ports.md#printing-the-native-command).
+- `oasis restart --dev=` (an empty value) starts the server without a dev mode. `restart` without `--dev` still keeps the
+  running one.
+
+### Fixed
+
+- Choosing "off" in the start / restart action of `oasis menu` turns the running server's dev mode off; it stayed on. The
+  catalog tells what to pass (`empty` in the `dev` token of `server.run`). Enter keeps the running mode, which is now the
+  default of that question; when it cannot be read there is no default.
+
 ### Changed
 
 - The README and the install, architecture and guard pages say first that oasis needs no particular agent or harness: the
@@ -2401,7 +2435,8 @@ First tagged release: one project checkout per Odoo project.
 - The bash guard is a guard rail, not a sandbox: piping into a shell, scripts and `ssh` are
   not detected.
 
-[Unreleased]: https://github.com/skhol3/oasis/compare/v0.37.0...HEAD
+[Unreleased]: https://github.com/skhol3/oasis/compare/v0.38.0...HEAD
+[0.38.0]: https://github.com/skhol3/oasis/releases/tag/v0.38.0
 [0.37.0]: https://github.com/skhol3/oasis/releases/tag/v0.37.0
 [0.36.0]: https://github.com/skhol3/oasis/releases/tag/v0.36.0
 [0.35.0]: https://github.com/skhol3/oasis/releases/tag/v0.35.0

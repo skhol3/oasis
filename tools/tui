@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Runs the terminal interface (v0.38.0): a Go program (tui/) that install.sh builds as tui/oasis-tui when Go is
+# present. User-run: it needs a terminal. It reads the catalog of `oasis menu --catalog` and runs oasis commands.
+# It is never in bin/: Claude Code puts a plugin's bin/ on its agent's PATH.
+set -Eeuo pipefail
+source "$(dirname "$0")/oasis_env.sh"
+usage() {
+  printf 'Usage: %s tui\n' "$(usage_name)"
+}
+if [[ "${1:-}" == --help && $# -eq 1 ]]; then
+  usage
+  printf '%s\n' "Every worktree of the project in one screen: its server, its modules and its server log. It needs a" \
+    'terminal, and closing it stops no server. It opens from any checkout, or from the directory that holds them.' \
+    'install.sh builds it when Go is present.'
+  exit 0
+fi
+if (( $# )); then
+  usage >&2
+  exit 2
+fi
+if [[ ! -t 0 || ! -t 1 ]]; then
+  printf '%s tui needs a terminal; run it yourself.\n' "$(program_name)" >&2
+  exit 2
+fi
+program="$(cd "$(dirname "$0")/.." && pwd -P)/tui/oasis-tui"
+if [[ ! -x "$program" ]]; then
+  printf '%s tui is not built: %s is missing. Install Go and run install.sh again; every other command works without it.\n' \
+    "$(program_name)" "$program" >&2
+  exit 2
+fi
+project=$(oasis_variable PROJECT_ROOT)
+# A directory that holds the checkouts and is none itself (S2): the main checkout of the one repository below it.
+if ! git -C "$project" rev-parse --show-toplevel >/dev/null 2>&1; then
+  shopt -s nullglob
+  found=()
+  for child in "$project"/*/; do
+    # A repository inside a checkout is not another project, so a checkout is not searched.
+    if [[ -e "$child.git" ]]; then found+=("$child.git"); else found+=("$child"*/.git); fi
+  done
+  repositories=()
+  for entry in "${found[@]}"; do
+    # The first worktree git lists is the main one.
+    listed=$(git -C "${entry%/.git}" worktree list --porcelain 2>/dev/null) || continue
+    main=${listed%%$'\n'*}
+    main=${main#worktree }
+    if [[ $'\n'$(printf '%s\n' "${repositories[@]}")$'\n' != *$'\n'"$main"$'\n'* ]]; then repositories+=("$main"); fi
+  done
+  if (( ! ${#repositories[@]} )); then
+    printf 'No git checkout in %s or in the two levels below it; run %s tui in a checkout.\n' \
+      "$project" "$(program_name)" >&2
+    exit 2
+  fi
+  if (( ${#repositories[@]} > 1 )); then
+    printf '%s holds more than one repository; run %s tui in one of them:\n' "$project" "$(program_name)" >&2
+    printf '  %s\n' "${repositories[@]}" >&2
+    exit 2
+  fi
+  project=${repositories[0]}
+fi
+exec "$program" --oasis "$(oasis_variable ENTRYPOINT)" --project "$project"

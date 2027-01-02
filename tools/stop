@@ -22,6 +22,24 @@ if [[ $# == 1 && $1 == --help ]]; then
   printf 'project is the top-level name: of the compose file; without --confirm naming it, it changes nothing\n'
   printf 'and names the exact command.\n'
   confirm_rule '<compose project>' "$confirms"
+  printf -- '--print-command, alone, only prints the kill command of the running server and stops nothing;\n'
+  printf 'without a server it says so and exits 1.\n'
+  exit 0
+fi
+if [[ " $* " == *' --print-command '* ]]; then  # v0.38.0 S14
+  source "$(dirname "$0")/common.sh"
+  read_print_command "$@"
+  if (( $# > 1 )); then
+    printf 'stop --print-command takes no other argument.\n' >&2
+    exit 2
+  fi
+  server=$(runtime_state show "$PROJECT_ROOT")
+  if [[ -z "$server" ]]; then
+    printf 'No Odoo server running for this checkout.\n' >&2
+    exit 1
+  fi
+  read -r pid _ <<< "$server"
+  printf 'kill -TERM %s\n' "${pid#pid=}"
   exit 0
 fi
 mode=server

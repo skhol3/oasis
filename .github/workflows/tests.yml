@@ -1,4 +1,4 @@
-# The Python and node suites on every pull request and on pushes to main (v0.17.0 S4).
+# The Python, node and Go suites on every pull request and on pushes to main (v0.17.0 S4).
 name: tests
 
 on:
@@ -27,6 +27,35 @@ jobs:
       # No uv here: the tests that need a 3.8 or 3.9 interpreter skip without it (job odoo15-python runs them).
       - name: Python suite
         run: python3 -B -m unittest discover -s tests
+
+  # The program of `oasis tui` (tui/, v0.38.0 S8). The Python suite never builds it.
+  go:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: tui
+    steps:
+      - uses: actions/checkout@v5
+      # A test reads the real actions of tools/actions.py.
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: tui/go.mod
+          cache-dependency-path: tui/go.sum
+      - name: gofmt
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "::error::not formatted with gofmt: $unformatted"
+            exit 1
+          fi
+      - name: go vet
+        run: go vet ./...
+      - name: Go tests
+        run: go test -race ./...
 
   # What runs inside Odoo 15 environments (tools/dev_users_runtime.py) with their Python. The tests run on 3.12
   # and find the old interpreters through `uv python find`. Both 3.8 and 3.9 are installed in this one job: the

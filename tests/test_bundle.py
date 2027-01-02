@@ -51,7 +51,8 @@ LEGACY_MENTIONS = {'docs/install.md'}
 ODOO19_KEPT = re.compile(r'\.odoo19-agent|logs/odoo19|logs>/odoo19')
 ODOO19_MENTIONS = {'docs/gentle-shell-layer.md', 'docs/install.md'}
 # Repository-only paths: install.sh does not install them, so no installed document may link to them.
-NOT_INSTALLED = ('AGENTS.md', '.gitignore', 'install.sh', 'odd', 'tests', 'pi/tests', '.github')
+# v0.38.0 S8: tui/ holds only the built program there, and only when Go built it.
+NOT_INSTALLED = ('AGENTS.md', '.gitignore', 'install.sh', 'odd', 'tests', 'pi/tests', '.github', 'design', 'tui')
 
 
 def documents(root):
@@ -226,7 +227,7 @@ class BundleTests(unittest.TestCase):
 
     def test_the_core_names_no_harness(self):
         # v0.33.0 S5: the entry point and tools/ (comments, help, messages) name no harness, no adapter source and no
-        # adapter tool; they say "the panel", "an adapter" or "a harness". `--typescript` is an option name.
+        # adapter tool; they say "an adapter" or "a harness". `--typescript` is an option name.
         harness = re.compile(r'Gentle\W+Shell|\bPi\b|\bpi/|\.ts\b|\boasis_(?:doctor_environment|export_translations|'
                              r'find_module|lint_module|model_info|module_info|module_state|test_module|test_summary|'
                              r'update_module|view_info|xmlid_info)\b')

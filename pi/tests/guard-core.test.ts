@@ -82,8 +82,8 @@ const BLOCKED = (program: string, root: string) =>
   `Direct ${program} is blocked in this Odoo project: it bypasses the database prefix guards. Use the oasis tools ` +
   `(oasis_test_module, oasis_module_state) or \`oasis --project ${root} <command>\` (test-module, update-module, ` +
   "install-module, odoo-shell, create-database, drop-database). If the user explicitly needs raw access, ask them to run it.";
-const MENU = "menu is the user's interactive action menu; ask the user to run `oasis --project <root> menu` in a " +
-  "terminal or to open the oasis panel in Gentle Shell.";
+const MENU = "menu is the user's interactive action menu; ask the user to run `oasis tui`, or " +
+  "`oasis --project <root> menu`, in a terminal.";
 
 test("a Tier A command runs, without a dialog or an entry", async () => {
   const run = session();

@@ -8,14 +8,14 @@ import { readFileSync } from "node:fs";
 
 test("subcommandCompletions offers every /oasis subcommand for an empty prefix", () => {
   const items = subcommandCompletions("");
-  assert.deepEqual(items?.map((item) => item.value), ["setup", "doctor", "create-worktree ", "menu"]);
+  assert.deepEqual(items?.map((item) => item.value), ["setup", "doctor", "create-worktree "]);
   assert.ok(items?.every((item) => item.label && item.description));
-  assert.deepEqual(SUBCOMMANDS.map((item) => item.name), ["setup", "doctor", "create-worktree", "menu"]);
+  assert.deepEqual(SUBCOMMANDS.map((item) => item.name), ["setup", "doctor", "create-worktree"]);
 });
 
 test("subcommandCompletions filters by prefix and stops after the first word", () => {
-  assert.deepEqual(subcommandCompletions("m")?.map((item) => item.value), ["menu"]);
-  assert.deepEqual(subcommandCompletions("me")?.map((item) => item.value), ["menu"]);
+  // v0.38.0 S9: /oasis menu is gone with the panel it opened.
+  assert.equal(subcommandCompletions("m"), null);
   assert.deepEqual(subcommandCompletions("  do")?.map((item) => item.value), ["doctor"]);
   assert.deepEqual(subcommandCompletions("cr")?.map((item) => item.value), ["create-worktree "]);
   // v0.33.0 S7: /oasis worktree, the old name of create-worktree, is gone: nothing completes it.
@@ -29,7 +29,7 @@ test("subcommandCompletions filters by prefix and stops after the first word", (
 test("parseCommand dispatches from the same table as completion and usage", () => {
   assert.deepEqual(parseCommand(""), { kind: "status" });
   assert.deepEqual(parseCommand("   "), { kind: "status" });
-  for (const name of ["setup", "doctor", "menu"] as const) {
+  for (const name of ["setup", "doctor"] as const) {
     assert.deepEqual(parseCommand(` ${name} `), { kind: "run", name, args: [] });
     assert.deepEqual(parseCommand(`${name} extra`), { kind: "usage" });
   }
@@ -48,7 +48,9 @@ test("parseCommand dispatches from the same table as completion and usage", () =
   assert.deepEqual(parseCommand("status"), { kind: "usage" });
   // v0.21.0 S6: migrate is gone (it only converted .odoo19-agent.toml).
   assert.deepEqual(parseCommand("migrate"), { kind: "usage" });
-  assert.equal(USAGE, "Usage: /oasis [setup | doctor | create-worktree <feature> <branch> | menu]");
+  // v0.38.0 S9: menu is gone too, with the panel it opened.
+  assert.deepEqual(parseCommand("menu"), { kind: "usage" });
+  assert.equal(USAGE, "Usage: /oasis [setup | doctor | create-worktree <feature> <branch>]");
   assert.equal(SUBCOMMAND_SUMMARY.includes("`worktree`"), false);
   for (const text of ["/oa", "/oasis"]) {
     assert.equal(commandNameCompletions(text)?.items.some((item) => item.value === "oasis worktree"), false, text);
@@ -120,11 +122,11 @@ test("subcommandAutocomplete wraps the current provider and delegates everything
   assert.deepEqual(await provider.getSuggestions(["/oa"], 0, 3, { signal, force: true }),
     { prefix: "/oa", items: [{ value: "oasis", label: "oasis" }] });
   assert.equal(await provider.getSuggestions(["hello"], 0, 5, { signal }), null);
-  assert.deepEqual(provider.applyCompletion(["/oa"], 0, 3, { value: "oasis menu", label: "oasis menu" }, "/oa"),
-    { lines: ["/oasis menu "], cursorLine: 0, cursorCol: 3 });
+  assert.deepEqual(provider.applyCompletion(["/oa"], 0, 3, { value: "oasis doctor", label: "oasis doctor" }, "/oa"),
+    { lines: ["/oasis doctor "], cursorLine: 0, cursorCol: 3 });
   assert.equal(provider.shouldTriggerFileCompletion?.(["x"], 0, 1), false);
   assert.deepEqual(calls, ["get /oa force=false", "get /oa force=true", "get hello force=false",
-    "apply oasis menu /oa", "files"]);
+    "apply oasis doctor /oa", "files"]);
   const bare = subcommandAutocomplete({ getSuggestions: async () => null, applyCompletion: current.applyCompletion });
   assert.equal("triggerCharacters" in bare, false);
   assert.equal("shouldTriggerFileCompletion" in bare, false);

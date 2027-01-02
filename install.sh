@@ -3,9 +3,9 @@
 #
 # Copies the files of HEAD (never uncommitted edits): the bundle (entry point, tools/, docs/, pi/ ...) into the
 # target and each odoo-* skill as a directory beside it (v0.33.0 S2), with --claude also into the Claude Code skills
-# directory (S3). Leaves out repository-only files, rewrites the links that cross between the bundle and the skills,
-# records the installed commit and skills and keeps what it replaces as a backup outside any skill discovery
-# directory.
+# directory (S3). Builds the program of `oasis tui` when Go is present. Leaves out repository-only files, rewrites the
+# links that cross between the bundle and the skills, records the installed commit and skills and keeps what it replaces
+# as a backup outside any skill discovery directory.
 set -euo pipefail
 
 usage() {
@@ -59,8 +59,9 @@ claude=
 # installs use scratch targets and leave the user's ~/.local/bin alone).
 link_dir="$HOME/.local/bin"
 state=${OASIS_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/oasis}
-# The plans (odd/), the test suites and the CI workflow (.github) stay in the repository: nothing installed reads them.
-repo_only=(AGENTS.md .gitignore install.sh odd tests pi/tests .github)
+# The plans (odd/), the designs, the test suites and the CI workflow (.github) stay in the repository: nothing installed
+# reads them.
+repo_only=(AGENTS.md .gitignore install.sh odd design tests pi/tests .github)
 
 while (($#)); do
   case $1 in
@@ -149,6 +150,33 @@ git -C "$repo" archive --format=tar "$commit" | tar -xf - -C "$tree"
 for name in "${repo_only[@]}"; do
   rm -rf "${tree:?}/$name"
 done
+# v0.38.0 S8: `oasis tui` is a Go program, built from the staged sources when Go is present; only the program is
+# installed in tui/. Without it the install goes on, and the reason is a warning. GOTOOLCHAIN=local: a Go that is too
+# old fails instead of downloading another one.
+if [[ -f $tree/tui/go.mod ]]; then
+  program="$staging/oasis-tui"
+  reason=
+  if ! command -v go >/dev/null; then
+    reason='Go is not installed'
+  elif (cd "$tree/tui" && CGO_ENABLED=0 GOTOOLCHAIN=local go build -o "$program" .) >"$staging/go.log" 2>&1; then
+    [[ -f $program && -x $program ]] || reason='go build: it left no program'
+  else
+    reason="go build: exit code $?"
+    while IFS= read -r line; do
+      case $line in
+        ''|'#'*|'go: downloading '*) ;;
+        *) reason="go build: $line"; break ;;
+      esac
+    done <"$staging/go.log"
+  fi
+  rm -rf "$tree/tui"
+  if [[ -z $reason ]]; then
+    mkdir "$tree/tui"
+    mv "$program" "$tree/tui/oasis-tui"
+  else
+    echo "install.sh: warning: oasis tui is not built ($reason); every other command works without it" >&2
+  fi
+fi
 # The installed version is the committed package.json version (SemVer).
 version=$(python3 -I -B - "$tree/package.json" <<'PY'
 import json, re, sys

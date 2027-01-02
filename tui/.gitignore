@@ -1,0 +1,3 @@
+# Build output: `go build -o oasis-tui .`; a plain `go build` names it after the module.
+/oasis-tui
+/tui

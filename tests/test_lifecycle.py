@@ -844,6 +844,40 @@ exit 0
             'database=cc_dev_coffee\nmodule=coffee\ndatabase_state=ready\nmodule_state=installed\n'
             'installed_version=19.0\n'), ''))
 
+    def test_module_state_all_reads_every_module_and_never_starts_the_service(self):
+        # v0.38.0 S11: one query for the checkout's modules; the service is looked at, never started.
+        entry = str(STAGE / 'oasis') + ' module-state '
+        usage = f'Usage: {entry}<module> <cc_dev_*|cc_test_*>\n       {entry}--all <cc_dev_*|cc_test_*>\n'
+        (self.root / 'tea').mkdir()
+        (self.root / 'tea/__manifest__.py').write_text('{}')
+        docker = self.bindir / 'docker'
+        docker.write_text(docker.read_text().replace('case "$*" in\n', (
+            'case "$*" in\n  *"ps --status running --services"*) if [ -n "${FAKE_PS_FAILS:-}" ]; then echo broken >&2; exit 7; fi; '
+            'printf \'%s\\n\' ${FAKE_RUNNING:-} ;;\n'
+            '  *"SELECT name, state"*) printf \'base\\tinstalled\\t19.0.1.3\\ncoffee\\tto upgrade\\t19.0.1.1\\n\' ;;\n'), 1))
+        head = 'database=cc_dev_coffee\ndatabase_state='
+
+        def read(*args):
+            self.commands.unlink(missing_ok=True)
+            result = self.invoke('module-state', *args)
+            log = self.commands.read_text() if self.commands.exists() else ''
+            self.assertNotIn(' up ', log)
+            return result.returncode, result.stdout, result.stderr, log.count('SELECT name, state')
+        self.assertEqual(read('--all', 'cc_dev_coffee'), (0, head + 'stopped\n', '', 0))
+        self.env['FAKE_RUNNING'] = 'db'
+        self.assertEqual(read('--all', 'cc_dev_coffee'), (0, head + 'missing\n', '', 0))
+        self.env['FAKE_EXISTS'] = '1'
+        self.assertEqual(read('--all', 'cc_dev_coffee'), (0, head + (
+            'ready\nmodule=coffee module_state=to upgrade installed_version=19.0.1.1\n'
+            'module=tea module_state=not_found installed_version=\n'), '', 1))
+        docker.write_text(docker.read_text().replace('*"to_regclass"*) echo t ;;', '*"to_regclass"*) echo f ;;', 1))
+        self.assertEqual(read('--all', 'cc_dev_coffee'), (0, head + 'uninitialized\n', '', 0))
+        self.assertEqual(read('--all'), (2, '', usage, 0))
+        self.assertEqual(read('--all', 'cc_dev_coffee', 'extra'), (2, '', usage, 0))
+        self.assertEqual(read('--all', 'other')[:2], (2, ''))
+        self.env['FAKE_PS_FAILS'] = '1'
+        self.assertEqual(read('--all', 'cc_dev_coffee'), (7, '', 'broken\n', 0))
+
 
 
 class Odoo15CommandLineTests(unittest.TestCase):
