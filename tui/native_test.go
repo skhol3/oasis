@@ -58,7 +58,8 @@ func TestWithoutItsLineAnActionShowsOasisCommandAndRuns(t *testing.T) {
 			a.settled()
 			a.press("s")
 			oasis := f.path("oasis") + " --project " + f.main + " start --detach -d corpus19_dev"
-			a.see("the real command cannot be read: "+c.why, "start --detach -d corpus19_dev")
+			a.see("the real command cannot be read: " + c.why)
+			contains(t, a.shownCommand(), "start --detach -d corpus19_dev") // wherever its path makes it wrap
 			lacks(t, a.screen(), "more")
 			a.press("tab", "y")
 			a.until("the copy", func(string) bool { return a.copied == oasis })
