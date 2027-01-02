@@ -9,6 +9,8 @@ names) may still change in a minor release; every such change is listed here und
 
 ## [Unreleased]
 
+## [0.38.0] - 2027-01-01
+
 ### Removed
 
 - **Contract:** the action panel of the Gentle Shell package: the `alt+o` shortcut, `/oasis menu` and the
@@ -2433,7 +2435,8 @@ First tagged release: one project checkout per Odoo project.
 - The bash guard is a guard rail, not a sandbox: piping into a shell, scripts and `ssh` are
   not detected.
 
-[Unreleased]: https://github.com/skhol3/oasis/compare/v0.37.0...HEAD
+[Unreleased]: https://github.com/skhol3/oasis/compare/v0.38.0...HEAD
+[0.38.0]: https://github.com/skhol3/oasis/releases/tag/v0.38.0
 [0.37.0]: https://github.com/skhol3/oasis/releases/tag/v0.37.0
 [0.36.0]: https://github.com/skhol3/oasis/releases/tag/v0.36.0
 [0.35.0]: https://github.com/skhol3/oasis/releases/tag/v0.35.0
