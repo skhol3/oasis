@@ -304,7 +304,7 @@ func pad(text string, cells int) string {
 }
 
 func (m *model) checkoutsView(w, h int, wide bool) []string {
-	names := 17
+	names := 0
 	for i := range m.checkouts {
 		names = max(names, min(lipgloss.Width(clean(m.checkouts[i].name())), w-38))
 	}
@@ -323,15 +323,18 @@ func (m *model) checkoutsView(w, h int, wide bool) []string {
 			if c.cat.Checkout.Server.Port != nil {
 				port = fmt.Sprintf(":%d", *c.cat.Checkout.Server.Port)
 			}
-			database, room := clean(c.liveDatabase()), w-2-width(spans)-11
-			if over := lipgloss.Width(database) - room; over > 0 { // its end tells databases apart
-				database = ansi.TruncateLeft(database, over+1, "…")
-			}
-			spans = append(spans, span{"● ", good}, span{pad(port, 8) + " ", plain}, span{database, dim})
+			spans = append(spans, span{"● ", good}, span{pad(port, 8) + " ", plain})
 		case c.cat.Checkout.Server.State == "stopped":
-			spans = append(spans, span{"○ stopped", dim})
+			spans = append(spans, span{"○ stopped  ", dim})
 		default:
-			spans = append(spans, span{"? unknown", warn})
+			spans = append(spans, span{"? unknown  ", warn})
+		}
+		if c.cat != nil && c.problem == "" {
+			branch := clean(c.branch)
+			if over := lipgloss.Width(branch) - (w - 2 - width(spans)); over > 0 { // its end tells branches apart
+				branch = ansi.TruncateLeft(branch, over+1, "…")
+			}
+			spans = append(spans, span{branch, soft})
 		}
 		lines = append(lines, line(w, back, spans...))
 	}

@@ -40,10 +40,14 @@ func run(args []string, stdin, stdout *os.File, stderr io.Writer) int {
 	defer stop()
 	r := newRunner(*oasis)
 	defer r.close()
-	_, err := tea.NewProgram(newModel(r, *project), tea.WithContext(ctx), tea.WithInput(stdin), tea.WithOutput(stdout)).Run()
+	m := newModel(r, *project)
+	_, err := tea.NewProgram(m, tea.WithContext(ctx), tea.WithInput(stdin), tea.WithOutput(stdout)).Run()
 	if err != nil && ctx.Err() == nil {
 		fmt.Fprintln(stderr, "oasis tui:", err)
 		return 1
+	}
+	if left := m.stillRunning(); left != "" && ctx.Err() == nil {
+		fmt.Fprintln(stdout, left)
 	}
 	return 0
 }

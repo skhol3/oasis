@@ -14,7 +14,8 @@ Catalog (JSON, stable keys):
   sources          modules: {choices: [addon modules of the checkout], versions: {module: the version in its manifest
                    as Odoo records it in a database, the series first; null when it cannot be read}};
                    databases: {argv: the list-databases command, waiting: a message to show while
-                   it runs, since it may start the database service}
+                   it runs, since it may start the database service, trash: a regular expression of the names
+                   of dropped databases, which the list includes}
   groups           [{id, label}] in menu order
   actions          [{id, group, label, kind, command, argv, inputs, destructive, confirm, user_run,
                    terminal_only, follow, superseded_by}] in menu order
@@ -95,6 +96,8 @@ NO_CONF_DATABASE = 'No database chosen: odoo.conf sets no db_name, so Odoo start
 IMPORTABLE = ('import importlib.util, sys; '
               'sys.exit(0 if any(importlib.util.find_spec(name) for name in sys.argv[1:]) else 1)')
 WAITING = 'Listing databases (this may start the database service)...'
+# The names tools/trash.py gives (its TRASH, pinned by tests/test_menu.py): it cannot be loaded from here.
+TRASH_NAME = r'^[A-Za-z0-9_]+_trash_(\d{8}_\d{6})$'
 LOG_LINES = '200'
 HELP = '''Shows the oasis actions of this checkout as numbered menus in a terminal: choose a group, an
 action and its inputs (modules from the checkout's addon roots, databases from list-databases,
@@ -525,7 +528,8 @@ def catalog(config, log_dirs, root: Path) -> dict:
         'sources': {'modules': {'choices': modules,
                                 'versions': module_versions(values.get('ADDON_ROOTS', ''), modules,
                                                             values['ODOO_VERSION'])},
-                    'databases': {'argv': [*prefix, 'list-databases'], 'waiting': WAITING}},
+                    'databases': {'argv': [*prefix, 'list-databases'], 'waiting': WAITING,
+                                  'trash': TRASH_NAME}},
         'groups': [{'id': id, 'label': label} for id, label in GROUPS],
         'actions': listed,
         'checkout': checkout,

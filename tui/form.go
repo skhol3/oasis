@@ -133,6 +133,9 @@ func (m *model) listedDatabases(msg databasesMsg) {
 	if i := m.index(msg.path); i >= 0 {
 		c := &m.checkouts[i]
 		c.listing, c.databases, c.listProblem = false, strings.Fields(msg.out), ""
+		if trash, err := regexp.Compile(c.cat.Sources.Databases.Trash); err == nil && trash.String() != "" {
+			c.databases = slices.DeleteFunc(c.databases, trash.MatchString)
+		}
 		if msg.err != nil {
 			c.listProblem = "the databases cannot be listed: " + firstLine(msg.err.Error())
 		}

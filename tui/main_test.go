@@ -156,7 +156,8 @@ func (f *fixture) catalog(name string, server object, versions object) {
 	data, err := json.Marshal(object{"catalog_version": 1, "server_log": f.path(name + ".log"),
 		"sources": object{"modules": object{"choices": modules, "versions": versions},
 			"databases": object{"argv": []string{f.path("oasis"), "--project", checkout, "list-databases"},
-				"waiting": "Listing databases (this may start the service)..."}},
+				"waiting": "Listing databases (this may start the service)...",
+				"trash":   `^[A-Za-z0-9_]+_trash_(\d{8}_\d{6})$`}},
 		"actions": f.actions(checkout, server),
 		"checkout": object{"name": shown, "server": server, "default_database": "corpus19_dev",
 			"no_database": object{"start": "No database: Odoo starts without one.", "restart": "No database: the running one stays."}}})
@@ -324,11 +325,22 @@ func TestCheckoutsOpenOnTheirOwn(t *testing.T) {
 	screen := a.screen()
 	contains(t, screen, "corpus · 3 checkouts, 1 running", "refreshed "+time.Now().Format("15:"), "http://localhost:8079",
 		"48211", "reload,xml", "feat/beta", "[2] Server  beta")
-	contains(t, row(screen, "▸ beta"), "● :8079", "corpus19_dev_beta")
-	contains(t, row(screen, "  main "), "○ stopped")
+	contains(t, row(screen, "▸ beta"), "● :8079", "feat/beta")
+	contains(t, row(screen, "  main "), "○ stopped", "trunk")
+	contains(t, row(screen, "  loose "), "○ stopped", "detached")
+	contains(t, row(screen, "database "), "corpus19_dev_beta")
 	lacks(t, screen, "lost")
 	a.press("down")
 	contains(t, a.see("▸ loose"), "detached")
+}
+
+func TestALongBranchKeepsItsEnd(t *testing.T) {
+	f := newFixture(t, "beta")
+	f.git(f.checkout("beta"), "branch", "-m", "feature/"+strings.Repeat("long-", 12)+"the-end")
+	a := open(f, f.main, 180, 50)
+	line := row(a.settled(), "  beta ")
+	contains(t, line, "○ stopped", "…", "-the-end │")
+	lacks(t, line, "feature/")
 }
 
 func TestBareRepositoryIsSkipped(t *testing.T) {

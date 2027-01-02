@@ -132,6 +132,7 @@ type catalog struct {
 		Databases struct {
 			Argv    []string `json:"argv"`
 			Waiting string   `json:"waiting"`
+			Trash   string   `json:"trash"` // what the names of dropped databases match
 		} `json:"databases"`
 	} `json:"sources"`
 	Actions  []action `json:"actions"`

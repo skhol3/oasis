@@ -27,7 +27,8 @@ names) may still change in a minor release; every such change is listed here und
 - `oasis module-state --all <database>`: the state and the installed version of every module of the checkout, in one
   read. It never starts the database service (`database_state=stopped`). `module-state <module> <database>` is unchanged.
 - `oasis menu --catalog` also tells the running server's dev mode (`checkout.server.dev`) and the version of each module
-  in the code (`sources.modules.versions`).
+  in the code (`sources.modules.versions`), and what the names of databases in the trash match
+  (`sources.databases.trash`).
 - `oasis restart --dev=` (an empty value) starts the server without a dev mode. `restart` without `--dev` still keeps the
   running one.
 

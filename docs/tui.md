@@ -8,8 +8,8 @@ server, install, update and test a module, and follow the log. Run it yourself i
 
 | Panel | Content |
 | --- | --- |
-| 1 Checkouts | Each worktree, its server's state, port and database; one that cannot be read shows its error |
-| 2 Server | The selected checkout's database, address, process, dev mode and git branch |
+| 1 Checkouts | Each worktree, its server's state and port, and its git branch; one that cannot be read shows its error |
+| 2 Server | The selected checkout's database, address, process, dev mode and whole git branch |
 | 3 Modules | Its modules with the version in the code and, while its server runs, whether each is installed there and in which version |
 | 4 Log | The live server log, or the output of the last command |
 | 5 Commands | Every command it ran, with its exit code and time |
@@ -23,7 +23,8 @@ server, install, update and test a module, and follow the log. Run it yourself i
 
 `?` lists them all. The ones to start with: `1` to `5` or `tab` choose a panel, the arrows move, `s` starts or restarts
 the server and `x` stops it; `i`, `u` and `t` install, update and test the selected module; `/` filters the modules and
-`esc` clears the filter; `y` copies the selected command; `q` quits and stops no server.
+`esc` clears the filter; `y` copies the selected command; `q` quits, stops no server
+and names the ones still running.
 
 ## How it is built
 

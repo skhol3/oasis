@@ -221,7 +221,8 @@ class CatalogTests(MenuFixture):
             {'id': 'tests', 'label': 'Tests'}, {'id': 'maintenance', 'label': 'Databases and maintenance'}])
         self.assertEqual(catalog['sources'], {
             'modules': {'choices': ['coffee'], 'versions': {'coffee': None}},
-            'databases': {'argv': [ENTRY, '--project', self.project, 'list-databases'], 'waiting': WAITING}})
+            'databases': {'argv': [ENTRY, '--project', self.project, 'list-databases'], 'waiting': WAITING,
+                          'trash': r'^[A-Za-z0-9_]+_trash_(\d{8}_\d{6})$'}})
         self.assertEqual([action['id'] for action in catalog['actions']], ACTIONS)
         groups = {group['id'] for group in catalog['groups']}
         for action in catalog['actions']:
@@ -1328,6 +1329,10 @@ class DetachTests(MenuFixture):
                 run = ACTIONS_MODULE.run_action(running, None, [], 8069, '--dev', dev)
                 self.assertEqual(run['argv'][-2],
                                  {'input': 'dev', 'option': '--dev'} | ({'empty': empty} if empty else {}))
+
+    def test_the_trash_pattern_is_the_one_of_the_trash(self):
+        source = (ROOT / 'tools/trash.py').read_text()
+        self.assertIn(f"TRASH = re.compile(r'{ACTIONS_MODULE.TRASH_NAME[1:-1]}')", source)
 
     def test_the_dev_question_proposes_the_running_mode(self):
         off = {'value': '', 'label': 'off', 'warning': None}

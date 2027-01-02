@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"time"
@@ -41,6 +42,24 @@ func (c *checkout) name() string {
 }
 
 func (c *checkout) running() bool { return c.cat != nil && c.cat.Checkout.Server.State == "running" }
+
+// stillRunning names the servers that go on when the TUI ends, or is empty.
+func (m *model) stillRunning() string {
+	servers := []string{}
+	for i := range m.checkouts {
+		if c := &m.checkouts[i]; c.running() {
+			name := clean(c.name())
+			if port := c.cat.Checkout.Server.Port; port != nil {
+				name += fmt.Sprintf(" :%d", *port)
+			}
+			servers = append(servers, name)
+		}
+	}
+	if len(servers) == 0 {
+		return ""
+	}
+	return "Still running: " + strings.Join(servers, ", ")
+}
 
 // liveDatabase is the running server's database, or empty.
 func (c *checkout) liveDatabase() string {
@@ -290,7 +309,14 @@ func (m *model) current() *checkout {
 }
 
 // selectionChanged follows the selected checkout: another one, or new facts about the same one.
-func (m *model) selectionChanged() tea.Cmd { return tea.Batch(m.askStates(), m.openLog()) }
+func (m *model) selectionChanged() tea.Cmd {
+	var list tea.Cmd
+	// Ahead of the dialogs, once, and only where a server already keeps the database service running.
+	if c := m.current(); c != nil && c.running() && c.databases == nil {
+		list = m.askDatabases(c)
+	}
+	return tea.Batch(m.askStates(), m.openLog(), list)
+}
 
 // askStates reads the module states of the selected checkout, only when its server runs with a known database.
 func (m *model) askStates() tea.Cmd {

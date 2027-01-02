@@ -325,6 +325,35 @@ func TestCopyWhileTyping(t *testing.T) {
 	}
 }
 
+func TestDroppedDatabasesAreNotOffered(t *testing.T) {
+	f := newFixture(t)
+	f.write("corpus.databases", "corpus19_dev_a\ncorpus19_dev_a_trash_20261228_212039\ncorpus19_dev_trash_notes\n")
+	a := open(f, f.main, 180, 50)
+	a.settled()
+	a.press("s")
+	lacks(t, a.see("corpus19_dev_a", "corpus19_dev_trash_notes"), "20261228")
+}
+
+func TestDatabasesAreListedAheadOnlyWhileTheServerRuns(t *testing.T) {
+	f := newFixture(t, "beta")
+	f.catalog("beta", running(8079, "db"), nil)
+	f.write("beta.databases", "db\nanother\n")
+	a := open(f, f.main, 180, 50)
+	a.settled()
+	if asked := f.count("list-databases"); asked != 0 {
+		t.Errorf("a stopped checkout was asked %d times", asked)
+	}
+	a.press("down")
+	a.until("the list", func(string) bool { return len(a.m.current().databases) == 2 })
+	a.exec(a.m.refresh())
+	a.until("another round", func(string) bool { return a.m.round == 2 && !a.m.running })
+	if asked := f.count("list-databases"); asked != 1 {
+		t.Errorf("asked %d times", asked)
+	}
+	a.press("s")
+	contains(t, a.screen(), "▸ db", "another")
+}
+
 func TestPasteGoesToTheTextOnly(t *testing.T) {
 	f := newFixture(t)
 	a := open(f, f.main, 180, 50)
@@ -631,6 +660,47 @@ func openTerminal(t *testing.T) (master, slave *os.File) {
 	size := [4]uint16{24, 80}
 	control(slave, syscall.TIOCSWINSZ, unsafe.Pointer(&size))
 	return master, slave
+}
+
+// What the program leaves in the terminal when it ends: the servers that go on.
+func TestQuittingNamesTheRunningServers(t *testing.T) {
+	for want, servers := range map[string][]object{
+		"Still running: main :8069, beta :8079\r\n": {running(8069, nil), running(8079, "db")},
+		"Still running: beta :8079\r\n":             {stopped(), running(8079, "db")},
+		"":                                          {stopped(), stopped()},
+	} {
+		f := newFixture(t, "beta")
+		f.catalog("corpus", servers[0], nil)
+		f.catalog("beta", servers[1], nil)
+		master, slave := openTerminal(t)
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		program := exec.CommandContext(ctx, os.Args[0], "--oasis", f.path("oasis"), "--project", f.main)
+		program.Env = append(os.Environ(), "OASIS_TUI_TEST_PROGRAM=1", "TERM=xterm-256color")
+		program.Stdin, program.Stdout, program.Stderr = slave, slave, slave
+		program.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
+		f.must(program.Start())
+		slave.Close()
+		seen, quit := "", false
+		for buffer := make([]byte, 4096); ; {
+			n, err := master.Read(buffer)
+			if seen += string(buffer[:n]); err != nil {
+				break
+			}
+			if !quit && strings.Contains(seen, "refreshed ") {
+				master.WriteString("q")
+				quit = true
+			}
+		}
+		if err := program.Wait(); err != nil {
+			t.Error(err)
+		}
+		master.Close()
+		_, after, left := strings.Cut(seen, "\x1b[?1049l") // the alternate screen ends
+		if !left || !strings.HasSuffix(after, want) || want == "" && strings.Contains(after, "Still running") {
+			t.Errorf("%q does not end with %q", after, want)
+		}
+	}
 }
 
 // The program itself in a terminal whose window is closed while an action and a read run.
